@@ -1,0 +1,110 @@
+# Installation
+
+## Requirements
+
+- Docker with Compose.
+- A domain on Cloudflare and a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/)
+  to the server.
+- A [TMDB](https://www.themoviedb.org/settings/api) API key or read access token.
+- Optional: one or more Jellyfin servers with an API key.
+
+## 1. Protect the hostname with Cloudflare Access
+
+In the [Cloudflare dashboard](https://dash.cloudflare.com/):
+
+1. Open **Zero Trust > Access controls > Applications** and create a
+   **Self-hosted** application with the public hostname you want to use, for
+   example `media.example.com`. Leave the path empty.
+2. Add an **Allow** policy for the people who may sign in. Do not add a *Bypass*
+   policy: requests that skip Access carry no token and are refused.
+3. Collect the values for the next step:
+
+| Variable | Where to find it |
+| --- | --- |
+| `MM_ACCESS_TEAM_DOMAIN` | **Zero Trust > Settings**, team domain, such as `yourteam.cloudflareaccess.com` |
+| `MM_ACCESS_AUD` | the application under **Access controls > Applications**, **Edit**, **Additional settings**, *Application Audience (AUD) Tag* |
+| `MM_ADMIN_EMAIL` | your address as you use it to sign in to Access |
+
+None of these values is a secret, but they are specific to your installation.
+
+## 2. Start the container
+
+Create a directory, save
+[`docker-compose.example.yml`](../deploy/docker-compose.example.yml) in it as
+`docker-compose.yml` and replace the three placeholders. The example joins the
+existing Docker network `docker_global`; change the name if yours differs.
+
+```bash
+docker compose up -d
+docker compose logs -f
+```
+
+The container creates and protects `./appdata` itself; no `chown` is needed. It
+starts as root for that step only and then runs as user 65532.
+
+Open `http://127.0.0.1:8090` on the server to check the configuration. If a
+value is missing, the setup page names it. Otherwise you see *Sign-in required*,
+which is correct on the direct port.
+
+## 3. Connect the tunnel
+
+Add the public hostname to your tunnel with one of these services:
+
+- `http://mediamanager:8080` if `cloudflared` runs in the same Docker network.
+  The `ports` entry is then only needed for
+  [emergency access](accounts.md#emergency-access).
+- `http://127.0.0.1:8090` if `cloudflared` runs directly on the server.
+
+The hostname must be the one from step 1. Open it, sign in, and you are the
+administrator.
+
+Keep the port on `127.0.0.1`. MediaManager checks the signature of every
+request, so other machines could not sign in, but there is no reason to offer
+the port to them.
+
+## 4. First steps
+
+1. **Settings > Metadata:** open TMDB and enter the key.
+2. **Settings > Media management:** add your Jellyfin server and select its
+   libraries. Without a media server, add titles to the virtual collection.
+3. Start a scan on the dashboard.
+4. **Users:** give a role to everyone else, see [accounts](accounts.md).
+
+## Update
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+If an update changes the database, MediaManager first saves a copy in
+`appdata/backup/` and keeps the last five. An older image refuses to open a
+newer database. To go back, stop the container, replace
+`appdata/mediamanager.db` with the copy, delete `mediamanager.db-wal` and
+`mediamanager.db-shm`, and start the older image.
+
+To try `:dev`, use a separate directory, container name and port. Do not point
+two containers at the same `appdata`.
+
+## Backup
+
+Stop the container and copy `appdata`:
+
+| File | Content |
+| --- | --- |
+| `mediamanager.db` | settings, accounts, roles, audit log, scan results |
+| `master.key` | key for the stored API keys |
+| `backup/` | database copies made before updates |
+
+Treat the copy as a secret: together, both files reveal the stored API keys.
+Without `master.key` the API keys have to be entered again.
+
+## Problems
+
+| Page | Meaning |
+| --- | --- |
+| *Set up MediaManager* | a variable is missing or has an unusable value |
+| *Sign-in required* | the request did not come through Cloudflare Access |
+| *Sign-in not confirmed* | the token is expired, or team domain or AUD do not match; the log names the reason |
+| *Waiting for approval* | an administrator has to assign a role |
+| *Unexpected host name* | the direct port was opened under an unknown name, see `MM_ALLOWED_HOSTS` |

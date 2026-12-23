@@ -1,0 +1,72 @@
+# Accounts and roles
+
+## Signing in
+
+People sign in through Cloudflare Access. MediaManager verifies the signed token
+that Access adds to every request (signature, team, application, validity) and
+takes the email address from it. There are no passwords, and the plain email
+header is ignored. Access service tokens are refused.
+
+- The account in `MM_ADMIN_EMAIL` becomes administrator at every start.
+- Anyone else who passes your Access policy for the first time gets an account
+  that is **waiting**. It can do nothing until someone assigns a role under
+  **Users**. The menu shows how many accounts are waiting.
+- You can also create accounts there before the first sign-in.
+- A disabled account stays locked even if Access lets the person through. A
+  deleted account starts over as waiting.
+
+## Roles
+
+Every account has one role. Two roles are built in: **Admin** has every
+permission and cannot be changed. **User** has none of the permissions below by
+default, but you can add some. Create further roles as needed; a role can be
+deleted once no account uses it.
+
+Every role includes suggestions, viewing the virtual collection, and the own
+profile with the interface language.
+
+| Permission | Allows |
+| --- | --- |
+| View the library | dashboard, gaps, statistics, activity |
+| Start scans | start scans and background jobs; includes viewing the library |
+| Manage the virtual collection | add and remove titles; includes viewing the library |
+| Settings | settings, connections, exports, log output, audit log, reset |
+| Manage users and roles | accounts and roles |
+
+*Delete and replace files*, *Wish for titles* and *Approve or reject wishes* can
+be assigned but have no function in this version.
+
+Rules the server enforces:
+
+- At least one active administrator always remains.
+- Account managers can only grant, change or remove permissions their own role
+  has. Only administrators can manage administrators.
+
+## Emergency access
+
+Use this when Cloudflare Access is down or misconfigured, or when nobody is
+administrator any more. You need a shell on the server.
+
+```bash
+docker exec mediamanager /app/mediamanager user list
+docker exec mediamanager /app/mediamanager user set-role you@example.com admin
+docker exec mediamanager /app/mediamanager user login-link you@example.com
+```
+
+`login-link` prints a link for the direct port. It works once and for ten
+minutes, and opens a session of eight hours. From another computer, forward the
+port first and then open the link:
+
+```bash
+ssh -L 8090:127.0.0.1:8090 your-server
+```
+
+Links and their sessions do not work through Cloudflare. `set-role` also creates
+an account and enables a disabled one; the role `none` sets it back to waiting.
+
+## Audit log
+
+**Settings > Audit log** shows who changed what: accounts, roles, settings,
+sources, scans, exports, resets, sign-in links, and refused attempts. It contains
+no API keys. Identical refusals within ten minutes appear once. The newest 50,000
+entries are kept, also after a reset.
