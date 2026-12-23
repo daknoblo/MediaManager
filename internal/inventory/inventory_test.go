@@ -5,6 +5,7 @@ package inventory
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -827,6 +828,28 @@ func TestHidingAFolderIsFinishedLater(t *testing.T) {
 				t.Errorf("%v, %v", owned, err)
 			}
 		})
+	}
+}
+
+// If the files cannot be read at the start, nothing stays published that may be
+// hidden by now.
+func TestUnreadableFilesArePublishedNoLonger(t *testing.T) {
+	f := newFixture(t)
+	f.put("Filme/The Cartographer (2011).mkv", 900, "1080 100 h264 de")
+	f.read(f.folder("Filme", domain.RoleMovies, false))
+	db, err := sql.Open("sqlite", "file:"+f.store.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.Exec(`UPDATE files SET technical = 'damaged'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Refresh(t.Context()); err == nil {
+		t.Fatal("no error")
+	}
+	if owned, err := f.lib.Owned(t.Context()); err != nil || len(owned) != 0 {
+		t.Errorf("%v, %v", owned, err)
 	}
 }
 

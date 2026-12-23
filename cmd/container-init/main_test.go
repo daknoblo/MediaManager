@@ -135,7 +135,7 @@ func TestDataAndMediaStayApart(t *testing.T) {
 	for _, c := range []struct {
 		data, media string
 		ok          bool
-	}{{"/appdata", "/data", true}, {"/data-old", "/data", true}, {"/data", "/data", false}, {"/data/app/", "/data", false}, {"/srv", "/srv/media/", false}, {"/srv/app/../media", "/srv/media", false}} {
+	}{{"/appdata", "/data", true}, {"/data-old", "/data", true}, {"/data", "/data", false}, {"/appdata", "/", false}, {"/data/app/", "/data", false}, {"/srv", "/srv/media/", false}, {"/srv/app/../media", "/srv/media", false}} {
 		if err := apart(c.data, c.media); (err == nil) != c.ok {
 			t.Errorf("%s and %s: %v", c.data, c.media, err)
 		}

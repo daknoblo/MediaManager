@@ -167,7 +167,7 @@ func run() error {
 	files := inventory.New(cfg, st, disk.New(envDefault("MM_MEDIA_DIR", "/data")), probe.New(), model, lib, language, queue, logger, sched.Recompute)
 	lib.WithFiles(files)
 	if err := files.Refresh(context.Background()); err != nil {
-		return err
+		logger.Error("media folders do not count as library until the next scan", "err", err)
 	}
 
 	services := server.Services{

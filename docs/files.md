@@ -60,7 +60,9 @@ first run over a slow network drive can still take hours.
 **Files stay listed when in doubt.** If a folder is empty, not mounted, not readable or
 misses unusually many files, nothing counts as gone; the page tells what is wrong. An
 administrator can take missing files off the list. A single file disappears from the
-list when its directory could be read completely and no longer contains it.
+list when its directory could be read completely and no longer contains it. If you
+delete several seasons but leave the empty folder of the series, that looks like a drive
+that is not mounted: delete the empty folder too, or take the files off the list.
 
 ## Recognition
 

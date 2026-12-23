@@ -87,6 +87,9 @@ newer database. To go back, stop the container, replace
 `appdata/mediamanager.db` with the copy, delete `mediamanager.db-wal` and
 `mediamanager.db-shm`, and start the older image.
 
+`MM_DATA_DIR` and `/data` must not contain each other. If you changed `MM_DATA_DIR` to
+`/data`, set `MM_MEDIA_DIR` to another directory.
+
 Images from before the media folders always ran as user 65532. The current one hands
 `appdata` to the owner of your media if they are mounted, and an older image takes it
 back by itself.

@@ -3,6 +3,7 @@ package inventory
 import (
 	"cmp"
 	"context"
+	"errors"
 	"reflect"
 	"slices"
 	"strconv"
@@ -103,8 +104,15 @@ func (s *Service) publish(ctx context.Context) error {
 	return nil
 }
 
-// Refresh publishes what an earlier process may have left undone.
-func (s *Service) Refresh(ctx context.Context) error { return s.publish(ctx) }
+// Refresh publishes what an earlier process may have left undone. If that is not
+// possible, nothing about the media folders stays published.
+func (s *Service) Refresh(ctx context.Context) error {
+	err := s.publish(ctx)
+	if err != nil {
+		err = errors.Join(err, s.store.SaveSourceAttempt(ctx, media.Disk, media.Disk, &media.Snapshot{Items: []media.Item{}, Libraries: []media.Library{}}, ""))
+	}
+	return err
+}
 
 // settled returns a context for what has to follow a stored change.
 func settled(ctx context.Context) (context.Context, context.CancelFunc) {

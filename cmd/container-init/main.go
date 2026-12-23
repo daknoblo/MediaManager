@@ -178,7 +178,7 @@ func prepare(dir string, uid, gid int) (result error) {
 
 // apart makes sure that preparing the data directory cannot touch any media.
 func apart(dataDir, mediaDir string) error {
-	data, media := filepath.Clean(dataDir)+"/", filepath.Clean(mediaDir)+"/"
+	data, media := strings.TrimSuffix(filepath.Clean(dataDir), "/")+"/", strings.TrimSuffix(filepath.Clean(mediaDir), "/")+"/"
 	if strings.HasPrefix(data, media) || strings.HasPrefix(media, data) {
 		return fmt.Errorf("MM_DATA_DIR (%s) and MM_MEDIA_DIR (%s) must not contain each other", dataDir, mediaDir)
 	}
