@@ -13,16 +13,6 @@ import (
 
 const auditPageSize = 200
 
-// handleStart shows the dashboard, or the suggestions to accounts that may not
-// see the library.
-func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
-	if !auth.ActorFrom(r.Context()).Can(domain.LibraryView) {
-		http.Redirect(w, r, "/suggestions", http.StatusSeeOther)
-		return
-	}
-	s.withScanView(s.handleDashboard)(w, r)
-}
-
 // handleLoginLink redeems an emergency link on the direct port.
 func (s *Server) handleLoginLink(w http.ResponseWriter, r *http.Request) {
 	if s.access == nil || s.access.Gate == nil {
@@ -97,7 +87,7 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, s.translator(r).T("sources.storeError"), http.StatusInternalServerError)
 		return
 	}
-	s.render(w, r, web.Audit(web.AuditData{Layout: s.layout(r, web.NavSettings), Entries: entries, More: len(entries) == auditPageSize}))
+	s.render(w, r, web.Audit(web.AuditData{Layout: s.layout(r, web.NavAudit), Entries: entries, More: len(entries) == auditPageSize}))
 }
 
 // userErrors maps service errors to the message keys shown on the users page.

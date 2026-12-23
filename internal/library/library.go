@@ -19,12 +19,8 @@ import (
 	"github.com/daknoblo/MediaManager/internal/titles"
 )
 
-var (
-	// ErrForbidden reports an actor without the permission for an operation.
-	ErrForbidden = errors.New("permission denied")
-	// ErrLookup reports that TMDB could not confirm a title.
-	ErrLookup = errors.New("title lookup failed")
-)
+// ErrLookup reports that TMDB could not confirm a title.
+var ErrLookup = errors.New("title lookup failed")
 
 // Service reads the inventory and changes the shared virtual collection.
 type Service struct {
@@ -130,7 +126,7 @@ func (s *Service) Tracked(ctx context.Context) ([]media.VirtualEntry, int64, err
 func (s *Service) Track(ctx context.Context, actor domain.Actor, kind string, id int64) (media.VirtualEntry, error) {
 	entry := media.VirtualEntry{Type: kind, TMDBID: id}
 	if !actor.Can(domain.Download) {
-		return entry, ErrForbidden
+		return entry, domain.ErrForbidden
 	}
 	t, err := s.titles.Details(ctx, strings.ToLower(kind), id)
 	if err != nil {
@@ -143,7 +139,7 @@ func (s *Service) Track(ctx context.Context, actor domain.Actor, kind string, id
 // Untrack removes a title from the shared virtual collection.
 func (s *Service) Untrack(ctx context.Context, actor domain.Actor, kind string, id int64) error {
 	if !actor.Can(domain.Download) {
-		return ErrForbidden
+		return domain.ErrForbidden
 	}
 	return s.store.MutateVirtual(ctx, media.VirtualEntry{Type: kind, TMDBID: id}, true)
 }
@@ -151,7 +147,7 @@ func (s *Service) Untrack(ctx context.Context, actor domain.Actor, kind string, 
 // Search looks up titles that can be added to the virtual collection.
 func (s *Service) Search(ctx context.Context, actor domain.Actor, kind, query string) ([]media.VirtualEntry, error) {
 	if !actor.Can(domain.Download) {
-		return nil, ErrForbidden
+		return nil, domain.ErrForbidden
 	}
 	results, err := titles.Client(s.cfg.Get(), s.store).SearchTitles(ctx, kind, query)
 	if err != nil {

@@ -206,7 +206,7 @@ templ collectionEntry(t *i18n.Translator, v media.VirtualEntry, remove bool, own
 			<img class="h-24 w-16 rounded object-cover" src={ posterURL(v.Poster) } alt="" loading="lazy"/>
 		}
 		<div class="grid flex-1 gap-2">
-			<a class="font-semibold" href={ templ.SafeURL(WatchURL(v.Type,v.TMDBID)) } target="_blank" rel="noreferrer noopener">{ v.Title }</a>
+			<a class="font-semibold hover:underline" href={ templ.SafeURL(media.TitlePath(v.Type,v.TMDBID)) }>{ v.Title }</a>
 			<p class="text-sm text-slate-400">
 				if v.Type == media.Movie {
 					{ t.T("sources.movie") }
@@ -226,6 +226,8 @@ templ collectionEntry(t *i18n.Translator, v media.VirtualEntry, remove bool, own
 					}
 					<p class="mt-1">{ t.T("sources.removeVirtualHint") }</p>
 				</div>
+			} else if ownership == media.OwnershipYes {
+				<p>@ownedBadge(t, true)</p>
 			} else if ownership == media.OwnershipPartial {
 				<p class="text-sm text-slate-400" data-collection-ownership="partial">{ t.T("sources.partiallyOwned") }</p>
 			} else if ownership == media.OwnershipUnverified {

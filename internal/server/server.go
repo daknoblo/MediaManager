@@ -16,15 +16,18 @@ import (
 	"github.com/a-h/templ"
 
 	"github.com/daknoblo/MediaManager/internal/activity"
+	"github.com/daknoblo/MediaManager/internal/auth"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/logbuf"
+	"github.com/daknoblo/MediaManager/internal/planning"
 	"github.com/daknoblo/MediaManager/internal/planning/suggest"
 	"github.com/daknoblo/MediaManager/internal/refresher"
 	"github.com/daknoblo/MediaManager/internal/reset"
 	"github.com/daknoblo/MediaManager/internal/scheduler"
+	"github.com/daknoblo/MediaManager/internal/tasks"
 	"github.com/daknoblo/MediaManager/internal/version"
 	"github.com/daknoblo/MediaManager/internal/web"
 )
@@ -39,6 +42,8 @@ type Server struct {
 	cfg             *config.Manager
 	library         *library.Service
 	resets          *reset.Service
+	planning        *planning.Service
+	tasks           *tasks.Queue
 	sched           *scheduler.Scheduler
 	suggest         *suggest.Service
 	refresher       *refresher.Refresher
@@ -60,6 +65,8 @@ type Services struct {
 	Resets    *reset.Service
 	Scheduler *scheduler.Scheduler
 	Suggest   *suggest.Service
+	Planning  *planning.Service
+	Tasks     *tasks.Queue
 }
 
 // New constructs a Server.
@@ -71,6 +78,8 @@ func New(cfg *config.Manager, services Services, logs *logbuf.Buffer, catalog *i
 		resets:   services.Resets,
 		sched:    services.Scheduler,
 		suggest:  services.Suggest,
+		planning: services.Planning,
+		tasks:    services.Tasks,
 		logs:     logs,
 		catalog:  catalog,
 		log:      log,
@@ -148,7 +157,17 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, comp templ.Compo
 	r = s.provenanceRequest(r)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := comp.Render(r.Context(), w); err != nil {
-		s.log.Error("render failed", "path", r.URL.Path, "err", err)
+		s.log.Error("render failed", "path", requestLabel(r), "err", err)
+	}
+}
+
+// renderFragment answers a change made without reloading the page.
+func (s *Server) renderFragment(w http.ResponseWriter, r *http.Request, comp templ.Component) {
+	r = r.WithContext(web.WithMutationEpoch(r.Context(), s.cfg.Gate().Token()))
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	if err := comp.Render(r.Context(), w); err != nil {
+		s.log.Error("render failed", "path", requestLabel(r), "err", err)
 	}
 }
 
@@ -189,6 +208,13 @@ func (s *Server) renderPartialPlain(w http.ResponseWriter, r *http.Request, comp
 func (s *Server) provenanceRequest(r *http.Request) *http.Request {
 	ctx := web.WithActionTranslator(r.Context(), s.translator(r))
 	ctx = web.WithMutationEpoch(ctx, s.cfg.Gate().Token())
+	if actor := auth.ActorFrom(ctx); actor.Member() && s.planning != nil {
+		statuses, err := s.planning.Statuses(ctx, actor)
+		if err != nil {
+			s.log.Error("personal list unavailable", "err", err)
+		}
+		ctx = web.WithStatuses(ctx, statuses)
+	}
 	if v, ok := ctx.Value(scanViewKey{}).(*library.View); ok {
 		if v.Err != nil {
 			s.log.Error("inventory presentation failed", "err", v.Err)
@@ -289,8 +315,17 @@ func logRequests(log *slog.Logger, next http.Handler) http.Handler {
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
 		log.Debug(fmt.Sprintf("%s %s \u2192 %d (%s)",
-			r.Method, r.URL.Path, rec.status, time.Since(start).Round(time.Millisecond)))
+			r.Method, requestLabel(r), rec.status, time.Since(start).Round(time.Millisecond)))
 	})
+}
+
+// requestLabel names a request in logs. Which titles somebody opens is nobody
+// else's business, so their numbers are left out.
+func requestLabel(r *http.Request) string {
+	if strings.HasPrefix(r.URL.Path, "/title/") {
+		return "/title/…"
+	}
+	return r.URL.Path
 }
 
 // skipRequestLog suppresses high-frequency, low-value requests (static assets,

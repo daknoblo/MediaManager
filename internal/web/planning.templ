@@ -1,0 +1,422 @@
+package web
+
+import (
+	"strconv"
+
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/i18n"
+	"github.com/daknoblo/MediaManager/internal/media"
+	"github.com/daknoblo/MediaManager/internal/planning"
+)
+
+templ poster(path, kind, class string) {
+	if path != "" {
+		<img src={ posterSized(path, "w342") } alt="" loading="lazy" class={ "aspect-[2/3] w-full rounded-lg object-cover", class }/>
+	} else {
+		<div class={ "flex aspect-[2/3] w-full items-center justify-center rounded-lg bg-slate-800 text-3xl", class } aria-hidden="true">{ mediaIcon(kind) }</div>
+	}
+}
+
+templ ownedBadge(t *i18n.Translator, owned bool) {
+	if owned {
+		<span class="badge bg-emerald-500/20 text-emerald-200">{ t.T("title.owned") }</span>
+	}
+}
+
+templ stateBadge(t *i18n.Translator, state string) {
+	switch state {
+		case media.OwnershipComplete:
+			<span class="badge bg-emerald-500/20 text-emerald-200">{ t.T("library.complete") }</span>
+		case media.OwnershipPartial:
+			<span class="badge bg-amber-500/20 text-amber-200">{ t.T("library.partial") }</span>
+		case media.OwnershipUnverified:
+			<span class="badge">{ t.T("library.unverified") }</span>
+	}
+}
+
+// titleCard shows a title with what the acting person decided about it.
+templ titleCard(t *i18n.Translator, c TitleCard, actions bool) {
+	<article class="grid min-w-0 content-start gap-2 rounded-xl bg-slate-900/60 p-2" data-title={ media.Key(c.Kind, c.ID) }>
+		if c.Path() != "" {
+			<a href={ templ.SafeURL(c.Path()) } class="group grid gap-2">
+				@titleCardBody(t, c)
+			</a>
+		} else {
+			@titleCardBody(t, c)
+		}
+		if actions && c.ID > 0 {
+			@QuickStatus(t, c.Kind, c.ID, c.Status)
+		}
+	</article>
+}
+
+templ titleCardBody(t *i18n.Translator, c TitleCard) {
+	@poster(c.Poster, c.Kind, "")
+	<div class="min-w-0">
+		<h3 class="truncate text-sm font-medium text-slate-100 group-hover:underline" title={ c.Name }>{ c.Name }</h3>
+		<p class="flex flex-wrap items-center gap-x-2 text-xs text-slate-400">
+			<span>{ kindLabel(t, c.Kind) }</span>
+			if c.Year != "" {
+				<span>{ c.Year }</span>
+			}
+			if c.Rating != "" {
+				<span class="text-amber-300">{ "★ " + c.Rating }</span>
+			}
+		</p>
+		if c.Note != "" {
+			<p class="mt-0.5 text-xs text-indigo-300">{ c.Note }</p>
+		}
+		if c.Owned || c.State != "" {
+			<div class="mt-1 flex flex-wrap gap-1">
+				if c.State != "" {
+					@stateBadge(t, c.State)
+				} else {
+					@ownedBadge(t, c.Owned)
+				}
+			</div>
+		}
+	</div>
+}
+
+// QuickStatus is the control on cards: remember a title or see its status.
+templ QuickStatus(t *i18n.Translator, kind string, id int64, status domain.WatchStatus) {
+	<div data-quick-status>
+		if status == "" {
+			<form method="post" action="/watchlist" hx-post="/watchlist" hx-target="closest [data-quick-status]" hx-swap="outerHTML">
+				@MutationEpoch()
+				<input type="hidden" name="kind" value={ kindParam(kind) }/>
+				<input type="hidden" name="id" value={ strconv.FormatInt(id, 10) }/>
+				<input type="hidden" name="control" value="quick"/>
+				<button class="btn-ghost w-full text-xs" type="submit" name="status" value={ string(domain.StatusPlanned) }>{ t.T("watch.add") }</button>
+			</form>
+		} else {
+			<a href={ templ.SafeURL(media.TitlePath(kind, id)) } class={ "badge w-full py-1.5 text-center", statusColor(status) }>{ t.T(statusKey(status)) }</a>
+		}
+	</div>
+}
+
+// StatusButtons is the full control: every status as a button.
+templ StatusButtons(t *i18n.Translator, kind string, id int64, status domain.WatchStatus) {
+	<form method="post" action="/watchlist" data-status-buttons hx-post="/watchlist" hx-target="this" hx-swap="outerHTML" class="flex flex-wrap gap-2">
+		@MutationEpoch()
+		<input type="hidden" name="kind" value={ kindParam(kind) }/>
+		<input type="hidden" name="id" value={ strconv.FormatInt(id, 10) }/>
+		<input type="hidden" name="control" value="buttons"/>
+		for _, s := range domain.WatchStatuses {
+			<button type="submit" name="status" value={ string(s) } class={ "chip", templ.KV("chip-active", s == status) } aria-pressed={ boolAttr(s == status) }>{ t.T(statusKey(s)) }</button>
+		}
+		if status != "" {
+			<button type="submit" name="status" value="" class="chip text-rose-300">{ t.T("watch.remove") }</button>
+		}
+	</form>
+}
+
+// FailedChange replaces a control whose change was not saved.
+templ FailedChange(t *i18n.Translator, message string) {
+	<p role="alert" class="text-xs text-rose-300">{ message } { t.T("watch.failed") }</p>
+}
+
+templ needsTMDB(t *i18n.Translator) {
+	<div class="card grid justify-items-start gap-2 text-sm text-slate-300">
+		if Can(ctx, domain.Settings) {
+			<p>{ t.T("sources.tmdbRequired") }</p>
+			<a class="btn-ghost" href={ templ.SafeURL(SettingsURL("metadata")) }>{ t.T("setup.metadataAction") }</a>
+		} else {
+			<p>{ t.T("planning.notConfigured") }</p>
+		}
+	</div>
+}
+
+templ Watchlist(d WatchlistData) {
+	@Page(d.Layout, watchlistBody(d))
+}
+
+templ watchlistBody(d WatchlistData) {
+	{{ t := d.Layout.T }}
+	<div class="grid gap-4">
+		<div>
+			<h1 class="text-2xl font-semibold">{ t.T("nav.watchlist") }</h1>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("watchlist.hint") }</p>
+		</div>
+		<nav aria-label={ t.T("watchlist.filter") } class="flex flex-wrap gap-2">
+			<a class={ "chip", templ.KV("chip-active", d.Status == "") } href={ templ.SafeURL(link("/watchlist", "kind", d.Kind)) }>{ t.T("watchlist.all") } · { strconv.Itoa(d.count("")) }</a>
+			for _, s := range domain.WatchStatuses {
+				<a class={ "chip", templ.KV("chip-active", d.Status == s) } href={ templ.SafeURL(link("/watchlist", "status", string(s), "kind", d.Kind)) }>{ t.T(statusKey(s)) } · { strconv.Itoa(d.count(s)) }</a>
+			}
+		</nav>
+		if len(d.Entries) > 0 {
+			@kindChips(t, d.Kind, func(kind string) string { return link("/watchlist", "status", string(d.Status), "kind", kind) })
+		}
+		if len(d.Entries) == 0 {
+			<div class="card grid justify-items-start gap-3 text-sm text-slate-300">
+				<p>{ t.T("watchlist.empty") }</p>
+				<a class="btn-primary" href="/discover">{ t.T("watchlist.find") }</a>
+			</div>
+		}
+		for _, status := range d.sections() {
+			{{ entries := d.with(status) }}
+			if len(entries) > 0 {
+				<section class="grid gap-3" aria-label={ t.T(statusKey(status)) }>
+					<h2 class="text-lg font-semibold">{ t.T(statusKey(status)) } <span class="text-sm font-normal text-slate-500">{ strconv.Itoa(len(entries)) }</span></h2>
+					<div class="grid gap-3 md:grid-cols-2">
+						for _, e := range entries {
+							@watchlistRow(t, entryCard(t, e, d.Next[e.Title.Key()]))
+						}
+					</div>
+				</section>
+			} else if d.Status != "" && len(d.Entries) > 0 {
+				<p class="card text-sm text-slate-400">{ t.T("watchlist.noneHere") }</p>
+			}
+		}
+		<p class="text-xs text-slate-500">{ t.T("watchlist.shared") } <a class="underline hover:text-slate-300" href="/collection">{ t.T("sources.collection") }</a></p>
+	</div>
+}
+
+templ watchlistRow(t *i18n.Translator, c TitleCard) {
+	<article class="card flex gap-3 p-3" data-title={ media.Key(c.Kind, c.ID) }>
+		<a href={ templ.SafeURL(c.Path()) } class="w-16 shrink-0" tabindex="-1" aria-hidden="true">
+			@poster(c.Poster, c.Kind, "")
+		</a>
+		<div class="grid min-w-0 flex-1 content-start gap-1.5">
+			<a href={ templ.SafeURL(c.Path()) } class="font-medium text-slate-100 hover:underline">{ c.Name }</a>
+			<p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-400">
+				<span>{ kindLabel(t, c.Kind) }</span>
+				if c.Year != "" {
+					<span>{ c.Year }</span>
+				}
+				if c.Rating != "" {
+					<span class="text-amber-300">{ "★ " + c.Rating }</span>
+				}
+				@ownedBadge(t, c.Owned)
+			</p>
+			if c.Note != "" {
+				<p class="text-xs text-indigo-300">{ c.Note }</p>
+			}
+			<details class="text-sm">
+				<summary class="cursor-pointer text-xs text-slate-400 hover:text-slate-200">{ t.T("watch.change") }</summary>
+				<div class="mt-2">
+					@StatusButtons(t, c.Kind, c.ID, c.Status)
+				</div>
+			</details>
+		</div>
+	</article>
+}
+
+// kindChips switch between movies and series.
+templ kindChips(t *i18n.Translator, active string, address func(string) string) {
+	<nav aria-label={ t.T("filter.kind") } class="flex flex-wrap gap-2">
+		<a class={ "chip", templ.KV("chip-active", active == "") } href={ templ.SafeURL(address("")) }>{ t.T("filter.all") }</a>
+		<a class={ "chip", templ.KV("chip-active", active == media.MediaMovie) } href={ templ.SafeURL(address(media.MediaMovie)) }>{ t.T("filter.movies") }</a>
+		<a class={ "chip", templ.KV("chip-active", active == media.MediaSeries) } href={ templ.SafeURL(address(media.MediaSeries)) }>{ t.T("filter.series") }</a>
+	</nav>
+}
+
+templ Calendar(d CalendarData) {
+	@Page(d.Layout, calendarBody(d))
+}
+
+templ calendarBody(d CalendarData) {
+	{{ t := d.Layout.T }}
+	<div class="grid gap-4">
+		<div>
+			<h1 class="text-2xl font-semibold">{ t.T("nav.calendar") }</h1>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("calendar.hint", d.Region) }</p>
+		</div>
+		<div class="flex flex-wrap gap-x-6 gap-y-2">
+			<nav aria-label={ t.T("calendar.scope") } class="flex flex-wrap gap-2">
+				for _, scope := range []string{planning.ScopeAll, planning.ScopeMine, planning.ScopeLibrary} {
+					<a class={ "chip", templ.KV("chip-active", d.Query.Scope == scope) } href={ templ.SafeURL(d.url(d.Query.Kind, scope, d.Query.Days)) }>{ t.T("calendar.scope." + scope) }</a>
+				}
+			</nav>
+			@kindChips(t, d.Query.Kind, func(kind string) string { return d.url(kind, d.Query.Scope, d.Query.Days) })
+			<nav aria-label={ t.T("stats.upcomingRange") } class="flex flex-wrap gap-2">
+				for _, days := range planning.CalendarDays {
+					<a class={ "chip", templ.KV("chip-active", d.Query.Days == days) } href={ templ.SafeURL(d.url(d.Query.Kind, d.Query.Scope, days)) }>{ t.T("calendar.days", days) }</a>
+				}
+			</nav>
+		</div>
+		if !d.Configured {
+			@needsTMDB(t)
+		}
+		if len(d.Events) == 0 {
+			<div class="card grid justify-items-start gap-3 text-sm text-slate-300">
+				<p>{ t.T("calendar.empty") }</p>
+				<a class="btn-ghost" href="/discover">{ t.T("watchlist.find") }</a>
+			</div>
+		}
+		for _, month := range d.months() {
+			<section class="card grid gap-3" aria-label={ month.Label }>
+				<h2 class="text-lg font-semibold">{ month.Label }</h2>
+				for _, day := range month.Days {
+					<div class="grid gap-1 border-t border-slate-800 pt-3 sm:grid-cols-[11rem_1fr]">
+						<p class="text-sm font-medium text-slate-300">
+							<time datetime={ day.Date }>{ longDate(t, day.Date) }</time>
+							<span class="block text-xs font-normal text-slate-500">{ countdown(t, day.Date) }</span>
+						</p>
+						<ul class="grid gap-2">
+							for _, e := range day.Events {
+								@calendarEvent(t, e)
+							}
+						</ul>
+					</div>
+				}
+			</section>
+		}
+	</div>
+}
+
+templ calendarEvent(t *i18n.Translator, e planning.Event) {
+	<li class="flex min-w-0 items-center gap-3" data-title={ media.Key(e.Kind, e.TMDBID) }>
+		<div class="w-9 shrink-0">
+			@poster(e.Poster, e.Kind, "rounded text-base")
+		</div>
+		<div class="min-w-0 flex-1">
+			<a href={ templ.SafeURL(media.TitlePath(e.Kind, e.TMDBID)) } class="font-medium text-slate-100 hover:underline">{ e.Name }</a>
+			<p class="truncate text-xs text-slate-400">
+				{ EventText(t, e) }
+				if e.Collection != "" {
+					· { t.T("stats.upcomingPartOf", e.Collection) }
+				}
+			</p>
+		</div>
+		<div class="flex shrink-0 flex-wrap justify-end gap-1">
+			if e.Status != "" {
+				<span class={ "badge", statusColor(e.Status) }>{ t.T(statusKey(e.Status)) }</span>
+			}
+			@ownedBadge(t, e.Owned)
+		</div>
+	</li>
+}
+
+templ providerLogo(logo, name, class string) {
+	if logo != "" {
+		<img src={ posterSized(logo, "w92") } alt="" loading="lazy" class={ "shrink-0 rounded-lg object-cover", class } title={ name }/>
+	} else {
+		<span class={ "flex shrink-0 items-center justify-center rounded-lg bg-slate-800 text-xs", class } aria-hidden="true">▶</span>
+	}
+}
+
+templ justWatch(t *i18n.Translator) {
+	<p class="text-xs text-slate-500" data-attribution="justwatch">{ t.T("providers.source") } <a class="underline hover:text-slate-300" href="https://www.justwatch.com/" target="_blank" rel="noreferrer noopener">JustWatch</a></p>
+}
+
+templ Providers(d ProvidersData) {
+	@Page(d.Layout, providersBody(d))
+}
+
+templ providersBody(d ProvidersData) {
+	{{ t := d.Layout.T }}
+	{{ first, rest := d.split() }}
+	<div class="grid gap-4">
+		<div>
+			<h1 class="text-2xl font-semibold">{ t.T("nav.providers") }</h1>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("providers.hint") }</p>
+			<p class="mt-1 text-sm text-slate-400">
+				{ t.T("providers.region", d.Region) }
+				if Can(ctx, domain.Settings) {
+					<a class="underline hover:text-slate-200" href={ templ.SafeURL(SettingsURL("interface")) }>{ t.T("providers.changeRegion") }</a>
+				}
+			</p>
+		</div>
+		if d.Message != "" {
+			<div role="status" class="alert-ok rounded-lg px-4 py-3 text-sm">{ d.Message }</div>
+		}
+		if !d.Configured {
+			@needsTMDB(t)
+		} else if d.Region == "" {
+			<p class="card text-sm text-slate-300">{ t.T("providers.noRegion") }</p>
+		} else if d.Loading || len(d.Groups) == 0 {
+			<div class="card grid justify-items-start gap-3 text-sm text-slate-300" role="status">
+				<p>{ t.T("providers.loading") }</p>
+				<a class="btn-ghost" href="/providers">{ t.T("providers.reload") }</a>
+			</div>
+		} else {
+			<form method="post" action="/providers" class="grid gap-3">
+				@MutationEpoch()
+				<div class="card grid gap-1 p-3">
+					@providerHead(t)
+					for _, g := range first {
+						@providerRow(t, g)
+					}
+				</div>
+				if len(rest) > 0 {
+					<details class="card p-3">
+						<summary class="cursor-pointer text-sm font-medium text-slate-300">{ t.T("providers.more", len(rest)) }</summary>
+						<div class="mt-2 grid gap-1">
+							@providerHead(t)
+							for _, g := range rest {
+								@providerRow(t, g)
+							}
+						</div>
+					</details>
+				}
+				<div class="sticky-actions">
+					<button class="btn-primary w-full sm:w-auto" type="submit">{ t.T("users.save") }</button>
+				</div>
+			</form>
+		}
+		@justWatch(t)
+		if len(d.All) > 0 {
+			<details class="card" id="provider-groups">
+				<summary class="cursor-pointer font-medium">{ t.T("providers.groups") }</summary>
+				<p class="mt-2 text-sm text-slate-400">{ t.T("providers.groupsHint") }</p>
+				<div class="mt-3 grid gap-2">
+					for _, p := range d.All {
+						if p.Active {
+							<form method="post" action={ templ.SafeURL("/providers/" + strconv.FormatInt(p.ID, 10) + "/group") } class="flex flex-wrap items-center gap-2 border-t border-slate-800 pt-2 text-sm">
+								@MutationEpoch()
+								<span class="min-w-0 flex-1 basis-40 truncate" title={ p.Name }>{ p.Name }</span>
+								<select class="select-filter max-w-[14rem]" name="group" aria-label={ t.T("providers.belongsTo", p.Name) }>
+									for _, g := range d.groupNames() {
+										<option value={ g.Key } selected?={ g.Key == p.GroupKey() }>{ g.Name }</option>
+									}
+									if p.Override != "" {
+										<option value="">{ t.T("providers.groupReset") }</option>
+									}
+								</select>
+								<button class="btn-ghost text-xs" type="submit">{ t.T("users.save") }</button>
+							</form>
+						}
+					}
+				</div>
+			</details>
+		}
+	</div>
+}
+
+templ providerHead(t *i18n.Translator) {
+	<div class="hidden grid-cols-[1fr_8rem_8rem] gap-2 px-2 text-xs uppercase tracking-wide text-slate-500 sm:grid" aria-hidden="true">
+		<span>{ t.T("providers.service") }</span>
+		<span class="text-center">{ t.T("providers.subscribed") }</span>
+		<span class="text-center">{ t.T("providers.wanted") }</span>
+	</div>
+}
+
+templ providerRow(t *i18n.Translator, g planning.ProviderGroup) {
+	<fieldset class="grid items-center gap-2 rounded-lg px-2 py-2 hover:bg-slate-800/40 sm:grid-cols-[1fr_8rem_8rem]">
+		<legend class="sr-only">{ g.Name }</legend>
+		<input type="hidden" name="group" value={ g.Key }/>
+		<div class="flex min-w-0 items-center gap-3">
+			@providerLogo(g.Logo, g.Name, "h-9 w-9")
+			<div class="min-w-0">
+				<p class="truncate text-sm font-medium text-slate-100">{ g.Name }</p>
+				if names := memberNames(g); names != "" {
+					<p class="truncate text-xs text-slate-500" title={ names }>{ t.T("providers.includes", names) }</p>
+				}
+				if !g.Active {
+					<p class="text-xs text-amber-200">{ t.T("providers.gone") }</p>
+				}
+			</div>
+		</div>
+		<div class="flex gap-6 pl-12 sm:contents">
+			<label class="flex min-h-[2.25rem] items-center gap-2 text-sm sm:justify-center">
+				<input type="checkbox" class="checkbox" name="subscribed" value={ g.Key } checked?={ g.Subscribed }/>
+				<span class="sm:sr-only">{ t.T("providers.subscribed") }</span>
+			</label>
+			<label class="flex min-h-[2.25rem] items-center gap-2 text-sm sm:justify-center">
+				<input type="checkbox" class="checkbox" name="wanted" value={ g.Key } checked?={ g.Wanted }/>
+				<span class="sm:sr-only">{ t.T("providers.wanted") }</span>
+			</label>
+		</div>
+	</fieldset>
+}

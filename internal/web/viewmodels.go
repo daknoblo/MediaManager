@@ -5,6 +5,7 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/activity"
 	"github.com/daknoblo/MediaManager/internal/config"
+	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/logbuf"
 	"github.com/daknoblo/MediaManager/internal/planning/suggest"
@@ -12,6 +13,14 @@ import (
 
 // Nav identifiers for highlighting the active page.
 const (
+	NavStart       = "start"
+	NavWatchlist   = "watchlist"
+	NavCalendar    = "calendar"
+	NavDiscover    = "discover"
+	NavProviders   = "providers"
+	NavTitles      = "titles"
+	NavCollection  = "collection"
+	NavAudit       = "audit"
 	NavDashboard   = "dashboard"
 	NavStats       = "stats"
 	NavSuggestions = "suggestions"
@@ -185,6 +194,7 @@ type LogPageData struct {
 	Logs        []LogEntryView
 	Activities  []ActivityView
 	Diagnostics DiagnosticsData
+	Tasks       []domain.Task
 }
 
 // LangChoice is a selectable metadata language for TMDB.

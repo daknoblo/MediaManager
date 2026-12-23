@@ -21,10 +21,8 @@ import (
 	"github.com/daknoblo/MediaManager/internal/auth"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/domain"
-	"github.com/daknoblo/MediaManager/internal/gaps"
 	"github.com/daknoblo/MediaManager/internal/logbuf"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/source"
 )
 
 // headerIdentity signs a request in as the address in X-Test-User.
@@ -122,7 +120,7 @@ func (f *accessFixture) audited(t *testing.T) []domain.AuditEntry {
 
 func splitPattern(rt route) (method, path string) {
 	method, path, _ = strings.Cut(rt.pattern, " ")
-	path = strings.NewReplacer("{$}", "", "{id}", "1", "{job}", "scan").Replace(path)
+	path = strings.NewReplacer("{$}", "", "{id}", "1", "{job}", "scan", "{kind}", "movie").Replace(path)
 	return method, path
 }
 
@@ -239,21 +237,18 @@ func TestRightsMatrix(t *testing.T) {
 func TestUserRoleOpensPlanningOnly(t *testing.T) {
 	f := newAccessFixture(t)
 	f.account(t, "user@example.com", f.roleID(t, "User"))
-	if w := f.send("GET", "/", "user@example.com", nil); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/suggestions" {
-		t.Errorf("start page: %d %s", w.Code, w.Header().Get("Location"))
-	}
-	for _, path := range []string{"/suggestions", "/collection", "/about", "/profile"} {
+	for _, path := range []string{"/", "/watchlist", "/calendar", "/discover", "/providers", "/library", "/suggestions", "/collection", "/about", "/profile"} {
 		w := f.send("GET", path, "user@example.com", nil)
 		if w.Code != http.StatusOK {
 			t.Errorf("%s: %d", path, w.Code)
 		}
-		for _, link := range []string{`href="/settings"`, `href="/users"`, `href="/logs"`, `href="/stats"`} {
+		for _, link := range []string{`href="/settings"`, `href="/users"`, `href="/logs"`, `href="/stats"`, `href="/gaps"`, `href="/audit"`} {
 			if strings.Contains(w.Body.String(), link) {
 				t.Errorf("%s offers %s", path, link)
 			}
 		}
 	}
-	for _, path := range []string{"/settings", "/users", "/audit", "/export/settings", "/stats"} {
+	for _, path := range []string{"/settings", "/users", "/audit", "/export/settings", "/stats", "/gaps"} {
 		if w := f.send("GET", path, "user@example.com", nil); w.Code != http.StatusForbidden {
 			t.Errorf("%s: %d", path, w.Code)
 		}
@@ -424,32 +419,6 @@ func TestStartingScansDoesNotRevealConnections(t *testing.T) {
 	}
 	if w := f.send("POST", "/sources/living-room/scan", testAdmin, url.Values{}); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "jellyfin.example.com") {
 		t.Errorf("administrator: status %d", w.Code)
-	}
-}
-
-func TestCollectionHidesOwnershipWithoutLibraryRight(t *testing.T) {
-	f := newAccessFixture(t)
-	if err := testStore(f.Server).MutateVirtual(t.Context(), media.VirtualEntry{Type: media.Movie, TMDBID: 42, Title: "Tracked"}, false); err != nil {
-		t.Fatal(err)
-	}
-	auditSource(t, f.Server, []media.Item{{ID: "audit/movie", Type: media.Movie, Name: "Tracked", ProviderIDs: map[string]string{"Tmdb": "42"}}})
-	c, err := source.Catalog(t.Context(), testStore(f.Server), f.cfg.Get(), false, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := gaps.New(c, &collectionTMDB{}, f.cfg.Get(), nil).Run(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	auditPublish(t, f.Server, c, result)
-	f.account(t, "user@example.com", f.roleID(t, "User"))
-	const marker = "data-collection-ownership"
-	if w := f.send("GET", "/collection", testAdmin, nil); !strings.Contains(w.Body.String(), marker) {
-		t.Fatal("the fixture shows no ownership to administrators")
-	}
-	w := f.send("GET", "/collection", "user@example.com", nil)
-	if !strings.Contains(w.Body.String(), "Tracked") || strings.Contains(w.Body.String(), marker) {
-		t.Fatal("ownership is visible without library.view")
 	}
 }
 

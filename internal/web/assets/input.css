@@ -73,15 +73,47 @@
     @apply bg-slate-800 text-slate-100;
   }
 
-  /* Mobile menu: full-width rows with comfortable touch targets. */
+  /* Pages of the open area. Scrolls sideways on narrow screens. */
+  .sub-nav {
+    @apply -mx-4 flex gap-1 overflow-x-auto border-b border-slate-800 px-4 py-1.5 text-sm sm:-mx-6 sm:px-6 md:mx-0 md:flex-wrap md:rounded-xl md:border md:bg-slate-900/50 md:px-2;
+  }
+  .sub-nav .nav-link {
+    @apply shrink-0 whitespace-nowrap py-1.5;
+  }
+
+  /* Menu for phones: a disclosure element, so it opens without scripts. */
+  .nav-menu {
+    @apply md:hidden;
+  }
+  .nav-menu > summary {
+    list-style: none;
+  }
+  .nav-menu > summary::-webkit-details-marker {
+    display: none;
+  }
+  .nav-menu:not([open]) .nav-icon-close,
+  .nav-menu[open] .nav-icon-open {
+    display: none;
+  }
   .nav-panel {
-    @apply grid gap-1 border-t border-slate-800 py-3 text-sm md:hidden;
+    @apply absolute inset-x-0 top-full grid max-h-[80vh] gap-1 overflow-y-auto border-y border-slate-800 bg-slate-950 px-4 py-3 text-sm shadow-xl shadow-black/40;
   }
   .nav-panel .nav-link {
     @apply min-h-[2.75rem] text-base;
   }
   .nav-toggle {
-    @apply inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-slate-800 text-slate-300 transition hover:bg-slate-800 hover:text-slate-100 md:hidden;
+    @apply inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-md border border-slate-800 text-slate-300 transition hover:bg-slate-800 hover:text-slate-100;
+  }
+
+  /* Choices that work as links or submit buttons. */
+  .chip {
+    @apply inline-flex min-h-[2.5rem] items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-300 transition hover:border-slate-500 hover:text-white sm:min-h-0;
+  }
+  .chip-active {
+    @apply border-indigo-500 bg-indigo-500/20 text-indigo-100;
+  }
+  .poster-grid {
+    @apply grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5;
   }
 
   /* text-base below sm: iOS zooms into any control with a font under 16px. */

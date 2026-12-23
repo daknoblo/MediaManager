@@ -39,7 +39,7 @@ func TestSettingsTabsRenderOnlyOwnedFieldsAndSourceRedirect(t *testing.T) {
 			req.AddCookie(&http.Cookie{Name: localeCookie, Value: locale})
 			testHandler(t, s).ServeHTTP(w, req)
 			html := w.Body.String()
-			if w.Code != 200 || !strings.Contains(html, `name="tab" value="`+tab+`"`) || strings.Count(html, `aria-current="page"`) != 1 {
+			if w.Code != 200 || !strings.Contains(html, `name="tab" value="`+tab+`"`) || strings.Count(html, `data-settings-tab="`+tab+`" class="nav-link text-sm nav-link-active" aria-current="page"`) != 1 {
 				t.Fatalf("bad tab %s: %s", tab, html)
 			}
 			for _, field := range owned {

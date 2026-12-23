@@ -1,0 +1,286 @@
+package web
+
+import (
+	"strconv"
+
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/i18n"
+	"github.com/daknoblo/MediaManager/internal/library"
+	"github.com/daknoblo/MediaManager/internal/media"
+)
+
+templ Title(d TitleData) {
+	@Page(d.Layout, titleBody(d))
+}
+
+templ titleBody(d TitleData) {
+	{{ t := d.Layout.T }}
+	{{ v := d.Detail.Title }}
+	<article class="grid gap-4">
+		if d.Back != "" {
+			<a class="justify-self-start text-sm text-slate-400 hover:text-slate-200" href={ templ.SafeURL(d.Back) }>← { t.T("title.back") }</a>
+		}
+		<section class="card grid gap-5 sm:grid-cols-[11rem_1fr]">
+			<div class="mx-auto w-36 sm:mx-0 sm:w-full">
+				@poster(v.Poster, v.Kind, "")
+			</div>
+			<div class="grid min-w-0 content-start gap-3">
+				<div>
+					<h1 class="text-2xl font-semibold">{ v.Name }</h1>
+					if v.OriginalName != "" && v.OriginalName != v.Name {
+						<p class="text-sm text-slate-500">{ v.OriginalName }</p>
+					}
+				</div>
+				<p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-400">
+					<span>{ kindLabel(t, v.Kind) }</span>
+					if year := yearText(v.ReleaseDate, v.Year); year != "" {
+						<span>{ year }</span>
+					}
+					if v.Runtime > 0 {
+						<span>{ t.T("title.minutes", v.Runtime) }</span>
+					}
+					if rating := ratingText(v.Rating); rating != "" {
+						<span class="text-amber-300">{ "★ " + rating }</span>
+					}
+					if status := seriesStatus(t, v); status != "" {
+						<span>{ status }</span>
+					}
+				</p>
+				if names := d.genres(); names != "" {
+					<p class="text-sm text-slate-400">{ names }</p>
+				}
+				<p class="flex flex-wrap items-center gap-2 text-sm" data-owned={ boolAttr(d.Detail.Owned) }>
+					<span class="text-slate-400">{ t.T("title.inLibrary") }:</span>
+					if d.Detail.Owned {
+						<span class="badge bg-emerald-500/20 text-emerald-200">{ t.T("title.yes") }</span>
+					} else {
+						<span class="badge">{ t.T("title.no") }</span>
+					}
+					if d.Library != nil {
+						@stateBadge(t, d.Library.Ownership)
+					}
+				</p>
+				if v.Overview != "" {
+					<p class="text-sm leading-relaxed text-slate-300">{ v.Overview }</p>
+				} else if v.FetchedAt.IsZero() {
+					<p class="text-sm text-amber-200">{ t.T("title.incomplete") }</p>
+				}
+				if len(v.Releases) > 0 {
+					<p class="flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-400">
+						for _, r := range v.Releases {
+							<span>{ t.T("release." + r.Kind) }: { fullDate(t, r.Date) }</span>
+						}
+					</p>
+				}
+				if v.NextEpisode != nil {
+					<p class="text-sm text-indigo-300">{ t.T("title.nextEpisode", t.T("stats.upcomingSeasonEpisode", v.NextEpisode.Season, v.NextEpisode.Number), fullDate(t, v.NextEpisode.AirDate)) }</p>
+				}
+				<div class="flex flex-wrap gap-2">
+					<a class="link-tmdb" href={ templ.SafeURL(WatchURL(v.Kind, v.TMDBID)) } target="_blank" rel="noreferrer noopener">TMDB</a>
+					if url := imdbURL(v.IMDbID); url != "" {
+						<a class="link-imdb" href={ templ.SafeURL(url) } target="_blank" rel="noreferrer noopener">IMDb</a>
+					}
+				</div>
+			</div>
+		</section>
+		<section class="card grid gap-2" aria-labelledby="my-list">
+			<h2 id="my-list" class="font-semibold">{ t.T("title.myList") }</h2>
+			<p class="text-sm text-slate-400">{ t.T("title.myListHint") }</p>
+			@StatusButtons(t, v.Kind, v.TMDBID, d.Detail.Status)
+		</section>
+		@titleOffers(d)
+		if d.Library != nil {
+			@titleLibrary(t, *d.Library)
+		}
+		if d.Library != nil || Can(ctx, domain.Download) {
+			<section class="card grid gap-2" aria-labelledby="shared-collection">
+				<h2 id="shared-collection" class="font-semibold">{ t.T("sources.collection") }</h2>
+				<p class="text-sm text-slate-400">{ t.T("title.collectionHint") }</p>
+				if Can(ctx, domain.Download) {
+					@watchControl(t, itemType(v.Kind), v.TMDBID, v.Monitored, false)
+				} else if v.Monitored {
+					<p class="text-sm">{ t.T("sources.alreadyTracked") }</p>
+				} else {
+					<p class="text-sm text-slate-500">{ t.T("title.notTracked") }</p>
+				}
+			</section>
+		}
+		if len(d.Detail.Parts) > 1 {
+			<section class="card grid gap-3">
+				<h2 class="font-semibold">{ v.CollectionName }</h2>
+				<div class="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6">
+					for _, p := range d.Detail.Parts {
+						<a href={ templ.SafeURL(media.TitlePath(p.Title.Kind, p.Title.TMDBID)) } class={ "group grid min-w-0 content-start gap-1", templ.KV("opacity-60", !p.Owned) }>
+							@poster(p.Title.Poster, p.Title.Kind, "")
+							<span class="truncate text-xs text-slate-200 group-hover:underline">{ p.Title.Name }</span>
+							<span class="flex flex-wrap items-center gap-1 text-xs text-slate-500">
+								{ yearText(p.Title.ReleaseDate, p.Title.Year) }
+								@ownedBadge(t, p.Owned)
+							</span>
+						</a>
+					}
+				</div>
+			</section>
+		}
+		if len(v.Seasons) > 0 {
+			@titleSeasons(d)
+		}
+	</article>
+}
+
+func itemType(kind string) string {
+	if kind == media.MediaSeries {
+		return media.Series
+	}
+	return media.Movie
+}
+
+func seriesStatus(t *i18n.Translator, v media.Title) string {
+	if v.Kind != media.MediaSeries {
+		return ""
+	}
+	switch v.Status {
+	case "Returning Series", "In Production", "Planned", "Pilot":
+		return t.T("title.running")
+	case "Ended":
+		return t.T("title.ended")
+	case "Canceled":
+		return t.T("title.canceled")
+	default:
+		return ""
+	}
+}
+
+templ titleOffers(d TitleData) {
+	{{ t := d.Layout.T }}
+	<section class="card grid gap-3" aria-labelledby="offers">
+		<h2 id="offers" class="font-semibold">{ t.T("title.offers", d.Region) }</h2>
+		if d.Detail.OffersPending {
+			<p class="text-sm text-slate-400">{ t.T("providers.loading") }</p>
+		} else if len(d.Detail.Offers) == 0 {
+			<p class="text-sm text-slate-400">{ t.T("title.noOffers") }</p>
+		}
+		for _, kind := range offerKinds {
+			if offers := d.offers(kind); len(offers) > 0 {
+				<div class="grid gap-2">
+					<h3 class="text-xs uppercase tracking-wide text-slate-500">{ t.T("offer." + kind) }</h3>
+					<ul class="flex flex-wrap gap-2">
+						for _, o := range offers {
+							<li class={ "flex items-center gap-2 rounded-lg border px-2 py-1.5 text-sm", templ.KV("border-emerald-500/50 bg-emerald-500/10", o.Subscribed), templ.KV("border-slate-800", !o.Subscribed) }>
+								@providerLogo(o.Provider.Logo, o.Provider.Name, "h-7 w-7")
+								<span>{ o.Provider.Name }</span>
+								if o.Subscribed {
+									<span class="text-xs text-emerald-200">{ t.T("providers.subscribed") }</span>
+								}
+							</li>
+						}
+					</ul>
+				</div>
+			}
+		}
+		@justWatch(t)
+	</section>
+}
+
+templ titleLibrary(t *i18n.Translator, s library.State) {
+	if len(s.References) > 0 || len(s.Findings) > 0 {
+		<section class="card grid gap-3" aria-labelledby="library-state" data-library-state>
+			<h2 id="library-state" class="font-semibold">{ t.T("nav.library") }</h2>
+			if len(s.References) > 0 {
+				<ul class="grid gap-1 text-sm text-slate-300">
+					for _, ref := range s.References {
+						<li class="flex flex-wrap items-center gap-2">
+							<span>{ ref.Name } · { ref.LibraryName }</span>
+							if ref.URL != "" {
+								<a class="link-jellyfin" href={ templ.SafeURL(ref.URL) } target="_blank" rel="noreferrer noopener">{ SourceProviderName(ref.Type) }</a>
+							}
+							if ref.Stale {
+								<span class="text-xs text-amber-200">{ t.T("sources.stale") }</span>
+							}
+						</li>
+					}
+				</ul>
+			}
+			if rows := BuildFindingRows(t, s.Findings, FindingSources{}, nil); len(rows) > 0 {
+				<div class="text-sm">
+					<h3 class="text-xs uppercase tracking-wide text-slate-500">{ t.T("dashboard.missing") }</h3>
+					<ul class="mt-1 grid gap-0.5 text-slate-300">
+						for _, r := range rows {
+							if len(r.DetailItems) == 0 {
+								<li>{ r.Detail }</li>
+							}
+							for _, item := range r.DetailItems {
+								<li>{ item.Text }</li>
+							}
+						}
+					</ul>
+				</div>
+			}
+		</section>
+	}
+}
+
+templ titleSeasons(d TitleData) {
+	{{ t := d.Layout.T }}
+	{{ v := d.Detail.Title }}
+	<section class="card grid gap-2" id="seasons" aria-labelledby="seasons-heading">
+		<h2 id="seasons-heading" class="font-semibold">{ t.T("title.seasons") }</h2>
+		for _, sn := range v.Seasons {
+			if sn.EpisodeCount > 0 || sn.Number == d.Season {
+				<div class="border-t border-slate-800 pt-2" id={ "season-" + strconv.Itoa(sn.Number) }>
+					<a class="flex flex-wrap items-center justify-between gap-2 rounded-md py-1 text-sm hover:text-white" aria-expanded={ boolAttr(sn.Number == d.Season) }
+						if sn.Number == d.Season {
+							href={ templ.SafeURL(media.TitlePath(v.Kind, v.TMDBID) + "#seasons") }
+						} else {
+							href={ templ.SafeURL(media.TitlePath(v.Kind, v.TMDBID) + "?season=" + strconv.Itoa(sn.Number) + "#season-" + strconv.Itoa(sn.Number)) }
+						}
+					>
+						<span class="font-medium">
+							if sn.Number == d.Season {
+								▾
+							} else {
+								▸
+							}
+							{ seasonName(t, sn) }
+						</span>
+						<span class="flex flex-wrap items-center gap-3 text-xs text-slate-400">
+							if sn.AirDate != "" {
+								<span>{ yearText(sn.AirDate, 0) }</span>
+							}
+							<span>{ t.T("title.episodes", sn.EpisodeCount) }</span>
+							if owned, ok := d.ownedEpisodes(sn.Number); ok && d.Detail.Owned {
+								<span class={ "badge", templ.KV("bg-emerald-500/20 text-emerald-200", owned >= sn.EpisodeCount), templ.KV("bg-amber-500/20 text-amber-200", owned < sn.EpisodeCount) }>{ t.T("title.ownedEpisodes", owned, sn.EpisodeCount) }</span>
+							}
+						</span>
+					</a>
+					if sn.Number == d.Season {
+						@titleEpisodes(d)
+					}
+				</div>
+			}
+		}
+	</section>
+}
+
+templ titleEpisodes(d TitleData) {
+	{{ t := d.Layout.T }}
+	if d.Detail.SeasonErr != nil || d.Detail.Season == nil {
+		<p class="py-2 text-sm text-amber-200">{ t.T("title.episodesUnavailable") }</p>
+	} else {
+		<ol class="grid gap-1 py-2 text-sm">
+			for _, ep := range d.Detail.Season.Episodes {
+				<li class="grid grid-cols-[2.5rem_1fr_auto] items-baseline gap-2 text-slate-300">
+					<span class="text-xs text-slate-500">{ "E" + strconv.Itoa(ep.Number) }</span>
+					<span class="min-w-0 truncate" title={ ep.Name }>{ ep.Name }</span>
+					<span class="text-xs text-slate-500">
+						if ep.AirDate != "" {
+							{ fullDate(t, ep.AirDate) }
+						} else {
+							{ t.T("stats.upcomingTba") }
+						}
+					</span>
+				</li>
+			}
+		</ol>
+	}
+}

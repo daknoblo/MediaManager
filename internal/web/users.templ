@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/i18n"
 )
 
 // UsersData is the model of the users and roles page.
@@ -37,139 +38,204 @@ templ roleOptions(d UsersData, u domain.User) {
 }
 
 templ usersBody(d UsersData) {
-	<h1 class="mb-4 text-2xl font-semibold">{ d.Layout.T.T("users.title") }</h1>
+	{{ t := d.Layout.T }}
+	<h1 class="mb-4 text-2xl font-semibold">{ t.T("users.title") }</h1>
 	if d.Message != "" {
 		<div role="status" class={ "mb-4 rounded-lg px-4 py-3 text-sm", templ.KV("alert-ok", !d.IsError), templ.KV("alert-error", d.IsError) }>{ d.Message }</div>
 	}
-	<section class="grid gap-3" aria-labelledby="accounts-heading">
-		<h2 id="accounts-heading" class="text-lg font-semibold">{ d.Layout.T.T("users.accounts") }</h2>
-		for _, u := range d.Users {
-			<article class="card grid gap-3" data-user={ u.Email }>
-				<div class="flex flex-wrap items-center justify-between gap-2">
-					<div class="min-w-0">
-						<p class="break-all font-medium">{ userName(u) }</p>
-						if u.Name != "" {
-							<p class="break-all text-sm text-slate-400">{ u.Email }</p>
-						}
-						<p class="text-xs text-slate-500">
-							if u.LastSeen != nil {
-								{ d.Layout.T.T("users.lastSeen", FormatTimeValue(*u.LastSeen)) }
-							} else {
-								{ d.Layout.T.T("users.neverSeen") }
-							}
-						</p>
-					</div>
-					if u.Disabled {
-						<span class="badge bg-rose-500/20 text-rose-200">{ d.Layout.T.T("users.disabled") }</span>
-					} else if u.Waiting() {
-						<span class="badge bg-amber-500/20 text-amber-200">{ d.Layout.T.T("users.waiting") }</span>
-					} else {
-						<span class="badge">{ RoleName(d.Layout.T, u.Role) }</span>
-					}
-				</div>
-				<form method="post" action={ "/users/" + strconv.FormatInt(u.ID, 10) } class="grid gap-3 sm:flex sm:flex-wrap sm:items-end">
-					@MutationEpoch()
-					<label class="grid gap-1 text-sm sm:flex-1">
-						<span class="text-slate-300">{ d.Layout.T.T("users.name") }</span>
-						<input class="input" type="text" name="name" maxlength="100" value={ u.Name } autocomplete="off"/>
-					</label>
-					<label class="grid gap-1 text-sm">
-						<span class="text-slate-300">{ d.Layout.T.T("users.role") }</span>
-						<select class="input sm:h-[2.625rem]" name="role">
-							@roleOptions(d, u)
-						</select>
-					</label>
-					<label class="flex items-center gap-2 py-2 text-sm">
-						<input type="checkbox" class="checkbox" name="disabled" value="yes" checked?={ u.Disabled }/>
-						<span class="text-slate-300">{ d.Layout.T.T("users.disable") }</span>
-					</label>
-					<button class="btn-primary" type="submit">{ d.Layout.T.T("users.save") }</button>
-				</form>
-				<details class="text-sm">
-					<summary class="cursor-pointer text-rose-300">{ d.Layout.T.T("users.delete") }</summary>
-					<form method="post" action={ "/users/" + strconv.FormatInt(u.ID, 10) + "/delete" } class="mt-2 grid justify-items-start gap-2">
-						@MutationEpoch()
-						<label class="flex items-start gap-2"><input type="checkbox" class="checkbox" name="confirm" value="yes" required/>{ d.Layout.T.T("users.deleteConfirm") }</label>
-						<button class="btn-danger" type="submit">{ d.Layout.T.T("users.delete") }</button>
-					</form>
-				</details>
-			</article>
-		}
-		<form method="post" action="/users" class="card grid gap-3 sm:flex sm:flex-wrap sm:items-end">
-			@MutationEpoch()
-			<h3 class="w-full font-semibold">{ d.Layout.T.T("users.add") }</h3>
-			<label class="grid gap-1 text-sm sm:flex-1">
-				<span class="text-slate-300">{ d.Layout.T.T("users.email") }</span>
-				<input class="input" type="email" name="email" required maxlength="254" autocomplete="off"/>
-			</label>
-			<label class="grid gap-1 text-sm sm:flex-1">
-				<span class="text-slate-300">{ d.Layout.T.T("users.name") }</span>
-				<input class="input" type="text" name="name" maxlength="100" autocomplete="off"/>
-			</label>
-			<label class="grid gap-1 text-sm">
-				<span class="text-slate-300">{ d.Layout.T.T("users.role") }</span>
-				<select class="input sm:h-[2.625rem]" name="role">
-					@roleOptions(d, domain.User{})
-				</select>
-			</label>
-			<button class="btn-primary" type="submit">{ d.Layout.T.T("users.add") }</button>
-		</form>
-	</section>
-	<section class="mt-8 grid gap-3" aria-labelledby="roles-heading">
-		<h2 id="roles-heading" class="text-lg font-semibold">{ d.Layout.T.T("users.roles") }</h2>
-		<p class="text-sm text-slate-400">{ d.Layout.T.T("users.rolesHint") }</p>
-		<div class="grid gap-3 lg:grid-cols-2">
-			for _, r := range d.Roles {
-				@roleCard(d, r)
+	<section class="card grid gap-2 p-3 sm:p-4" aria-labelledby="accounts-heading">
+		<h2 id="accounts-heading" class="text-lg font-semibold">{ t.T("users.accounts") } <span class="text-sm font-normal text-slate-500">{ strconv.Itoa(len(d.Users)) }</span></h2>
+		<div class="divide-y divide-slate-800">
+			for _, u := range d.Users {
+				@accountRow(d, u)
 			}
-			<form method="post" action="/roles" class="card grid content-start gap-3">
+		</div>
+		<details class="border-t border-slate-800 pt-3">
+			<summary class="cursor-pointer text-sm font-medium text-indigo-300">+ { t.T("users.add") }</summary>
+			<form method="post" action="/users" class="mt-3 grid gap-3 sm:flex sm:flex-wrap sm:items-end">
 				@MutationEpoch()
-				<h3 class="font-semibold">{ d.Layout.T.T("users.newRole") }</h3>
-				<label class="grid gap-1 text-sm">
-					<span class="text-slate-300">{ d.Layout.T.T("users.roleName") }</span>
-					<input class="input" type="text" name="name" required maxlength="50" autocomplete="off"/>
+				<label class="grid gap-1 text-sm sm:flex-1">
+					<span class="text-slate-300">{ t.T("users.email") }</span>
+					<input class="input" type="email" name="email" required maxlength="254" autocomplete="off"/>
 				</label>
-				@permissionBoxes(d, domain.Role{}, false)
-				<button class="btn-primary justify-self-start" type="submit">{ d.Layout.T.T("users.newRole") }</button>
+				<label class="grid gap-1 text-sm sm:flex-1">
+					<span class="text-slate-300">{ t.T("users.name") }</span>
+					<input class="input" type="text" name="name" maxlength="100" autocomplete="off"/>
+				</label>
+				<label class="grid gap-1 text-sm">
+					<span class="text-slate-300">{ t.T("users.role") }</span>
+					<select class="input sm:h-[2.625rem]" name="role">
+						@roleOptions(d, domain.User{})
+					</select>
+				</label>
+				<button class="btn-primary" type="submit">{ t.T("users.add") }</button>
 			</form>
+		</details>
+	</section>
+	<section class="card mt-4 grid gap-3 p-3 sm:p-4" aria-labelledby="roles-heading">
+		<div>
+			<h2 id="roles-heading" class="text-lg font-semibold">{ t.T("users.roles") }</h2>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("users.rolesHint") }</p>
+		</div>
+		@roleMatrix(d)
+		<div class="grid gap-2">
+			for _, r := range d.Roles {
+				if r.Builtin != domain.BuiltinAdmin {
+					@roleEditor(d, r)
+				}
+			}
+			<details class="rounded-lg border border-slate-800 p-3">
+				<summary class="cursor-pointer text-sm font-medium text-indigo-300">+ { t.T("users.newRole") }</summary>
+				<form method="post" action="/roles" class="mt-3 grid gap-3">
+					@MutationEpoch()
+					<label class="grid max-w-sm gap-1 text-sm">
+						<span class="text-slate-300">{ t.T("users.roleName") }</span>
+						<input class="input" type="text" name="name" required maxlength="50" autocomplete="off"/>
+					</label>
+					@permissionBoxes(d, domain.Role{}, false)
+					<button class="btn-primary justify-self-start" type="submit">{ t.T("users.newRole") }</button>
+				</form>
+			</details>
 		</div>
 	</section>
 }
 
-templ roleCard(d UsersData, r domain.Role) {
-	<div class="card grid content-start gap-3" data-role={ r.Name }>
-		<div class="flex items-center justify-between gap-2">
-			<h3 class="break-all font-semibold">{ RoleName(d.Layout.T, &r) }</h3>
-			<span class="text-xs text-slate-500">{ d.Layout.T.T("users.roleUsers", r.Users) }</span>
-		</div>
-		if r.Builtin == domain.BuiltinAdmin {
-			<p class="text-sm text-slate-400">{ d.Layout.T.T("users.adminRole") }</p>
-		} else {
-			<form method="post" action={ "/roles/" + strconv.FormatInt(r.ID, 10) } class="grid gap-3">
-				@MutationEpoch()
-				if r.Builtin == "" {
-					<label class="grid gap-1 text-sm">
-						<span class="text-slate-300">{ d.Layout.T.T("users.roleName") }</span>
-						<input class="input" type="text" name="name" required maxlength="50" value={ r.Name } autocomplete="off"/>
-					</label>
-				} else {
-					<input type="hidden" name="name" value={ r.Name }/>
+templ accountBadge(d UsersData, u domain.User) {
+	if u.Disabled {
+		<span class="badge bg-rose-500/20 text-rose-200">{ d.Layout.T.T("users.disabled") }</span>
+	} else if u.Waiting() {
+		<span class="badge bg-amber-500/20 text-amber-200">{ d.Layout.T.T("users.waiting") }</span>
+	} else {
+		<span class="badge">{ RoleName(d.Layout.T, u.Role) }</span>
+	}
+}
+
+// accountRow is one line per account; everything else unfolds below it.
+templ accountRow(d UsersData, u domain.User) {
+	{{ t := d.Layout.T }}
+	<details class="group py-2" data-user={ u.Email } open?={ u.Waiting() && !u.Disabled }>
+		<summary class="grid cursor-pointer list-none grid-cols-[1fr_auto] items-center gap-x-3 gap-y-0.5 rounded-md px-1 py-1 text-sm hover:bg-slate-800/40 sm:grid-cols-[1.2fr_1.4fr_auto_9.5rem_1rem]">
+			<span class="min-w-0 truncate font-medium">{ userName(u) }</span>
+			<span class="order-3 min-w-0 truncate text-slate-400 sm:order-none">
+				if u.Name != "" {
+					{ u.Email }
 				}
-				@permissionBoxes(d, r, false)
-				<button class="btn-primary justify-self-start" type="submit">{ d.Layout.T.T("users.save") }</button>
-			</form>
-		}
-		if r.Builtin == "" && r.Users == 0 {
-			<form method="post" action={ "/roles/" + strconv.FormatInt(r.ID, 10) + "/delete" }>
+			</span>
+			@accountBadge(d, u)
+			<span class="order-4 text-right text-xs text-slate-500 sm:order-none">
+				if u.LastSeen != nil {
+					<span title={ t.T("users.lastVisit") }>{ FormatTimeValue(*u.LastSeen) }</span>
+				} else {
+					{ t.T("users.neverSeen") }
+				}
+			</span>
+			<span class="hidden text-slate-500 transition group-open:rotate-90 sm:inline" aria-hidden="true">▸</span>
+		</summary>
+		<div class="mt-2 grid gap-3 rounded-lg bg-slate-900/60 p-3">
+			<form method="post" action={ "/users/" + strconv.FormatInt(u.ID, 10) } class="grid gap-3 sm:flex sm:flex-wrap sm:items-end">
 				@MutationEpoch()
-				<button class="btn-ghost text-rose-300" type="submit">{ d.Layout.T.T("users.deleteRole") }</button>
+				<label class="grid gap-1 text-sm sm:flex-1">
+					<span class="text-slate-300">{ t.T("users.name") }</span>
+					<input class="input" type="text" name="name" maxlength="100" value={ u.Name } autocomplete="off"/>
+				</label>
+				<label class="grid gap-1 text-sm">
+					<span class="text-slate-300">{ t.T("users.role") }</span>
+					<select class="input sm:h-[2.625rem]" name="role">
+						@roleOptions(d, u)
+					</select>
+				</label>
+				<label class="flex items-center gap-2 py-2 text-sm">
+					<input type="checkbox" class="checkbox" name="disabled" value="yes" checked?={ u.Disabled }/>
+					<span class="text-slate-300">{ t.T("users.disable") }</span>
+				</label>
+				<button class="btn-primary" type="submit">{ t.T("users.save") }</button>
 			</form>
-		}
+			<details class="text-sm">
+				<summary class="cursor-pointer text-rose-300">{ t.T("users.delete") }</summary>
+				<form method="post" action={ "/users/" + strconv.FormatInt(u.ID, 10) + "/delete" } class="mt-2 grid justify-items-start gap-2">
+					@MutationEpoch()
+					<label class="flex items-start gap-2"><input type="checkbox" class="checkbox" name="confirm" value="yes" required/>{ t.T("users.deleteConfirm") }</label>
+					<button class="btn-danger" type="submit">{ t.T("users.delete") }</button>
+				</form>
+			</details>
+		</div>
+	</details>
+}
+
+// roleMatrix compares all roles at a glance.
+templ roleMatrix(d UsersData) {
+	{{ t := d.Layout.T }}
+	<div class="overflow-x-auto">
+		<table class="w-full text-sm">
+			<thead class="text-xs text-slate-400">
+				<tr>
+					<th scope="col" class="px-2 py-1.5 text-left font-medium">{ t.T("users.role") }</th>
+					for _, p := range domain.Permissions {
+						<th scope="col" class={ "px-2 py-1.5 text-center font-medium", templ.KV("text-slate-600", PermissionPlanned(p)) } title={ permissionTitle(t, p) }>{ t.T("perm.short." + string(p)) }</th>
+					}
+				</tr>
+			</thead>
+			<tbody class="divide-y divide-slate-800">
+				for _, r := range d.Roles {
+					<tr data-role={ r.Name }>
+						<th scope="row" class="px-2 py-2 text-left font-medium">
+							<span class="break-all">{ RoleName(t, &r) }</span>
+							<span class="block text-xs font-normal text-slate-500">{ t.T("users.roleUsers", r.Users) }</span>
+						</th>
+						for _, p := range domain.Permissions {
+							<td class="px-2 py-2 text-center">
+								if r.Has(p) {
+									<span class="text-emerald-300" aria-hidden="true">✓</span>
+									<span class="sr-only">{ t.T("users.granted") }</span>
+								} else {
+									<span class="text-slate-700" aria-hidden="true">–</span>
+									<span class="sr-only">{ t.T("users.notGranted") }</span>
+								}
+							</td>
+						}
+					</tr>
+				}
+			</tbody>
+		</table>
 	</div>
 }
 
+func permissionTitle(t *i18n.Translator, p domain.Permission) string {
+	title := t.T(PermissionKey(p))
+	if PermissionPlanned(p) {
+		title += " (" + t.T("perm.planned") + ")"
+	}
+	return title
+}
+
+templ roleEditor(d UsersData, r domain.Role) {
+	{{ t := d.Layout.T }}
+	<details class="rounded-lg border border-slate-800 p-3">
+		<summary class="cursor-pointer text-sm text-slate-300">{ t.T("users.editRole", RoleName(t, &r)) }</summary>
+		<form method="post" action={ "/roles/" + strconv.FormatInt(r.ID, 10) } class="mt-3 grid gap-3">
+			@MutationEpoch()
+			if r.Builtin == "" {
+				<label class="grid max-w-sm gap-1 text-sm">
+					<span class="text-slate-300">{ t.T("users.roleName") }</span>
+					<input class="input" type="text" name="name" required maxlength="50" value={ r.Name } autocomplete="off"/>
+				</label>
+			} else {
+				<input type="hidden" name="name" value={ r.Name }/>
+			}
+			@permissionBoxes(d, r, false)
+			<button class="btn-primary justify-self-start" type="submit">{ t.T("users.save") }</button>
+		</form>
+		if r.Builtin == "" && r.Users == 0 {
+			<form method="post" action={ "/roles/" + strconv.FormatInt(r.ID, 10) + "/delete" } class="mt-3">
+				@MutationEpoch()
+				<button class="btn-ghost text-rose-300" type="submit">{ t.T("users.deleteRole") }</button>
+			</form>
+		}
+	</details>
+}
+
 templ permissionBoxes(d UsersData, r domain.Role, disabled bool) {
-	<fieldset class="grid gap-1 text-sm" disabled?={ disabled }>
+	<fieldset class="grid gap-1 text-sm sm:grid-cols-2" disabled?={ disabled }>
 		<legend class="sr-only">{ d.Layout.T.T("users.permissions") }</legend>
 		for _, p := range domain.Permissions {
 			<label class="flex items-start gap-2 py-1">

@@ -1,0 +1,81 @@
+package web
+
+import (
+	"context"
+
+	"github.com/daknoblo/MediaManager/internal/domain"
+)
+
+// navItem is one page of the navigation. need is empty for pages every account
+// may open.
+type navItem struct {
+	id, href, label string
+	need            domain.Permission
+}
+
+// navArea groups pages. The header shows the areas; the pages of the open area
+// follow in a second row.
+type navArea struct {
+	id, label string
+	items     []navItem
+}
+
+var navAreas = []navArea{
+	{"start", "nav.start", []navItem{
+		{id: NavStart, href: "/", label: "nav.start"},
+	}},
+	{"planning", "nav.planning", []navItem{
+		{id: NavWatchlist, href: "/watchlist", label: "nav.watchlist"},
+		{id: NavCalendar, href: "/calendar", label: "nav.calendar"},
+		{id: NavDiscover, href: "/discover", label: "nav.discover"},
+		{id: NavSuggestions, href: "/suggestions", label: "nav.suggestions"},
+		{id: NavProviders, href: "/providers", label: "nav.providers"},
+	}},
+	{"library", "nav.library", []navItem{
+		{id: NavTitles, href: "/library", label: "nav.titles"},
+		{id: NavDashboard, href: "/gaps", label: "nav.gaps", need: domain.LibraryView},
+		{id: NavStats, href: "/stats", label: "nav.stats", need: domain.LibraryView},
+		{id: NavCollection, href: "/collection", label: "sources.collection"},
+	}},
+	{"admin", "nav.admin", []navItem{
+		{id: NavLogs, href: "/logs", label: "nav.logs", need: domain.LibraryView},
+		{id: NavUsers, href: "/users", label: "nav.users", need: domain.Users},
+		{id: NavAudit, href: "/audit", label: "nav.audit", need: domain.Settings},
+		{id: NavSettings, href: "/settings", label: "nav.settings", need: domain.Settings},
+	}},
+}
+
+var accountArea = navArea{"account", "nav.account", []navItem{
+	{id: NavProfile, href: "/profile", label: "profile.title"},
+	{id: NavAbout, href: "/about", label: "nav.about"},
+}}
+
+// visible returns the pages of an area the viewer may open.
+func (a navArea) visible(ctx context.Context) []navItem {
+	var out []navItem
+	for _, item := range a.items {
+		if item.need == "" || Can(ctx, item.need) {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func (a navArea) contains(active string) bool {
+	for _, item := range a.items {
+		if item.id == active {
+			return true
+		}
+	}
+	return false
+}
+
+// openArea returns the area of the active page.
+func openArea(active string) (navArea, bool) {
+	for _, area := range append([]navArea{accountArea}, navAreas...) {
+		if area.contains(active) {
+			return area, true
+		}
+	}
+	return navArea{}, false
+}

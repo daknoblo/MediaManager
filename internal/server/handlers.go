@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/daknoblo/MediaManager/internal/auth"
@@ -34,6 +36,10 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 		Logs:        web.BuildLogViews(s.logs.Entries(), level),
 		Activities:  s.activityViews(r.Context()),
 		Diagnostics: s.diagnostics(r.Context()),
+	}
+	var err error
+	if d.Tasks, err = s.tasks.Recent(r.Context(), 15); err != nil {
+		s.log.Error("tasks unavailable", "err", err)
 	}
 	s.render(w, r, web.Logs(d))
 }
@@ -421,8 +427,8 @@ func redirectBack(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, safeReturnPath(r), http.StatusSeeOther)
 }
 
-// knownRoutes are the top-level pages a locale change may return to. Mapping to
-// constant values keeps the redirect target free of request-derived data.
+// knownRoutes are the pages a change may return to. Mapping to constant values
+// keeps the redirect target free of request-derived paths.
 var knownRoutes = map[string]string{
 	"/sources":     "/settings?tab=media",
 	"/collection":  "/collection",
@@ -432,6 +438,15 @@ var knownRoutes = map[string]string{
 	"/logs":        "/logs",
 	"/settings":    "/settings",
 	"/about":       "/about",
+	"/gaps":        "/gaps",
+}
+
+// filteredRoutes keep their filters when a change returns to them.
+var filteredRoutes = map[string]string{
+	"/watchlist": "/watchlist",
+	"/calendar":  "/calendar",
+	"/discover":  "/discover",
+	"/library":   "/library",
 }
 
 func safeReturnPath(r *http.Request) string {
@@ -443,11 +458,23 @@ func safeReturnPath(r *http.Request) string {
 	if err != nil || (u.Host != "" && u.Host != r.Host) {
 		return "/"
 	}
-	if dest, ok := knownRoutes[u.EscapedPath()]; ok {
+	path := u.EscapedPath()
+	if dest, ok := knownRoutes[path]; ok {
 		if dest == "/settings" {
 			return web.SettingsURL(u.Query().Get("tab"))
 		}
 		return dest
+	}
+	if dest, ok := filteredRoutes[path]; ok {
+		if q := u.Query().Encode(); q != "" {
+			return dest + "?" + q
+		}
+		return dest
+	}
+	if parts := strings.Split(path, "/"); len(parts) == 4 && parts[1] == "title" {
+		if id, err := strconv.ParseInt(parts[3], 10, 64); err == nil && id > 0 && mediaKind(parts[2]) != "" {
+			return media.TitlePath(mediaKind(parts[2]), id)
+		}
 	}
 	return "/"
 }

@@ -122,19 +122,25 @@ func (s *Server) guard(rt route) http.Handler {
 			return
 		}
 		if note.outcome == "" {
-			switch {
-			case rec.status >= 500:
-				note.outcome = audit.Failed
-			case rec.status >= 400:
-				note.outcome = audit.Rejected
-			default:
-				note.outcome = audit.OK
-			}
+			note.outcome = outcomeOf(rec.status)
 		}
 		s.record(r, actor, rt, note.outcome, note.detail)
 	})
 }
 
+func outcomeOf(status int) string {
+	switch {
+	case status >= 500:
+		return audit.Failed
+	case status >= 400:
+		return audit.Rejected
+	default:
+		return audit.OK
+	}
+}
+
+// record writes an audit entry. Changes to personal lists are recorded without
+// the title: the log says that somebody changed the own list, not how.
 func (s *Server) record(r *http.Request, actor domain.Actor, rt route, outcome, detail string) {
 	if rt.action == "" {
 		return

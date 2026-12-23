@@ -24,7 +24,7 @@ func TestSetupNoticeIsCentralAndLocalized(t *testing.T) {
 	for _, locale := range []string{"en", "de"} {
 		setTestLocale(t, s, locale)
 		tr := s.catalog.For(locale)
-		for _, path := range []string{"/", "/stats", "/collection", "/suggestions"} {
+		for _, path := range []string{"/", "/gaps", "/stats", "/collection", "/suggestions"} {
 			t.Run(locale+path, func(t *testing.T) {
 				req := httptest.NewRequest(http.MethodGet, path, nil)
 				req.AddCookie(&http.Cookie{Name: localeCookie, Value: locale})
@@ -68,7 +68,7 @@ func TestSetupNoticeIsCentralAndLocalized(t *testing.T) {
 	if err := s.cfg.Save(settings); err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req := httptest.NewRequest(http.MethodGet, "/gaps", nil)
 	notices := s.layout(req, web.NavDashboard).SetupNotices
 	if len(notices) != 1 || notices[0].CategoryKey != "sources.title" {
 		t.Fatal("only the media-sources notice should remain after configuring TMDB")
@@ -142,7 +142,7 @@ func TestVirtualCollectionDoesNotRequireMediaServer(t *testing.T) {
 func TestStatusCardStillDisplaysRealErrors(t *testing.T) {
 	s := featureServer(t)
 	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req := httptest.NewRequest(http.MethodGet, "/gaps", nil)
 	s.render(w, req, web.StatusCard(s.catalog.For("en"), web.StatusView{LastError: "real database failure"}))
 	if !strings.Contains(w.Body.String(), "real database failure") {
 		t.Fatal("real scan errors must remain visible")

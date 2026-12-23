@@ -22,7 +22,7 @@ func (s *Server) handleCollection(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, t.T("sources.storeError"), 500)
 		return
 	}
-	d := web.CollectionData{Layout: s.layout(r, "collection"), Entries: entries, Revision: revision, Query: strings.TrimSpace(r.URL.Query().Get("q")), Kind: r.URL.Query().Get("kind"), Configured: s.cfg.Get().TMDB.APIKey != ""}
+	d := web.CollectionData{Layout: s.layout(r, web.NavCollection), Entries: entries, Revision: revision, Query: strings.TrimSpace(r.URL.Query().Get("q")), Kind: r.URL.Query().Get("kind"), Configured: s.cfg.Get().TMDB.APIKey != ""}
 	if d.Kind != media.Series {
 		d.Kind = media.Movie
 	}
@@ -40,6 +40,19 @@ func (s *Server) handleCollection(w http.ResponseWriter, r *http.Request) {
 	actor := auth.ActorFrom(r.Context())
 	if actor.Can(domain.LibraryView) {
 		d.Ownership = s.library.Ownership(entries, run, latest, d.Updating)
+	} else {
+		// Everybody may know whether a title is there, but not what is missing.
+		owned, err := s.library.Owned(r.Context())
+		if err != nil {
+			http.Error(w, t.T("sources.storeError"), 500)
+			return
+		}
+		d.Ownership = map[string]string{}
+		for _, e := range entries {
+			if key := media.Key(e.Type, e.TMDBID); owned[key] {
+				d.Ownership[key] = media.OwnershipYes
+			}
+		}
 	}
 	// Searching only serves adding titles and spends the shared TMDB budget.
 	if d.Query != "" && d.Configured && actor.Can(domain.Download) {
@@ -90,7 +103,7 @@ func (s *Server) handleWatchAdd(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) collectionError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
-	case errors.Is(err, library.ErrForbidden):
+	case errors.Is(err, domain.ErrForbidden):
 		http.Error(w, "forbidden", http.StatusForbidden)
 	case errors.Is(err, library.ErrLookup):
 		http.Error(w, s.translator(r).T("sources.searchError"), http.StatusBadGateway)

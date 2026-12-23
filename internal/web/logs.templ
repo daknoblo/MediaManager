@@ -1,6 +1,11 @@
 package web
 
-import "github.com/daknoblo/MediaManager/internal/domain"
+import (
+	"strconv"
+
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/i18n"
+)
 
 templ Logs(d LogPageData) {
 	@Page(d.Layout, logsBody(d))
@@ -10,9 +15,6 @@ templ logsBody(d LogPageData) {
 	<section class="flex h-full min-h-[70vh] flex-col gap-3">
 		<div class="flex items-center justify-between">
 			<h1 class="text-lg font-semibold">{ d.Layout.T.T("nav.logs") }</h1>
-			if Can(ctx, domain.Settings) {
-				<a class="btn-ghost" href="/audit">{ d.Layout.T.T("audit.title") }</a>
-			}
 		</div>
 		<p id="activity-start-feedback" role="alert" class="text-sm text-rose-300" data-failed={ d.Layout.T.T("activity.startFailed") } hidden></p>
 		<div id="activity" hx-get="/partials/activity" hx-trigger="every 2s" hx-swap="innerHTML">
@@ -24,6 +26,7 @@ templ logsBody(d LogPageData) {
 				@DiagnosticsPanel(d.Layout.T,d.Diagnostics)
 			</div>
 		</details>
+		@taskList(d.Layout.T, d.Tasks)
 		if Can(ctx, domain.Settings) {
 			@logOutput(d)
 		}
@@ -58,4 +61,67 @@ templ logOutput(d LogPageData) {
 	>
 		@LogPanel(d.Layout.T, d.Logs, d.Level)
 	</div>
+}
+
+func taskTime(t domain.Task) string {
+	switch {
+	case !t.FinishedAt.IsZero():
+		return FormatTimeValue(t.FinishedAt)
+	case !t.StartedAt.IsZero():
+		return FormatTimeValue(t.StartedAt)
+	default:
+		return FormatTimeValue(t.RunAfter)
+	}
+}
+
+func taskColor(s domain.TaskState) string {
+	switch s {
+	case domain.TaskRunning:
+		return "bg-indigo-500/20 text-indigo-200"
+	case domain.TaskFailed:
+		return "bg-rose-500/20 text-rose-200"
+	case domain.TaskNeedsConfirmation:
+		return "bg-amber-500/20 text-amber-200"
+	case domain.TaskDone:
+		return "bg-emerald-500/20 text-emerald-200"
+	default:
+		return ""
+	}
+}
+
+// taskList shows stored tasks. It names what a task does, never for which title.
+templ taskList(t *i18n.Translator, tasks []domain.Task) {
+	<details class="card" id="tasks">
+		<summary class="cursor-pointer text-sm font-semibold">{ t.T("tasks.title") }</summary>
+		<p class="mt-2 text-xs text-slate-400">{ t.T("tasks.hint") }</p>
+		if len(tasks) == 0 {
+			<p class="mt-2 text-sm text-slate-500">{ t.T("tasks.empty") }</p>
+		} else {
+			<table class="table-cards mt-2 w-full text-left text-sm">
+				<thead class="text-xs uppercase tracking-wide text-slate-500">
+					<tr>
+						<th class="px-3 py-1.5">{ t.T("tasks.type") }</th>
+						<th class="px-3 py-1.5">{ t.T("tasks.state") }</th>
+						<th class="px-3 py-1.5">{ t.T("tasks.attempts") }</th>
+						<th class="px-3 py-1.5">{ t.T("tasks.time") }</th>
+					</tr>
+				</thead>
+				<tbody class="divide-y divide-slate-800">
+					for _, task := range tasks {
+						<tr>
+							<td class="px-3 py-1.5">{ t.T("tasks.type." + task.Type) }</td>
+							<td class="px-3 py-1.5" data-label={ t.T("tasks.state") }>
+								<span class={ "badge", taskColor(task.State) }>{ t.T("tasks.state." + string(task.State)) }</span>
+								if task.Error != "" {
+									<span class="text-xs text-slate-500">{ task.Error }</span>
+								}
+							</td>
+							<td class="px-3 py-1.5 text-slate-400" data-label={ t.T("tasks.attempts") }>{ strconv.Itoa(task.Attempts) }</td>
+							<td class="px-3 py-1.5 text-slate-400" data-label={ t.T("tasks.time") }>{ taskTime(task) }</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		}
+	</details>
 }

@@ -69,7 +69,7 @@ templ suggestionSection(title string, items []suggest.Item, empty string) {
 			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
 				for _, it := range items {
 					<div>
-					<a href={ templ.SafeURL(it.TMDBLink) } target="_blank" rel="noreferrer noopener" class="group flex gap-3 rounded-lg bg-slate-900/60 p-2 transition hover:bg-slate-800/60">
+					<a href={ templ.SafeURL(titleHref(ctx, it.TMDBLink)) } class="group flex gap-3 rounded-lg bg-slate-900/60 p-2 transition hover:bg-slate-800/60">
 						if it.PosterURL != "" {
 							<img src={ it.PosterURL } alt="" loading="lazy" class="h-24 w-16 shrink-0 rounded object-cover"/>
 						} else {
@@ -118,7 +118,7 @@ templ upcomingSuggestionSection(t *i18n.Translator, title, hint string, items []
 			<div class="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8">
 				for _, it := range items {
 					<div>
-					<a href={ templ.SafeURL(it.TMDBLink) } target="_blank" rel="noreferrer noopener" class="group min-w-0">
+					<a href={ templ.SafeURL(titleHref(ctx, it.TMDBLink)) } class="group min-w-0">
 						if it.PosterURL != "" {
 							<img src={ it.PosterURL } alt="" loading="lazy" class="aspect-[2/3] w-full rounded object-cover"/>
 						} else {
@@ -138,7 +138,8 @@ templ upcomingSuggestionSection(t *i18n.Translator, title, hint string, items []
 templ SuggestionActions(t *i18n.Translator, link string) {
 	@MediaSources(t,link)
 	if target := Target(ctx,link); target.ID > 0 {
-		<div class="suggestion-actions mt-2">
+		<div class="suggestion-actions mt-2 grid gap-1">
+			@QuickStatus(t, target.Kind, target.ID, statusOf(ctx, target.Kind, target.ID))
 			@watchControl(t,target.Kind,target.ID,target.Watching,true)
 		</div>
 	}
@@ -161,7 +162,7 @@ templ aiSection(d SuggestionsData, items []suggest.AIItem) {
 								}
 							</span>
 						</div>
-						<a href={ templ.SafeURL("/collection?q="+url.QueryEscape(it.Title)) } class="btn-ghost">{ d.Layout.T.T("sources.search") }</a>
+						<a href={ templ.SafeURL("/discover?q="+url.QueryEscape(it.Title)) } class="btn-ghost">{ d.Layout.T.T("sources.search") }</a>
 						if it.Reason != "" {
 							<p class="mt-1 text-xs text-slate-400">{ it.Reason }</p>
 						}

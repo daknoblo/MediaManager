@@ -28,7 +28,7 @@ func TestSavedInterfaceLanguageIsAuthoritativeAcrossPagesAndClients(t *testing.T
 			opposite = "en"
 		}
 		for _, cookieValue := range []string{"", opposite} {
-			for _, path := range []string{"/", "/stats", "/suggestions", "/collection", "/logs", "/about", "/settings?tab=interface"} {
+			for _, path := range []string{"/", "/watchlist", "/calendar", "/discover", "/providers", "/library", "/gaps", "/stats", "/suggestions", "/collection", "/logs", "/about", "/users", "/settings?tab=interface"} {
 				req := httptest.NewRequest("GET", path, nil)
 				req.Header.Set("Accept-Language", opposite)
 				if cookieValue != "" {

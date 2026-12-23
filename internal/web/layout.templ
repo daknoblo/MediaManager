@@ -1,69 +1,86 @@
 package web
 
 import (
+	"slices"
 	"strconv"
 
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 )
 
-templ navLink(t *i18n.Translator, href, id, active, label string) {
+templ navLink(t *i18n.Translator, item navItem, active string) {
 	<a
-		href={ templ.SafeURL(href) }
-		class={ "nav-link", templ.KV("nav-link-active", id == active) }
+		href={ templ.SafeURL(item.href) }
+		class={ "nav-link gap-1.5", templ.KV("nav-link-active", item.id == active) }
+		if item.id == active {
+			aria-current="page"
+		}
 	>
-		{ label }
+		{ t.T(item.label) }
+		if item.id == NavUsers {
+			@waitingBadge(t)
+		}
 	</a>
 }
 
-templ primaryNavLinks(l Layout) {
-	if Can(ctx, domain.LibraryView) {
-		@navLink(l.T, "/", NavDashboard, l.Active, l.T.T("nav.dashboard"))
-	}
-	@navLink(l.T, "/suggestions", NavSuggestions, l.Active, l.T.T("nav.suggestions"))
-	if Can(ctx, domain.LibraryView) {
-		@navLink(l.T, "/stats", NavStats, l.Active, l.T.T("nav.stats"))
-	}
-	@navLink(l.T, "/collection", "collection", l.Active, l.T.T("sources.collection"))
-	if Can(ctx, domain.LibraryView) {
-		@navLink(l.T, "/logs", NavLogs, l.Active, l.T.T("nav.logs"))
-	}
-	if Can(ctx, domain.Settings) {
-		@navLink(l.T, "/settings", NavSettings, l.Active, l.T.T("nav.settings"))
-	}
-	if Can(ctx, domain.Users) {
-		<a href="/users" class={ "nav-link gap-1.5", templ.KV("nav-link-active", l.Active == NavUsers) }>
-			{ l.T.T("nav.users") }
-			if viewer(ctx).Waiting > 0 {
-				<span class="badge bg-amber-500/20 text-amber-200" title={ l.T.T("users.waitingCount", viewer(ctx).Waiting) }>{ strconv.Itoa(viewer(ctx).Waiting) }</span>
-			}
-		</a>
+templ waitingBadge(t *i18n.Translator) {
+	if viewer(ctx).Waiting > 0 {
+		<span class="badge bg-amber-500/20 text-amber-200" title={ t.T("users.waitingCount", viewer(ctx).Waiting) }>{ strconv.Itoa(viewer(ctx).Waiting) }</span>
 	}
 }
 
-templ profileLink(l Layout) {
+// navAreaLinks are the entries of the header: one per area, leading to its
+// first page.
+templ navAreaLinks(l Layout) {
+	for _, area := range navAreas {
+		if items := area.visible(ctx); len(items) > 0 {
+			<a href={ templ.SafeURL(items[0].href) } class={ "nav-link gap-1.5", templ.KV("nav-link-active", area.contains(l.Active)) }>
+				{ l.T.T(area.label) }
+				if area.id == "admin" && Can(ctx, domain.Users) {
+					@waitingBadge(l.T)
+				}
+			</a>
+		}
+	}
+}
+
+templ accountLink(l Layout) {
 	if email := viewer(ctx).User.Email; email != "" {
-		<a href="/profile" class={ "nav-link max-w-[14rem]", templ.KV("nav-link-active", l.Active == NavProfile) } title={ email }>
+		<a href="/profile" class={ "nav-link max-w-[12rem]", templ.KV("nav-link-active", accountArea.contains(l.Active)) } title={ email }>
 			<span class="truncate">{ userName(viewer(ctx).User) }</span>
 		</a>
+	} else {
+		<a href="/about" class={ "nav-link", templ.KV("nav-link-active", l.Active == NavAbout) }>{ l.T.T("nav.about") }</a>
 	}
 }
 
-// navLinks renders the complete set for the mobile panel.
-templ navLinks(l Layout) {
-	@primaryNavLinks(l)
-	@navLink(l.T, "/about", NavAbout, l.Active, l.T.T("nav.about"))
-	@profileLink(l)
+// navSections is the complete menu for phones, grouped like the header.
+templ navSections(l Layout) {
+	for _, area := range append(slices.Clone(navAreas), accountArea) {
+		if items := area.visible(ctx); len(items) > 0 {
+			<div class="grid gap-1">
+				if len(items) > 1 {
+					<p class="px-3 pt-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{ l.T.T(area.label) }</p>
+				}
+				for _, item := range items {
+					@navLink(l.T, item, l.Active)
+				}
+			</div>
+		}
+	}
 }
 
-// navIcons holds both states of the mobile menu button; app.js toggles them.
-templ navIcons() {
-	<svg class="nav-icon-open h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-		<path d="M4 7h16M4 12h16M4 17h16"></path>
-	</svg>
-	<svg class="nav-icon-close h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" hidden>
-		<path d="M6 6l12 12M18 6L6 18"></path>
-	</svg>
+// subNav shows the pages of the open area.
+templ subNav(l Layout) {
+	if area, ok := openArea(l.Active); ok {
+		if items := area.visible(ctx); len(items) > 1 {
+			<nav aria-label={ l.T.T(area.label) } class="sub-nav">
+				for _, item := range items {
+					@navLink(l.T, item, l.Active)
+				}
+			</nav>
+		}
+	}
 }
 
 templ Page(l Layout, body templ.Component) {
@@ -84,53 +101,49 @@ templ Page(l Layout, body templ.Component) {
 		<body class="min-h-full bg-slate-950 text-slate-100 antialiased">
 			<div class="mx-auto flex min-h-screen w-full flex-col px-4 sm:px-6 lg:w-2/3 lg:px-4">
 				<header class="sticky top-0 z-30 -mx-4 border-b border-slate-800/80 bg-slate-950/95 px-4 backdrop-blur sm:-mx-6 sm:px-6 md:static md:mx-0 md:border-0 md:bg-transparent md:px-0 md:backdrop-blur-none lg:-mx-4 lg:px-4">
-					<div class="flex items-center justify-between gap-4 py-4 md:flex-wrap md:py-5">
+					<div class="flex items-center justify-between gap-4 py-4 md:py-4">
 						<div class="flex items-center gap-3">
 							<a href="/" class="inline-flex items-center gap-2 text-2xl font-bold tracking-tight text-indigo-400 transition hover:text-indigo-300">
 								<img src={ "/static/mediamanager-icon.svg?v=" + l.AssetVersion } width="32" height="32" class="h-8 w-8 shrink-0" alt="" aria-hidden="true"/>
 								{ l.T.T("app.title") }
 							</a>
-							<span class="hidden text-sm text-slate-400 sm:inline">{ l.T.T("app.tagline") }</span>
+							<span class="hidden text-sm text-slate-400 2xl:inline">{ l.T.T("app.tagline") }</span>
 						</div>
-						<nav class="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1 text-sm">
-							<button
-								type="button"
-								id="nav-toggle"
-								class="nav-toggle"
-								aria-controls="nav-menu"
-								aria-expanded="false"
-								aria-label={ l.T.T("nav.menu") }
-								data-label-open={ l.T.T("nav.menu") }
-								data-label-close={ l.T.T("nav.menuClose") }
-							>
-								@navIcons()
-							</button>
-							<div class="hidden md:contents">
-								@primaryNavLinks(l)
+						<div class="ml-auto flex items-center gap-1 text-sm">
+							<nav aria-label={ l.T.T("nav.main") } class="hidden items-center gap-1 md:flex">
+								@navAreaLinks(l)
+							</nav>
+							<div class="hidden border-l border-slate-800 pl-1 md:block">
+								@accountLink(l)
 							</div>
-							<div class="flex items-center gap-1">
-								<div class="hidden md:contents">
-									@navLink(l.T, "/about", NavAbout, l.Active, l.T.T("nav.about"))
-									@profileLink(l)
+							if Can(ctx, domain.LibraryView) {
+								<div id="health-indicator" hx-get="/partials/health-indicator" hx-trigger="every 3s" hx-swap="innerHTML" class="flex shrink-0 items-center empty:hidden">
+									@HealthIndicator(l.T,l.HealthSeverity)
 								</div>
-								if Can(ctx, domain.LibraryView) {
-									<div id="health-indicator" hx-get="/partials/health-indicator" hx-trigger="every 3s" hx-swap="innerHTML" class="flex shrink-0 items-center empty:hidden">
-										@HealthIndicator(l.T,l.HealthSeverity)
-									</div>
-								}
-							</div>
-						</nav>
+							}
+							<details id="nav-menu" class="nav-menu">
+								<summary class="nav-toggle" aria-label={ l.T.T("nav.menu") }>
+									<svg class="nav-icon-open h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+										<path d="M4 7h16M4 12h16M4 17h16"></path>
+									</svg>
+									<svg class="nav-icon-close h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+										<path d="M6 6l12 12M18 6L6 18"></path>
+									</svg>
+								</summary>
+								<nav aria-label={ l.T.T("nav.main") } class="nav-panel">
+									@navSections(l)
+								</nav>
+							</details>
+						</div>
 					</div>
-					<nav id="nav-menu" class="nav-panel" hidden>
-						@navLinks(l)
-					</nav>
 				</header>
+				@subNav(l)
 				if l.KeysUnreadable && Can(ctx, domain.Settings) {
 					<div class="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
 						{ l.T.T("warning.keysUnreadable") }
 					</div>
 				}
-				<main class="flex-1 pb-10 pt-4 md:pt-0">
+				<main class="flex-1 pb-10 pt-4">
 					if len(l.SetupNotices) > 0 && Can(ctx, domain.Settings) {
 						<div class={ "mb-4 grid gap-3", templ.KV("sm:grid-cols-2", len(l.SetupNotices) > 1) }>
 							for _, notice := range l.SetupNotices {

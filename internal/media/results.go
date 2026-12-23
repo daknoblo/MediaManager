@@ -135,6 +135,8 @@ const (
 	OwnershipComplete   = "complete"
 	OwnershipPartial    = "partial"
 	OwnershipUnverified = "unverified"
+	// OwnershipYes is all that accounts without a view of the library learn.
+	OwnershipYes = "owned"
 )
 
 // ScanRun records the lifecycle and summary of a single scan.

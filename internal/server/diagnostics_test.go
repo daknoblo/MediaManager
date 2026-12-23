@@ -126,7 +126,7 @@ func TestPersistedWarningsAndFailuresSurviveRestartWithoutGlobalBanners(t *testi
 		if !strings.Contains(html, "Saved title") || !strings.Contains(html, s.catalog.For(locale).T("diagnostics.reason.legacyWarning")) || strings.Contains(html, "secret-token") {
 			t.Fatal("persisted warnings lost or unsafe legacy content exposed")
 		}
-		for _, page := range []string{"/", "/stats", "/collection", "/settings?tab=media"} {
+		for _, page := range []string{"/", "/gaps", "/stats", "/collection", "/settings?tab=media"} {
 			html = diagRequest(s, page, locale, "").Body.String()
 			if strings.Contains(html, s.catalog.For(locale).T("sources.incomplete")) && strings.Contains(html, `border-amber-500/40 bg-amber-500/10 px-3 py-2`) {
 				t.Fatal("dashboard inventory warning banner retained")
@@ -137,7 +137,7 @@ func TestPersistedWarningsAndFailuresSurviveRestartWithoutGlobalBanners(t *testi
 			if !strings.Contains(html, `id="health-indicator"`) {
 				t.Fatal("header indicator absent")
 			}
-			if page == "/" && strings.Count(html, s.catalog.For(locale).T("sources.incomplete")) > 1 {
+			if page == "/gaps" && strings.Count(html, s.catalog.For(locale).T("sources.incomplete")) > 1 {
 				t.Fatal("dashboard repeats the incomplete inventory message")
 			}
 		}

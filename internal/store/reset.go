@@ -46,6 +46,11 @@ func (s *Store) ResetData(ctx context.Context, scope ResetScope) (result ResetSt
 	if _, err := tx.ExecContext(ctx, `DELETE FROM findings; DELETE FROM scan_runs; DELETE FROM kv; DELETE FROM tasks; DELETE FROM schedules; UPDATE catalog_revision SET revision=revision+1 WHERE id=1`); err != nil {
 		return ResetState{}, err
 	}
+	if scope == ResetFactory {
+		if _, err := tx.ExecContext(ctx, `UPDATE titles SET monitored=0, monitored_at=NULL WHERE monitored=1`); err != nil {
+			return ResetState{}, err
+		}
+	}
 	if scope == ResetMetadata || scope == ResetFactory {
 		if err := clearMetadata(ctx, tx); err != nil {
 			return ResetState{}, err
@@ -104,7 +109,7 @@ func (s *Store) ResetData(ctx context.Context, scope ResetScope) (result ResetSt
 		}
 	}
 	if scope == ResetFactory {
-		if _, err := tx.ExecContext(ctx, `UPDATE titles SET monitored=0, monitored_at=NULL WHERE monitored=1; UPDATE reset_state SET factory_pending=1,factory_epoch=epoch+1 WHERE id=1`); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE reset_state SET factory_pending=1,factory_epoch=epoch+1 WHERE id=1`); err != nil {
 			return ResetState{}, err
 		}
 	}

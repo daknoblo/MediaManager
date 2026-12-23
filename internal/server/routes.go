@@ -41,6 +41,14 @@ func (s *Server) routes() []route {
 		{"GET /auth/link", accessPublic, "", s.handleLoginLink},
 
 		{"GET /{$}", member, "", s.handleStart},
+		{"GET /watchlist", member, "", s.handleWatchlist},
+		{"POST /watchlist", member, "watchlist.update", s.handleSetStatus},
+		{"GET /calendar", member, "", s.handleCalendar},
+		{"GET /discover", member, "", s.handleDiscover},
+		{"GET /providers", member, "", s.handleProviders},
+		{"POST /providers", member, "providers.choose", s.handleChooseProviders},
+		{"GET /title/{kind}/{id}", member, "", s.handleTitle},
+		{"GET /library", member, "", s.handleTitles},
 		{"GET /suggestions", member, "", s.handleSuggestions},
 		{"POST /suggestions/generate", member, "suggestions.generate", s.handleGenerateSuggestions},
 		{"GET /partials/suggestions", member, "", s.handlePartialSuggestions},
@@ -50,6 +58,7 @@ func (s *Server) routes() []route {
 		{"POST /profile", member, "profile.update", s.handleSaveProfile},
 		{"POST /auth/logout", member, "auth.logout", s.handleLogout},
 
+		{"GET /gaps", view, "", s.withScanView(s.handleDashboard)},
 		{"GET /stats", view, "", s.withScanView(s.handleStats)},
 		{"GET /logs", view, "", s.handleLogs},
 		{"GET /partials/status", view, "", s.handlePartialStatus},
@@ -78,6 +87,7 @@ func (s *Server) routes() []route {
 		{"POST /sources/{id}/test", settings, "source.test", s.handleTestSource},
 		{"GET /export/settings", settings, "export.settings", s.handleExportSettings},
 		{"GET /export/sync", settings, "export.sync", s.handleExportSync},
+		{"POST /providers/{id}/group", settings, "providers.group", s.handleProviderGroup},
 		{"GET /partials/log", settings, "", s.handlePartialLog},
 		{"GET /audit", settings, "", s.handleAudit},
 

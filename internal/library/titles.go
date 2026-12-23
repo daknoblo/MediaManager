@@ -1,0 +1,165 @@
+package library
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/media"
+)
+
+// Owned titles per page of the list.
+const pageSize = 60
+
+// ListQuery selects titles of the inventory.
+type ListQuery struct {
+	Query string
+	Kind  string // media.MediaMovie, media.MediaSeries or empty for both
+	Page  int
+}
+
+// Listed is one owned title. State is only set for accounts that may see the
+// library.
+type Listed struct {
+	Kind   string
+	TMDBID int64 // zero if the title is not resolved
+	Name   string
+	Year   int
+	Poster string
+	State  string // media.Ownership...
+}
+
+// List is one page of owned titles.
+type List struct {
+	Query  ListQuery
+	Titles []Listed
+	Total  int
+	Pages  int
+}
+
+// Titles lists what is owned. Where a title is and what is missing stays with
+// accounts that may see the library.
+func (s *Service) Titles(ctx context.Context, actor domain.Actor, q ListQuery) (List, error) {
+	if !actor.Member() {
+		return List{}, domain.ErrForbidden
+	}
+	q.Query = strings.TrimSpace(q.Query)
+	if q.Kind != media.MediaMovie && q.Kind != media.MediaSeries {
+		q.Kind = ""
+	}
+	out := List{Query: q}
+	catalog, err := s.Catalog(ctx)
+	if err != nil {
+		return out, err
+	}
+	needle := strings.ToLower(q.Query)
+	var all []Listed
+	for _, item := range catalog.Items {
+		kind := strings.ToLower(item.Type)
+		if item.WatchOnly || (q.Kind != "" && kind != q.Kind) || !strings.Contains(strings.ToLower(item.Name), needle) {
+			continue
+		}
+		all = append(all, Listed{Kind: kind, TMDBID: item.TMDBID(), Name: item.Name, Year: item.ProductionYear})
+	}
+	slices.SortStableFunc(all, func(a, b Listed) int {
+		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.Year, b.Year))
+	})
+	out.Total = len(all)
+	out.Pages = max(1, (len(all)+pageSize-1)/pageSize)
+	out.Query.Page = max(1, min(q.Page, out.Pages))
+	from := (out.Query.Page - 1) * pageSize
+	out.Titles = all[from:min(len(all), from+pageSize)]
+
+	keys := make([]string, 0, len(out.Titles))
+	entries := make([]media.VirtualEntry, 0, len(out.Titles))
+	for _, t := range out.Titles {
+		keys = append(keys, media.Key(t.Kind, t.TMDBID))
+		entries = append(entries, media.VirtualEntry{Type: t.Kind, TMDBID: t.TMDBID})
+	}
+	posters, err := s.store.Posters(ctx, keys)
+	if err != nil {
+		return out, err
+	}
+	var states map[string]string
+	if actor.Can(domain.LibraryView) {
+		if states, err = s.states(ctx, entries); err != nil {
+			return out, err
+		}
+	}
+	for i := range out.Titles {
+		out.Titles[i].Poster, out.Titles[i].State = posters[keys[i]], states[keys[i]]
+	}
+	return out, nil
+}
+
+func (s *Service) states(ctx context.Context, entries []media.VirtualEntry) (map[string]string, error) {
+	run, err := s.CurrentRun(ctx)
+	if err != nil {
+		return nil, err
+	}
+	latest, err := s.store.LatestRun(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.Ownership(entries, run, latest, false), nil
+}
+
+// State is what the inventory knows about one title.
+type State struct {
+	References []media.Reference // servers and libraries, without the virtual collection
+	Ownership  string            // media.Ownership..., empty if not owned
+	Tracked    bool              // on the shared virtual collection
+	Stat       *media.MediaStat
+	Findings   []media.Finding
+}
+
+// TitleState returns where a title is and what is missing.
+func (s *Service) TitleState(ctx context.Context, actor domain.Actor, kind string, id int64) (State, error) {
+	var out State
+	if !actor.Can(domain.LibraryView) {
+		return out, domain.ErrForbidden
+	}
+	catalog, err := s.Catalog(ctx)
+	if err != nil {
+		return out, err
+	}
+	key := media.Key(kind, id)
+	for _, item := range catalog.Items {
+		if item.Key() != key {
+			continue
+		}
+		for _, ref := range item.References {
+			if ref.Type == media.Virtual {
+				out.Tracked = true
+			} else {
+				out.References = append(out.References, ref)
+			}
+		}
+	}
+	run, err := s.CurrentRun(ctx)
+	if err != nil || run == nil {
+		return out, err
+	}
+	for i := range run.Media {
+		if m := &run.Media[i]; media.Key(m.Type, m.TMDBID) == key {
+			out.Stat = m
+		}
+	}
+	states, err := s.states(ctx, []media.VirtualEntry{{Type: kind, TMDBID: id}})
+	if err != nil {
+		return out, err
+	}
+	out.Ownership = states[key]
+	findings, err := s.Findings(ctx, run)
+	if err != nil {
+		return out, err
+	}
+	for _, f := range findings {
+		if f.Kind != media.KindMissingCollection && media.Key(f.MediaType, f.TMDBID) == key {
+			out.Findings = append(out.Findings, f)
+		}
+	}
+	return out, nil
+}

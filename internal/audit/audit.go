@@ -53,6 +53,7 @@ var routine = map[string]bool{
 	"profile.update": true, "suggestions.generate": true, "auth.logout": true,
 	"scan.start": true, "source.scan": true, "activity.start": true,
 	"collection.add": true, "collection.remove": true,
+	"watchlist.update": true, "providers.choose": true,
 }
 
 // admit decides whether e is recorded and may replace it with a note that

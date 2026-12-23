@@ -1,7 +1,6 @@
 package web
 
 import "strconv"
-import "github.com/daknoblo/MediaManager/internal/domain"
 import "github.com/daknoblo/MediaManager/internal/i18n"
 
 templ Settings(d SettingsData) {
@@ -18,10 +17,6 @@ templ settingsBody(d SettingsData) {
 				}
 			>{ d.Layout.T.T("settings.tab." + tab) }</a>
 		}
-		if Can(ctx, domain.Users) {
-			<a href="/users" class="nav-link text-sm">{ d.Layout.T.T("users.title") }</a>
-		}
-		<a href="/audit" class="nav-link text-sm">{ d.Layout.T.T("audit.title") }</a>
 	</nav>
 	if d.Message != "" && !d.MetadataOpen {
 		<div role="status" class={ "mb-4 rounded-lg px-4 py-3 text-sm", templ.KV("alert-ok", !d.IsError), templ.KV("alert-error", d.IsError) }>{ d.Message }</div>

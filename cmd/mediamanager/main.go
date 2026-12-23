@@ -28,6 +28,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/logbuf"
+	"github.com/daknoblo/MediaManager/internal/planning"
 	"github.com/daknoblo/MediaManager/internal/planning/suggest"
 	"github.com/daknoblo/MediaManager/internal/refresher"
 	"github.com/daknoblo/MediaManager/internal/reset"
@@ -151,7 +152,17 @@ func run() error {
 	defer suggestSvc.Close()
 	model := titles.New(cfg, st, logger)
 	queue := tasks.New(st, cfg.Gate(), logger)
+	lib := library.New(cfg, st, model, logger)
 	ref := refresher.New(cfg, st, model, queue, logger, activities)
+
+	services := server.Services{
+		Library:   lib,
+		Planning:  planning.New(cfg, st, model, lib, queue, logger),
+		Tasks:     queue,
+		Resets:    reset.New(cfg, st),
+		Scheduler: sched,
+		Suggest:   suggestSvc,
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -163,12 +174,6 @@ func run() error {
 	go func() { defer workers.Done(); suggestSvc.Run(ctx) }()
 	defer func() { stop(); workers.Wait() }()
 
-	services := server.Services{
-		Library:   library.New(cfg, st, model, logger),
-		Resets:    reset.New(cfg, st),
-		Scheduler: sched,
-		Suggest:   suggestSvc,
-	}
 	srv := server.New(cfg, services, logBuf, catalog, logger, levelVar, activities).WithRefresher(ref).WithAccess(access)
 	httpServer := &http.Server{
 		Addr:              listenAddr,

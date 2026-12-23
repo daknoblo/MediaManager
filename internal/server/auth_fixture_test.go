@@ -13,8 +13,10 @@ import (
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/media"
+	"github.com/daknoblo/MediaManager/internal/planning"
 	"github.com/daknoblo/MediaManager/internal/reset"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/tasks"
 	"github.com/daknoblo/MediaManager/internal/titles"
 )
 
@@ -30,11 +32,13 @@ func testStore(s *Server) *store.Store {
 func useStore(s *Server, st *store.Store) {
 	testStores.Store(s, st)
 	services := testServices(s.cfg, st, s.log)
-	s.library, s.resets = services.Library, services.Resets
+	s.library, s.resets, s.planning, s.tasks = services.Library, services.Resets, services.Planning, services.Tasks
 }
 
 func testServices(cfg *config.Manager, st *store.Store, log *slog.Logger) Services {
-	return Services{Library: library.New(cfg, st, titles.New(cfg, st, log), log), Resets: reset.New(cfg, st)}
+	model, queue := titles.New(cfg, st, log), tasks.New(st, cfg.Gate(), log)
+	lib := library.New(cfg, st, model, log)
+	return Services{Library: lib, Resets: reset.New(cfg, st), Planning: planning.New(cfg, st, model, lib, queue, log), Tasks: queue}
 }
 
 // knownTitle stores current details, so that no request to TMDB is needed.
