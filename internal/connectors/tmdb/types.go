@@ -140,6 +140,7 @@ type TVShow struct {
 	Providers        Offers          `json:"watch/providers"`
 	ExternalIDs      struct {
 		IMDbID string `json:"imdb_id"`
+		TVDBID int64  `json:"tvdb_id"`
 	} `json:"external_ids"`
 }
 

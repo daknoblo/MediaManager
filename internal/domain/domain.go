@@ -52,6 +52,7 @@ func NormalizePermissions(in []Permission) ([]Permission, error) {
 const (
 	BuiltinAdmin = "admin"
 	BuiltinUser  = "user"
+	BuiltinAgent = "agent" // for tokens of programs
 )
 
 // Role is a named set of permissions.
@@ -61,6 +62,7 @@ type Role struct {
 	Builtin     string
 	Permissions []Permission
 	Users       int
+	Tokens      int
 }
 
 // Has reports whether the role grants p. Unknown permissions are never granted,
@@ -98,7 +100,22 @@ const (
 	ActorCLI     = "cli"
 	ActorSystem  = "system"
 	ActorService = "service"
+	ActorAgent   = "agent"
+	ActorAnyone  = "anyone"
 )
+
+// Token gives a program access. It acts for its owner, but only with permissions
+// that both the owner and Role have.
+type Token struct {
+	ID     int64
+	Name   string
+	UserID int64
+	Role   Role
+	// Personal also opens history, lists and suggestions of the owner.
+	Personal  bool
+	CreatedAt time.Time
+	LastUsed  time.Time
+}
 
 // Actor is whoever performs an operation. Services check its permissions.
 type Actor struct {
@@ -106,11 +123,33 @@ type Actor struct {
 	UserID int64
 	Label  string
 	user   *User
+	token  *Token
 }
 
 // UserActor acts with the permissions of u.
 func UserActor(u User) Actor {
 	return Actor{Type: ActorUser, UserID: u.ID, Label: u.Email, user: &u}
+}
+
+// AgentActor is a program that uses a token of u.
+func AgentActor(u User, t Token) Actor {
+	return Actor{Type: ActorAgent, UserID: u.ID, Label: t.Name + " (" + u.Email + ")", user: &u, token: &t}
+}
+
+// Agent returns the name of the token, or an empty string for everybody else.
+func (a Actor) Agent() string {
+	if a.Type != ActorAgent || a.token == nil {
+		return ""
+	}
+	return a.token.Name
+}
+
+// Key identifies the actor across requests.
+func (a Actor) Key() string {
+	if a.Type == ActorAgent && a.token != nil {
+		return fmt.Sprintf("%s:%d", ActorAgent, a.token.ID)
+	}
+	return fmt.Sprintf("%s:%d", a.Type, a.UserID)
 }
 
 // OperatorActor is someone with shell access to the server.
@@ -119,13 +158,20 @@ func OperatorActor() Actor { return Actor{Type: ActorCLI, Label: "cli"} }
 // SystemActor is the application itself.
 func SystemActor() Actor { return Actor{Type: ActorSystem, Label: "system"} }
 
-// Administrator reports whether the actor may manage administrators.
+// AnyoneActor sees the library the way everybody with that permission does, without
+// what is hidden, and may do nothing.
+func AnyoneActor() Actor { return Actor{Type: ActorAnyone, Label: ActorAnyone} }
+
+// Administrator reports whether the actor may manage administrators and see what is
+// hidden from everybody else. A program never may, whoever its token belongs to.
 func (a Actor) Administrator() bool {
 	switch a.Type {
 	case ActorCLI, ActorSystem:
 		return true
-	default:
+	case ActorUser:
 		return a.user != nil && a.user.Active() && a.user.Role.Builtin == BuiltinAdmin
+	default:
+		return false
 	}
 }
 
@@ -134,8 +180,14 @@ func (a Actor) Can(p Permission) bool {
 	switch a.Type {
 	case ActorCLI, ActorSystem:
 		return true
+	case ActorAnyone:
+		return p == LibraryView
 	case ActorUser:
 		return a.user != nil && a.user.Can(p)
+	case ActorAgent:
+		// Whoever could change settings or accounts could also lift the limits of
+		// programs, so that stays with people.
+		return p != Settings && p != Users && a.user != nil && a.token != nil && a.user.Can(p) && a.token.Role.Has(p)
 	default:
 		return false
 	}

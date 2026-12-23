@@ -190,6 +190,49 @@ func TestUpgradeFromTheThirdStageKeepsPersonalData(t *testing.T) {
 	}
 }
 
+// Media folders with their files and a role that happens to be called like the new one
+// of the fifth stage survive.
+func TestUpgradeFromTheFourthStageKeepsFiles(t *testing.T) {
+	all, err := loadMigrations(migrationsFS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "mediamanager.db")
+	openAt(t, path, all, 19)
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+        INSERT INTO roles(name) VALUES('Agent');
+        INSERT INTO users(email, name, role_id, created_at) SELECT 'user@example.com', '', id, '2026-01-01T00:00:00Z' FROM roles WHERE name = 'Agent';
+        INSERT INTO titles(kind, tmdb_id, name) VALUES('movie', 5, 'Some movie');
+        INSERT INTO wishes(user_id, title_id, season, state, created_at) SELECT u.id, t.id, 0, 'approved', '2026-01-01T00:00:00Z' FROM users u, titles t;
+        INSERT INTO folders(path, role, admin_only, created_at) VALUES('movies', 'movies', 1, '2026-01-01T00:00:00Z');
+        INSERT INTO files(folder_id, path, size, mtime_ns, first_seen, last_seen, match, title_id) SELECT f.id, 'a.mkv', 1, 1, 'x', 'x', 'manual', t.id FROM folders f, titles t;`); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	for query, want := range map[string]int{
+		`SELECT COUNT(*) FROM files f JOIN folders d ON d.id = f.folder_id AND d.admin_only = 1 JOIN titles t ON t.id = f.title_id WHERE f.match = 'manual'`: 1,
+		`SELECT COUNT(*) FROM wishes WHERE state = 'approved'`:                                                                                                   1,
+		`SELECT COUNT(*) FROM users u JOIN roles r ON r.id = u.role_id WHERE r.name = 'Agent' AND r.builtin IS NOT 'agent'`:                                      1,
+		`SELECT COUNT(*) FROM roles WHERE builtin = 'agent'`:                                                                                                     1,
+		`SELECT COUNT(*) FROM role_permissions p JOIN roles r ON r.id = p.role_id WHERE r.builtin = 'agent' AND p.permission IN ('delete', 'settings', 'users')`: 0,
+		`SELECT COUNT(*) FROM downloads`: 0,
+	} {
+		var got int
+		if err := s.db.QueryRowContext(t.Context(), query).Scan(&got); err != nil || got != want {
+			t.Errorf("%s: %d, want %d, %v", query, got, want, err)
+		}
+	}
+}
+
 func TestOpenRejectsNewerDatabase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "mediamanager.db")
 	s, err := Open(path)

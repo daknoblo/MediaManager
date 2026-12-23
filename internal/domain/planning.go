@@ -25,10 +25,16 @@ func (s WatchStatus) Valid() bool { return slices.Contains(WatchStatuses, s) }
 // ErrForbidden reports an actor without the right to do something.
 var ErrForbidden = errors.New("permission denied")
 
-// Member reports whether the actor is a person with an approved account. Only
-// they have personal lists.
+// Approved reports whether the actor is a person with an approved account, or a
+// program that acts for one.
+func (a Actor) Approved() bool {
+	return (a.Type == ActorUser || (a.Type == ActorAgent && a.token != nil)) && a.UserID > 0 && a.user != nil && a.user.Active()
+}
+
+// Member reports whether the actor may use the personal lists of an approved
+// account: the person, or a program that was explicitly allowed to.
 func (a Actor) Member() bool {
-	return a.Type == ActorUser && a.UserID > 0 && a.user != nil && a.user.Active()
+	return a.Approved() && (a.Type == ActorUser || a.token.Personal)
 }
 
 // Provider is a streaming service or shop in one region. Variants of one

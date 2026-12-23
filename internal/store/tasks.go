@@ -117,6 +117,14 @@ func (s *Store) CancelTasks(ctx context.Context, key string) (waiting int, runni
 	return waiting, running, err
 }
 
+// HurryTasks makes waiting tasks with a key due now.
+func (s *Store) HurryTasks(ctx context.Context, key string) error {
+	if _, err := s.db.ExecContext(ctx, `UPDATE tasks SET run_after = ?1 WHERE dedupe_key = ?2 AND state = 'queued' AND run_after > ?1`, stamp(time.Now()), key); err != nil {
+		return fmt.Errorf("store: hurry tasks: %w", err)
+	}
+	return nil
+}
+
 // NextTaskAt returns when the next waiting task becomes due.
 func (s *Store) NextTaskAt(ctx context.Context) (time.Time, error) {
 	var at sql.NullString

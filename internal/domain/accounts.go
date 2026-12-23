@@ -13,7 +13,7 @@ var (
 	ErrDuplicate = errors.New("already exists")
 	// ErrLastAdmin protects against removing the last active administrator.
 	ErrLastAdmin = errors.New("at least one active administrator must remain")
-	// ErrRoleInUse means accounts still use the role.
+	// ErrRoleInUse means accounts or tokens still use the role.
 	ErrRoleInUse = errors.New("the role is still assigned to accounts")
 	// ErrBuiltinRole means the role cannot be changed that way.
 	ErrBuiltinRole = errors.New("built-in roles cannot be changed this way")

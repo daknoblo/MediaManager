@@ -17,6 +17,7 @@ type Title struct {
 	Kind             string // MediaMovie or MediaSeries
 	TMDBID           int64
 	IMDbID           string
+	TVDBID           int64 // series only
 	Name             string
 	OriginalName     string
 	Year             int

@@ -41,7 +41,7 @@ const (
 	UseNone      TitleUse = ""
 )
 
-const titleColumns = `t.id, t.kind, t.tmdb_id, t.imdb_id, t.name, t.name_original, t.year, t.release_date, t.last_air_date,
+const titleColumns = `t.id, t.kind, t.tmdb_id, t.imdb_id, t.tvdb_id, t.name, t.name_original, t.year, t.release_date, t.last_air_date,
     t.status, t.in_production, t.poster, t.overview, t.runtime, t.rating, t.votes, t.genres, t.original_language, t.country,
     COALESCE(t.collection_id, 0), COALESCE(c.name, ''), t.next_episode, t.monitored, t.language, t.region, t.fetched_at, t.expires_at`
 
@@ -51,7 +51,7 @@ func scanTitle(row rowScanner) (media.Title, error) {
 	var t media.Title
 	var genres string
 	var next, fetched, expires sql.NullString
-	err := row.Scan(&t.ID, &t.Kind, &t.TMDBID, &t.IMDbID, &t.Name, &t.OriginalName, &t.Year, &t.ReleaseDate, &t.LastAirDate,
+	err := row.Scan(&t.ID, &t.Kind, &t.TMDBID, &t.IMDbID, &t.TVDBID, &t.Name, &t.OriginalName, &t.Year, &t.ReleaseDate, &t.LastAirDate,
 		&t.Status, &t.InProduction, &t.Poster, &t.Overview, &t.Runtime, &t.Rating, &t.Votes, &genres, &t.OriginalLanguage, &t.Country,
 		&t.CollectionID, &t.CollectionName, &next, &t.Monitored, &t.Language, &t.Region, &fetched, &expires)
 	if err != nil {
@@ -235,10 +235,10 @@ func (s *Store) SaveTitle(ctx context.Context, t media.Title) error {
 			return err
 		}
 		if _, err := q.ExecContext(ctx, `
-            UPDATE titles SET imdb_id = ?, name_original = ?, last_air_date = ?, status = ?, in_production = ?, runtime = ?, votes = ?,
+            UPDATE titles SET imdb_id = ?, tvdb_id = ?, name_original = ?, last_air_date = ?, status = ?, in_production = ?, runtime = ?, votes = ?,
                 genres = ?, original_language = ?, country = ?, collection_id = ?, next_episode = ?, language = ?, region = ?,
                 fetched_at = ?, expires_at = ?, attempted_at = NULL WHERE id = ?`,
-			t.IMDbID, t.OriginalName, t.LastAirDate, t.Status, t.InProduction, t.Runtime, t.Votes, string(genreJSON), t.OriginalLanguage,
+			t.IMDbID, t.TVDBID, t.OriginalName, t.LastAirDate, t.Status, t.InProduction, t.Runtime, t.Votes, string(genreJSON), t.OriginalLanguage,
 			t.Country, collection, next, t.Language, t.Region, stampOrNull(t.FetchedAt), stampOrNull(t.ExpiresAt), id); err != nil {
 			return fmt.Errorf("store: save title details: %w", err)
 		}
@@ -395,11 +395,12 @@ type Due struct {
 	Shared bool
 }
 
-// personal selects titles that belong to somebody: on a list, in a history, rated
-// or wished for.
+// personal selects titles that belong to somebody: on a list, in a history, rated,
+// wished for, searched for or downloaded.
 const personal = `(EXISTS (SELECT 1 FROM user_titles u WHERE u.title_id = t.id) OR EXISTS (SELECT 1 FROM watch_events e WHERE e.title_id = t.id)
     OR EXISTS (SELECT 1 FROM import_titles m WHERE m.title_id = t.id) OR EXISTS (SELECT 1 FROM user_ratings r WHERE r.title_id = t.id)
-    OR EXISTS (SELECT 1 FROM wishes w WHERE w.title_id = t.id))`
+    OR EXISTS (SELECT 1 FROM wishes w WHERE w.title_id = t.id) OR EXISTS (SELECT 1 FROM downloads d WHERE d.title_id = t.id)
+    OR EXISTS (SELECT 1 FROM searches q WHERE q.title_id = t.id))`
 
 // onDisk selects titles with files in the media folders. Which titles these are can
 // be confidential, so they do not count as shared.

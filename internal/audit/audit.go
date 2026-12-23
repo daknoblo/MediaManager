@@ -5,6 +5,7 @@ package audit
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +19,7 @@ const (
 	OK       = "ok"
 	Rejected = "rejected"
 	Failed   = "failed"
+	Preview  = "preview" // nothing happened, it was only shown
 )
 
 // Event describes one operation.
@@ -27,6 +29,11 @@ type Event struct {
 	ObjectID   string
 	Outcome    string
 	Detail     string
+	// Routine events are recorded once within a while, like reading by a program.
+	Routine bool
+	// Each event of a program that changes something is recorded, also when it is
+	// refused.
+	Each bool
 }
 
 // Log writes and reads the audit trail.
@@ -37,6 +44,7 @@ type Log struct {
 
 	mu     sync.Mutex
 	recent map[string]map[Event]time.Time // per actor, action and outcome
+	each   map[string][]time.Time         // refusals of programs, per actor
 }
 
 // Within repeatWindow, identical rejections and routine operations are recorded
@@ -45,6 +53,7 @@ type Log struct {
 const (
 	repeatWindow     = 10 * time.Minute
 	rejectionsPerWay = 5
+	rejectionsEach   = 200
 	suppressedDetail = "further refusals are not recorded for a while"
 )
 
@@ -61,12 +70,29 @@ var routine = map[string]bool{
 // admit decides whether e is recorded and may replace it with a note that
 // further rejections are left out.
 func (l *Log) admit(actor domain.Actor, e Event) (Event, bool) {
-	if e.Outcome != Rejected && !routine[e.Action] {
+	if e.Outcome != Rejected && !routine[e.Action] && !e.Routine {
 		return e, true
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
+	if e.Each {
+		// Only a program gone wild gets that far.
+		seen := slices.DeleteFunc(l.each[actor.Label], func(at time.Time) bool { return now.Sub(at) >= repeatWindow })
+		if l.each == nil {
+			l.each = map[string][]time.Time{}
+		}
+		l.each[actor.Label] = append(seen, now)
+		switch n := len(seen); {
+		case n < rejectionsEach:
+			return e, true
+		case n == rejectionsEach:
+			return Event{Action: e.Action, Outcome: Rejected, Detail: suppressedDetail}, true
+		default:
+			l.each[actor.Label] = seen
+			return e, false
+		}
+	}
 	for way, events := range l.recent {
 		for event, at := range events {
 			if now.Sub(at) >= repeatWindow {

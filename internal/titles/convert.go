@@ -125,7 +125,7 @@ func toEpisode(ep media.Episode) tmdb.Episode {
 
 func fromSeries(tv tmdb.TVShow, region string) media.Title {
 	t := media.Title{
-		Kind: media.MediaSeries, TMDBID: tv.ID, IMDbID: tv.ExternalIDs.IMDbID, Name: tv.Name, OriginalName: tv.OriginalName,
+		Kind: media.MediaSeries, TMDBID: tv.ID, IMDbID: tv.ExternalIDs.IMDbID, TVDBID: tv.ExternalIDs.TVDBID, Name: tv.Name, OriginalName: tv.OriginalName,
 		Year: year(tv.FirstAirDate), ReleaseDate: trimDate(tv.FirstAirDate), LastAirDate: trimDate(tv.LastAirDate), Status: tv.Status,
 		InProduction: tv.InProduction, Poster: tv.PosterPath, Overview: tv.Overview, Runtime: average(tv.EpisodeRunTime),
 		Rating: tv.VoteAverage, Votes: tv.VoteCount, Genres: genres(tv.Genres), OriginalLanguage: tv.OriginalLanguage,
@@ -150,7 +150,7 @@ func toSeries(t media.Title) tmdb.TVShow {
 		InProduction: t.InProduction, PosterPath: t.Poster, Overview: t.Overview, VoteAverage: t.Rating, VoteCount: t.Votes,
 		OriginalLanguage: t.OriginalLanguage,
 	}
-	tv.ExternalIDs.IMDbID = t.IMDbID
+	tv.ExternalIDs.IMDbID, tv.ExternalIDs.TVDBID = t.IMDbID, t.TVDBID
 	if t.Runtime > 0 {
 		tv.EpisodeRunTime = []int{t.Runtime}
 	}

@@ -11,6 +11,7 @@ import (
 
 var logAddress = regexp.MustCompile(`(?i)(?:https?://|/)[^\s<>"']+`)
 var logCredential = regexp.MustCompile(`(?i)\b(api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|secret|authorization|cookie|x-emby-token)["']?\s*[:=]\s*("(?:\\.|[^"])*"|'[^']*'|[^\s,;]+)`)
+var logToken = regexp.MustCompile(`\bmm_[A-Za-z0-9_-]{20,}`)
 var logBearer = regexp.MustCompile(`(?i)\b(Bearer|Basic)\s+[a-z0-9+/_.=-]+`)
 
 func safeText(text string) string {
@@ -23,6 +24,7 @@ func safeText(text string) string {
 		return u.String()
 	})
 	text = logBearer.ReplaceAllString(text, "$1 [redacted]")
+	text = logToken.ReplaceAllString(text, "mm_[redacted]")
 	text = logCredential.ReplaceAllString(text, "$1=[redacted]")
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {

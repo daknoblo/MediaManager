@@ -44,15 +44,15 @@ func (s *Store) Roles(ctx context.Context) ([]domain.Role, error) { return roles
 
 func roles(ctx context.Context, q querier) ([]domain.Role, error) {
 	rows, err := q.QueryContext(ctx, `
-        SELECT r.id, r.name, COALESCE(r.builtin, ''), (SELECT COUNT(*) FROM users u WHERE u.role_id = r.id)
-        FROM roles r ORDER BY CASE r.builtin WHEN 'admin' THEN 0 WHEN 'user' THEN 1 ELSE 2 END, r.name`)
+        SELECT r.id, r.name, COALESCE(r.builtin, ''), (SELECT COUNT(*) FROM users u WHERE u.role_id = r.id), (SELECT COUNT(*) FROM api_tokens k WHERE k.role_id = r.id)
+        FROM roles r ORDER BY CASE r.builtin WHEN 'admin' THEN 0 WHEN 'user' THEN 1 WHEN 'agent' THEN 2 ELSE 3 END, r.name`)
 	if err != nil {
 		return nil, fmt.Errorf("store: list roles: %w", err)
 	}
 	var out []domain.Role
 	for rows.Next() {
 		var r domain.Role
-		if err := rows.Scan(&r.ID, &r.Name, &r.Builtin, &r.Users); err != nil {
+		if err := rows.Scan(&r.ID, &r.Name, &r.Builtin, &r.Users, &r.Tokens); err != nil {
 			_ = rows.Close()
 			return nil, fmt.Errorf("store: list roles: %w", err)
 		}
@@ -148,7 +148,7 @@ func (s *Store) DeleteRole(ctx context.Context, id int64) error {
 	return s.tx(ctx, func(q querier) error {
 		var builtin string
 		var users int
-		err := q.QueryRowContext(ctx, `SELECT COALESCE(builtin, ''), (SELECT COUNT(*) FROM users WHERE role_id = roles.id) FROM roles WHERE id = ?`, id).Scan(&builtin, &users)
+		err := q.QueryRowContext(ctx, `SELECT COALESCE(builtin, ''), (SELECT COUNT(*) FROM users WHERE role_id = roles.id) + (SELECT COUNT(*) FROM api_tokens WHERE role_id = roles.id) FROM roles WHERE id = ?`, id).Scan(&builtin, &users)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			return domain.ErrNotFound
