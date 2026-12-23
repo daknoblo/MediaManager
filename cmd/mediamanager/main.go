@@ -21,10 +21,12 @@ import (
 	_ "time/tzdata" // embed the timezone database so TZ works on any base image
 
 	"github.com/daknoblo/MediaManager/internal/activity"
+	"github.com/daknoblo/MediaManager/internal/ai"
 	"github.com/daknoblo/MediaManager/internal/audit"
 	"github.com/daknoblo/MediaManager/internal/auth"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/foundry"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/logbuf"
@@ -158,6 +160,7 @@ func run() error {
 	services := server.Services{
 		Library:   lib,
 		Planning:  planning.New(cfg, st, model, lib, queue, logger),
+		AI:        ai.New(cfg, foundry.IdentityFromEnv(os.Getenv), logger),
 		Tasks:     queue,
 		Resets:    reset.New(cfg, st),
 		Scheduler: sched,

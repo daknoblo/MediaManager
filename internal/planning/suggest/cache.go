@@ -25,7 +25,7 @@ type persistedCache struct {
 
 func (s *Service) settingsKey() string {
 	cfg := s.cfg.Get()
-	b, _ := json.Marshal([]any{cfg.TMDB, cfg.AI})
+	b, _ := json.Marshal([]any{cfg.TMDB.APIKey, cfg.TMDB.Language, cfg.TMDB.Region})
 	return fmt.Sprintf("%x", sha256.Sum256(b))
 }
 
@@ -92,7 +92,7 @@ func (s *Service) SavedDiagnostics() activity.State {
 }
 
 func hasSuggestions(r *Result) bool {
-	return len(r.Trending)+len(r.Similar)+len(r.UpcomingTaste)+len(r.UpcomingRegion)+len(r.AI) > 0
+	return len(r.Trending)+len(r.Similar)+len(r.UpcomingTaste)+len(r.UpcomingRegion) > 0
 }
 
 // Record a clean scan's evidence once, without expiring the recommendation
@@ -156,9 +156,6 @@ func keepFailedSections(previous, next *Result) *Result {
 	keep(&merged.Similar, previous.Similar)
 	keep(&merged.UpcomingTaste, previous.UpcomingTaste)
 	keep(&merged.UpcomingRegion, previous.UpcomingRegion)
-	if merged.AIEnabled && len(merged.AI) == 0 {
-		merged.AI = previous.AI
-	}
 	return &merged
 }
 

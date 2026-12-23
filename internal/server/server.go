@@ -16,9 +16,11 @@ import (
 	"github.com/a-h/templ"
 
 	"github.com/daknoblo/MediaManager/internal/activity"
+	"github.com/daknoblo/MediaManager/internal/ai"
 	"github.com/daknoblo/MediaManager/internal/auth"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/foundry"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/logbuf"
@@ -43,6 +45,7 @@ type Server struct {
 	library         *library.Service
 	resets          *reset.Service
 	planning        *planning.Service
+	ai              *ai.Service
 	tasks           *tasks.Queue
 	sched           *scheduler.Scheduler
 	suggest         *suggest.Service
@@ -66,6 +69,7 @@ type Services struct {
 	Scheduler *scheduler.Scheduler
 	Suggest   *suggest.Service
 	Planning  *planning.Service
+	AI        *ai.Service
 	Tasks     *tasks.Queue
 }
 
@@ -79,6 +83,7 @@ func New(cfg *config.Manager, services Services, logs *logbuf.Buffer, catalog *i
 		sched:    services.Scheduler,
 		suggest:  services.Suggest,
 		planning: services.Planning,
+		ai:       services.AI,
 		tasks:    services.Tasks,
 		logs:     logs,
 		catalog:  catalog,
@@ -89,6 +94,9 @@ func New(cfg *config.Manager, services Services, logs *logbuf.Buffer, catalog *i
 	}
 	if len(activities) > 0 {
 		s.activities = activities[0]
+	}
+	if s.ai == nil {
+		s.ai = ai.New(cfg, foundry.Identity{}, log)
 	}
 	return s
 }

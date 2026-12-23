@@ -79,6 +79,8 @@ func (s *Server) routes() []route {
 		{"GET /settings", settings, "", s.handleSettings},
 		{"POST /settings", settings, "settings.save", s.handleSaveSettings},
 		{"POST /settings/reset", settings, "data.reset", s.handleReset},
+		{"POST /settings/ai/refresh", settings, "ai.discover", s.handleRefreshAI},
+		{"GET /partials/ai", settings, "", s.handlePartialAI},
 		{"GET /sources", settings, "", s.handleSources},
 		{"POST /sources", settings, "source.add", s.handleAddSource},
 		{"POST /sources/{id}", settings, "source.update", s.handleUpdateSource},

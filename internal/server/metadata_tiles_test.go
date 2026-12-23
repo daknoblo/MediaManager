@@ -57,8 +57,7 @@ func TestMetadataDialogAutosavePreservesAIAndProvidesInlineFeedback(t *testing.T
 	}
 	form := url.Values{"tab": {"metadata"}, "scan_rate": {"3"}, "scan_episode_ratings": {"on"},
 		"cache_refresh_enabled": {"on"}, "cache_refresh_interval": {"20"}, "cache_refresh_percent": {"5"},
-		"cache_cleanup_enabled": {"on"}, "cache_cleanup_max_age": {"45"},
-		"ai_enabled": {"on"}, "ai_endpoint": {initial.AI.Endpoint}, "ai_model": {initial.AI.Model}}
+		"cache_cleanup_enabled": {"on"}, "cache_cleanup_max_age": {"45"}}
 	w := settingsPost(s, form, true)
 	if w.Header().Get("X-MM-Save") != "ok" {
 		t.Fatal("dialog save failed")

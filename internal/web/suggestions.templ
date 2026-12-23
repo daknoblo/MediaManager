@@ -1,7 +1,5 @@
 package web
 
-import "net/url"
-
 import "github.com/daknoblo/MediaManager/internal/domain"
 import "github.com/daknoblo/MediaManager/internal/i18n"
 import "github.com/daknoblo/MediaManager/internal/planning/suggest"
@@ -50,9 +48,6 @@ templ SuggestionsContent(d SuggestionsData) {
 				@suggestionSection(d.Layout.T.T("suggestions.trending"), d.Result.Trending, d.Layout.T.T("suggestions.none"))
 				@upcomingSuggestionSection(d.Layout.T, d.Layout.T.T("suggestions.upcomingTaste"), d.Layout.T.T("suggestions.upcomingTasteHint"), d.Result.UpcomingTaste, d.Layout.T.T("suggestions.none"))
 				@upcomingSuggestionSection(d.Layout.T, d.Layout.T.T("suggestions.upcomingRegion"), d.Layout.T.T("suggestions.upcomingRegionHint"), d.Result.UpcomingRegion, d.Layout.T.T("suggestions.none"))
-				if d.Result.AIEnabled {
-					@aiSection(d, d.Result.AI)
-				}
 				<p class="text-xs text-slate-500">{ d.Layout.T.T("suggestions.generatedAt") }: { FormatTimeValue(d.Result.GeneratedAt) }</p>
 				<p class="text-xs text-slate-500">{ d.Layout.T.T("suggestions.cacheHint") }</p>
 			}
@@ -143,32 +138,4 @@ templ SuggestionActions(t *i18n.Translator, link string) {
 			@watchControl(t,target.Kind,target.ID,target.Watching,true)
 		</div>
 	}
-}
-
-templ aiSection(d SuggestionsData, items []suggest.AIItem) {
-	<div class="card border-indigo-500/30">
-		<h2 class="mb-3 text-lg font-semibold text-indigo-300">{ d.Layout.T.T("suggestions.ai") }</h2>
-		if len(items) == 0 {
-			<p class="text-sm text-slate-500">{ d.Layout.T.T("suggestions.none") }</p>
-		} else {
-			<ul class="grid gap-2 text-sm sm:grid-cols-2">
-				for _, it := range items {
-					<li class="rounded-lg bg-slate-900/60 p-3">
-						<div class="flex items-center justify-between gap-2">
-							<a href={ templ.SafeURL(it.SearchLink) } target="_blank" rel="noreferrer noopener" class="font-medium text-slate-100 hover:underline">{ it.Title }</a>
-							<span class="whitespace-nowrap text-xs text-slate-500">
-								if it.Year != "" {
-									{ it.Year }
-								}
-							</span>
-						</div>
-						<a href={ templ.SafeURL("/discover?q="+url.QueryEscape(it.Title)) } class="btn-ghost">{ d.Layout.T.T("sources.search") }</a>
-						if it.Reason != "" {
-							<p class="mt-1 text-xs text-slate-400">{ it.Reason }</p>
-						}
-					</li>
-				}
-			</ul>
-		}
-	</div>
 }

@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/daknoblo/MediaManager/internal/activity"
+	"github.com/daknoblo/MediaManager/internal/ai"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/i18n"
@@ -156,6 +157,7 @@ type SettingsData struct {
 	Settings     config.Settings
 	HasTMDBKey   bool
 	HasAIKey     bool
+	AI           ai.View // Azure AI Foundry, if the environment selects it
 	CacheEntries int
 	Message      string
 	IsError      bool

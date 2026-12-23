@@ -10,9 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/daknoblo/MediaManager/internal/ai"
 	"github.com/daknoblo/MediaManager/internal/audit"
 	"github.com/daknoblo/MediaManager/internal/auth"
 	"github.com/daknoblo/MediaManager/internal/config"
+	"github.com/daknoblo/MediaManager/internal/foundry"
 	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/planning"
@@ -35,6 +37,7 @@ func useStore(s *Server, st *store.Store) {
 	testStores.Store(s, st)
 	services := testServices(s.cfg, st, s.log)
 	s.library, s.resets, s.planning, s.tasks = services.Library, services.Resets, services.Planning, services.Tasks
+	s.ai = ai.New(s.cfg, foundry.Identity{}, s.log)
 }
 
 func testServices(cfg *config.Manager, st *store.Store, log *slog.Logger) Services {

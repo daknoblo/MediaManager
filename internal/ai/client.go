@@ -1,262 +1,285 @@
-// Package ai is a minimal client for an OpenAI-compatible chat-completions
-// endpoint (e.g. Azure AI Foundry). It is used to generate library-based media
-// suggestions. Authentication uses the Azure-style "api-key" header.
 package ai
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
-	"regexp"
+	"net/url"
+	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/daknoblo/MediaManager/internal/httpx"
 )
 
-// Suggestion is a single AI-generated recommendation.
-type Suggestion struct {
-	Title  string `json:"title"`
-	Type   string `json:"type"` // "movie" or "series"
-	Year   string `json:"year"`
-	Reason string `json:"reason"`
+// Reasons a request was not answered. None of them repeats what was sent or
+// what the service wrote.
+var (
+	// ErrNotConfigured reports that no service or model is set up.
+	ErrNotConfigured = errors.New("no AI service is configured")
+	// ErrDenied reports a refused key or a missing role.
+	ErrDenied = errors.New("the AI service refuses access")
+	// ErrModel reports a model the service does not have.
+	ErrModel = errors.New("the AI service does not know the model")
+	// ErrBusy reports exhausted limits.
+	ErrBusy = errors.New("the AI service is busy")
+	// ErrUnavailable reports everything else.
+	ErrUnavailable = errors.New("the AI service did not answer")
+)
+
+const (
+	maxAnswerBytes = 1 << 20
+	maxAttempts    = 3
+	maxPause       = 30 * time.Second
+)
+
+// retryBase is the first pause without a Retry-After header.
+var retryBase = 2 * time.Second
+
+const (
+	chatPath      = "/chat/completions"
+	responsesPath = "/responses"
+)
+
+// client asks one model of one endpoint.
+type client struct {
+	base      *url.URL // without the operation
+	operation string   // fixed by the configured address, empty to find out
+	model     string
+	apiKey    string
+	authorize func(*http.Request) error // replaces apiKey
+	http      *http.Client
 }
 
-// Client talks to an OpenAI-compatible chat-completions endpoint.
-type Client struct {
-	endpoint string
-	apiKey   string
-	model    string
-	http     *http.Client
-}
-
-// New creates an AI client. endpoint must be the full chat-completions URL.
-func New(endpoint, apiKey, model string) *Client {
-	return &Client{
-		endpoint: strings.TrimSpace(endpoint),
-		apiKey:   strings.TrimSpace(apiKey),
-		model:    strings.TrimSpace(model),
-		http:     httpx.NewClient(60 * time.Second),
+// newClient accepts the root of an OpenAI-compatible interface as well as the
+// full address of one of its operations. Query parameters are kept.
+func newClient(endpoint, apiKey, model string) (*client, error) {
+	u, err := url.Parse(strings.TrimSpace(endpoint))
+	if err != nil || u.Host == "" {
+		return nil, ErrNotConfigured
 	}
+	c := &client{base: u, model: strings.TrimSpace(model), apiKey: strings.TrimSpace(apiKey), http: httpx.NewClient(0)}
+	u.Path = strings.TrimRight(u.Path, "/")
+	for _, operation := range []string{chatPath, responsesPath} {
+		if root, ok := strings.CutSuffix(u.Path, operation); ok {
+			u.Path, c.operation = root, operation
+		}
+	}
+	return c, nil
 }
 
-const systemPrompt = `You are a media recommendation assistant for a personal Jellyfin library.
-Given a summary of the user's existing movies and TV series, recommend new titles
-they likely do NOT already own, matching their taste and genres, plus a few popular picks.
-Respond with ONLY a JSON object of the form:
-{"suggestions":[{"title":"...","type":"movie|series","year":"YYYY","reason":"one short sentence"}]}
-Return at most 12 suggestions. Do not include any prose outside the JSON.`
-
-type chatMessage struct {
+type message struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`
 }
 
-// chatRequest omits temperature and token limits unless they are set: reasoning
-// models reject a custom temperature and the legacy max_tokens field.
+type format struct {
+	Type string `json:"type"`
+}
+
+type textOptions struct {
+	Format format `json:"format"`
+}
+
+// Neither temperature nor token limits are sent: models disagree about both, and
+// every model has sensible defaults.
 type chatRequest struct {
-	Model               string        `json:"model,omitempty"`
-	Messages            []chatMessage `json:"messages"`
-	Temperature         *float64      `json:"temperature,omitempty"`
-	MaxTokens           int           `json:"max_tokens,omitempty"`
-	MaxCompletionTokens int           `json:"max_completion_tokens,omitempty"`
+	Model          string    `json:"model,omitempty"`
+	Messages       []message `json:"messages"`
+	ResponseFormat *format   `json:"response_format,omitempty"`
 }
 
-// pingCompletionTokens is small enough to stay cheap, but leaves reasoning
-// models room to finish; with a budget of 1 they can spend it all on reasoning
-// and some deployments reject such a tiny limit.
-const pingCompletionTokens = 32
+type responsesRequest struct {
+	Model string       `json:"model,omitempty"`
+	Input []message    `json:"input"`
+	Store bool         `json:"store"` // the service must not keep the request
+	Text  *textOptions `json:"text,omitempty"`
+}
 
-// Reasoning models (o-series, GPT-5 and newer) only accept their default
-// temperature and answer a custom one with HTTP 400. Known names skip the
-// parameter up front; any other model that rejects it is remembered here so
-// later calls skip it too. The cache is package level because the client is
-// rebuilt from settings for every request.
-var (
-	reasoningModelRe = regexp.MustCompile(`(^|[/:])(o\d|gpt-[5-9](\.|-|$))`)
-
-	noTemperatureMu sync.RWMutex
-	noTemperature   = map[string]bool{}
-)
-
-func (c *Client) sendsTemperature() bool {
-	m := strings.ToLower(c.model)
-	if reasoningModelRe.MatchString(m) {
-		return false
+// ask returns the text of the answer. With wantJSON the service is told to
+// answer in JSON if it supports that.
+func (c *client) ask(ctx context.Context, system, user string, wantJSON bool) (string, error) {
+	operation := c.operation
+	if operation == "" {
+		operation = chatPath
 	}
-	noTemperatureMu.RLock()
-	defer noTemperatureMu.RUnlock()
-	return !noTemperature[m]
-}
-
-func (c *Client) markRejectsTemperature() {
-	noTemperatureMu.Lock()
-	defer noTemperatureMu.Unlock()
-	noTemperature[strings.ToLower(c.model)] = true
-}
-
-// rejectedParam reports whether a 400 response complains that the given
-// request parameter is unsupported, e.g. "Unsupported value: 'temperature' does
-// not support 0.7 with this model. Only the default (1) value is supported."
-func rejectedParam(status int, body []byte, param string) bool {
-	if status != http.StatusBadRequest {
-		return false
+	messages := []message{{"system", system}, {"user", user}}
+	for {
+		status, body, err := c.send(ctx, operation, c.body(operation, messages, wantJSON))
+		if err != nil {
+			return "", err
+		}
+		if status >= 200 && status < 300 {
+			return answer(operation, body)
+		}
+		text := strings.ToLower(string(body))
+		if wantJSON && (status == http.StatusBadRequest || status == http.StatusUnprocessableEntity) && aboutFormat(text) {
+			wantJSON = false
+			continue
+		}
+		if c.operation == "" && operation == chatPath && (status == http.StatusBadRequest || status == http.StatusNotFound) && responsesOnly(text) {
+			operation = responsesPath
+			continue
+		}
+		slog.Debug("ai: request refused", "status", status, "code", errorCode(body))
+		reason := ErrUnavailable
+		switch status {
+		case http.StatusUnauthorized, http.StatusForbidden:
+			reason = ErrDenied
+		case http.StatusNotFound:
+			reason = ErrModel
+		case http.StatusTooManyRequests:
+			reason = ErrBusy
+		}
+		return "", fmt.Errorf("%w (HTTP %d)", reason, status)
 	}
-	lower := strings.ToLower(string(body))
-	if !strings.Contains(lower, param) {
-		return false
-	}
-	return strings.Contains(lower, "unsupported") || strings.Contains(lower, "not supported")
 }
 
-// post sends one chat request and returns the status and (bounded) body.
-func (c *Client) post(ctx context.Context, body chatRequest) (int, []byte, error) {
-	buf, err := json.Marshal(body)
+func aboutFormat(text string) bool {
+	return strings.Contains(text, "response_format") || strings.Contains(text, "text.format") || strings.Contains(text, "json_object")
+}
+
+// responsesOnly recognizes the refusal of models that only exist in the
+// Responses API.
+func responsesOnly(text string) bool {
+	return strings.Contains(text, "operationnotsupported") || strings.Contains(text, "not a chat model") ||
+		strings.Contains(text, "responses") && (strings.Contains(text, "chat") || strings.Contains(text, "operation"))
+}
+
+func (c *client) body(operation string, messages []message, wantJSON bool) any {
+	if operation == responsesPath {
+		r := responsesRequest{Model: c.model, Input: messages}
+		if wantJSON {
+			r.Text = &textOptions{format{"json_object"}}
+		}
+		return r
+	}
+	r := chatRequest{Model: c.model, Messages: messages}
+	if wantJSON {
+		r.ResponseFormat = &format{"json_object"}
+	}
+	return r
+}
+
+// send repeats a request while the service is busy.
+func (c *client) send(ctx context.Context, operation string, body any) (int, []byte, error) {
+	data, err := json.Marshal(body)
 	if err != nil {
-		return 0, nil, fmt.Errorf("ai: marshal request: %w", err)
+		return 0, nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(buf))
+	for attempt := 1; ; attempt++ {
+		status, header, answer, err := c.post(ctx, operation, data)
+		if err != nil {
+			return 0, nil, err
+		}
+		busy := status == http.StatusTooManyRequests || status >= 500
+		pause := retryBase << (attempt - 1)
+		if seconds, err := strconv.Atoi(header.Get("Retry-After")); err == nil && seconds >= 0 {
+			pause = time.Duration(min(seconds, 3600)) * time.Second
+		}
+		deadline, limited := ctx.Deadline()
+		if !busy || attempt == maxAttempts || pause > maxPause || (limited && time.Until(deadline) < pause) {
+			return status, answer, nil
+		}
+		select {
+		case <-ctx.Done():
+			return 0, nil, ctx.Err()
+		case <-time.After(pause):
+		}
+	}
+}
+
+func (c *client) post(ctx context.Context, operation string, data []byte) (int, http.Header, []byte, error) {
+	target := *c.base
+	target.Path += operation
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.String(), bytes.NewReader(data))
 	if err != nil {
-		return 0, nil, fmt.Errorf("ai: build request: %w", err)
+		return 0, nil, nil, ErrNotConfigured
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("api-key", c.apiKey)                 // Azure style
-	req.Header.Set("Authorization", "Bearer "+c.apiKey) // OpenAI style (harmless if ignored)
-
+	if c.authorize != nil {
+		if err := c.authorize(req); err != nil {
+			return 0, nil, nil, err
+		}
+	} else if c.apiKey != "" {
+		req.Header.Set("api-key", c.apiKey)                 // Azure style
+		req.Header.Set("Authorization", "Bearer "+c.apiKey) // OpenAI style
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return 0, nil, fmt.Errorf("ai: request: %w", httpx.SanitizeError(err))
+		if ctx.Err() != nil {
+			return 0, nil, nil, fmt.Errorf("%w: %w", ErrUnavailable, ctx.Err())
+		}
+		return 0, nil, nil, fmt.Errorf("%w: %w", ErrUnavailable, httpx.SanitizeError(err))
 	}
 	defer resp.Body.Close()
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	return resp.StatusCode, data, nil
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswerBytes+1))
+	if err != nil || len(body) > maxAnswerBytes {
+		return 0, nil, nil, fmt.Errorf("%w: unreadable answer", ErrUnavailable)
+	}
+	return resp.StatusCode, resp.Header, body, nil
 }
 
-type chatResponse struct {
-	Choices []struct {
-		Message chatMessage `json:"message"`
-	} `json:"choices"`
-	Error *struct {
-		Message string `json:"message"`
-	} `json:"error"`
+// errorCode returns the machine-readable part of an error answer for the log.
+func errorCode(body []byte) string {
+	var failure struct {
+		Error struct {
+			Code any `json:"code"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(body, &failure)
+	code := fmt.Sprint(failure.Error.Code)
+	if len(code) > 60 || strings.ContainsAny(code, " \r\n") {
+		return ""
+	}
+	return code
 }
 
-// Suggest sends the user prompt and returns parsed suggestions.
-func (c *Client) Suggest(ctx context.Context, userPrompt string) ([]Suggestion, error) {
-	if c.endpoint == "" || c.apiKey == "" {
-		return nil, fmt.Errorf("ai: endpoint or api key not configured")
+func answer(operation string, body []byte) (string, error) {
+	var out struct {
+		Choices []struct {
+			Message message `json:"message"`
+		} `json:"choices"`
+		Output []struct {
+			Content []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"output"`
 	}
-	reqBody := chatRequest{
-		Model: c.model,
-		Messages: []chatMessage{
-			{Role: "system", Content: systemPrompt},
-			{Role: "user", Content: userPrompt},
-		},
+	if err := json.Unmarshal(body, &out); err != nil {
+		return "", fmt.Errorf("%w: unexpected answer", ErrUnavailable)
 	}
-	if c.sendsTemperature() {
-		t := 0.7
-		reqBody.Temperature = &t
-	}
-	status, body, err := c.post(ctx, reqBody)
-	if err != nil {
-		return nil, err
-	}
-	if reqBody.Temperature != nil && rejectedParam(status, body, "temperature") {
-		c.markRejectsTemperature()
-		slog.Info("ai: model rejects a custom temperature, retrying with its default", "model", c.model)
-		reqBody.Temperature = nil
-		if status, body, err = c.post(ctx, reqBody); err != nil {
-			return nil, err
+	var text strings.Builder
+	if operation == chatPath {
+		if len(out.Choices) > 0 {
+			text.WriteString(out.Choices[0].Message.Content)
+		}
+	} else {
+		for _, item := range out.Output {
+			for _, part := range item.Content {
+				if part.Type == "output_text" {
+					text.WriteString(part.Text)
+				}
+			}
 		}
 	}
-	if status < 200 || status >= 300 {
-		// The endpoint is user-configurable, so the body stays out of the error
-		// to avoid reflecting a megabyte of an arbitrary host's response into
-		// the suggestions page.
-		slog.Debug("ai: endpoint returned an error",
-			"status", status, "body", truncate(strings.TrimSpace(string(body)), 512))
-		return nil, fmt.Errorf("ai: endpoint returned %d", status)
+	if strings.TrimSpace(text.String()) == "" {
+		return "", fmt.Errorf("%w: empty answer", ErrUnavailable)
 	}
-
-	var cr chatResponse
-	if err := json.Unmarshal(body, &cr); err != nil {
-		return nil, fmt.Errorf("ai: decode response: %w", err)
-	}
-	if cr.Error != nil {
-		// Attacker-influenced content when the endpoint is hostile: bound it
-		// like the other upstream text before it reaches the suggestions page.
-		return nil, fmt.Errorf("ai: %s", truncate(strings.TrimSpace(cr.Error.Message), 256))
-	}
-	if len(cr.Choices) == 0 {
-		return nil, fmt.Errorf("ai: empty response")
-	}
-	return parseSuggestions(cr.Choices[0].Message.Content)
+	return text.String(), nil
 }
 
-// parseSuggestions leniently extracts the JSON object from the model output.
-func parseSuggestions(content string) ([]Suggestion, error) {
-	start := strings.IndexByte(content, '{')
-	end := strings.LastIndexByte(content, '}')
-	if start < 0 || end <= start {
-		return nil, fmt.Errorf("ai: no JSON object in response")
-	}
-	var wrapper struct {
-		Suggestions []Suggestion `json:"suggestions"`
-	}
-	if err := json.Unmarshal([]byte(content[start:end+1]), &wrapper); err != nil {
-		return nil, fmt.Errorf("ai: parse suggestions: %w", err)
-	}
-	return wrapper.Suggestions, nil
-}
-
-// Ping verifies that the endpoint is reachable and the credentials are
-// accepted, using a minimal request: a one-word prompt with a small completion
-// limit that still suffices for reasoning models. It costs a fraction of a cent
-// rather than a full suggestion round, so the settings page can check it
-// automatically.
-//
-// Only transport and authentication matter here; whatever the model answers is
-// discarded. A model that refuses to answer still proves the endpoint works.
-func (c *Client) Ping(ctx context.Context) error {
-	if c.endpoint == "" || c.apiKey == "" {
-		return fmt.Errorf("ai: endpoint or api key not configured")
-	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-
-	ping := chatRequest{
-		Model:               c.model,
-		Messages:            []chatMessage{{Role: "user", Content: "ping"}},
-		MaxCompletionTokens: pingCompletionTokens,
-	}
-	status, body, err := c.post(ctx, ping)
-	if err != nil {
-		return err
-	}
-	// Older Azure API versions only know max_tokens.
-	if rejectedParam(status, body, "max_completion_tokens") {
-		ping.MaxCompletionTokens, ping.MaxTokens = 0, pingCompletionTokens
-		if status, body, err = c.post(ctx, ping); err != nil {
-			return err
-		}
-	}
-	if status < 200 || status >= 300 {
-		slog.Debug("ai: ping returned an error",
-			"status", status, "body", truncate(strings.TrimSpace(string(body)), 512))
-		return fmt.Errorf("ai: endpoint returned %d", status)
+// Decode reads the JSON object in an answer, with or without text around it.
+func Decode(text string, out any) error {
+	start, end := strings.IndexByte(text, '{'), strings.LastIndexByte(text, '}')
+	if start < 0 || end <= start || json.Unmarshal([]byte(text[start:end+1]), out) != nil {
+		return fmt.Errorf("%w: unexpected answer", ErrUnavailable)
 	}
 	return nil
-}
-
-// truncate shortens s to at most n bytes for debug logging.
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n] + "…"
 }

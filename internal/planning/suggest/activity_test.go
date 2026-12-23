@@ -16,7 +16,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/store"
 )
 
-func TestSuggestionsReportTitleAndPendingAIAndJoinOnClose(t *testing.T) {
+func TestSuggestionsReportTitleAndLaterPhasesAndJoinOnClose(t *testing.T) {
 	for _, mode := range []string{"success", "cancel", "invalidate", "error", "unresolved"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
@@ -27,9 +27,9 @@ func TestSuggestionsReportTitleAndPendingAIAndJoinOnClose(t *testing.T) {
 			settings := cfg.Get()
 			settings.TMDB.APIKey = "secret"
 			settings.Scan.TMDBRateLimitRPS = 50
-			settings.AI.Enabled = true
-			settings.AI.Endpoint = "https://ai.example.test/chat?credential=hidden"
-			settings.AI.APIKey = "ai-secret"
+			// A configured model is for people who agreed to it, never for the
+			// suggestions everybody shares.
+			settings.AI = config.AISettings{Enabled: true, Endpoint: "https://ai.example.test/v1", APIKey: "ai-secret"}
 			settings.Sources = append(settings.Sources, config.Source{ID: "home", Type: media.Jellyfin, Name: "Home", Enabled: true})
 			if err := cfg.Save(settings); err != nil {
 				t.Fatal(err)
@@ -55,7 +55,11 @@ func TestSuggestionsReportTitleAndPendingAIAndJoinOnClose(t *testing.T) {
 			original := http.DefaultTransport
 			http.DefaultTransport = recommendationTransport(func(r *http.Request) (*http.Response, error) {
 				body := `{"results":[]}`
-				if strings.HasSuffix(r.URL.Path, "/recommendations") || r.URL.Host == "ai.example.test" {
+				if r.URL.Host == "ai.example.test" {
+					t.Error("shared suggestions asked a language model")
+				}
+				later := strings.HasSuffix(r.URL.Path, "/movie/upcoming")
+				if strings.HasSuffix(r.URL.Path, "/recommendations") || later {
 					select {
 					case entered <- tracker.Snapshot()[2]:
 					case <-r.Context().Done():
@@ -67,11 +71,11 @@ func TestSuggestionsReportTitleAndPendingAIAndJoinOnClose(t *testing.T) {
 						return nil, r.Context().Err()
 					}
 				}
-				if r.URL.Host == "ai.example.test" {
-					body = `{"choices":[{"message":{"content":"{\"suggestions\":[{\"title\":\"New pick\",\"type\":\"movie\",\"year\":\"2026\",\"reason\":\"A match\"}]}"}}]}`
+				if later {
+					body = `{"results":[{"id":77,"title":"New pick","release_date":"2026-01-01"}]}`
 				}
 				status := http.StatusOK
-				if mode == "error" && r.URL.Host == "ai.example.test" {
+				if mode == "error" && later {
 					status = http.StatusServiceUnavailable
 				}
 				return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
@@ -91,13 +95,13 @@ func TestSuggestionsReportTitleAndPendingAIAndJoinOnClose(t *testing.T) {
 						t.Errorf("not live: %+v", state)
 					}
 					if mode == "unresolved" && state.Warnings == 0 {
-						t.Errorf("catalog warnings not published before long recommendation/AI calls: %+v", state)
+						t.Errorf("catalog warnings not published before long calls: %+v", state)
 					}
 					if i == 0 && (state.Phase != activity.Similar || state.Current != "A readable title" || !state.Known || state.Total != 1 || state.Done != 0) {
 						t.Errorf("recommendation title missing: %+v", state)
 					}
-					if i == 1 && (state.Phase != activity.AI || state.Known || state.Query != "" || strings.Contains(fmt.Sprint(state), "secret")) {
-						t.Errorf("AI waiting scope misleading or unsafe: %+v", state)
+					if i == 1 && (state.Phase != activity.Upcoming || state.Known || strings.Contains(fmt.Sprint(state), "secret")) {
+						t.Errorf("waiting scope misleading or unsafe: %+v", state)
 					}
 					if i == 1 && mode == "cancel" {
 						s.Close()
@@ -123,10 +127,10 @@ func TestSuggestionsReportTitleAndPendingAIAndJoinOnClose(t *testing.T) {
 			result, _ := s.Result()
 			if mode == "error" {
 				if state.Status != activity.Partial || state.Warnings == 0 || result != nil {
-					t.Fatalf("failed AI job not partial: %+v", state)
+					t.Fatalf("failed job not partial: %+v", state)
 				}
-				if len(state.Diagnostics) != 1 || state.Diagnostics[0].Reason != activity.AIUnavailable || state.Diagnostics[0].Query != "" {
-					t.Fatalf("AI failure lacks a safe reason: %+v", state.Diagnostics)
+				if len(state.Diagnostics) != 1 || state.Diagnostics[0].Reason != activity.SuggestionsUnavailable {
+					t.Fatalf("failure lacks a safe reason: %+v", state.Diagnostics)
 				}
 				return
 			}
@@ -137,7 +141,7 @@ func TestSuggestionsReportTitleAndPendingAIAndJoinOnClose(t *testing.T) {
 					t.Fatalf("unresolved suggestion title must remain a concrete activity warning: %+v", state)
 				}
 			}
-			if state.Status != expected || result == nil || len(result.AI) != 1 {
+			if state.Status != expected || result == nil || len(result.UpcomingRegion) != 1 {
 				t.Fatalf("suggestion result not persisted: %+v, %+v", state, result)
 			}
 		})

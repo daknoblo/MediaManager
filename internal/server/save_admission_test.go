@@ -25,7 +25,7 @@ func TestSettingsSaveProbeHoldsResetAdmission(t *testing.T) {
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"suggestions\":[]}"}}]}`))
 	}))
 	defer upstream.Close()
-	form := url.Values{"tab": {"metadata"}, "ai_enabled": {"on"}, "ai_endpoint": {upstream.URL}, "ai_api_key": {"fixture-key"}}
+	form := url.Values{"tab": {"ai"}, "ai_enabled": {"on"}, "ai_endpoint": {upstream.URL}, "ai_api_key": {"fixture-key"}}
 	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
 		r := httptest.NewRequest("POST", "/settings?tab=metadata", strings.NewReader(form.Encode()))

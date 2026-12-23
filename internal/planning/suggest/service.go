@@ -1,13 +1,11 @@
-// Package suggest builds media recommendations from the shared real-owned catalog
-// using TMDB (trending + per-title recommendations) and, optionally, a remote
-// AI endpoint.
+// Package suggest builds the suggestions everybody shares, from the owned
+// titles and TMDB. Personal suggestions belong to the planning package.
 package suggest
 
 import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,7 +14,6 @@ import (
 	"time"
 
 	"github.com/daknoblo/MediaManager/internal/activity"
-	"github.com/daknoblo/MediaManager/internal/ai"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/connectors/tmdb"
 	"github.com/daknoblo/MediaManager/internal/media"
@@ -32,7 +29,6 @@ const (
 	similarTake   = 18
 	upcomingTake  = 12
 	topGenres     = 3 // library genres fed into the discover endpoints
-	aiOwnedNames  = 40
 	generateLimit = 5 * time.Minute
 )
 
@@ -50,15 +46,6 @@ type Item struct {
 	ReleaseDate string
 }
 
-// AIItem is a display-ready AI suggestion.
-type AIItem struct {
-	Title      string
-	Type       string
-	Year       string
-	Reason     string
-	SearchLink string
-}
-
 // Result is a cached set of suggestions.
 type Result struct {
 	SourcesToken   string
@@ -67,8 +54,6 @@ type Result struct {
 	Similar        []Item
 	UpcomingTaste  []Item
 	UpcomingRegion []Item
-	AI             []AIItem
-	AIEnabled      bool
 	GeneratedAt    time.Time
 	Errors         []string
 }
@@ -224,7 +209,7 @@ func (s *Service) generate(due time.Time, scheduled bool) {
 		}
 		run.Finish(ctx, outcome, warnings)
 		s.log.Info("suggestions generated", "trending", len(res.Trending), "similar", len(res.Similar),
-			"upcoming", len(res.UpcomingTaste)+len(res.UpcomingRegion), "ai", len(res.AI))
+			"upcoming", len(res.UpcomingTaste)+len(res.UpcomingRegion))
 	}()
 }
 
@@ -239,14 +224,12 @@ func (s *Service) build(ctx context.Context) *Result {
 		res.Errors = append(res.Errors, "TMDB must be configured")
 		return res
 	}
-	res.AIEnabled = settings.AI.Enabled && settings.AI.Endpoint != "" && settings.AI.APIKey != ""
 
 	td := titles.Client(settings, s.store)
 
 	ownedTV := map[int64]bool{}
 	ownedMovie := map[int64]bool{}
 	var sampleTV, sampleMovie []int64
-	var seriesNames, movieNames []string
 	titles := map[string]string{}
 
 	catalog, err := source.Catalog(ctx, s.store, settings, false, nil)
@@ -286,18 +269,12 @@ func (s *Service) build(ctx context.Context) *Result {
 					sampleTV = append(sampleTV, id)
 				}
 			}
-			if len(seriesNames) < aiOwnedNames {
-				seriesNames = append(seriesNames, it.Name)
-			}
 		case "Movie":
 			if id != 0 {
 				ownedMovie[id] = true
 				if len(sampleMovie) < sampleSize {
 					sampleMovie = append(sampleMovie, id)
 				}
-			}
-			if len(movieNames) < aiOwnedNames {
-				movieNames = append(movieNames, it.Name)
 			}
 		}
 	}
@@ -312,10 +289,6 @@ func (s *Service) build(ctx context.Context) *Result {
 	run.Phase(activity.Upcoming, -1)
 	res.UpcomingTaste, res.UpcomingRegion = s.buildUpcoming(ctx, td, ownedTV, ownedMovie, res)
 	run.Warnings(len(res.Errors))
-	if res.AIEnabled {
-		run.Phase(activity.AI, -1)
-		res.AI = s.buildAI(ctx, settings.AI, seriesNames, movieNames, res)
-	}
 	return res
 }
 
@@ -499,48 +472,6 @@ func genreIDs(ctx context.Context, list func(context.Context) ([]tmdb.Genre, err
 		}
 	}
 	return out
-}
-
-func (s *Service) buildAI(ctx context.Context, cfg config.AISettings, seriesNames, movieNames []string, res *Result) []AIItem {
-	client := ai.New(cfg.Endpoint, cfg.APIKey, cfg.Model)
-	prompt := buildAIPrompt(seriesNames, movieNames)
-	suggestions, err := client.Suggest(ctx, prompt)
-	if err != nil {
-		activity.FromContext(ctx).Problem(activity.AIUnavailable, activity.Error)
-		res.Errors = append(res.Errors, "ai: recommendation request failed")
-		return nil
-	}
-	out := make([]AIItem, 0, len(suggestions))
-	for _, sug := range suggestions {
-		if strings.TrimSpace(sug.Title) == "" {
-			continue
-		}
-		out = append(out, AIItem{
-			Title:      sug.Title,
-			Type:       sug.Type,
-			Year:       sug.Year,
-			Reason:     sug.Reason,
-			SearchLink: "https://www.themoviedb.org/search?query=" + url.QueryEscape(sug.Title),
-		})
-	}
-	return out
-}
-
-func buildAIPrompt(seriesNames, movieNames []string) string {
-	var b strings.Builder
-	b.WriteString("My owned media catalog.\n")
-	if len(seriesNames) > 0 {
-		b.WriteString("TV series I own: ")
-		b.WriteString(strings.Join(seriesNames, ", "))
-		b.WriteString("\n")
-	}
-	if len(movieNames) > 0 {
-		b.WriteString("Movies I own: ")
-		b.WriteString(strings.Join(movieNames, ", "))
-		b.WriteString("\n")
-	}
-	b.WriteString("Recommend new movies and TV series I likely do not already own, matching my taste.")
-	return b.String()
 }
 
 func dedupeTake(items []tmdb.MediaResult, mediaType string, owned map[int64]bool, n int) []Item {

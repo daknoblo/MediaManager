@@ -26,6 +26,8 @@ type stored struct {
 		APIKeyEnc string `json:"apiKeyEnc"`
 		Language  string `json:"language"`
 		Region    string `json:"region"`
+
+		RegionConfirmed string `json:"regionConfirmed,omitempty"`
 	} `json:"tmdb"`
 
 	AI struct {
@@ -33,6 +35,10 @@ type stored struct {
 		Endpoint  string `json:"endpoint"`
 		APIKeyEnc string `json:"apiKeyEnc"`
 		Model     string `json:"model"`
+
+		SuggestionsModel      string `json:"suggestionsModel,omitempty"`
+		Deployment            string `json:"deployment,omitempty"`
+		SuggestionsDeployment string `json:"suggestionsDeployment,omitempty"`
 	} `json:"ai"`
 
 	Scan  ScanSettings  `json:"scan"`
@@ -297,9 +303,11 @@ func (m *Manager) decryptStored(st stored) (Settings, bool) {
 	}
 	s.TMDB.Language = st.TMDB.Language
 	s.TMDB.Region = st.TMDB.Region
+	s.TMDB.RegionConfirmed = st.TMDB.RegionConfirmed
 	s.AI.Enabled = st.AI.Enabled
 	s.AI.Endpoint = st.AI.Endpoint
-	s.AI.Model = st.AI.Model
+	s.AI.Model, s.AI.SuggestionsModel = st.AI.Model, st.AI.SuggestionsModel
+	s.AI.Deployment, s.AI.SuggestionsDeployment = st.AI.Deployment, st.AI.SuggestionsDeployment
 
 	unreadable := false
 	decrypt := func(enc string) string {
@@ -359,9 +367,11 @@ func storedFromSettings(s Settings) stored {
 	st.LogLevel = s.LogLevel
 	st.TMDB.Language = s.TMDB.Language
 	st.TMDB.Region = s.TMDB.Region
+	st.TMDB.RegionConfirmed = s.TMDB.RegionConfirmed
 	st.AI.Enabled = s.AI.Enabled
 	st.AI.Endpoint = s.AI.Endpoint
-	st.AI.Model = s.AI.Model
+	st.AI.Model, st.AI.SuggestionsModel = s.AI.Model, s.AI.SuggestionsModel
+	st.AI.Deployment, st.AI.SuggestionsDeployment = s.AI.Deployment, s.AI.SuggestionsDeployment
 	st.Scan = s.Scan
 	st.Cache = s.Cache
 	for _, src := range s.Sources {

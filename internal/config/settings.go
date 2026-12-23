@@ -50,15 +50,24 @@ type TMDBSettings struct {
 	APIKey   string `json:"apiKey"` // plaintext in memory; encrypted on disk
 	Language string `json:"language"`
 	Region   string `json:"region"`
+	// RegionConfirmed is the region somebody chose on purpose although it does
+	// not fit the language of the interface.
+	RegionConfirmed string `json:"regionConfirmed"`
 }
 
-// AISettings holds an optional remote AI endpoint (OpenAI/Azure-compatible)
-// used to generate library-based suggestions.
+// AISettings says which language model is used. Azure AI Foundry is configured in
+// the environment; then only the deployments below apply, otherwise only the
+// endpoint, its key and the models.
 type AISettings struct {
 	Enabled  bool   `json:"enabled"`
 	Endpoint string `json:"endpoint"`
 	APIKey   string `json:"apiKey"` // plaintext in memory; encrypted on disk
 	Model    string `json:"model"`
+	// SuggestionsModel replaces Model for suggestions. Empty means no exception.
+	SuggestionsModel string `json:"suggestionsModel"`
+
+	Deployment            string `json:"deployment"` // empty chooses automatically
+	SuggestionsDeployment string `json:"suggestionsDeployment"`
 }
 
 // ScanSettings controls scan scheduling and TMDB request behaviour.

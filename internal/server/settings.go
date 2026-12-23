@@ -75,6 +75,9 @@ func (s *Server) renderSettingsDraft(w http.ResponseWriter, r *http.Request, mes
 	if draft != nil {
 		d.Settings = draft.Redacted()
 	}
+	if tab == "ai" {
+		d.AI = s.ai.View(r.Context(), false)
+	}
 	if tab == "media" {
 		d.Sources = s.sourceSettingsData(r)
 		if d.Sources.OpenID != "" || d.Sources.AddOpen {
@@ -208,15 +211,21 @@ const (
 // can ask for the key.
 func changedSections(r *http.Request, pending []string) map[string]bool {
 	out := map[string]bool{}
-	if tab := r.FormValue("tab"); tab != "" && tab != "metadata" {
+	tab := r.FormValue("tab")
+	if tab != "" && tab != "metadata" && tab != "ai" {
 		return out
 	}
 	for _, p := range pending {
 		out[p] = true
 	}
 	if !isHTMX(r) {
-		// A plain form post carries no trigger, so check everything.
-		out[sectionTMDB], out[sectionAI] = true, true
+		// A plain form post carries no trigger, so check the whole section.
+		if tab != "ai" {
+			out[sectionTMDB] = true
+		}
+		if tab != "metadata" {
+			out[sectionAI] = true
+		}
 		return out
 	}
 	switch field := r.Header.Get("HX-Trigger-Name"); {
@@ -254,10 +263,18 @@ func parseSettingsFormFrom(r *http.Request, cur config.Settings) (config.Setting
 		if k := strings.TrimSpace(r.FormValue("tmdb_api_key")); k != "" {
 			ns.TMDB.APIKey = k
 		}
-
+	}
+	if tab == "" || tab == "ai" {
 		ns.AI.Enabled = r.FormValue("ai_enabled") != ""
-		ns.AI.Endpoint = strings.TrimSpace(r.FormValue("ai_endpoint"))
-		ns.AI.Model = strings.TrimSpace(r.FormValue("ai_model"))
+		// Only the fields of the active connection are part of the form.
+		for name, target := range map[string]*string{
+			"ai_endpoint": &ns.AI.Endpoint, "ai_model": &ns.AI.Model, "ai_model_suggestions": &ns.AI.SuggestionsModel,
+			"ai_deployment": &ns.AI.Deployment, "ai_deployment_suggestions": &ns.AI.SuggestionsDeployment,
+		} {
+			if _, sent := r.PostForm[name]; sent {
+				*target = strings.TrimSpace(r.FormValue(name))
+			}
+		}
 		if k := strings.TrimSpace(r.FormValue("ai_api_key")); k != "" {
 			ns.AI.APIKey = k
 		} else if ns.AI.APIKey != "" && !sameEndpointHost(cur.AI.Endpoint, ns.AI.Endpoint) {
@@ -361,9 +378,6 @@ func (s *Server) applyLogLevel(level string) {
 	}
 }
 
-// testConnections verifies the global TMDB and AI credentials and returns
-// localised, display-ready results. A credential that is not configured yields
-// an unchecked (hidden) result.
 // testConnections probes the endpoints of the given sections and returns one
 // check per section. A section that was held back for a missing key reports
 // that instead of being contacted.
@@ -372,7 +386,7 @@ func (s *Server) testConnections(ctx context.Context, t *i18n.Translator, ns con
 	if len(want) == 0 {
 		return out
 	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 50*time.Second)
 	defer cancel()
 
 	if want[sectionTMDB] {
@@ -399,20 +413,35 @@ func (s *Server) testConnections(ctx context.Context, t *i18n.Translator, ns con
 			// Probing costs a real model call, so it stays off while the
 			// feature is off.
 			c = web.ConnCheck{Checked: true, State: web.ConnIdle, Message: t.T("settings.connAiDisabled")}
-		case ns.AI.Endpoint == "" || ns.AI.APIKey == "":
+		case !s.ai.Ready():
 			c = web.ConnCheck{Checked: true, State: web.ConnIncomplete, Message: t.T("settings.connIncomplete")}
 		default:
 			c.Checked = true
-			if err := ai.New(ns.AI.Endpoint, ns.AI.APIKey, ns.AI.Model).Ping(ctx); err != nil {
+			if model, err := s.ai.Check(ctx, ns.AI); err != nil {
+				s.log.Warn("AI connection check failed", "err", err)
 				c.State = web.ConnError
-				c.Message = t.T("settings.connAiFail", err.Error())
+				c.Message = t.T("settings.connAiFail", web.AIProblem(t, ai.Problem(err), s.ai.Azure()))
 			} else {
 				c.OK, c.State = true, web.ConnOK
-				c.Message = t.T("settings.connAiOk")
+				c.Message = t.T("settings.connAiOk", model)
 			}
 		}
 		out[sectionAI] = c
 	}
 
 	return out
+}
+
+// handleRefreshAI looks for deployments again.
+func (s *Server) handleRefreshAI(w http.ResponseWriter, r *http.Request) {
+	view := s.ai.View(r.Context(), true)
+	if isHTMX(r) {
+		s.renderFragment(w, r, web.AzureDeployments(s.translator(r), view, s.cfg.Get().AI))
+		return
+	}
+	http.Redirect(w, r, web.SettingsURL("ai"), http.StatusSeeOther)
+}
+
+func (s *Server) handlePartialAI(w http.ResponseWriter, r *http.Request) {
+	s.renderFragment(w, r, web.AzureDeployments(s.translator(r), s.ai.View(r.Context(), false), s.cfg.Get().AI))
 }

@@ -2,11 +2,11 @@ package web
 
 import "context"
 
-var SettingsTabs = []string{"media", "metadata", "interface", "other"}
+var SettingsTabs = []string{"media", "metadata", "ai", "interface", "other"}
 
 func SettingsTab(tab string) string {
 	switch tab {
-	case "media", "metadata", "interface", "other":
+	case "media", "metadata", "ai", "interface", "other":
 		return tab
 	default:
 		return "media"

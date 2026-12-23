@@ -30,14 +30,19 @@ type generalRow struct {
 }
 
 type tmdbRow struct {
-	Language string `json:"language"`
-	Region   string `json:"region"`
+	Language        string `json:"language"`
+	Region          string `json:"region"`
+	RegionConfirmed string `json:"regionConfirmed,omitempty"`
 }
 
 type aiRow struct {
 	Enabled  bool   `json:"enabled"`
 	Endpoint string `json:"endpoint"`
 	Model    string `json:"model"`
+
+	SuggestionsModel      string `json:"suggestionsModel,omitempty"`
+	Deployment            string `json:"deployment,omitempty"`
+	SuggestionsDeployment string `json:"suggestionsDeployment,omitempty"`
 }
 
 func encodeRows(st stored) (map[string]store.Setting, error) {
@@ -51,8 +56,9 @@ func encodeRows(st stored) (map[string]store.Setting, error) {
 	}
 	for key, value := range map[string]any{
 		keyGeneral: generalRow{SchemaVersion: st.SchemaVersion, Locale: st.Locale, LogLevel: st.LogLevel},
-		keyTMDB:    tmdbRow{Language: st.TMDB.Language, Region: st.TMDB.Region},
-		keyAI:      aiRow{Enabled: st.AI.Enabled, Endpoint: st.AI.Endpoint, Model: st.AI.Model},
+		keyTMDB:    tmdbRow{Language: st.TMDB.Language, Region: st.TMDB.Region, RegionConfirmed: st.TMDB.RegionConfirmed},
+		keyAI: aiRow{Enabled: st.AI.Enabled, Endpoint: st.AI.Endpoint, Model: st.AI.Model, SuggestionsModel: st.AI.SuggestionsModel,
+			Deployment: st.AI.Deployment, SuggestionsDeployment: st.AI.SuggestionsDeployment},
 		keyScan:    st.Scan,
 		keyCache:   st.Cache,
 		keySources: sources,
@@ -93,8 +99,9 @@ func decodeRows(rows map[string]store.Setting) (st stored, ok bool, err error) {
 		}
 	}
 	st.SchemaVersion, st.Locale, st.LogLevel = general.SchemaVersion, general.Locale, general.LogLevel
-	st.TMDB.Language, st.TMDB.Region = tmdb.Language, tmdb.Region
-	st.AI.Enabled, st.AI.Endpoint, st.AI.Model = ai.Enabled, ai.Endpoint, ai.Model
+	st.TMDB.Language, st.TMDB.Region, st.TMDB.RegionConfirmed = tmdb.Language, tmdb.Region, tmdb.RegionConfirmed
+	st.AI.Enabled, st.AI.Endpoint, st.AI.Model, st.AI.SuggestionsModel = ai.Enabled, ai.Endpoint, ai.Model, ai.SuggestionsModel
+	st.AI.Deployment, st.AI.SuggestionsDeployment = ai.Deployment, ai.SuggestionsDeployment
 	st.TMDB.APIKeyEnc = rows[secretTMDB].Value
 	st.AI.APIKeyEnc = rows[secretAI].Value
 	for key, row := range rows {

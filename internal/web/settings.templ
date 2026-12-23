@@ -44,15 +44,9 @@ templ settingsBody(d SettingsData) {
 		<input type="hidden" name="tab" value={ d.Tab }/>
 		if d.Tab == "metadata" {
 		@metadataProviders(d)
-		<div class="card grid gap-3">
-			<h2 class="text-lg font-semibold">{ d.Layout.T.T("settings.ai") }</h2>
-			<p class="text-sm text-slate-400">{ d.Layout.T.T("settings.aiHint") }</p>
-			@checkboxField(d.Layout.T.T("settings.aiEnabled"), "ai_enabled", d.Settings.AI.Enabled)
-			@textField(d.Layout.T.T("settings.aiEndpoint"), "ai_endpoint", "url", d.Settings.AI.Endpoint, "https://<resource>.services.ai.azure.com/...")
-			@secretField(d.Layout.T, "ai_api_key", d.Layout.T.T("settings.aiApiKey"), d.HasAIKey)
-			@textField(d.Layout.T.T("settings.aiModel"), "ai_model", "text", d.Settings.AI.Model, "gpt-4o")
-			@connStatusBlock("conn-ai", d.Check("ai"))
-		</div>
+		}
+		if d.Tab == "ai" {
+		@aiSettings(d)
 		}
 		if d.Tab == "media" {
 		<div class="card grid gap-3">

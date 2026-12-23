@@ -1,0 +1,122 @@
+package web
+
+import (
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/daknoblo/MediaManager/internal/ai"
+	"github.com/daknoblo/MediaManager/internal/config"
+	"github.com/daknoblo/MediaManager/internal/i18n"
+)
+
+// AIProblem explains why a model could not be asked.
+func AIProblem(t *i18n.Translator, problem string, azure bool) string {
+	if problem == "denied" && azure {
+		problem = "azureDenied"
+	}
+	return t.T("ai.problem." + problem)
+}
+
+func listed(models []ai.Model, value string) bool {
+	return slices.ContainsFunc(models, func(m ai.Model) bool { return m.Value == value })
+}
+
+// aiSettings sets up the one connection every feature uses.
+templ aiSettings(d SettingsData) {
+	{{ t := d.Layout.T }}
+	<div class="card grid gap-3">
+		<h2 class="text-lg font-semibold">{ t.T("settings.ai") }</h2>
+		<p class="text-sm text-slate-400">{ t.T("settings.aiHint") }</p>
+		@checkboxField(t.T("settings.aiEnabled"), "ai_enabled", d.Settings.AI.Enabled)
+		<p class="text-xs text-slate-500">{ t.T("settings.aiPrivacy") }</p>
+		@connStatusBlock("conn-ai", d.Check("ai"))
+	</div>
+	if d.AI.Azure {
+		@AzureDeployments(t, d.AI, d.Settings.AI)
+	} else {
+		<div class="card grid gap-3">
+			<h2 class="text-lg font-semibold">{ t.T("ai.endpoint") }</h2>
+			<p class="text-sm text-slate-400">{ t.T("ai.endpointHint") }</p>
+			@textField(t.T("settings.aiEndpoint"), "ai_endpoint", "url", d.Settings.AI.Endpoint, "https://api.example.com/v1")
+			@secretField(t, "ai_api_key", t.T("settings.aiApiKey"), d.HasAIKey)
+			<div class="grid gap-3 sm:grid-cols-2">
+				@textField(t.T("ai.defaultModel"), "ai_model", "text", d.Settings.AI.Model, "gpt-6.3-astra")
+				@textField(t.T("ai.suggestionsModel"), "ai_model_suggestions", "text", d.Settings.AI.SuggestionsModel, t.T("ai.likeDefault"))
+			</div>
+			<p class="text-xs text-slate-500">{ t.T("ai.azureHint") }</p>
+		</div>
+	}
+}
+
+// AzureDeployments shows what was found in the resource group and what is
+// missing to find more.
+templ AzureDeployments(t *i18n.Translator, v ai.View, s config.AISettings) {
+	<div id="ai-azure" class="card grid gap-3"
+		if v.Loading {
+			hx-get="/partials/ai" hx-trigger="every 2s" hx-swap="outerHTML"
+		}
+	>
+		<h2 class="text-lg font-semibold">Azure AI Foundry</h2>
+		if len(v.Missing) > 0 {
+			<p role="alert" class="rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-200">{ t.T("ai.missingVariables", strings.Join(v.Missing, ", ")) }</p>
+		} else if v.Loading {
+			<p role="status" class="flex items-center gap-3 text-sm text-slate-300"><span class="status-dot status-dot-running"></span>{ t.T("ai.loading") }</p>
+			<noscript><a class="btn-ghost" href={ templ.SafeURL(SettingsURL("ai")) }>{ t.T("providers.reload") }</a></noscript>
+		} else if v.Problem != "" {
+			<p role="alert" class="alert-error rounded-lg px-3 py-2 text-sm">{ AIProblem(t, v.Problem, true) }</p>
+		} else {
+			for _, n := range v.Notices {
+				<p class="rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
+					if n.Account != "" {
+						{ t.T("ai.notice." + n.Code, n.Account) }
+					} else {
+						{ t.T("ai.notice." + n.Code) }
+					}
+				</p>
+			}
+			if len(v.Models) == 0 {
+				<p class="text-sm text-amber-200">{ t.T("ai.noModels") }</p>
+			} else {
+				<div class="grid gap-3 sm:grid-cols-2">
+					<label class="grid min-w-0 gap-1 text-sm">
+						<span class="text-slate-300">{ t.T("ai.defaultModel") }</span>
+						<select class="input min-w-0" name="ai_deployment">
+							<option value="" selected?={ s.Deployment == "" }>{ t.T("ai.automatic", v.Automatic) }</option>
+							@deploymentOptions(t, v.Models, s.Deployment)
+						</select>
+					</label>
+					<label class="grid min-w-0 gap-1 text-sm">
+						<span class="text-slate-300">{ t.T("ai.suggestionsModel") }</span>
+						<select class="input min-w-0" name="ai_deployment_suggestions">
+							<option value="" selected?={ s.SuggestionsDeployment == "" }>{ t.T("ai.likeDefault") }</option>
+							@deploymentOptions(t, v.Models, s.SuggestionsDeployment)
+						</select>
+					</label>
+				</div>
+			}
+			<p class="text-xs text-slate-500">
+				{ t.T("ai.found", len(v.Models), len(v.Accounts)) }
+				for i, a := range v.Accounts {
+					if i > 0 {
+						·
+					}
+					{ a.Name } ({ strconv.Itoa(a.Deployments) })
+				}
+			</p>
+		}
+		<p class="text-xs text-slate-500">{ t.T("ai.environmentHint") }</p>
+		if len(v.Missing) == 0 && !v.Loading {
+			<button class="btn-ghost justify-self-start" type="submit" formaction="/settings/ai/refresh" hx-post="/settings/ai/refresh" hx-target="#ai-azure" hx-swap="outerHTML">{ t.T("ai.refresh") }</button>
+		}
+	</div>
+}
+
+templ deploymentOptions(t *i18n.Translator, models []ai.Model, current string) {
+	if current != "" && !listed(models, current) {
+		<option value={ current } selected>{ t.T("ai.gone", current) }</option>
+	}
+	for _, m := range models {
+		<option value={ m.Value } selected?={ m.Value == current }>{ m.Label }</option>
+	}
+}

@@ -27,7 +27,8 @@ func TestSettingsTabsRenderOnlyOwnedFieldsAndSourceRedirect(t *testing.T) {
 	s := featureServer(t)
 	fields := map[string][]string{
 		"media":     {"scan_interval", "scan_run_on_start", "scan_include_specials"},
-		"metadata":  {"tmdb_api_key", "ai_enabled", "scan_rate", "cache_refresh_enabled", "scan_episode_ratings"},
+		"metadata":  {"tmdb_api_key", "scan_rate", "cache_refresh_enabled", "scan_episode_ratings"},
+		"ai":        {"ai_enabled", "ai_endpoint", "ai_api_key", "ai_model", "ai_model_suggestions"},
 		"interface": {"tmdb_language", "tmdb_region"},
 		"other":     {"log_level"},
 	}
@@ -106,10 +107,14 @@ func TestSectionSavesPreserveOtherTabsAndKeys(t *testing.T) {
 	if got.Scan.RunOnStart || !got.Scan.IncludeSpecials || got.Scan.IntervalMinutes != initial.Scan.IntervalMinutes || got.TMDB != initial.TMDB || got.AI != initial.AI || got.Cache != initial.Cache || !got.Scan.EpisodeRatings || got.Locale != "de" {
 		t.Fatalf("media save crossed sections: %+v", got.Redacted())
 	}
-	w = settingsPost(s, url.Values{"tab": {"metadata"}, "scan_rate": {"2"}, "ai_endpoint": {initial.AI.Endpoint}, "cache_refresh_percent": {"5"}}, true)
+	w = settingsPost(s, url.Values{"tab": {"metadata"}, "scan_rate": {"2"}, "cache_refresh_percent": {"5"}}, true)
 	got = s.cfg.Get()
-	if w.Header().Get("X-MM-Save") != "ok" || got.AI.Enabled || got.Cache.RefreshEnabled || got.Scan.EpisodeRatings || got.AI.APIKey != "retained-ai" || got.TMDB.APIKey != "retained-tmdb" || got.TMDB.Language != "de-DE" || got.Scan.IntervalMinutes != initial.Scan.IntervalMinutes || !got.Scan.IncludeSpecials {
+	if w.Header().Get("X-MM-Save") != "ok" || got.AI != initial.AI || got.Cache.RefreshEnabled || got.Scan.EpisodeRatings || got.TMDB.APIKey != "retained-tmdb" || got.TMDB.Language != "de-DE" || got.Scan.IntervalMinutes != initial.Scan.IntervalMinutes || !got.Scan.IncludeSpecials {
 		t.Fatal("metadata checkbox/key isolation failed")
+	}
+	w = settingsPost(s, url.Values{"tab": {"ai"}, "ai_endpoint": {initial.AI.Endpoint}, "ai_model": {"other"}}, true)
+	if saved := s.cfg.Get(); w.Header().Get("X-MM-Save") != "ok" || saved.AI.Enabled || saved.AI.Model != "other" || saved.AI.APIKey != "retained-ai" || saved.Scan != got.Scan || saved.TMDB != got.TMDB {
+		t.Fatal("AI save crossed sections or lost the key")
 	}
 	w = settingsPost(s, url.Values{"tab": {"other"}, "log_level": {"debug"}}, true)
 	if w.Header().Get("X-MM-Save") != "ok" || s.cfg.Get().LogLevel != "debug" || s.cfg.Get().Scan != got.Scan || s.cfg.Get().Locale != "de" {
