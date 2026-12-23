@@ -1,0 +1,124 @@
+package source
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/daknoblo/MediaManager/internal/activity"
+	"github.com/daknoblo/MediaManager/internal/config"
+	"github.com/daknoblo/MediaManager/internal/media"
+	"github.com/daknoblo/MediaManager/internal/store"
+)
+
+// Catalog loads only saved snapshots unless refresh was explicitly requested.
+// Remote failures are safe bounded warnings, not raw URLs or credentials.
+func Catalog(ctx context.Context, st *store.Store, settings config.Settings, refresh bool, factory Factory) (media.Catalog, error) {
+	var refreshIDs []string
+	if refresh {
+		for _, src := range settings.Sources {
+			refreshIDs = append(refreshIDs, src.ID)
+		}
+	}
+	return CatalogForSources(ctx, st, settings, refreshIDs, factory)
+}
+
+// CatalogForSources combines all enabled sources' saved inventory, refreshing
+// only the requested real sources. Nil or empty IDs never contact a provider.
+func CatalogForSources(ctx context.Context, st *store.Store, settings config.Settings, refreshIDs []string, factory Factory) (media.Catalog, error) {
+	refresh := make(map[string]bool, len(refreshIDs))
+	for _, id := range refreshIDs {
+		refresh[id] = true
+	}
+	out := media.Catalog{}
+	run := activity.FromContext(ctx)
+	run.Phase(activity.Inventory, -1)
+	if factory == nil {
+		factory = New
+	}
+	for _, src := range settings.Sources {
+		if !src.Enabled || src.Type == media.Virtual {
+			continue
+		}
+		fp := src.Fingerprint()
+		run.Subject(src.Name)
+		run.Current("")
+		if refresh[src.ID] {
+			adapter, err := factory(src)
+			var snapshot media.Snapshot
+			if err == nil {
+				snapshot, err = adapter.Snapshot(ctx)
+			}
+			if ctx.Err() != nil {
+				return out, ctx.Err()
+			}
+			var saveErr error
+			run.Phase(activity.Persistence, -1)
+			run.Subject(src.Name)
+			if err != nil {
+				saveErr = st.SaveSourceAttempt(ctx, src.ID, fp, nil, "Source refresh failed; check connection and access.")
+			} else {
+				saveErr = st.SaveSourceAttempt(ctx, src.ID, fp, &snapshot, "")
+			}
+			if saveErr != nil {
+				return out, saveErr
+			}
+			run.Phase(activity.Inventory, -1)
+			run.Subject(src.Name)
+		}
+		saved, err := st.SourceSnapshot(ctx, src.ID, fp)
+		if err != nil {
+			return out, err
+		}
+		if saved.AttemptedAt.After(out.UpdatedAt) {
+			out.UpdatedAt = saved.AttemptedAt
+		}
+		if saved.Snapshot == nil {
+			out.Warnings = append(out.Warnings, fmt.Sprintf("%s: unknown inventory; refresh required", src.Name))
+			run.Report(activity.Diagnostic{Reason: activity.SourceUnknown, Severity: activity.Warning, Phase: activity.Inventory, Subject: src.Name})
+			run.Warnings(len(out.Warnings))
+			continue
+		}
+		stale := saved.Error != ""
+		for _, warning := range saved.Snapshot.Warnings {
+			out.Warnings = append(out.Warnings, src.Name+": "+warning)
+			run.ReportLegacy(warning, src.Name)
+		}
+		if stale {
+			out.Warnings = append(out.Warnings, fmt.Sprintf("%s: stale inventory (last successful snapshot)", src.Name))
+			run.Report(activity.Diagnostic{Reason: activity.SourceStale, Severity: activity.Warning, Phase: activity.Inventory, Subject: src.Name})
+		}
+		run.Warnings(len(out.Warnings))
+		for _, item := range saved.Snapshot.Items {
+			for i := range item.References {
+				item.References[i].Name = src.Name
+				item.References[i].Stale = stale
+				if src.Type == media.Jellyfin {
+					item.References[i].ServerURL = src.Jellyfin.URL
+				}
+			}
+			out.Items = append(out.Items, item)
+		}
+		for _, lib := range saved.Snapshot.Libraries {
+			for _, selected := range src.Libraries {
+				if media.Qualify(src.ID, selected.ID) == lib.ID {
+					lib.Name = src.Name + " · " + selected.Name
+					break
+				}
+			}
+			out.Libraries = append(out.Libraries, lib)
+		}
+	}
+	entries, revision, err := st.VirtualEntries(ctx)
+	if err != nil {
+		return out, err
+	}
+	out.Revision = revision
+	virtual, err := Virtual(entries).Snapshot(ctx)
+	if err != nil {
+		return out, err
+	}
+	out.Libraries = append(out.Libraries, virtual.Libraries...)
+	out.Items = append(out.Items, virtual.Items...)
+	out.Items = media.Merge(out.Items)
+	return out, nil
+}

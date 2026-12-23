@@ -1,0 +1,48 @@
+package web
+
+templ About(d AboutData) {
+	@Page(d.Layout, aboutBody(d))
+}
+
+templ aboutBody(d AboutData) {
+	<section class="grid gap-4">
+		<div class="card grid gap-2 text-sm">
+			<div class="flex flex-wrap justify-between gap-x-4 gap-y-1">
+				<span class="text-slate-400">{ d.Layout.T.T("about.version") }</span>
+				if d.VersionURL != "" {
+					<a class="break-all font-mono text-indigo-400 hover:underline" href={ templ.SafeURL(d.VersionURL) } target="_blank" rel="noreferrer noopener">{ d.Version }</a>
+				} else {
+					<span class="break-all font-mono text-slate-200">{ d.Version }</span>
+				}
+			</div>
+			<div class="flex flex-wrap justify-between gap-x-4 gap-y-1">
+				if d.RefIsTag {
+					<span class="text-slate-400">{ d.Layout.T.T("about.tag") }</span>
+				} else {
+					<span class="text-slate-400">{ d.Layout.T.T("about.commit") }</span>
+				}
+				if d.RefURL != "" {
+					<a class="break-all font-mono text-indigo-400 hover:underline" href={ templ.SafeURL(d.RefURL) } target="_blank" rel="noreferrer noopener">{ d.Ref }</a>
+				} else {
+					<span class="break-all font-mono text-slate-200">{ d.Ref }</span>
+				}
+			</div>
+			<div class="flex flex-wrap justify-between gap-x-4 gap-y-1">
+				<span class="text-slate-400">{ d.Layout.T.T("about.database") }</span>
+				<span class="break-all font-mono text-slate-200">{ d.DBSize }</span>
+			</div>
+			<div class="flex flex-wrap justify-between gap-x-4 gap-y-1">
+				<span class="text-slate-400">{ d.Layout.T.T("about.config") }</span>
+				<span class="break-all font-mono text-slate-200">{ d.ConfigSize }</span>
+			</div>
+			<div class="flex flex-wrap justify-between gap-x-4 gap-y-1">
+				<span class="text-slate-400">{ d.Layout.T.T("about.goVersion") }</span>
+				<span class="break-all font-mono text-slate-200">{ d.GoVersion }</span>
+			</div>
+			<div class="flex flex-wrap justify-between gap-x-4 gap-y-1">
+				<span class="text-slate-400">{ d.Layout.T.T("about.repo") }</span>
+				<a class="break-all font-mono text-indigo-400 hover:underline" href={ templ.SafeURL(d.Repo) } target="_blank" rel="noreferrer noopener">{ d.Repo }</a>
+			</div>
+		</div>
+	</section>
+}

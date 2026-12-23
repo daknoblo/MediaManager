@@ -1,0 +1,37 @@
+# Build output / local tooling binaries
+/bin/
+/out/
+/dist/
+/coverage/
+/tailwindcss
+tailwindcss-*
+
+# Runtime data
+/appdata/
+master.key
+*.db
+*.db-shm
+*.db-wal
+
+# Security scan output (e.g. Trivy)
+results.json
+trivy-results.*
+*.sarif
+gosec*.json
+gosec*.txt
+
+# Local environment
+.env
+.env.*
+!.env.example
+
+# OS / editor noise
+.DS_Store
+.idea/
+
+# Node (only if Tailwind is used via npm)
+node_modules/
+
+# Note: generated files (internal/web/*_templ.go and
+# internal/web/assets/static/app.css) ARE committed so the project builds
+# without the templ/tailwind toolchain.

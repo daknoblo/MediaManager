@@ -1,0 +1,289 @@
+package web
+
+import "strings"
+
+import "github.com/daknoblo/MediaManager/internal/i18n"
+import "strconv"
+
+templ Dashboard(d DashboardData) {
+	@Page(d.Layout, dashboardBody(d))
+}
+
+templ dashboardBody(d DashboardData) {
+	<section id="dashboard-content" class="grid min-w-0 gap-4 lg:-mx-[5%]">
+		@StatusCard(d.Layout.T, d.Status)
+
+		<div class="card">
+			<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+				<h2 class="text-lg font-semibold">{ d.Layout.T.T("dashboard.findings") }</h2>
+				if len(d.Libraries) > 0 {
+					<select id="finding-lib-filter" class="select-filter w-full sm:w-auto" aria-label={ d.Layout.T.T("dashboard.filterLibrary") }>
+						<option value="">{ d.Layout.T.T("dashboard.allLibraries") }</option>
+						for _, l := range d.Libraries {
+							<option value={ l.ID }>{ l.Name }</option>
+						}
+					</select>
+				}
+			</div>
+			<input
+				id="finding-search"
+				type="search"
+				placeholder={ d.Layout.T.T("dashboard.searchPlaceholder") }
+				autocomplete="off"
+				class="input mb-3 w-full"
+			/>
+			@FindingsTable(d.Layout.T, d.Findings, d.Sort, d.Dir, d.DataState)
+		</div>
+	</section>
+}
+
+templ StatusCard(t *i18n.Translator, s StatusView) {
+	<div id="status-card" hx-get="/partials/status" hx-trigger="every 3s" hx-swap="outerHTML" class="card">
+		<div class="flex flex-wrap items-center justify-between gap-4">
+			<div class="flex items-center gap-3">
+				<span class={ "status-dot", templ.KV("status-dot-running", s.Running) }></span>
+				<div>
+					<div class="text-sm text-slate-400">{ t.T("dashboard.status") }</div>
+					<div class="text-lg font-semibold">{ s.StateLabel }</div>
+				</div>
+			</div>
+			<form hx-post="/scan" hx-target="#status-card" hx-swap="outerHTML" class="w-full sm:w-auto">
+				@MutationEpoch()
+				<button type="submit" class="btn-primary w-full sm:w-auto" disabled?={ s.Running || s.SetupRequired }>
+					{ t.T("dashboard.scanNow") }
+				</button>
+			</form>
+		</div>
+		if s.Running && s.CurrentItem != "" {
+			<div class="mt-3 flex items-center gap-2 rounded-lg bg-slate-900/60 px-3 py-2 text-sm">
+				<span class="shrink-0 text-slate-500">{ t.T("dashboard.current") }:</span>
+				<span class="truncate font-medium text-slate-200">{ s.CurrentItem }</span>
+			</div>
+		}
+		<div class="mt-4 grid grid-cols-2 gap-3 text-center text-sm sm:grid-cols-3 lg:grid-cols-6">
+			@stat(t.T("dashboard.lastScan"), s.LastScan)
+			@stat(t.T("dashboard.nextScan"), s.NextScan)
+			@stat(t.T("dashboard.duration"), orDash(s.Duration))
+			@stat(t.T("dashboard.itemsScanned"), strconv.Itoa(s.ItemsScanned))
+			@stat(t.T("dashboard.librariesScanned"), strconv.Itoa(s.LibrariesScanned))
+			@stat(t.T("dashboard.missingTotal"), strconv.Itoa(s.MissingTotal))
+		</div>
+		if len(s.Libraries) > 0 {
+			<div class="mt-4 overflow-x-auto">
+				<table class="table-cards w-full text-left text-sm">
+					<thead class="text-xs uppercase tracking-wide text-slate-500">
+						<tr>
+							<th class="px-3 py-1.5">{ t.T("dashboard.library") }</th>
+							<th class="px-3 py-1.5">{ t.T("dashboard.scanned") }</th>
+							<th class="px-3 py-1.5">{ t.T("dashboard.missing") }</th>
+						</tr>
+					</thead>
+					<tbody class="divide-y divide-slate-800">
+						for _, l := range s.Libraries {
+							<tr>
+								<td class="px-3 py-1.5"><span class={ "badge", l.Color }>{ l.Name }</span></td>
+								<td class="px-3 py-1.5 text-slate-300" data-label={ t.T("dashboard.scanned") }>{ strconv.Itoa(l.Scanned) } / { strconv.Itoa(l.Total) }</td>
+								<td class="px-3 py-1.5 text-slate-300" data-label={ t.T("dashboard.missing") }>{ strconv.Itoa(l.Missing) }</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+		if s.LastError != "" {
+			<div class="mt-3 rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
+				<span class="font-medium">{ t.T("dashboard.lastError") }:</span> { s.LastError }
+			</div>
+		}
+	</div>
+}
+
+templ stat(label, value string) {
+	<div class="rounded-lg bg-slate-900/60 px-3 py-2">
+		<div class="text-xs uppercase tracking-wide text-slate-500">{ label }</div>
+		<div class="mt-1 font-medium text-slate-200">{ value }</div>
+	</div>
+}
+
+templ FindingsTable(t *i18n.Translator, rows []FindingRow, sortKey, dir, state string) {
+	<div id="findings" hx-get={ "/partials/findings?sort=" + sortKey + "&dir=" + dir } hx-trigger="every 5s" hx-swap="outerHTML">
+		if len(rows) == 0 {
+			if state == DataReady {
+				<p class="rounded-lg bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">{ t.T("dashboard.noFindings") }</p>
+			} else if state != DataUnconfigured {
+				<p class="rounded-lg bg-slate-900/60 px-4 py-3 text-sm text-slate-400">{ t.T(dataStateKey(state)) }</p>
+			}
+		} else {
+			@mobileSortBar(t, sortKey, dir)
+			<div class="overflow-x-auto">
+				<table class="table-cards w-full text-left text-sm">
+					<thead class="text-xs uppercase tracking-wide text-slate-500">
+						<tr>
+							@sortHeader(t.T("finding.col.title"), SortTitle, sortKey, dir)
+							@sortHeader(t.T("finding.col.library"), SortLibrary, sortKey, dir)
+							@sortHeader(t.T("finding.col.detail"), SortMissing, sortKey, dir)
+							<th class="px-3 py-2 text-right">{ t.T("finding.col.links") }</th>
+						</tr>
+					</thead>
+					<tbody class="divide-y divide-slate-800 align-top">
+						for _, r := range rows {
+							<tr class="hover:bg-slate-900/40" data-library={ r.LibraryID } data-libraries={ strings.Join(r.LibraryIDs," ") }>
+								<td class="px-3 py-2">
+								<div class="flex items-center gap-2">
+									if r.PosterURL != "" {
+										<img src={ r.PosterURL } alt="" loading="lazy" class="h-12 w-8 shrink-0 rounded object-cover"/>
+									} else {
+										<div class="flex h-12 w-8 shrink-0 items-center justify-center rounded bg-slate-800 text-sm">{ r.MediaIcon }</div>
+									}
+									<span class="font-medium text-slate-100">{ r.Title }</span>
+									@findingRatings(r.FindingMetadata)
+								</div>
+							</td>
+								<td class="px-3 py-2" data-label={ t.T("finding.col.library") }>
+									<div class="grid justify-items-start gap-1 overflow-x-auto sm:overflow-visible">
+										for _, label := range FindingLibraryLabels(t,r.LibraryReferences,r.LibraryID,r.Library) {
+											<span class={ "badge whitespace-nowrap", label.Color } title={ label.Name }>
+												{ label.Text }
+												if label.Stale {
+													<span class="text-amber-200"> · { t.T("sources.stale") }</span>
+												}
+											</span>
+										}
+									</div>
+								</td>
+								<td colspan="2" class="px-3 py-2 text-slate-300" data-label={ t.T("finding.col.detail") }>
+									<div class="flex items-start justify-between gap-2">
+									<div class="font-bold text-slate-100">{ r.Detail }</div>
+									<div class="flex flex-wrap justify-end gap-2" data-label={ t.T("finding.col.links") }>
+										@findingLinks(r.Title,r.FindingMetadata)
+										if r.CollectionLink != "" {
+											<a class="link-tmdb" href={ r.CollectionLink } target="_blank" rel="noreferrer noopener">{ t.T("finding.collectionLink") }</a>
+										}
+										for _, ref := range InstanceRefs(Target(ctx,r.JellyfinLink).References) {
+											if ref.URL != "" && ref.Type == "jellyfin" {
+												<a class="link-jellyfin" href={ ref.URL } target="_blank" rel="noreferrer noopener">{ ref.Name }</a>
+											}
+										}
+									</div>
+									</div>
+									if len(r.DetailItems) > 0 {
+										<ul class="mt-1 space-y-0.5 text-slate-400">
+											for _, di := range r.DetailItems {
+												<li class="flex items-start justify-between gap-2">
+													<div class="flex min-w-0 flex-wrap items-center gap-2">
+													if di.CopyText != "" {
+														<button type="button" class="copy-name" data-copy={ di.CopyText } title={ t.T("finding.copyHint") }>{ di.Text }</button>
+													} else {
+														<span>{ di.Text }</span>
+													}
+													@findingRatings(di.FindingMetadata)
+													</div>
+													<div class="flex flex-wrap justify-end gap-2">
+														@findingLinks(di.CopyText,di.FindingMetadata)
+													</div>
+												</li>
+											}
+										</ul>
+									}
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+	</div>
+}
+
+templ findingLinks(title string, m FindingMetadata) {
+	if m.IMDbURL != "" {
+		<a class="link-imdb" href={ m.IMDbURL } target="_blank" rel="noreferrer noopener" aria-label={ title + " · IMDb" }>IMDb</a>
+	}
+	if m.TMDBLink != "" {
+		<a class="link-tmdb" href={ m.TMDBLink } target="_blank" rel="noreferrer noopener" aria-label={ title + " · TMDB" }>TMDB</a>
+	}
+}
+
+templ findingRatings(m FindingMetadata) {
+	if m.IMDbRating != "" {
+		<span class="whitespace-nowrap rounded bg-amber-500/15 px-1.5 text-xs text-amber-300">{ "IMDb ★ " + m.IMDbRating }</span>
+	}
+	if m.TMDBRating != "" {
+		<span title="TMDB" class="whitespace-nowrap rounded bg-sky-500/15 px-1.5 text-xs text-sky-300"><span class="sr-only">TMDB </span>{ "★ " + m.TMDBRating }</span>
+	}
+}
+
+// mobileSortBar replaces the clickable column headers on phones, where the
+// table is rendered as stacked cards without a header row.
+templ mobileSortBar(t *i18n.Translator, sortKey, dir string) {
+	<div class="mb-3 grid grid-cols-2 gap-2 sm:hidden">
+		<select
+			id="finding-sort"
+			name="sort"
+			class="select-filter"
+			aria-label={ t.T("common.sortBy") }
+			hx-get="/partials/findings"
+			hx-include="#finding-dir"
+			hx-target="#findings"
+			hx-swap="outerHTML"
+		>
+			@sortOption(t.T("finding.col.title"), SortTitle, sortKey)
+			@sortOption(t.T("finding.col.library"), SortLibrary, sortKey)
+			@sortOption(t.T("finding.col.detail"), SortMissing, sortKey)
+		</select>
+		<select
+			id="finding-dir"
+			name="dir"
+			class="select-filter"
+			aria-label={ t.T("common.sortDirection") }
+			hx-get="/partials/findings"
+			hx-include="#finding-sort"
+			hx-target="#findings"
+			hx-swap="outerHTML"
+		>
+			@sortOption(t.T("common.sortAsc"), DirAsc, dir)
+			@sortOption(t.T("common.sortDesc"), DirDesc, dir)
+		</select>
+	</div>
+}
+
+templ sortOption(label, value, current string) {
+	<option value={ value } selected?={ value == current }>{ label }</option>
+}
+
+templ sortHeader(label, col, curSort, curDir string) {
+	<th class="px-3 py-2">
+		<button
+			type="button"
+			class="inline-flex items-center gap-1 uppercase tracking-wide hover:text-slate-200"
+			hx-get={ "/partials/findings?sort=" + col + "&dir=" + nextDir(col, curSort, curDir) }
+			hx-target="#findings"
+			hx-swap="outerHTML"
+		>
+			{ label }
+			if col == curSort {
+				<span class="text-indigo-400">{ sortArrow(col, curSort, curDir) }</span>
+			}
+		</button>
+	</th>
+}
+
+templ LogPanel(t *i18n.Translator, logs []LogEntryView, levels ...string) {
+	if len(logs) == 0 {
+		if len(levels) > 0 && levels[0] != "" {
+			<p class="text-sm text-slate-500">{ t.T("logs.noMatches") }</p>
+		} else {
+			<p class="text-sm text-slate-500">{ t.T("dashboard.noLog") }</p>
+		}
+	} else {
+		<div class="font-mono text-xs leading-relaxed">
+			for _, e := range logs {
+				<div class="flex flex-wrap gap-x-2 py-0.5 sm:flex-nowrap">
+					<span class="shrink-0 text-slate-600">{ e.Time }</span>
+					<span class={ "shrink-0", logLevelClass(e.Level) }>{ e.Level }</span>
+					<span class="w-full break-all text-slate-300 sm:w-auto">{ e.Message }</span>
+				</div>
+			}
+		</div>
+	}
+}

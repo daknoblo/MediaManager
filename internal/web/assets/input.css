@@ -1,0 +1,209 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* The [hidden] attribute must win over display utilities like .flex (author
+   styles otherwise beat the user-agent rule), so hidden rows actually hide. */
+[hidden] {
+  display: none !important;
+}
+
+@layer base {
+  button,
+  select,
+  [role="button"] {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+@layer components {
+  .activity-card {
+    @apply min-w-0 rounded-xl border border-slate-800 bg-slate-900/70 p-4 shadow-lg shadow-black/10;
+  }
+  .activity-running {
+    @apply border-indigo-500/30 text-indigo-300;
+  }
+  .activity-warning {
+    @apply border-amber-500/30 text-amber-300;
+  }
+  .activity-error {
+    @apply border-rose-500/30 text-rose-300;
+  }
+  .activity-resting {
+    @apply text-slate-400;
+  }
+  .activity-success {
+    @apply border-emerald-500/30 text-emerald-300;
+  }
+  .activity-status {
+    @apply inline-flex min-h-10 items-center justify-center rounded-full border-2 border-current px-4 py-1 text-xl font-semibold leading-tight;
+  }
+  .activity-ring {
+    @apply relative h-20 w-20 shrink-0;
+  }
+  .activity-indeterminate {
+    transform-origin: 40px 40px;
+    animation: activity-turn 2s linear infinite;
+  }
+  .card {
+    @apply min-w-0 rounded-xl border border-slate-800 bg-slate-900/50 p-5 shadow-lg shadow-black/20;
+  }
+  .source-dialog,
+  .metadata-dialog {
+    @apply m-auto w-[calc(100%-2rem)] max-w-6xl rounded-xl border border-slate-700 bg-slate-950 p-5 text-slate-100 shadow-xl;
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
+  }
+  .source-dialog::backdrop,
+  .metadata-dialog::backdrop {
+    background: rgb(2 6 23 / 80%);
+  }
+
+  @keyframes activity-turn {
+    to { transform: rotate(360deg); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .activity-indeterminate { animation: none; }
+  }
+
+  .nav-link {
+    @apply flex items-center rounded-md px-3 py-2.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100 md:py-1.5;
+  }
+  .nav-link-active {
+    @apply bg-slate-800 text-slate-100;
+  }
+
+  /* Mobile menu: full-width rows with comfortable touch targets. */
+  .nav-panel {
+    @apply grid gap-1 border-t border-slate-800 py-3 text-sm md:hidden;
+  }
+  .nav-panel .nav-link {
+    @apply min-h-[2.75rem] text-base;
+  }
+  .nav-toggle {
+    @apply inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-slate-800 text-slate-300 transition hover:bg-slate-800 hover:text-slate-100 md:hidden;
+  }
+
+  /* text-base below sm: iOS zooms into any control with a font under 16px. */
+  .lang-select {
+    @apply min-h-[2.75rem] rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-base text-slate-300 outline-none transition hover:border-slate-500 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 sm:min-h-0 sm:text-xs;
+  }
+
+  .btn-primary {
+    @apply min-h-[2.75rem] rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-0;
+  }
+  .btn-ghost {
+    @apply inline-flex min-h-[2.75rem] items-center justify-center rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-300 transition hover:border-slate-500 hover:text-white sm:min-h-0;
+  }
+  .suggestion-actions .btn-ghost {
+    @apply w-full px-1 text-xs;
+  }
+  .btn-danger {
+    @apply inline-flex min-h-[2.75rem] items-center justify-center rounded-lg border border-red-600 bg-red-600 px-3 py-1.5 text-sm text-white transition hover:border-red-500 hover:bg-red-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 sm:min-h-0;
+  }
+  summary.btn-danger::-webkit-details-marker {
+    display: none;
+  }
+
+  .input {
+    @apply min-h-[2.75rem] rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2 text-base text-slate-100 outline-none transition focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 sm:min-h-0;
+  }
+  .select-filter {
+    @apply min-h-[2.75rem] rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-1.5 text-base text-slate-300 outline-none transition hover:border-slate-500 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 sm:min-h-0 sm:text-sm;
+  }
+  .checkbox {
+    @apply h-4 w-4 rounded border-slate-600 bg-slate-900 text-indigo-500 focus:ring-indigo-500;
+  }
+
+  /* Action bar that sticks to the bottom of the viewport on phones. */
+  .sticky-actions {
+    @apply sticky bottom-0 -mx-4 border-t border-slate-800 bg-slate-950/95 px-4 py-3 sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:p-0;
+    padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
+  }
+
+  .badge {
+    @apply inline-block rounded-full bg-slate-800 px-2 py-0.5 text-xs font-medium text-slate-300;
+  }
+  .provider-jellyfin {
+    @apply bg-violet-500/20 text-violet-300 ring-1 ring-inset ring-violet-400/40;
+  }
+  .provider-emby {
+    @apply bg-emerald-500/20 text-emerald-300 ring-1 ring-inset ring-emerald-400/40;
+  }
+  .provider-plex {
+    @apply bg-amber-500/20 text-amber-300 ring-1 ring-inset ring-amber-400/40;
+  }
+
+  .alert-ok {
+    @apply bg-emerald-500/10 text-emerald-200;
+  }
+  .alert-error {
+    @apply bg-rose-500/10 text-rose-200;
+  }
+
+  .link-tmdb {
+    @apply inline-flex items-center rounded bg-sky-500/15 px-2 py-0.5 text-xs font-semibold text-sky-300 ring-1 ring-inset ring-sky-500/40 transition hover:bg-sky-500/25;
+  }
+  .link-jellyfin {
+    @apply inline-flex items-center rounded bg-violet-500/15 px-2 py-0.5 text-xs font-semibold text-violet-300 ring-1 ring-inset ring-violet-500/40 transition hover:bg-violet-500/25;
+  }
+  .link-imdb {
+    @apply inline-flex items-center rounded bg-yellow-400/15 px-1.5 py-0.5 text-[10px] font-semibold text-yellow-300 ring-1 ring-inset ring-yellow-400/40 transition hover:bg-yellow-400/25;
+  }
+  .copy-name {
+    @apply cursor-pointer rounded bg-transparent p-0 text-left text-slate-400 transition hover:text-slate-100;
+  }
+  .copy-name.copied {
+    @apply text-emerald-300;
+  }
+
+  .status-dot {
+    @apply inline-block h-3 w-3 rounded-full bg-emerald-500;
+  }
+  .status-dot-running {
+    @apply animate-pulse bg-amber-400;
+  }
+}
+
+.copy-name.copied::after {
+  content: " \2713";
+}
+
+/* Phone layout for wide tables: every row becomes a card, the header row is
+   dropped and each cell shows its column name from the data-label attribute.
+   The markup stays a real table, so htmx swaps and sorting keep working. */
+@media (max-width: 639px) {
+  .table-cards,
+  .table-cards tbody,
+  .table-cards tr,
+  .table-cards td {
+    display: block;
+    width: 100%;
+  }
+
+  .table-cards thead {
+    display: none;
+  }
+
+  .table-cards tr {
+    @apply mb-2 rounded-lg bg-slate-900/60 px-3 py-2;
+  }
+  .table-cards tr:last-child {
+    @apply mb-0;
+  }
+
+  /* Neutralise the divide-y borders between rows, which would otherwise cut
+     through the cards. */
+  .table-cards tbody {
+    @apply divide-y-0;
+  }
+
+  .table-cards td {
+    @apply px-0 py-1;
+  }
+
+  .table-cards td[data-label]::before {
+    content: attr(data-label);
+    @apply mb-0.5 block text-[10px] uppercase tracking-wide text-slate-500;
+  }
+}
