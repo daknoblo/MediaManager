@@ -22,6 +22,7 @@ const accessSuffix = ".cloudflareaccess.com"
 type Config struct {
 	Mode         string
 	ListenAddr   string
+	ProgramAddr  string // for the HTTP interface and MCP, never published
 	Issuer       string // https://<team>.cloudflareaccess.com
 	Audience     string
 	AdminEmail   string
@@ -44,11 +45,12 @@ func (c Config) Ready() bool {
 func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	get := func(key string) string { return strings.TrimSpace(getenv(key)) }
 	c := Config{
-		Mode:       strings.ToLower(get("MM_AUTH_MODE")),
-		ListenAddr: get("MM_ADDR"),
-		Audience:   get("MM_ACCESS_AUD"),
-		DevEmail:   get("MM_DEV_USER"),
-		DevRole:    get("MM_DEV_ROLE"),
+		Mode:        strings.ToLower(get("MM_AUTH_MODE")),
+		ListenAddr:  get("MM_ADDR"),
+		ProgramAddr: get("MM_API_ADDR"),
+		Audience:    get("MM_ACCESS_AUD"),
+		DevEmail:    get("MM_DEV_USER"),
+		DevRole:     get("MM_DEV_ROLE"),
 	}
 	for _, host := range strings.Split(get("MM_ALLOWED_HOSTS"), ",") {
 		if host = strings.ToLower(strings.TrimSpace(host)); host != "" {
@@ -69,6 +71,9 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		if c.ListenAddr == "" {
 			c.ListenAddr = ":8080"
 		}
+		if c.ProgramAddr == "" {
+			c.ProgramAddr = ":8081"
+		}
 		issuer, err := teamURL(get("MM_ACCESS_TEAM_DOMAIN"))
 		if err != nil {
 			c.Problems = append(c.Problems, "MM_ACCESS_TEAM_DOMAIN")
@@ -82,9 +87,14 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		if c.ListenAddr == "" {
 			c.ListenAddr = "127.0.0.1:8080"
 		}
-		host, _, err := net.SplitHostPort(c.ListenAddr)
-		if err != nil || !isLoopback(host) {
-			return c, fmt.Errorf("auth: MM_AUTH_MODE=dev only listens on 127.0.0.1, not on MM_ADDR=%q", c.ListenAddr)
+		if c.ProgramAddr == "" {
+			c.ProgramAddr = "127.0.0.1:8081"
+		}
+		for name, address := range map[string]string{"MM_ADDR": c.ListenAddr, "MM_API_ADDR": c.ProgramAddr} {
+			host, _, err := net.SplitHostPort(address)
+			if err != nil || !isLoopback(host) {
+				return c, fmt.Errorf("auth: MM_AUTH_MODE=dev only listens on 127.0.0.1, not on %s=%q", name, address)
+			}
 		}
 		if c.DevEmail == "" {
 			c.DevEmail = "admin@example.com"
@@ -99,6 +109,15 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		c.DevEmail = email
 	default:
 		return c, fmt.Errorf("auth: MM_AUTH_MODE must be %q or %q", ModeAccess, ModeDev)
+	}
+	// Pages for people and the entrance for programs must never share a port.
+	_, people, err := net.SplitHostPort(c.ListenAddr)
+	if err != nil {
+		return c, fmt.Errorf("auth: MM_ADDR=%q is no listen address", c.ListenAddr)
+	}
+	_, programs, err := net.SplitHostPort(c.ProgramAddr)
+	if err != nil || programs == people {
+		return c, fmt.Errorf("auth: MM_API_ADDR=%q needs a port of its own", c.ProgramAddr)
 	}
 	return c, nil
 }

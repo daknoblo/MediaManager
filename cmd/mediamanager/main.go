@@ -14,19 +14,24 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 	_ "time/tzdata" // embed the timezone database so TZ works on any base image
 
+	"github.com/daknoblo/MediaManager/internal/acquisition"
 	"github.com/daknoblo/MediaManager/internal/activity"
+	"github.com/daknoblo/MediaManager/internal/agent"
 	"github.com/daknoblo/MediaManager/internal/ai"
+	"github.com/daknoblo/MediaManager/internal/api"
 	"github.com/daknoblo/MediaManager/internal/audit"
 	"github.com/daknoblo/MediaManager/internal/auth"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/disk"
 	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/fileops"
 	"github.com/daknoblo/MediaManager/internal/foundry"
 	"github.com/daknoblo/MediaManager/internal/history"
 	"github.com/daknoblo/MediaManager/internal/i18n"
@@ -147,7 +152,11 @@ func run() error {
 		return err
 	}
 
-	access, listenAddr, err := setupAccess(context.Background(), st, logger)
+	access, sign, err := setupAccess(context.Background(), st, logger)
+	if err != nil {
+		return err
+	}
+	answerBytes, err := answerLimit(os.Getenv("MM_API_MAX_BYTES"))
 	if err != nil {
 		return err
 	}
@@ -170,24 +179,29 @@ func run() error {
 		logger.Error("media folders do not count as library until the next scan", "err", err)
 	}
 
+	wish := wishes.New(st, plan, lib, logger)
+	acquire := acquisition.New(cfg, st, fileops.New(cfg), model, lib, files, wish, queue, logger)
+
 	services := server.Services{
-		Files:     files,
-		Library:   lib,
-		Planning:  plan,
-		AI:        language,
-		History:   history.New(cfg, st, model, lib, queue, logger, plan.RefreshSuggestions),
-		Wishes:    wishes.New(st, plan, lib, logger),
-		Tasks:     queue,
-		Resets:    reset.New(cfg, st),
-		Scheduler: sched,
-		Suggest:   suggestSvc,
+		Files:       files,
+		Library:     lib,
+		Planning:    plan,
+		AI:          language,
+		History:     history.New(cfg, st, model, lib, queue, logger, plan.RefreshSuggestions),
+		Wishes:      wish,
+		Acquisition: acquire,
+		Tasks:       queue,
+		Resets:      reset.New(cfg, st),
+		Scheduler:   sched,
+		Suggest:     suggestSvc,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	var workers sync.WaitGroup
-	workers.Add(3)
+	workers.Add(4)
+	go func() { defer workers.Done(); acquire.Run(ctx) }()
 	go func() { defer workers.Done(); sched.Run(ctx) }()
 	go func() { defer workers.Done(); queue.Run(ctx) }()
 	go func() { defer workers.Done(); suggestSvc.Run(ctx) }()
@@ -195,7 +209,7 @@ func run() error {
 
 	srv := server.New(cfg, services, logBuf, catalog, logger, levelVar, activities).WithRefresher(ref).WithAccess(access)
 	httpServer := &http.Server{
-		Addr:              listenAddr,
+		Addr:              sign.ListenAddr,
 		Handler:           srv.Handler(),
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
 		MaxHeaderBytes:    64 << 10,
@@ -205,13 +219,18 @@ func run() error {
 		IdleTimeout:       120 * time.Second,
 	}
 
-	errCh := make(chan error, 1)
-	go func() {
-		logger.Info("http server listening", "addr", httpServer.Addr)
-		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errCh <- err
-		}
-	}()
+	programs := agent.New(agent.Services{Acquisition: acquire, Files: files, Library: lib, Planning: plan, Wishes: wish, Scheduler: sched, Config: cfg}, access.Audit, logger, answerBytes)
+	apiServer := api.Listen(sign.ProgramAddr, api.New(api.Options{Accounts: access.Gate.Accounts, Hosts: access.Gate.Hosts, Agent: programs, Audit: access.Audit, Log: logger}), logger)
+
+	errCh := make(chan error, 2)
+	for name, s := range map[string]*http.Server{"http server listening": httpServer, "entrance for programs listening": apiServer} {
+		go func() {
+			logger.Info(name, "addr", s.Addr)
+			if err := s.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				errCh <- err
+			}
+		}()
+	}
 
 	select {
 	case <-ctx.Done():
@@ -222,26 +241,39 @@ func run() error {
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return httpServer.Shutdown(shutdownCtx)
+	return errors.Join(httpServer.Shutdown(shutdownCtx), apiServer.Shutdown(shutdownCtx))
 }
 
-// setupAccess builds sign-in from the environment and returns the address to
-// listen on. With an incomplete configuration only the setup page is served.
-func setupAccess(ctx context.Context, st *store.Store, logger *slog.Logger) (*server.Access, string, error) {
+// answerLimit reads the size of the longest answer for a program.
+func answerLimit(value string) (int, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return agent.DefaultMaxBytes, nil
+	}
+	n, err := strconv.Atoi(value)
+	if err != nil || n < 16<<10 || n > 64<<20 {
+		return 0, fmt.Errorf("MM_API_MAX_BYTES has to be between 16384 and 67108864, not %q", value)
+	}
+	return n, nil
+}
+
+// setupAccess builds sign-in from the environment and returns it with the addresses
+// to listen on. With an incomplete configuration only the setup page is served.
+func setupAccess(ctx context.Context, st *store.Store, logger *slog.Logger) (*server.Access, auth.Config, error) {
 	cfg, err := auth.ConfigFromEnv(os.Getenv)
 	if err != nil {
-		return nil, "", err
+		return nil, cfg, err
 	}
 	trail := audit.New(st, logger)
 	accounts := auth.NewAccounts(st, trail)
 	if cfg.AdminEmail != "" {
 		if err := accounts.EnsureAdmin(ctx, cfg.AdminEmail); err != nil {
-			return nil, "", err
+			return nil, cfg, err
 		}
 	} else if cfg.Mode == auth.ModeAccess {
 		users, err := accounts.List(ctx)
 		if err != nil {
-			return nil, "", err
+			return nil, cfg, err
 		}
 		hasAdmin := false
 		for _, u := range users {
@@ -260,7 +292,7 @@ func setupAccess(ctx context.Context, st *store.Store, logger *slog.Logger) (*se
 	switch {
 	case cfg.Mode == auth.ModeDev:
 		if err := accounts.EnsureDevUser(ctx, cfg.DevEmail, cfg.DevRole); err != nil {
-			return nil, "", err
+			return nil, cfg, err
 		}
 		gate.Authenticator = auth.NewDev(cfg.DevEmail)
 		logger.Warn("development sign-in active: every local request is signed in", "user", cfg.DevEmail)
@@ -269,7 +301,7 @@ func setupAccess(ctx context.Context, st *store.Store, logger *slog.Logger) (*se
 	default:
 		logger.Warn("sign-in is not configured; only the setup page is served", "missing", strings.Join(cfg.Problems, ", "))
 	}
-	return &server.Access{Gate: gate, Audit: trail}, cfg.ListenAddr, nil
+	return &server.Access{Gate: gate, Audit: trail}, cfg, nil
 }
 
 func envDefault(key, def string) string {

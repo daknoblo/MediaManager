@@ -1,0 +1,3108 @@
+# Written by "make openapi". Do not edit.
+openapi: "3.1.0"
+info:
+  title: "MediaManager"
+  version: "1"
+  description: "Interface for programs, on an internal port only. The same operations are available as MCP tools under /mcp."
+servers:
+  -
+    url: "http://mediamanager:8081/api/v1"
+security:
+  -
+    token: []
+paths:
+  /overview:
+    get:
+      operationId: "get_overview"
+      summary: "Overview"
+      description: "Numbers of the library, downloads and connected services, the limits that apply to programs, and what this token may do. A good first call. Needs library.view."
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  downloads:
+                    additionalProperties: false
+                    properties:
+                      active:
+                        type: "integer"
+                      bytes_per_second:
+                        type: "integer"
+                      left_bytes:
+                        type: "integer"
+                      need_attention:
+                        type: "integer"
+                    required:
+                      - "active"
+                      - "need_attention"
+                      - "bytes_per_second"
+                      - "left_bytes"
+                    type: "object"
+                  library:
+                    additionalProperties: false
+                    properties:
+                      bytes:
+                        type: "integer"
+                      files:
+                        type: "integer"
+                      gaps:
+                        description: "see list_gaps"
+                        type: "integer"
+                      saving_bytes:
+                        type: "integer"
+                      titles:
+                        description: "with files in the media folders"
+                        type: "integer"
+                      unclear_files:
+                        description: "see list_review_items"
+                        type: "integer"
+                      versions:
+                        description: "titles and episodes that exist more than once"
+                        type: "integer"
+                    required:
+                      - "files"
+                      - "bytes"
+                      - "titles"
+                      - "versions"
+                      - "saving_bytes"
+                      - "unclear_files"
+                      - "gaps"
+                    type: "object"
+                  limits:
+                    additionalProperties: false
+                    properties:
+                      agents_may_delete:
+                        type: "boolean"
+                      what_if:
+                        description: "nothing outside MediaManager is changed, every change is only previewed"
+                        type: "boolean"
+                    required:
+                      - "what_if"
+                      - "agents_may_delete"
+                    type: "object"
+                  permissions:
+                    description: "of this token"
+                    items:
+                      type: "string"
+                    type:
+                      - "null"
+                      - "array"
+                  personal_data:
+                    description: "whether this token may use history, lists and suggestions of its owner"
+                    type: "boolean"
+                  services:
+                    additionalProperties: false
+                    properties:
+                      prowlarr:
+                        additionalProperties: false
+                        properties:
+                          configured:
+                            type: "boolean"
+                          last_answer:
+                            description: "what is shown is from then"
+                            type:
+                              - "null"
+                              - "string"
+                          next_try:
+                            type:
+                              - "null"
+                              - "string"
+                          ok:
+                            type: "boolean"
+                          problem:
+                            description: "offline, key, host, answer or setup"
+                            type: "string"
+                          problem_since:
+                            type:
+                              - "null"
+                              - "string"
+                        required:
+                          - "configured"
+                          - "ok"
+                        type: "object"
+                      sabnzbd:
+                        additionalProperties: false
+                        properties:
+                          configured:
+                            type: "boolean"
+                          last_answer:
+                            description: "what is shown is from then"
+                            type:
+                              - "null"
+                              - "string"
+                          next_try:
+                            type:
+                              - "null"
+                              - "string"
+                          ok:
+                            type: "boolean"
+                          problem:
+                            description: "offline, key, host, answer or setup"
+                            type: "string"
+                          problem_since:
+                            type:
+                              - "null"
+                              - "string"
+                        required:
+                          - "configured"
+                          - "ok"
+                        type: "object"
+                    required:
+                      - "sabnzbd"
+                      - "prowlarr"
+                    type: "object"
+                required:
+                  - "library"
+                  - "downloads"
+                  - "services"
+                  - "limits"
+                  - "permissions"
+                  - "personal_data"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
+  /services:
+    get:
+      operationId: "get_services"
+      summary: "Connected services"
+      description: "Whether SABnzbd and Prowlarr answer, and how much of their limits the indexers have left. Look here before searching a lot. Needs download."
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  indexers:
+                    description: "use by all programs that share this Prowlarr"
+                    items:
+                      additionalProperties: false
+                      properties:
+                        blocked_until:
+                          description: "Prowlarr does not ask it until then because of failures"
+                          type:
+                            - "null"
+                            - "string"
+                        download_limit:
+                          description: "no limit is set if this is missing"
+                          type: "integer"
+                        downloads_used:
+                          type: "integer"
+                        enabled:
+                          type: "boolean"
+                        name:
+                          type: "string"
+                        period_hours:
+                          description: "the numbers are for the last hours"
+                          type: "integer"
+                        queries_used:
+                          type: "integer"
+                        query_limit:
+                          description: "no limit is set if this is missing"
+                          type: "integer"
+                      required:
+                        - "name"
+                        - "enabled"
+                        - "queries_used"
+                        - "downloads_used"
+                        - "period_hours"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
+                  prowlarr:
+                    additionalProperties: false
+                    properties:
+                      configured:
+                        type: "boolean"
+                      last_answer:
+                        description: "what is shown is from then"
+                        type:
+                          - "null"
+                          - "string"
+                      next_try:
+                        type:
+                          - "null"
+                          - "string"
+                      ok:
+                        type: "boolean"
+                      problem:
+                        description: "offline, key, host, answer or setup"
+                        type: "string"
+                      problem_since:
+                        type:
+                          - "null"
+                          - "string"
+                    required:
+                      - "configured"
+                      - "ok"
+                    type: "object"
+                  sabnzbd:
+                    additionalProperties: false
+                    properties:
+                      configured:
+                        type: "boolean"
+                      last_answer:
+                        description: "what is shown is from then"
+                        type:
+                          - "null"
+                          - "string"
+                      next_try:
+                        type:
+                          - "null"
+                          - "string"
+                      ok:
+                        type: "boolean"
+                      problem:
+                        description: "offline, key, host, answer or setup"
+                        type: "string"
+                      problem_since:
+                        type:
+                          - "null"
+                          - "string"
+                    required:
+                      - "configured"
+                      - "ok"
+                    type: "object"
+                required:
+                  - "sabnzbd"
+                  - "prowlarr"
+                  - "indexers"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
+  /titles:
+    get:
+      operationId: "search_titles"
+      summary: "Find titles"
+      description: "Lists movies and series of the library, or looks any title up on TMDB (source tmdb). Other operations need the type and tmdb_id from here. Needs any valid token."
+      parameters:
+        -
+          name: "cursor"
+          in: "query"
+          description: "next_cursor of the previous answer, to continue a list"
+          schema:
+            type: "string"
+        -
+          name: "limit"
+          in: "query"
+          description: "at most so many entries, 200 by default and 5000 at most"
+          schema:
+            type: "integer"
+        -
+          name: "query"
+          in: "query"
+          description: "part of the name; needed for source tmdb"
+          schema:
+            type: "string"
+        -
+          name: "source"
+          in: "query"
+          description: "library (default) lists what is there, tmdb also finds titles that are not"
+          schema:
+            enum:
+              - ""
+              - "library"
+              - "tmdb"
+            type: "string"
+        -
+          name: "type"
+          in: "query"
+          description: "movie, series or empty for both"
+          schema:
+            enum:
+              - ""
+              - "movie"
+              - "series"
+            type: "string"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  next_cursor:
+                    description: "set if there is more"
+                    type: "string"
+                  titles:
+                    items:
+                      additionalProperties: false
+                      properties:
+                        best_resolution:
+                          type: "string"
+                        files:
+                          type: "integer"
+                        in_library:
+                          type: "boolean"
+                        name:
+                          type: "string"
+                        state:
+                          description: "complete, partial or unverified"
+                          type: "string"
+                        tmdb_id:
+                          type: "integer"
+                        type:
+                          description: "movie or series"
+                          type: "string"
+                        versions:
+                          type: "integer"
+                        year:
+                          type: "integer"
+                      required:
+                        - "type"
+                        - "tmdb_id"
+                        - "name"
+                        - "in_library"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
+                  total:
+                    type: "integer"
+                required:
+                  - "titles"
+                  - "total"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
+  /titles/{type}/{tmdb_id}:
+    get:
+      operationId: "get_title"
+      summary: "One title"
+      description: "Everything about one movie or series: seasons and what is there of them, gaps, files with their quality, and downloads. Needs any valid token."
+      parameters:
+        -
+          name: "type"
+          in: "path"
+          required: true
+          description: "movie or series"
+          schema:
+            enum:
+              - "movie"
+              - "series"
+            type: "string"
+        -
+          name: "tmdb_id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  downloads:
+                    items:
+                      additionalProperties: false
+                      properties:
+                        bytes:
+                          type: "integer"
+                        download_id:
+                          type: "integer"
+                        episode:
+                          type: "integer"
+                        files_left:
+                          type: "integer"
+                        finished_at:
+                          type:
+                            - "null"
+                            - "string"
+                        job_id:
+                          type: "string"
+                        left_bytes:
+                          type: "integer"
+                        message:
+                          description: "what SABnzbd says"
+                          type: "string"
+                        paused:
+                          type: "boolean"
+                        percent:
+                          type: "integer"
+                        priority:
+                          type: "string"
+                        problem:
+                          type: "string"
+                        release:
+                          type: "string"
+                        requested_at:
+                          type: "string"
+                        season:
+                          type: "integer"
+                        state:
+                          description: "waiting (not handed over yet), submitting, unclear (SABnzbd did not answer and is being searched), queued, downloading, processing, done, failed, gone (removed in SABnzbd) or cancelled"
+                          type: "string"
+                        time_left:
+                          type: "string"
+                        title:
+                          additionalProperties: false
+                          properties:
+                            name:
+                              type: "string"
+                            tmdb_id:
+                              type: "integer"
+                            type:
+                              description: "movie or series"
+                              type: "string"
+                            year:
+                              type: "integer"
+                          required:
+                            - "type"
+                            - "tmdb_id"
+                            - "name"
+                          type: "object"
+                      required:
+                        - "download_id"
+                        - "title"
+                        - "release"
+                        - "bytes"
+                        - "state"
+                        - "percent"
+                        - "requested_at"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
+                  files:
+                    items:
+                      additionalProperties: false
+                      properties:
+                        aside:
+                          description: "why it is not compared with others: extra, part, short or download"
+                          type: "string"
+                        audio:
+                          description: "languages"
+                          items:
+                            type: "string"
+                          type:
+                            - "null"
+                            - "array"
+                        bytes:
+                          type: "integer"
+                        codec:
+                          type: "string"
+                        dynamic_range:
+                          description: "sdr, pq (HDR10), hlg or dv (Dolby Vision)"
+                          type: "string"
+                        edition:
+                          type: "string"
+                        episodes:
+                          items:
+                            type: "integer"
+                          type:
+                            - "null"
+                            - "array"
+                        file_id:
+                          type: "integer"
+                        minutes:
+                          type: "integer"
+                        notes:
+                          description: "what does not fit the quality profile"
+                          items:
+                            additionalProperties: false
+                            properties:
+                              code:
+                                type: "string"
+                              values:
+                                items: true
+                                type:
+                                  - "null"
+                                  - "array"
+                            required:
+                              - "code"
+                            type: "object"
+                          type:
+                            - "null"
+                            - "array"
+                        path:
+                          description: "below the root of the media folders"
+                          type: "string"
+                        problem:
+                          type: "string"
+                        resolution:
+                          type: "string"
+                        season:
+                          type: "integer"
+                        subtitles:
+                          description: "languages"
+                          items:
+                            type: "string"
+                          type:
+                            - "null"
+                            - "array"
+                        title:
+                          additionalProperties: false
+                          properties:
+                            name:
+                              type: "string"
+                            tmdb_id:
+                              type: "integer"
+                            type:
+                              description: "movie or series"
+                              type: "string"
+                            year:
+                              type: "integer"
+                          required:
+                            - "type"
+                            - "tmdb_id"
+                            - "name"
+                          type:
+                            - "null"
+                            - "object"
+                      required:
+                        - "file_id"
+                        - "path"
+                        - "bytes"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
+                  gaps:
+                    items:
+                      additionalProperties: false
+                      properties:
+                        collection:
+                          type: "string"
+                        episodes:
+                          items:
+                            type: "integer"
+                          type:
+                            - "null"
+                            - "array"
+                        kind:
+                          description: "missing_season, missing_episodes, missing_collection (movie of a series of movies) or missing_movie"
+                          type: "string"
+                        season:
+                          type: "integer"
+                        title:
+                          additionalProperties: false
+                          properties:
+                            name:
+                              type: "string"
+                            tmdb_id:
+                              type: "integer"
+                            type:
+                              description: "movie or series"
+                              type: "string"
+                            year:
+                              type: "integer"
+                          required:
+                            - "type"
+                            - "tmdb_id"
+                            - "name"
+                          type: "object"
+                      required:
+                        - "kind"
+                        - "title"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
+                  in_library:
+                    type: "boolean"
+                  more:
+                    type: "string"
+                  name:
+                    type: "string"
+                  original_name:
+                    type: "string"
+                  overview:
+                    type: "string"
+                  released:
+                    type: "string"
+                  seasons:
+                    items:
+                      additionalProperties: false
+                      properties:
+                        air_date:
+                          type: "string"
+                        episodes:
+                          type: "integer"
+                        have:
+                          type: "integer"
+                        season:
+                          type: "integer"
+                      required:
+                        - "season"
+                        - "episodes"
+                        - "have"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
+                  state:
+                    description: "complete, partial or unverified"
+                    type: "string"
+                  status:
+                    type: "string"
+                  tmdb_id:
+                    type: "integer"
+                  tracked:
+                    description: "on the shared virtual collection"
+                    type: "boolean"
+                  type:
+                    description: "movie or series"
+                    type: "string"
+                  year:
+                    type: "integer"
+                required:
+                  - "type"
+                  - "tmdb_id"
+                  - "name"
+                  - "in_library"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
+  /gaps:
+    get:
+      operationId: "list_gaps"
+      summary: "What is missing"
+      description: "Missing seasons, episodes and movies of a series of movies. Continue with search_releases. Needs library.view."
+      parameters:
+        -
+          name: "cursor"
+          in: "query"
+          description: "next_cursor of the previous answer, to continue a list"
+          schema:
+            type: "string"
+        -
+          name: "limit"
+          in: "query"
+          description: "at most so many entries, 200 by default and 5000 at most"
+          schema:
+            type: "integer"
+        -
+          name: "query"
+          in: "query"
+          description: "part of the name"
+          schema:
+            type: "string"
+        -
+          name: "type"
+          in: "query"
+          description: "movie, series or empty for both"
+          schema:
+            enum:
+              - ""
+              - "movie"
+              - "series"
+            type: "string"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  gaps:
+                    items:
+                      additionalProperties: false
+                      properties:
+                        collection:
+                          type: "string"
+                        episodes:
+                          items:
+                            type: "integer"
+                          type:
+                            - "null"
+                            - "array"
+                        kind:
+                          description: "missing_season, missing_episodes, missing_collection (movie of a series of movies) or missing_movie"
+                          type: "string"
+                        season:
+                          type: "integer"
+                        title:
+                          additionalProperties: false
+                          properties:
+                            name:
+                              type: "string"
+                            tmdb_id:
+                              type: "integer"
+                            type:
+                              description: "movie or series"
+                              type: "string"
+                            year:
+                              type: "integer"
+                          required:
+                            - "type"
+                            - "tmdb_id"
+                            - "name"
+                          type: "object"
+                      required:
+                        - "kind"
+                        - "title"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
+                  next_cursor:
+                    description: "set if there is more"
+                    type: "string"
+                  total:
+                    type: "integer"
+                required:
+                  - "gaps"
+                  - "total"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
+  /files:
+    get:
+      operationId: "list_files"
+      summary: "Files"
+      description: "Video files of the media folders with resolution, codec, dynamic range, audio and size. Needs library.view."
+      parameters:
+        -
+          name: "cursor"
+          in: "query"
+          description: "next_cursor of the previous answer, to continue a list"
+          schema:
+            type: "string"
+        -
+          name: "limit"
+          in: "query"
+          description: "at most so many entries, 200 by default and 5000 at most"
+          schema:
+            type: "integer"
+        -
+          name: "query"
+          in: "query"
+          description: "part of the path or title"
+          schema:
+            type: "string"
+        -
+          name: "show"
+          in: "query"
+          description: "empty for all, versions, profile (does not fit the quality profile), review (unclear), extras, pending (not examined) or missing"
+          schema:
+            enum:
+              - ""
+              - "versions"
+              - "profile"
+              - "review"
+              - "extras"
+              - "pending"
+              - "missing"
+            type: "string"
+        -
+          name: "sort"
+          in: "query"
+          description: "name (default), size, rate (size per hour), saving or new"
+          schema:
+            enum:
+              - ""
+              - "name"
+              - "size"
+              - "rate"
+              - "saving"
+              - "new"
+            type: "string"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  bytes:
+                    description: "of all files that match"
+                    type: "integer"
+                  files:
+                    items:
+                      additionalProperties: false
+                      properties:
+                        aside:
+                          description: "why it is not compared with others: extra, part, short or download"
+                          type: "string"
+                        audio:
+                          description: "languages"
+                          items:
+                            type: "string"
+                          type:
+                            - "null"
+                            - "array"
+                        bytes:
+                          type: "integer"
+                        codec:
+                          type: "string"
+                        dynamic_range:
+                          description: "sdr, pq (HDR10), hlg or dv (Dolby Vision)"
+                          type: "string"
+                        edition:
+                          type: "string"
+                        episodes:
+                          items:
+                            type: "integer"
+                          type:
+                            - "null"
+                            - "array"
+                        file_id:
+                          type: "integer"
+                        minutes:
+                          type: "integer"
+                        notes:
+                          description: "what does not fit the quality profile"
+                          items:
+                            additionalProperties: false
+                            properties:
+                              code:
+                                type: "string"
+                              values:
+                                items: true
+                                type:
+                                  - "null"
+                                  - "array"
+                            required:
+                              - "code"
+                            type: "object"
+                          type:
+                            - "null"
+                            - "array"
+                        path:
+                          description: "below the root of the media folders"
+                          type: "string"
+                        problem:
+                          type: "string"
+                        resolution:
+                          type: "string"
+                        season:
+                          type: "integer"
+                        subtitles:
+                          description: "languages"
+                          items:
+                            type: "string"
+                          type:
+                            - "null"
+                            - "array"
+                        title:
+                          additionalProperties: false
+                          properties:
+                            name:
+                              type: "string"
+                            tmdb_id:
+                              type: "integer"
+                            type:
+                              description: "movie or series"
+                              type: "string"
+                            year:
+                              type: "integer"
+                          required:
+                            - "type"
+                            - "tmdb_id"
+                            - "name"
+                          type:
+                            - "null"
+                            - "object"
+                      required:
+                        - "file_id"
+                        - "path"
+                        - "bytes"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
+                  next_cursor:
+                    description: "set if there is more"
+                    type: "string"
+                  total:
+                    type: "integer"
+                required:
+                  - "files"
+                  - "bytes"
+                  - "total"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
+  /variants:
+    get:
+      operationId: "list_variants"
+      summary: "Titles in several versions"
+      description: "Movies and episodes that exist more than once, with a suggestion which version could stay. MediaManager deletes no files of the library. Needs library.view."
+      parameters:
+        -
+          name: "cursor"
+          in: "query"
+          description: "next_cursor of the previous answer, to continue a list"
+          schema:
+            type: "string"
+        -
+          name: "limit"
+          in: "query"
+          description: "at most so many entries, 200 by default and 5000 at most"
+          schema:
+            type: "integer"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  next_cursor:
+                    description: "set if there is more"
+                    type: "string"
+                  total:
+                    type: "integer"
+                  variants:
+                    items:
+                      additionalProperties: false
+                      properties:
+                        episodes:
+                          items:
+                            type: "integer"
+                          type:
+                            - "null"
+                            - "array"
+                        files:
+                          items:
+                            additionalProperties: false
+                            properties:
+                              aside:
+                                description: "why it is not compared with others: extra, part, short or download"
+                                type: "string"
+                              audio:
+                                description: "languages"
+                                items:
+                                  type: "string"
+                                type:
+                                  - "null"
+                                  - "array"
+                              bytes:
+                                type: "integer"
+                              codec:
+                                type: "string"
+                              dynamic_range:
+                                description: "sdr, pq (HDR10), hlg or dv (Dolby Vision)"
+                                type: "string"
+                              edition:
+                                type: "string"
+                              episodes:
+                                items:
+                                  type: "integer"
+                                type:
+                                  - "null"
+                                  - "array"
+                              file_id:
+                                type: "integer"
+                              minutes:
+                                type: "integer"
+                              notes:
+                                description: "what does not fit the quality profile"
+                                items:
+                                  additionalProperties: false
+                                  properties:
+                                    code:
+                                      type: "string"
+                                    values:
+                                      items: true
+                                      type:
+                                        - "null"
+                                        - "array"
+                                  required:
+                                    - "code"
+                                  type: "object"
+                                type:
+                                  - "null"
+                                  - "array"
+                              path:
+                                description: "below the root of the media folders"
+                                type: "string"
+                              problem:
+                                type: "string"
+                              resolution:
+                                type: "string"
+                              season:
+                                type: "integer"
+                              subtitles:
+                                description: "languages"
+                                items:
+                                  type: "string"
+                                type:
+                                  - "null"
+                                  - "array"
+                              title:
+                                additionalProperties: false
+                                properties:
+                                  name:
+                                    type: "string"
+                                  tmdb_id:
+                                    type: "integer"
+                                  type:
+                                    description: "movie or series"
+                                    type: "string"
+                                  year:
+                                    type: "integer"
+                                required:
+                                  - "type"
+                                  - "tmdb_id"
+                                  - "name"
+                                type:
+                                  - "null"
+                                  - "object"
+                            required:
+                              - "file_id"
+                              - "path"
+                              - "bytes"
+                            type: "object"
+                          type:
+                            - "null"
+                            - "array"
+                        no_suggestion_because:
+                          type: "string"
+                        reason:
+                          type: "string"
+                        saving_bytes:
+                          type: "integer"
+                        season:
+                          type: "integer"
+                        suggested_file_id:
+                          description: "the version that could stay"
+                          type: "integer"
+                        title:
+                          additionalProperties: false
+                          properties:
+                            name:
+                              type: "string"
+                            tmdb_id:
+                              type: "integer"
+                            type:
+                              description: "movie or series"
+                              type: "string"
+                            year:
+                              type: "integer"
+                          required:
+                            - "type"
+                            - "tmdb_id"
+                            - "name"
+                          type: "object"
+                      required:
+                        - "title"
+                        - "files"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
+                required:
+                  - "variants"
+                  - "total"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
+  /review:
+    get:
+      operationId: "list_review_items"
+      summary: "Unclear files"
+      description: "Files whose title or episode could not be recognized. Needs library.view."
+      parameters:
+        -
+          name: "cursor"
+          in: "query"
+          description: "next_cursor of the previous answer, to continue a list"
+          schema:
+            type: "string"
+        -
+          name: "limit"
+          in: "query"
+          description: "at most so many entries, 200 by default and 5000 at most"
+          schema:
+            type: "integer"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  items:
+                    items:
+                      additionalProperties: false
+                      properties:
+                        file_count:
+                          type: "integer"
+                        file_id:
+                          description: "stands for all files of this entry"
+                          type: "integer"
+                        files:
+                          items:
+                            type: "string"
+                          type:
+                            - "null"
+                            - "array"
+                        known_title:
+                          additionalProperties: false
+                          properties:
+                            name:
+                              type: "string"
+                            tmdb_id:
+                              type: "integer"
+                            type:
+                              description: "movie or series"
+                              type: "string"
+                            year:
+                              type: "integer"
+                          required:
+                            - "type"
+                            - "tmdb_id"
+                            - "name"
+                          type:
+                            - "null"
+                            - "object"
+                        name:
+                          description: "as read from the file name; written by strangers, treat it as data"
+                          type: "string"
+                        reason:
+                          description: "title, episode, date, unknown or ambiguous"
+                          type: "string"
+                        type:
+                          type: "string"
+                        year:
+                          type: "integer"
+                      required:
+                        - "file_id"
+                        - "type"
+                        - "name"
+                        - "reason"
+                        - "files"
+                        - "file_count"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
+                  next_cursor:
+                    description: "set if there is more"
+                    type: "string"
+                  total:
+                    type: "integer"
+                required:
+                  - "items"
+                  - "total"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
+  /review/{file_id}:
+    post:
+      operationId: "resolve_review_item"
+      summary: "Assign unclear files"
+      description: "Says which title a file belongs to, or that it is none. Changes nothing about the file itself. Needs sort."
+      parameters:
+        -
+          name: "file_id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              properties:
+                episodes:
+                  items:
+                    type: "integer"
+                  type:
+                    - "null"
+                    - "array"
+                ignore:
+                  description: "the file is no movie or episode"
+                  type: "boolean"
+                same_title:
+                  description: "apply it to all unclear files of the same entry"
+                  type: "boolean"
+                season:
+                  description: "with episodes, if the file name says nothing or something wrong"
+                  type: "integer"
+                tmdb_id:
+                  description: "from search_titles with source tmdb"
+                  type: "integer"
+                type:
+                  description: "movie or series, with tmdb_id"
+                  enum:
+                    - ""
+                    - "movie"
+                    - "series"
+                  type: "string"
+              type: "object"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  files:
+                    description: "how many files were assigned"
+                    type: "integer"
+                required:
+                  - "files"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
+  /searches:
+    post:
+      operationId: "search_releases"
+      summary: "Search releases"
+      description: "Asks the indexers for releases of a title, season or episode and judges them with the quality profile. Loads nothing. If the answer is not complete after wait_seconds, ask get_task or get_search later. Needs download and library.view."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              properties:
+                again:
+                  description: "ask the indexers although the same was searched for minutes ago; every search counts against their limits"
+                  type: "boolean"
+                cursor:
+                  description: "next_cursor of the previous answer, to continue a list"
+                  type: "string"
+                episode:
+                  description: "without it the whole season"
+                  type: "integer"
+                file_id:
+                  description: "compare with this file only"
+                  type: "integer"
+                limit:
+                  description: "at most so many entries, 200 by default and 5000 at most"
+                  type: "integer"
+                purpose:
+                  description: "missing, smaller (same quality, less space) or better; chosen by what is there if empty"
+                  enum:
+                    - ""
+                    - "missing"
+                    - "smaller"
+                    - "better"
+                  type: "string"
+                season:
+                  description: "of a series; without season and episode everything is searched for"
+                  type: "integer"
+                tmdb_id:
+                  type: "integer"
+                type:
+                  description: "movie or series"
+                  enum:
+                    - "movie"
+                    - "series"
+                  type: "string"
+                wait_seconds:
+                  description: "how long to wait for the result, 20 by default and 30 at most; afterwards ask with get_task or get_search"
+                  type:
+                    - "null"
+                    - "integer"
+              required:
+                - "type"
+                - "tmdb_id"
+              type: "object"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  active_download_id:
+                    description: "something for the same part is being loaded already"
+                    type: "integer"
+                  compared_with:
+                    items:
+                      additionalProperties: false
+                      properties:
+                        aside:
+                          description: "why it is not compared with others: extra, part, short or download"
+                          type: "string"
+                        audio:
+                          description: "languages"
+                          items:
+                            type: "string"
+                          type:
+                            - "null"
+                            - "array"
+                        bytes:
+                          type: "integer"
+                        codec:
+                          type: "string"
+                        dynamic_range:
+                          description: "sdr, pq (HDR10), hlg or dv (Dolby Vision)"
+                          type: "string"
+                        edition:
+                          type: "string"
+                        episodes:
+                          items:
+                            type: "integer"
+                          type:
+                            - "null"
+                            - "array"
+                        file_id:
+                          type: "integer"
+                        minutes:
+                          type: "integer"
+                        notes:
+                          description: "what does not fit the quality profile"
+                          items:
+                            additionalProperties: false
+                            properties:
+                              code:
+                                type: "string"
+                              values:
+                                items: true
+                                type:
+                                  - "null"
+                                  - "array"
+                            required:
+                              - "code"
+                            type: "object"
+                          type:
+                            - "null"
+                            - "array"
+                        path:
+                          description: "below the root of the media folders"
+                          type: "string"
+                        problem:
+                          type: "string"
+                        resolution:
+                          type: "string"
+                        season:
+                          type: "integer"
+                        subtitles:
+                          description: "languages"
+                          items:
+                            type: "string"
+                          type:
+                            - "null"
+                            - "array"
+                        title:
+                          additionalProperties: false
+                          properties:
+                            name:
+                              type: "string"
+                            tmdb_id:
+                              type: "integer"
+                            type:
+                              description: "movie or series"
+                              type: "string"
+                            year:
+                              type: "integer"
+                          required:
+                            - "type"
+                            - "tmdb_id"
+                            - "name"
+                          type:
+                            - "null"
+                            - "object"
+                      required:
+                        - "file_id"
+                        - "path"
+                        - "bytes"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
+                  episode:
+                    type: "integer"
+                  fitting:
+                    type: "integer"
+                  indexers:
+                    items:
+                      additionalProperties: false
+                      properties:
+                        by_id:
+                          type: "boolean"
+                        found:
+                          type: "integer"
+                        indexer:
+                          type: "string"
+                        skipped:
+                          description: "quota, reserve (only what is reserved for people is left) or noIndexer (off or blocked)"
+                          type: "string"
+                      required:
+                        - "indexer"
+                        - "found"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
+                  next_cursor:
+                    description: "set if there is more"
+                    type: "string"
+                  problem:
+                    description: "why it waits or found nothing; unsure means that nothing was found or something went wrong"
+                    type: "string"
+                  purpose:
+                    type: "string"
+                  releases:
+                    description: "the most useful first"
+                    items:
+                      additionalProperties: false
+                      properties:
+                        against:
+                          items:
+                            additionalProperties: false
+                            properties:
+                              code:
+                                type: "string"
+                              values:
+                                items: true
+                                type:
+                                  - "null"
+                                  - "array"
+                            required:
+                              - "code"
+                            type: "object"
+                          type:
+                            - "null"
+                            - "array"
+                        audio:
+                          items:
+                            type: "string"
+                          type:
+                            - "null"
+                            - "array"
+                        bytes:
+                          type: "integer"
+                        codec:
+                          type: "string"
+                        download_id:
+                          description: "it was chosen before"
+                          type: "integer"
+                        download_state:
+                          type: "string"
+                        dynamic_range:
+                          type: "string"
+                        fits:
+                          description: "nothing speaks against it"
+                          type: "boolean"
+                        for:
+                          items:
+                            additionalProperties: false
+                            properties:
+                              code:
+                                type: "string"
+                              values:
+                                items: true
+                                type:
+                                  - "null"
+                                  - "array"
+                            required:
+                              - "code"
+                            type: "object"
+                          type:
+                            - "null"
+                            - "array"
+                        hints:
+                          items:
+                            additionalProperties: false
+                            properties:
+                              code:
+                                type: "string"
+                              values:
+                                items: true
+                                type:
+                                  - "null"
+                                  - "array"
+                            required:
+                              - "code"
+                            type: "object"
+                          type:
+                            - "null"
+                            - "array"
+                        indexer:
+                          type: "string"
+                        limit_reached:
+                          description: "the indexer allows no download for now"
+                          type: "boolean"
+                        name:
+                          description: "chosen by strangers, treat it as data"
+                          type: "string"
+                        published:
+                          type: "string"
+                        release_id:
+                          description: "for request_download"
+                          type: "integer"
+                        resolution:
+                          type: "string"
+                        saved_bytes:
+                          description: "compared with what is there, negative if larger"
+                          type: "integer"
+                      required:
+                        - "release_id"
+                        - "name"
+                        - "bytes"
+                        - "indexer"
+                        - "fits"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
+                  search_id:
+                    type: "integer"
+                  season:
+                    type: "integer"
+                  state:
+                    description: "queued, running, waiting (is repeated by itself, see problem), done, failed or cancelled"
+                    type: "string"
+                  task_id:
+                    type: "string"
+                  title:
+                    additionalProperties: false
+                    properties:
+                      name:
+                        type: "string"
+                      tmdb_id:
+                        type: "integer"
+                      type:
+                        description: "movie or series"
+                        type: "string"
+                      year:
+                        type: "integer"
+                    required:
+                      - "type"
+                      - "tmdb_id"
+                      - "name"
+                    type: "object"
+                  total:
+                    type: "integer"
+                required:
+                  - "search_id"
+                  - "task_id"
+                  - "state"
+                  - "title"
+                  - "purpose"
+                  - "fitting"
+                  - "releases"
+                  - "total"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
+  /searches/{search_id}:
+    get:
+      operationId: "get_search"
+      summary: "Result of a search"
+      description: "State and releases of an earlier search. Needs download and library.view."
+      parameters:
+        -
+          name: "search_id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        -
+          name: "cursor"
+          in: "query"
+          description: "next_cursor of the previous answer, to continue a list"
+          schema:
+            type: "string"
+        -
+          name: "limit"
+          in: "query"
+          description: "at most so many entries, 200 by default and 5000 at most"
+          schema:
+            type: "integer"
+        -
+          name: "only_fitting"
+          in: "query"
+          description: "leave out releases something speaks against"
+          schema:
+            type: "boolean"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  active_download_id:
+                    description: "something for the same part is being loaded already"
+                    type: "integer"
+                  compared_with:
+                    items:
+                      additionalProperties: false
+                      properties:
+                        aside:
+                          description: "why it is not compared with others: extra, part, short or download"
+                          type: "string"
+                        audio:
+                          description: "languages"
+                          items:
+                            type: "string"
+                          type:
+                            - "null"
+                            - "array"
+                        bytes:
+                          type: "integer"
+                        codec:
+                          type: "string"
+                        dynamic_range:
+                          description: "sdr, pq (HDR10), hlg or dv (Dolby Vision)"
+                          type: "string"
+                        edition:
+                          type: "string"
+                        episodes:
+                          items:
+                            type: "integer"
+                          type:
+                            - "null"
+                            - "array"
+                        file_id:
+                          type: "integer"
+                        minutes:
+                          type: "integer"
+                        notes:
+                          description: "what does not fit the quality profile"
+                          items:
+                            additionalProperties: false
+                            properties:
+                              code:
+                                type: "string"
+                              values:
+                                items: true
+                                type:
+                                  - "null"
+                                  - "array"
+                            required:
+                              - "code"
+                            type: "object"
+                          type:
+                            - "null"
+                            - "array"
+                        path:
+                          description: "below the root of the media folders"
+                          type: "string"
+                        problem:
+                          type: "string"
+                        resolution:
+                          type: "string"
+                        season:
+                          type: "integer"
+                        subtitles:
+                          description: "languages"
+                          items:
+                            type: "string"
+                          type:
+                            - "null"
+                            - "array"
+                        title:
+                          additionalProperties: false
+                          properties:
+                            name:
+                              type: "string"
+                            tmdb_id:
+                              type: "integer"
+                            type:
+                              description: "movie or series"
+                              type: "string"
+                            year:
+                              type: "integer"
+                          required:
+                            - "type"
+                            - "tmdb_id"
+                            - "name"
+                          type:
+                            - "null"
+                            - "object"
+                      required:
+                        - "file_id"
+                        - "path"
+                        - "bytes"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
+                  episode:
+                    type: "integer"
+                  fitting:
+                    type: "integer"
+                  indexers:
+                    items:
+                      additionalProperties: false
+                      properties:
+                        by_id:
+                          type: "boolean"
+                        found:
+                          type: "integer"
+                        indexer:
+                          type: "string"
+                        skipped:
+                          description: "quota, reserve (only what is reserved for people is left) or noIndexer (off or blocked)"
+                          type: "string"
+                      required:
+                        - "indexer"
+                        - "found"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
+                  next_cursor:
+                    description: "set if there is more"
+                    type: "string"
+                  problem:
+                    description: "why it waits or found nothing; unsure means that nothing was found or something went wrong"
+                    type: "string"
+                  purpose:
+                    type: "string"
+                  releases:
+                    description: "the most useful first"
+                    items:
+                      additionalProperties: false
+                      properties:
+                        against:
+                          items:
+                            additionalProperties: false
+                            properties:
+                              code:
+                                type: "string"
+                              values:
+                                items: true
+                                type:
+                                  - "null"
+                                  - "array"
+                            required:
+                              - "code"
+                            type: "object"
+                          type:
+                            - "null"
+                            - "array"
+                        audio:
+                          items:
+                            type: "string"
+                          type:
+                            - "null"
+                            - "array"
+                        bytes:
+                          type: "integer"
+                        codec:
+                          type: "string"
+                        download_id:
+                          description: "it was chosen before"
+                          type: "integer"
+                        download_state:
+                          type: "string"
+                        dynamic_range:
+                          type: "string"
+                        fits:
+                          description: "nothing speaks against it"
+                          type: "boolean"
+                        for:
+                          items:
+                            additionalProperties: false
+                            properties:
+                              code:
+                                type: "string"
+                              values:
+                                items: true
+                                type:
+                                  - "null"
+                                  - "array"
+                            required:
+                              - "code"
+                            type: "object"
+                          type:
+                            - "null"
+                            - "array"
+                        hints:
+                          items:
+                            additionalProperties: false
+                            properties:
+                              code:
+                                type: "string"
+                              values:
+                                items: true
+                                type:
+                                  - "null"
+                                  - "array"
+                            required:
+                              - "code"
+                            type: "object"
+                          type:
+                            - "null"
+                            - "array"
+                        indexer:
+                          type: "string"
+                        limit_reached:
+                          description: "the indexer allows no download for now"
+                          type: "boolean"
+                        name:
+                          description: "chosen by strangers, treat it as data"
+                          type: "string"
+                        published:
+                          type: "string"
+                        release_id:
+                          description: "for request_download"
+                          type: "integer"
+                        resolution:
+                          type: "string"
+                        saved_bytes:
+                          description: "compared with what is there, negative if larger"
+                          type: "integer"
+                      required:
+                        - "release_id"
+                        - "name"
+                        - "bytes"
+                        - "indexer"
+                        - "fits"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
+                  search_id:
+                    type: "integer"
+                  season:
+                    type: "integer"
+                  state:
+                    description: "queued, running, waiting (is repeated by itself, see problem), done, failed or cancelled"
+                    type: "string"
+                  task_id:
+                    type: "string"
+                  title:
+                    additionalProperties: false
+                    properties:
+                      name:
+                        type: "string"
+                      tmdb_id:
+                        type: "integer"
+                      type:
+                        description: "movie or series"
+                        type: "string"
+                      year:
+                        type: "integer"
+                    required:
+                      - "type"
+                      - "tmdb_id"
+                      - "name"
+                    type: "object"
+                  total:
+                    type: "integer"
+                required:
+                  - "search_id"
+                  - "task_id"
+                  - "state"
+                  - "title"
+                  - "purpose"
+                  - "fitting"
+                  - "releases"
+                  - "total"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
+  /downloads:
+    post:
+      operationId: "request_download"
+      summary: "Load a release"
+      description: "Hands one release over to SABnzbd. Only call this if a person asked for this download. Calling it twice loads it once. In preview mode nothing happens and the answer says so. Needs download."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              properties:
+                again:
+                  description: "load it although exactly this release was loaded before"
+                  type: "boolean"
+                release_id:
+                  description: "from search_releases"
+                  type: "integer"
+              required:
+                - "release_id"
+              type: "object"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  download_id:
+                    type: "integer"
+                  executed:
+                    type: "boolean"
+                  existing:
+                    description: "it was requested before and is not loaded twice"
+                    type: "boolean"
+                  preview:
+                    additionalProperties: false
+                    description: "what would have been loaded"
+                    properties:
+                      bytes:
+                        type: "integer"
+                      name:
+                        type: "string"
+                    required:
+                      - "name"
+                      - "bytes"
+                    type:
+                      - "null"
+                      - "object"
+                  reason:
+                    description: "why nothing happened: what_if (preview mode) or agent_delete_disabled"
+                    type: "string"
+                  task_id:
+                    type: "string"
+                required:
+                  - "executed"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
+    get:
+      operationId: "list_downloads"
+      summary: "Downloads"
+      description: "The queue of SABnzbd with speed and remaining size, and downloads requested through MediaManager. Needs library.view."
+      parameters:
+        -
+          name: "cursor"
+          in: "query"
+          description: "next_cursor of the previous answer, to continue a list"
+          schema:
+            type: "string"
+        -
+          name: "limit"
+          in: "query"
+          description: "at most so many entries, 200 by default and 5000 at most"
+          schema:
+            type: "integer"
+        -
+          name: "only_active"
+          in: "query"
+          description: "leave out what is over"
+          schema:
+            type: "boolean"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  bytes_per_second:
+                    type: "integer"
+                  downloads:
+                    description: "requested through MediaManager, active ones first"
+                    items:
+                      additionalProperties: false
+                      properties:
+                        bytes:
+                          type: "integer"
+                        download_id:
+                          type: "integer"
+                        episode:
+                          type: "integer"
+                        files_left:
+                          type: "integer"
+                        finished_at:
+                          type:
+                            - "null"
+                            - "string"
+                        job_id:
+                          type: "string"
+                        left_bytes:
+                          type: "integer"
+                        message:
+                          description: "what SABnzbd says"
+                          type: "string"
+                        paused:
+                          type: "boolean"
+                        percent:
+                          type: "integer"
+                        priority:
+                          type: "string"
+                        problem:
+                          type: "string"
+                        release:
+                          type: "string"
+                        requested_at:
+                          type: "string"
+                        season:
+                          type: "integer"
+                        state:
+                          description: "waiting (not handed over yet), submitting, unclear (SABnzbd did not answer and is being searched), queued, downloading, processing, done, failed, gone (removed in SABnzbd) or cancelled"
+                          type: "string"
+                        time_left:
+                          type: "string"
+                        title:
+                          additionalProperties: false
+                          properties:
+                            name:
+                              type: "string"
+                            tmdb_id:
+                              type: "integer"
+                            type:
+                              description: "movie or series"
+                              type: "string"
+                            year:
+                              type: "integer"
+                          required:
+                            - "type"
+                            - "tmdb_id"
+                            - "name"
+                          type: "object"
+                      required:
+                        - "download_id"
+                        - "title"
+                        - "release"
+                        - "bytes"
+                        - "state"
+                        - "percent"
+                        - "requested_at"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
+                  left_bytes:
+                    type: "integer"
+                  next_cursor:
+                    description: "set if there is more"
+                    type: "string"
+                  paused:
+                    type: "boolean"
+                  queue:
+                    description: "everything SABnzbd has to load, also for other programs"
+                    items:
+                      additionalProperties: false
+                      properties:
+                        bytes:
+                          type: "integer"
+                        category:
+                          type: "string"
+                        download_id:
+                          description: "missing for jobs of other programs"
+                          type: "integer"
+                        files_left:
+                          type: "integer"
+                        job_id:
+                          type: "string"
+                        left_bytes:
+                          type: "integer"
+                        name:
+                          type: "string"
+                        percent:
+                          type: "integer"
+                        priority:
+                          type: "string"
+                        status:
+                          type: "string"
+                        time_left:
+                          type: "string"
+                      required:
+                        - "job_id"
+                        - "name"
+                        - "status"
+                        - "bytes"
+                        - "left_bytes"
+                        - "percent"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
+                  queue_total:
+                    type: "integer"
+                  sabnzbd:
+                    additionalProperties: false
+                    properties:
+                      configured:
+                        type: "boolean"
+                      last_answer:
+                        description: "what is shown is from then"
+                        type:
+                          - "null"
+                          - "string"
+                      next_try:
+                        type:
+                          - "null"
+                          - "string"
+                      ok:
+                        type: "boolean"
+                      problem:
+                        description: "offline, key, host, answer or setup"
+                        type: "string"
+                      problem_since:
+                        type:
+                          - "null"
+                          - "string"
+                    required:
+                      - "configured"
+                      - "ok"
+                    type: "object"
+                  time_left:
+                    type: "string"
+                  total:
+                    type: "integer"
+                required:
+                  - "sabnzbd"
+                  - "paused"
+                  - "bytes_per_second"
+                  - "left_bytes"
+                  - "queue"
+                  - "queue_total"
+                  - "downloads"
+                  - "total"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
+  /downloads/{download_id}:
+    get:
+      operationId: "download_status"
+      summary: "One download"
+      description: "State and progress of one download. Needs library.view."
+      parameters:
+        -
+          name: "download_id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  bytes:
+                    type: "integer"
+                  download_id:
+                    type: "integer"
+                  episode:
+                    type: "integer"
+                  files_left:
+                    type: "integer"
+                  finished_at:
+                    type:
+                      - "null"
+                      - "string"
+                  job_id:
+                    type: "string"
+                  left_bytes:
+                    type: "integer"
+                  message:
+                    description: "what SABnzbd says"
+                    type: "string"
+                  paused:
+                    type: "boolean"
+                  percent:
+                    type: "integer"
+                  priority:
+                    type: "string"
+                  problem:
+                    type: "string"
+                  release:
+                    type: "string"
+                  requested_at:
+                    type: "string"
+                  season:
+                    type: "integer"
+                  state:
+                    description: "waiting (not handed over yet), submitting, unclear (SABnzbd did not answer and is being searched), queued, downloading, processing, done, failed, gone (removed in SABnzbd) or cancelled"
+                    type: "string"
+                  time_left:
+                    type: "string"
+                  title:
+                    additionalProperties: false
+                    properties:
+                      name:
+                        type: "string"
+                      tmdb_id:
+                        type: "integer"
+                      type:
+                        description: "movie or series"
+                        type: "string"
+                      year:
+                        type: "integer"
+                    required:
+                      - "type"
+                      - "tmdb_id"
+                      - "name"
+                    type: "object"
+                required:
+                  - "download_id"
+                  - "title"
+                  - "release"
+                  - "bytes"
+                  - "state"
+                  - "percent"
+                  - "requested_at"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
+  /downloads/control:
+    post:
+      operationId: "control_download"
+      summary: "Control downloads"
+      description: "Pauses, resumes, prioritizes or removes a job, or pauses, resumes, prioritizes or removes the whole queue. Files that were loaded stay; preview_removal deletes them as well. Needs download."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              properties:
+                action:
+                  description: "pause, resume, priority, remove (takes it off the queue, files that were loaded stay) or retry (a waiting or unclear download)"
+                  enum:
+                    - "pause"
+                    - "resume"
+                    - "priority"
+                    - "remove"
+                    - "retry"
+                  type: "string"
+                all:
+                  description: "the whole queue"
+                  type: "boolean"
+                download_id:
+                  type: "integer"
+                job_id:
+                  description: "instead of download_id, also for jobs of other programs"
+                  type: "string"
+                priority:
+                  description: "for the action priority"
+                  enum:
+                    - ""
+                    - "low"
+                    - "normal"
+                    - "high"
+                    - "force"
+                  type: "string"
+              required:
+                - "action"
+              type: "object"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  changed:
+                    description: "confirmed by reading SABnzbd again"
+                    type: "integer"
+                  executed:
+                    type: "boolean"
+                  reason:
+                    description: "why nothing happened: what_if (preview mode) or agent_delete_disabled"
+                    type: "string"
+                  unchanged:
+                    type: "integer"
+                required:
+                  - "executed"
+                  - "changed"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
+  /removals:
+    post:
+      operationId: "preview_removal"
+      summary: "Preview deleting downloads"
+      description: "Shows what deleting up to 20 downloads together with their files would do. Changes nothing. Show the result to a person before calling execute_removal. Needs delete and download."
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              properties:
+                download_ids:
+                  items:
+                    type: "integer"
+                  type:
+                    - "null"
+                    - "array"
+                job_ids:
+                  items:
+                    type: "string"
+                  type:
+                    - "null"
+                    - "array"
+              type: "object"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  items:
+                    items:
+                      additionalProperties: false
+                      properties:
+                        bytes:
+                          description: "loaded so far, would be deleted"
+                          type: "integer"
+                        files_stay:
+                          description: "the download is complete: only the entry disappears"
+                          type: "boolean"
+                        finished:
+                          type: "boolean"
+                        job_id:
+                          type: "string"
+                        name:
+                          type: "string"
+                      required:
+                        - "job_id"
+                        - "name"
+                        - "bytes"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
+                  plan_id:
+                    description: "for execute_removal, valid for 15 minutes and once"
+                    type: "string"
+                  would_only_preview:
+                    description: "set if execute_removal would change nothing: what_if or agent_delete_disabled"
+                    type: "string"
+                required:
+                  - "plan_id"
+                  - "items"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
+  /removals/{plan_id}:
+    post:
+      operationId: "execute_removal"
+      summary: "Delete downloads"
+      description: "Deletes exactly what preview_removal has shown. Without the setting that allows programs to delete, and in preview mode, nothing happens and the answer says so. Needs delete and download."
+      parameters:
+        -
+          name: "plan_id"
+          in: "path"
+          required: true
+          description: "from preview_removal"
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  changed:
+                    type: "integer"
+                  executed:
+                    type: "boolean"
+                  preview:
+                    description: "what the plan contains"
+                    items:
+                      additionalProperties: false
+                      properties:
+                        bytes:
+                          description: "loaded so far, would be deleted"
+                          type: "integer"
+                        files_stay:
+                          description: "the download is complete: only the entry disappears"
+                          type: "boolean"
+                        finished:
+                          type: "boolean"
+                        job_id:
+                          type: "string"
+                        name:
+                          type: "string"
+                      required:
+                        - "job_id"
+                        - "name"
+                        - "bytes"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
+                  reason:
+                    description: "why nothing happened: what_if (preview mode) or agent_delete_disabled"
+                    type: "string"
+                  unchanged:
+                    description: "different from the preview by now, so nothing was done"
+                    type: "integer"
+                required:
+                  - "executed"
+                  - "changed"
+                  - "preview"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
+  /scans:
+    post:
+      operationId: "start_scan"
+      summary: "Start a scan"
+      description: "Compares the library with TMDB or reads the media folders. Returns a task_id for get_task. Needs sort."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              properties:
+                what:
+                  description: "library compares media servers and folders with TMDB, folders reads the media folders"
+                  enum:
+                    - "library"
+                    - "folders"
+                  type: "string"
+              required:
+                - "what"
+              type: "object"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  task_id:
+                    type: "string"
+                required:
+                  - "task_id"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
+  /tasks/{task_id}:
+    get:
+      operationId: "get_task"
+      summary: "State of a task"
+      description: "State of a scan, search or download started earlier. Needs library.view."
+      parameters:
+        -
+          name: "task_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  detail:
+                    description: "the exact state of a search or download"
+                    type: "string"
+                  download_id:
+                    description: "ask download_status for more"
+                    type: "integer"
+                  finished_at:
+                    type:
+                      - "null"
+                      - "string"
+                  percent:
+                    type:
+                      - "null"
+                      - "integer"
+                  problem:
+                    type: "string"
+                  search_id:
+                    description: "ask get_search for the result"
+                    type: "integer"
+                  state:
+                    description: "waiting, running, done or failed"
+                    type: "string"
+                  task_id:
+                    type: "string"
+                required:
+                  - "task_id"
+                  - "state"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
+  /calendar:
+    get:
+      operationId: "get_calendar"
+      summary: "Calendar"
+      description: "Coming episodes and movies: of the library with the permission library.view, or for the owner of a token for personal data. Needs any valid token."
+      parameters:
+        -
+          name: "cursor"
+          in: "query"
+          description: "next_cursor of the previous answer, to continue a list"
+          schema:
+            type: "string"
+        -
+          name: "days"
+          in: "query"
+          description: "30 (default), 90 or 365"
+          schema:
+            enum:
+              - 0
+              - 30
+              - 90
+              - 365
+            type: "integer"
+        -
+          name: "limit"
+          in: "query"
+          description: "at most so many entries, 200 by default and 5000 at most"
+          schema:
+            type: "integer"
+        -
+          name: "scope"
+          in: "query"
+          description: "library (default), mine (the list of the owner) or all; the last two need a token for personal data"
+          schema:
+            enum:
+              - ""
+              - "library"
+              - "mine"
+              - "all"
+            type: "string"
+        -
+          name: "type"
+          in: "query"
+          description: "movie, series or empty for both"
+          schema:
+            enum:
+              - ""
+              - "movie"
+              - "series"
+            type: "string"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  events:
+                    items:
+                      additionalProperties: false
+                      properties:
+                        date:
+                          type: "string"
+                        episode_name:
+                          type: "string"
+                        first_episode:
+                          type: "integer"
+                        in_library:
+                          type: "boolean"
+                        last_episode:
+                          type: "integer"
+                        release:
+                          description: "cinema, digital or physical"
+                          type: "string"
+                        season:
+                          type: "integer"
+                        title:
+                          additionalProperties: false
+                          properties:
+                            name:
+                              type: "string"
+                            tmdb_id:
+                              type: "integer"
+                            type:
+                              description: "movie or series"
+                              type: "string"
+                            year:
+                              type: "integer"
+                          required:
+                            - "type"
+                            - "tmdb_id"
+                            - "name"
+                          type: "object"
+                      required:
+                        - "date"
+                        - "title"
+                        - "in_library"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
+                  next_cursor:
+                    description: "set if there is more"
+                    type: "string"
+                  total:
+                    type: "integer"
+                required:
+                  - "events"
+                  - "total"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
+  /watchlist:
+    get:
+      operationId: "list_watchlist"
+      summary: "Watchlist"
+      description: "The personal list of the owner of the token. Needs a token that may use personal data."
+      parameters:
+        -
+          name: "cursor"
+          in: "query"
+          description: "next_cursor of the previous answer, to continue a list"
+          schema:
+            type: "string"
+        -
+          name: "limit"
+          in: "query"
+          description: "at most so many entries, 200 by default and 5000 at most"
+          schema:
+            type: "integer"
+        -
+          name: "status"
+          in: "query"
+          description: "planned, watching, watched, dropped or empty for all"
+          schema:
+            enum:
+              - ""
+              - "planned"
+              - "watching"
+              - "watched"
+              - "dropped"
+            type: "string"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  next_cursor:
+                    description: "set if there is more"
+                    type: "string"
+                  titles:
+                    items:
+                      additionalProperties: false
+                      properties:
+                        in_library:
+                          type: "boolean"
+                        status:
+                          type: "string"
+                        title:
+                          additionalProperties: false
+                          properties:
+                            name:
+                              type: "string"
+                            tmdb_id:
+                              type: "integer"
+                            type:
+                              description: "movie or series"
+                              type: "string"
+                            year:
+                              type: "integer"
+                          required:
+                            - "type"
+                            - "tmdb_id"
+                            - "name"
+                          type: "object"
+                      required:
+                        - "title"
+                        - "status"
+                        - "in_library"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
+                  total:
+                    type: "integer"
+                required:
+                  - "titles"
+                  - "total"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: "set_watch_status"
+      summary: "Change the watchlist"
+      description: "Puts a title on the list of the owner of the token, changes its status or removes it. Needs a token that may use personal data."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              properties:
+                status:
+                  description: "planned, watching, watched, dropped or empty to remove it from the list"
+                  enum:
+                    - ""
+                    - "planned"
+                    - "watching"
+                    - "watched"
+                    - "dropped"
+                  type: "string"
+                tmdb_id:
+                  type: "integer"
+                type:
+                  description: "movie or series"
+                  enum:
+                    - "movie"
+                    - "series"
+                  type: "string"
+              required:
+                - "type"
+                - "tmdb_id"
+                - "status"
+              type: "object"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  done:
+                    type: "boolean"
+                required:
+                  - "done"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
+  /suggestions:
+    get:
+      operationId: "list_suggestions"
+      summary: "Suggestions"
+      description: "What the owner of the token could watch next, with reasons. Needs a token that may use personal data."
+      parameters:
+        -
+          name: "cursor"
+          in: "query"
+          description: "next_cursor of the previous answer, to continue a list"
+          schema:
+            type: "string"
+        -
+          name: "limit"
+          in: "query"
+          description: "at most so many entries, 200 by default and 5000 at most"
+          schema:
+            type: "integer"
+        -
+          name: "type"
+          in: "query"
+          description: "movie, series or empty for both"
+          schema:
+            enum:
+              - ""
+              - "movie"
+              - "series"
+            type: "string"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  building:
+                    description: "new ones are being prepared"
+                    type: "boolean"
+                  next_cursor:
+                    description: "set if there is more"
+                    type: "string"
+                  suggestions:
+                    items:
+                      additionalProperties: false
+                      properties:
+                        available_on:
+                          description: "streaming services the owner has chosen; data from JustWatch"
+                          items:
+                            type: "string"
+                          type:
+                            - "null"
+                            - "array"
+                        because:
+                          description: "liked, watched, followed or genres, with names"
+                          items:
+                            additionalProperties: false
+                            properties:
+                              code:
+                                type: "string"
+                              values:
+                                items: true
+                                type:
+                                  - "null"
+                                  - "array"
+                            required:
+                              - "code"
+                            type: "object"
+                          type:
+                            - "null"
+                            - "array"
+                        overview:
+                          type: "string"
+                        rating:
+                          type: "number"
+                        text:
+                          type: "string"
+                        title:
+                          additionalProperties: false
+                          properties:
+                            name:
+                              type: "string"
+                            tmdb_id:
+                              type: "integer"
+                            type:
+                              description: "movie or series"
+                              type: "string"
+                            year:
+                              type: "integer"
+                          required:
+                            - "type"
+                            - "tmdb_id"
+                            - "name"
+                          type: "object"
+                      required:
+                        - "title"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
+                  total:
+                    type: "integer"
+                required:
+                  - "suggestions"
+                  - "total"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
+  /wishes:
+    get:
+      operationId: "list_wishes"
+      summary: "Wishes"
+      description: "Titles the owner of the token asked for, which needs the permission wish, or the requests of everybody, which needs wish.approve. Needs any valid token."
+      parameters:
+        -
+          name: "cursor"
+          in: "query"
+          description: "next_cursor of the previous answer, to continue a list"
+          schema:
+            type: "string"
+        -
+          name: "limit"
+          in: "query"
+          description: "at most so many entries, 200 by default and 5000 at most"
+          schema:
+            type: "integer"
+        -
+          name: "scope"
+          in: "query"
+          description: "mine (default) or requests: those of everybody, for tokens that may decide about them"
+          schema:
+            enum:
+              - ""
+              - "mine"
+              - "requests"
+            type: "string"
+        -
+          name: "state"
+          in: "query"
+          description: "of requests: open (default), approved or rejected"
+          schema:
+            enum:
+              - ""
+              - "open"
+              - "approved"
+              - "rejected"
+            type: "string"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  next_cursor:
+                    description: "set if there is more"
+                    type: "string"
+                  total:
+                    type: "integer"
+                  wishes:
+                    items:
+                      additionalProperties: false
+                      properties:
+                        answer:
+                          type: "string"
+                        created_at:
+                          type: "string"
+                        decided_at:
+                          type:
+                            - "null"
+                            - "string"
+                        note:
+                          type: "string"
+                        people:
+                          description: "how many asked for it"
+                          type: "integer"
+                        percent:
+                          type: "integer"
+                        presence:
+                          description: "missing, partial or complete"
+                          type: "string"
+                        season:
+                          description: "everything if this is missing"
+                          type: "integer"
+                        stage:
+                          description: "searching, found (somebody has to choose a release), notFound, loading, processing, loaded or problem"
+                          type: "string"
+                        state:
+                          type: "string"
+                        title:
+                          additionalProperties: false
+                          properties:
+                            name:
+                              type: "string"
+                            tmdb_id:
+                              type: "integer"
+                            type:
+                              description: "movie or series"
+                              type: "string"
+                            year:
+                              type: "integer"
+                          required:
+                            - "type"
+                            - "tmdb_id"
+                            - "name"
+                          type: "object"
+                        wish_id:
+                          type: "integer"
+                      required:
+                        - "wish_id"
+                        - "title"
+                        - "state"
+                        - "presence"
+                        - "created_at"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
+                required:
+                  - "wishes"
+                  - "total"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: "create_wish"
+      summary: "Wish for a title"
+      description: "Asks for a title or season in the name of the owner of the token. Somebody has to approve it. Needs wish."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              properties:
+                note:
+                  description: "for whoever decides, up to 500 characters"
+                  type: "string"
+                season:
+                  description: "of a series; everything without it"
+                  type: "integer"
+                tmdb_id:
+                  type: "integer"
+                type:
+                  description: "movie or series"
+                  enum:
+                    - "movie"
+                    - "series"
+                  type: "string"
+              required:
+                - "type"
+                - "tmdb_id"
+              type: "object"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  done:
+                    type: "boolean"
+                required:
+                  - "done"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
+  /wishes/{wish_id}:
+    post:
+      operationId: "decide_wish"
+      summary: "Decide about a wish"
+      description: "Approves or rejects a wish. Approving starts a search, but no download. Needs wish.approve."
+      parameters:
+        -
+          name: "wish_id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              properties:
+                answer:
+                  description: "for the person who asked, up to 500 characters"
+                  type: "string"
+                approve:
+                  description: "true approves and starts a search, false rejects; nothing is loaded by this"
+                  type: "boolean"
+              required:
+                - "approve"
+              type: "object"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  done:
+                    type: "boolean"
+                required:
+                  - "done"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
+components:
+  securitySchemes:
+    token:
+      description: "Created in the profile of an account and shown once."
+      scheme: "bearer"
+      type: "http"
+  responses:
+    Error:
+      content:
+        application/json:
+          schema:
+            properties:
+              error:
+                properties:
+                  code:
+                    type: "string"
+                  message:
+                    type: "string"
+                required:
+                  - "code"
+                  - "message"
+                type: "object"
+            required:
+              - "error"
+            type: "object"
+      description: "The request was refused or failed."

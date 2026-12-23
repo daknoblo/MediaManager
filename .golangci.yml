@@ -17,6 +17,9 @@ linters:
       - path: ^internal/disk/
         linters: [forbidigo]
         text: only reachable through internal/disk
+      - path: ^internal/fileops/
+        linters: [forbidigo]
+        text: only through internal/fileops
   settings:
     # Package boundaries.
     depguard:
@@ -45,7 +48,7 @@ linters:
             - pkg: github.com/daknoblo/MediaManager/internal/web
               desc: services do not depend on the user interface
         interface:
-          files: ["**/internal/server/**", "**/internal/web/**", "!$test"]
+          files: ["**/internal/server/**", "**/internal/web/**", "**/internal/api/**", "**/internal/agent/**", "!$test"]
           deny:
             - pkg: github.com/daknoblo/MediaManager/internal/store
               desc: the user interface calls services, never storage
@@ -64,6 +67,8 @@ linters:
           msg: media files are only reachable through internal/disk
         - pattern: ^os\.(Root|File)\.(Create|OpenFile|Mkdir|MkdirAll|Remove|RemoveAll|Rename|WriteFile|Chmod|Chown|Lchown|Chtimes|Link|Symlink|Truncate|Write|WriteAt|WriteString|ReadFrom)$
           msg: this build only reads media
+        - pattern: ^sabnzbd\.Client\.(Add|PauseAll|ResumeAll|Pause|Resume|SetPriority|Remove|Forget)$
+          msg: whatever changes something in SABnzbd goes only through internal/fileops
     errcheck:
       exclude-functions:
         - (io.Closer).Close

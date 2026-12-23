@@ -32,7 +32,7 @@ LDFLAGS := -s -w \
 	-X github.com/daknoblo/MediaManager/internal/version.Commit=$(COMMIT) \
 	-X github.com/daknoblo/MediaManager/internal/version.Date=$(DATE)
 
-.PHONY: all generate css build run test coverage vet tidy tools clean docker docs-version seed release
+.PHONY: all generate openapi css build run test coverage vet tidy tools clean docker docs-version seed release
 
 all: generate css build
 
@@ -63,6 +63,10 @@ $(TAILWIND):
 ## Generate Go code from .templ files.
 generate:
 	$(TEMPL) generate
+
+## Write the description of the HTTP interface from its operations.
+openapi:
+	go test ./internal/api -run TestDescriptionIsCurrent -update
 
 ## Compile the Tailwind CSS into the embedded static output.
 css: $(TAILWIND)
