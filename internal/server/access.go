@@ -192,7 +192,7 @@ func (s *Server) deny(w http.ResponseWriter, r *http.Request, user domain.User, 
 		locale = s.anonymousLocale(r)
 	}
 	t := s.catalog.For(locale)
-	d := web.NoticeData{T: t, AssetVersion: s.assetVer, Email: user.Email,
+	d := web.NoticeData{T: t, AssetVersion: s.assetVer, Email: user.Email, Home: reason == "forbidden",
 		Title: t.T("notice." + reason + ".title"), Message: t.T("notice." + reason + ".message")}
 	if s.access.Gate.Mode == auth.ModeAccess {
 		d.SignOutURL = accessSignOutURL

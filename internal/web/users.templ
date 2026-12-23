@@ -75,7 +75,7 @@ templ usersBody(d UsersData) {
 					</label>
 					<label class="grid gap-1 text-sm">
 						<span class="text-slate-300">{ d.Layout.T.T("users.role") }</span>
-						<select class="input" name="role">
+						<select class="input sm:h-[2.625rem]" name="role">
 							@roleOptions(d, u)
 						</select>
 					</label>
@@ -108,7 +108,7 @@ templ usersBody(d UsersData) {
 			</label>
 			<label class="grid gap-1 text-sm">
 				<span class="text-slate-300">{ d.Layout.T.T("users.role") }</span>
-				<select class="input" name="role">
+				<select class="input sm:h-[2.625rem]" name="role">
 					@roleOptions(d, domain.User{})
 				</select>
 			</label>
@@ -122,7 +122,7 @@ templ usersBody(d UsersData) {
 			for _, r := range d.Roles {
 				@roleCard(d, r)
 			}
-			<form method="post" action="/roles" class="card grid gap-3">
+			<form method="post" action="/roles" class="card grid content-start gap-3">
 				@MutationEpoch()
 				<h3 class="font-semibold">{ d.Layout.T.T("users.newRole") }</h3>
 				<label class="grid gap-1 text-sm">
@@ -137,7 +137,7 @@ templ usersBody(d UsersData) {
 }
 
 templ roleCard(d UsersData, r domain.Role) {
-	<div class="card grid gap-3" data-role={ r.Name }>
+	<div class="card grid content-start gap-3" data-role={ r.Name }>
 		<div class="flex items-center justify-between gap-2">
 			<h3 class="break-all font-semibold">{ RoleName(d.Layout.T, &r) }</h3>
 			<span class="text-xs text-slate-500">{ d.Layout.T.T("users.roleUsers", r.Users) }</span>

@@ -13,6 +13,7 @@ type NoticeData struct {
 	Command      string
 	Email        string
 	SignOutURL   string
+	Home         bool // offer the way back to the start page
 }
 
 // NoticeItem is one term with its explanation.
@@ -57,10 +58,17 @@ templ Notice(d NoticeData) {
 						<p class="text-sm text-slate-400">{ d.Hint }</p>
 					}
 					if d.Command != "" {
-						<pre class="overflow-x-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-300"><code>{ d.Command }</code></pre>
+						<pre class="whitespace-pre-wrap break-words rounded-lg bg-slate-900 p-3 text-xs text-slate-300"><code>{ d.Command }</code></pre>
 					}
-					if d.SignOutURL != "" {
-						<a class="btn-ghost justify-self-start" href={ templ.SafeURL(d.SignOutURL) }>{ d.T.T("profile.signOut") }</a>
+					if d.Home || d.SignOutURL != "" {
+						<div class="flex flex-wrap gap-2">
+							if d.Home {
+								<a class="btn-ghost" href="/">{ d.T.T("notice.home") }</a>
+							}
+							if d.SignOutURL != "" {
+								<a class="btn-ghost" href={ templ.SafeURL(d.SignOutURL) }>{ d.T.T("profile.signOut") }</a>
+							}
+						</div>
 					}
 				</section>
 			</main>

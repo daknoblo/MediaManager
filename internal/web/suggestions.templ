@@ -2,6 +2,7 @@ package web
 
 import "net/url"
 
+import "github.com/daknoblo/MediaManager/internal/domain"
 import "github.com/daknoblo/MediaManager/internal/i18n"
 import "github.com/daknoblo/MediaManager/internal/planning/suggest"
 
@@ -41,6 +42,8 @@ templ SuggestionsContent(d SuggestionsData) {
 			if d.Result == nil {
 				if d.Configured && !d.Running {
 					<p class="rounded-lg bg-slate-900/60 px-4 py-3 text-sm text-slate-400">{ d.Layout.T.T("suggestions.empty") }</p>
+				} else if !d.Configured && !Can(ctx, domain.Settings) {
+					<p class="rounded-lg bg-slate-900/60 px-4 py-3 text-sm text-slate-400">{ d.Layout.T.T("suggestions.notConfigured") }</p>
 				}
 			} else {
 				@suggestionSection(d.Layout.T.T("suggestions.similar"), d.Result.Similar, d.Layout.T.T("suggestions.none"))

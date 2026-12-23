@@ -130,7 +130,7 @@ templ Page(l Layout, body templ.Component) {
 						{ l.T.T("warning.keysUnreadable") }
 					</div>
 				}
-				<main class="flex-1 pb-10">
+				<main class="flex-1 pb-10 pt-4 md:pt-0">
 					if len(l.SetupNotices) > 0 && Can(ctx, domain.Settings) {
 						<div class={ "mb-4 grid gap-3", templ.KV("sm:grid-cols-2", len(l.SetupNotices) > 1) }>
 							for _, notice := range l.SetupNotices {

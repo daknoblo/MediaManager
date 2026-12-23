@@ -134,7 +134,7 @@ func sameRole(role *domain.Role, id *int64) bool {
 
 func (a *Accounts) roleName(ctx context.Context, id *int64) string {
 	if id == nil {
-		return "-"
+		return "no role"
 	}
 	roles, err := a.store.Roles(ctx)
 	if err == nil {
