@@ -10,8 +10,8 @@ import (
 	"github.com/daknoblo/MediaManager/internal/activity"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/connectors/tmdb"
+	"github.com/daknoblo/MediaManager/internal/gaps"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/scanner"
 	"github.com/daknoblo/MediaManager/internal/store"
 )
 
@@ -64,7 +64,7 @@ func TestScanActivityDuringMetadataAndTerminalOutcomes(t *testing.T) {
 			tracker := activity.New()
 			td := blockingMetadata{entered: make(chan struct{}), release: make(chan struct{}), fail: mode == "metadata-failed"}
 			s := New(cfg, st, nil, tracker)
-			s.tmdbFactory = func(config.Settings) scanner.TMDBAPI { return td }
+			s.tmdbFactory = func(config.Settings) gaps.TMDBAPI { return td }
 			done := make(chan struct{})
 			// The stale case attempts a real adapter refresh without connection
 			// configuration, then evaluates the preserved snapshot.

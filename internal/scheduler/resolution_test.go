@@ -7,13 +7,13 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/connectors/tmdb"
+	"github.com/daknoblo/MediaManager/internal/gaps"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/scanner"
 	"github.com/daknoblo/MediaManager/internal/source"
 	"github.com/daknoblo/MediaManager/internal/store"
 )
 
-type resolutionTMDB struct{ scanner.TMDBAPI }
+type resolutionTMDB struct{ gaps.TMDBAPI }
 
 func (resolutionTMDB) SearchMovie(context.Context, string, int) ([]tmdb.MovieSearchResult, error) {
 	return []tmdb.MovieSearchResult{{ID: 7, Title: "Movie", ReleaseDate: "2020-01-01"}}, nil
@@ -49,7 +49,7 @@ func TestRecomputationPersistsProviderlessOccurrenceResolution(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := New(cfg, st, nil)
-	s.tmdbFactory = func(config.Settings) scanner.TMDBAPI { return resolutionTMDB{} }
+	s.tmdbFactory = func(config.Settings) gaps.TMDBAPI { return resolutionTMDB{} }
 	s.runScan(ctx, false)
 	if s.Status().LastError != "" {
 		t.Fatal(s.Status().LastError)

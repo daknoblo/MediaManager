@@ -12,13 +12,13 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/activity"
 	"github.com/daknoblo/MediaManager/internal/config"
+	"github.com/daknoblo/MediaManager/internal/gaps"
 	"github.com/daknoblo/MediaManager/internal/logbuf"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/scanner"
+	"github.com/daknoblo/MediaManager/internal/planning/suggest"
 	"github.com/daknoblo/MediaManager/internal/scheduler"
 	"github.com/daknoblo/MediaManager/internal/source"
 	"github.com/daknoblo/MediaManager/internal/store"
-	"github.com/daknoblo/MediaManager/internal/suggest"
 )
 
 func TestNewCleanScanRetiresOldSuggestionIdentityWarnings(t *testing.T) {
@@ -64,7 +64,7 @@ func TestNewCleanScanRetiresOldSuggestionIdentityWarnings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := scanner.New(catalog, &collectionTMDB{}, s.cfg.Get(), nil).Run(ctx)
+	result, err := gaps.New(catalog, &collectionTMDB{}, s.cfg.Get(), nil).Run(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func TestUnconfirmedScanCannotRetireSuggestionWarning(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			result := scanner.Result{}
+			result := gaps.Result{}
 			if problem == "unresolved" {
 				result.Warnings = []string{"Unresolved title: Still unresolved"}
 			}

@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/daknoblo/MediaManager/internal/config"
-	"github.com/daknoblo/MediaManager/internal/scanner"
+	"github.com/daknoblo/MediaManager/internal/gaps"
 	"github.com/daknoblo/MediaManager/internal/source"
 	"github.com/daknoblo/MediaManager/internal/store"
 )
@@ -25,7 +25,7 @@ func TestSchedulerLoopRoutesDueManualAndGlobalRequests(t *testing.T) {
 	s.sourceFactory = func(src config.Source) (source.Adapter, error) {
 		return intervalAdapter{src: src, calls: calls}, nil
 	}
-	s.tmdbFactory = func(config.Settings) scanner.TMDBAPI { return intervalTMDB{} }
+	s.tmdbFactory = func(config.Settings) gaps.TMDBAPI { return intervalTMDB{} }
 	start := time.Now()
 	s.sourceSchedules["a"] = sourceSchedule{minutes: 10, deadline: start.Add(-time.Second)}
 	s.sourceSchedules["b"] = sourceSchedule{minutes: 30, deadline: start.Add(30 * time.Minute)}

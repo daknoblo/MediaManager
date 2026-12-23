@@ -10,9 +10,9 @@ import (
 	"github.com/daknoblo/MediaManager/internal/activity"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/logbuf"
+	"github.com/daknoblo/MediaManager/internal/planning/suggest"
 	"github.com/daknoblo/MediaManager/internal/scheduler"
 	"github.com/daknoblo/MediaManager/internal/store"
-	"github.com/daknoblo/MediaManager/internal/suggest"
 )
 
 func TestDiagnosticWarningsSurviveFreshRuntimeAndUnfinishedScanIsVisible(t *testing.T) {

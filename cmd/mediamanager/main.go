@@ -22,12 +22,12 @@ import (
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/logbuf"
+	"github.com/daknoblo/MediaManager/internal/planning/suggest"
 	"github.com/daknoblo/MediaManager/internal/refresher"
 	"github.com/daknoblo/MediaManager/internal/reset"
 	"github.com/daknoblo/MediaManager/internal/scheduler"
 	"github.com/daknoblo/MediaManager/internal/server"
 	"github.com/daknoblo/MediaManager/internal/store"
-	"github.com/daknoblo/MediaManager/internal/suggest"
 	"github.com/daknoblo/MediaManager/internal/version"
 )
 

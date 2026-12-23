@@ -14,8 +14,8 @@ import (
 	"github.com/daknoblo/MediaManager/internal/activity"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/connectors/tmdb"
+	"github.com/daknoblo/MediaManager/internal/gaps"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/scanner"
 	"github.com/daknoblo/MediaManager/internal/source"
 	"github.com/daknoblo/MediaManager/internal/store"
 	"github.com/daknoblo/MediaManager/internal/tmdbcache"
@@ -56,7 +56,7 @@ type Scheduler struct {
 	running         atomic.Bool
 	fullScanPending atomic.Int64
 	progress        *progressState
-	tmdbFactory     func(config.Settings) scanner.TMDBAPI
+	tmdbFactory     func(config.Settings) gaps.TMDBAPI
 	sourceFactory   source.Factory
 	activities      *activity.Tracker
 }
@@ -394,7 +394,7 @@ func (s *Scheduler) runSources(ctx context.Context, fullRefresh bool, refreshIDs
 		refreshed = append(refreshed, src.ID)
 		return factory(src)
 	})
-	var td scanner.TMDBAPI = tmdb.New(settings.TMDB.APIKey, settings.TMDB.Language, settings.TMDB.Region, settings.Scan.TMDBRateLimitRPS).
+	var td gaps.TMDBAPI = tmdb.New(settings.TMDB.APIKey, settings.TMDB.Language, settings.TMDB.Region, settings.Scan.TMDBRateLimitRPS).
 		WithCache(tmdbcache.New(s.store))
 	if s.tmdbFactory != nil {
 		td = s.tmdbFactory(settings)
@@ -402,10 +402,10 @@ func (s *Scheduler) runSources(ctx context.Context, fullRefresh bool, refreshIDs
 	if scanErr == nil {
 		catalog, scanErr = source.ResolveSavedCatalog(ctx, s.store, settings, catalog, td)
 	}
-	sc := scanner.New(catalog, td, settings, s.log)
+	sc := gaps.New(catalog, td, settings, s.log)
 	sc.SetReporter(s.progress)
 
-	var result scanner.Result
+	var result gaps.Result
 	if scanErr == nil {
 		result, scanErr = sc.Run(ctx)
 	}

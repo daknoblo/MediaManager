@@ -12,14 +12,14 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/connectors/tmdb"
+	"github.com/daknoblo/MediaManager/internal/gaps"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/scanner"
 	"github.com/daknoblo/MediaManager/internal/source"
 	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 type collectionTMDB struct {
-	scanner.TMDBAPI
+	gaps.TMDBAPI
 	failSeason, futureOnly bool
 	calls                  map[int]int
 }
@@ -103,7 +103,7 @@ func TestCollectionCompletenessUsesReleasedEpisodeUnion(t *testing.T) {
 				t.Fatal(err)
 			}
 			td := &collectionTMDB{failSeason: tc.failed, futureOnly: tc.futureOnly, calls: map[int]int{}}
-			result, err := scanner.New(c, td, s.cfg.Get(), nil).Run(ctx)
+			result, err := gaps.New(c, td, s.cfg.Get(), nil).Run(ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -190,7 +190,7 @@ func TestCollectionOwnedMovieDoesNotRequireEpisodeCounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := scanner.New(c, &collectionTMDB{}, s.cfg.Get(), nil).Run(ctx)
+	result, err := gaps.New(c, &collectionTMDB{}, s.cfg.Get(), nil).Run(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

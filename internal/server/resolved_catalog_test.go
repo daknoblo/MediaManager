@@ -7,14 +7,14 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/connectors/tmdb"
+	"github.com/daknoblo/MediaManager/internal/gaps"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/scanner"
 	"github.com/daknoblo/MediaManager/internal/source"
 	"github.com/daknoblo/MediaManager/internal/store"
 	"github.com/daknoblo/MediaManager/internal/web"
 )
 
-type resolvedCatalogTMDB struct{ scanner.TMDBAPI }
+type resolvedCatalogTMDB struct{ gaps.TMDBAPI }
 
 func (resolvedCatalogTMDB) SearchMovie(context.Context, string, int) ([]tmdb.MovieSearchResult, error) {
 	return []tmdb.MovieSearchResult{{ID: 7, Title: "Resolved Movie", ReleaseDate: "2020-01-01"}}, nil
@@ -88,7 +88,7 @@ func TestResolvedOccurrencesStayOwnedInLiveViewsAndBadges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := scanner.New(catalog, td, settings, nil).Run(ctx)
+	result, err := gaps.New(catalog, td, settings, nil).Run(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

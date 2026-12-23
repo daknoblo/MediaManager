@@ -8,13 +8,13 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/connectors/tmdb"
+	"github.com/daknoblo/MediaManager/internal/gaps"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/scanner"
 	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 type blockingTMDB struct {
-	scanner.TMDBAPI
+	gaps.TMDBAPI
 	entered chan struct{}
 	release chan struct{}
 	once    sync.Once
@@ -53,7 +53,7 @@ func TestMutationDuringComputationIsRequeuedNotOverwritten(t *testing.T) {
 	}
 	td := &blockingTMDB{entered: make(chan struct{}), release: make(chan struct{})}
 	s := New(cfg, st, nil)
-	s.tmdbFactory = func(config.Settings) scanner.TMDBAPI { return td }
+	s.tmdbFactory = func(config.Settings) gaps.TMDBAPI { return td }
 	done := make(chan struct{})
 	go func() { defer close(done); s.runScan(ctx, false) }()
 	<-td.entered

@@ -10,8 +10,8 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/connectors/tmdb"
+	"github.com/daknoblo/MediaManager/internal/gaps"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/scanner"
 	"github.com/daknoblo/MediaManager/internal/source"
 	"github.com/daknoblo/MediaManager/internal/store"
 )
@@ -144,7 +144,7 @@ func (a intervalAdapter) Snapshot(context.Context) (media.Snapshot, error) {
 	}, nil
 }
 
-type intervalTMDB struct{ scanner.TMDBAPI }
+type intervalTMDB struct{ gaps.TMDBAPI }
 
 func (intervalTMDB) Movie(context.Context, int64) (tmdb.Movie, error) {
 	return tmdb.Movie{ID: 1, Title: "Owned", ReleaseDate: "2020-01-01"}, nil
@@ -162,7 +162,7 @@ func TestDueAndRequestedSourcesRefreshOnlySelectedInventory(t *testing.T) {
 	s.sourceFactory = func(src config.Source) (source.Adapter, error) {
 		return intervalAdapter{src: src, calls: calls}, nil
 	}
-	s.tmdbFactory = func(config.Settings) scanner.TMDBAPI { return intervalTMDB{} }
+	s.tmdbFactory = func(config.Settings) gaps.TMDBAPI { return intervalTMDB{} }
 	ctx := context.Background()
 	s.runScan(ctx, true)
 	if !reflect.DeepEqual(calls, map[string]int{"a": 1, "b": 1, "manual": 1}) {

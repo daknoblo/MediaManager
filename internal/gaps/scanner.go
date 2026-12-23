@@ -1,6 +1,6 @@
-// Package scanner compares a normalized media catalog against TMDB to discover missing
+// Package gaps compares a normalized media catalog against TMDB to discover missing
 // seasons, missing episodes and missing entries of movie collections.
-package scanner
+package gaps
 
 import (
 	"context"

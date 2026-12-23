@@ -12,7 +12,7 @@ import templruntime "github.com/a-h/templ/runtime"
 import "net/url"
 
 import "github.com/daknoblo/MediaManager/internal/i18n"
-import "github.com/daknoblo/MediaManager/internal/suggest"
+import "github.com/daknoblo/MediaManager/internal/planning/suggest"
 
 func Suggestions(d SuggestionsData) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {

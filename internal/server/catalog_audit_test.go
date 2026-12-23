@@ -10,15 +10,15 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/connectors/tmdb"
+	"github.com/daknoblo/MediaManager/internal/gaps"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/scanner"
 	"github.com/daknoblo/MediaManager/internal/source"
 	"github.com/daknoblo/MediaManager/internal/store"
 	"github.com/daknoblo/MediaManager/internal/web"
 )
 
 type auditSeriesTMDB struct {
-	scanner.TMDBAPI
+	gaps.TMDBAPI
 	seasons int
 }
 
@@ -50,7 +50,7 @@ func auditSource(t *testing.T, s *Server, items []media.Item) config.Source {
 	return src
 }
 
-func auditPublish(t *testing.T, s *Server, c media.Catalog, result scanner.Result) {
+func auditPublish(t *testing.T, s *Server, c media.Catalog, result gaps.Result) {
 	t.Helper()
 	ctx := context.Background()
 	id, err := s.store.StartScanRun(ctx)
@@ -76,7 +76,7 @@ func TestUnchangedSeriesOverlayStaysReadyAfterAllSeasons(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			result, err := scanner.New(c, auditSeriesTMDB{seasons: seasons}, s.cfg.Get(), nil).Run(ctx)
+			result, err := gaps.New(c, auditSeriesTMDB{seasons: seasons}, s.cfg.Get(), nil).Run(ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -129,7 +129,7 @@ func TestUnresolvedSeriesPublicationAndOverlayRetainRawOwnership(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			result, err := scanner.New(c, nil, s.cfg.Get(), nil).Run(ctx)
+			result, err := gaps.New(c, nil, s.cfg.Get(), nil).Run(ctx)
 			want := 2
 			if specials {
 				want++
@@ -180,7 +180,7 @@ func TestUpcomingCollectionUsesOnlyCurrentProvenance(t *testing.T) {
 					oldRefs = append(oldRefs, item.References...)
 				}
 				up := store.UpcomingItem{Kind: store.UpcomingCollectionPart, MediaType: store.MediaMovie, Title: "Future part", TMDBID: 9, SourceTMDBID: 99, LibraryID: "audit/lib", LibraryName: "Old source library", Provenance: store.Provenance{ContextReferences: oldRefs}}
-				auditPublish(t, s, c, scanner.Result{Media: stats, Upcoming: []store.UpcomingItem{up}})
+				auditPublish(t, s, c, gaps.Result{Media: stats, Upcoming: []store.UpcomingItem{up}})
 				if remove {
 					err = s.cfg.RemoveSource(src.ID, src.Revision)
 				} else {

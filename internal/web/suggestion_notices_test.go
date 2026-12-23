@@ -9,7 +9,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/activity"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/suggest"
+	"github.com/daknoblo/MediaManager/internal/planning/suggest"
 )
 
 func TestSuggestionNoticesDoNotReturnInPageOrPartial(t *testing.T) {

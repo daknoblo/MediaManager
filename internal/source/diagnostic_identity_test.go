@@ -10,8 +10,8 @@ import (
 	"github.com/daknoblo/MediaManager/internal/activity"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/connectors/tmdb"
+	"github.com/daknoblo/MediaManager/internal/gaps"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/scanner"
 	"github.com/daknoblo/MediaManager/internal/store"
 )
 
@@ -35,7 +35,7 @@ func TestFailedIdentityLookupIsOneConcreteSkippedEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := scanner.New(catalog, nil, config.Defaults(), nil).Run(ctx)
+	result, err := gaps.New(catalog, nil, config.Defaults(), nil).Run(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

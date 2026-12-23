@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/suggest"
+	"github.com/daknoblo/MediaManager/internal/planning/suggest"
 )
 
 // The result cache can outlive a scan. Filter live real ownership at render

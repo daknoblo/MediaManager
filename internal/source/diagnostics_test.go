@@ -7,8 +7,8 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/activity"
 	"github.com/daknoblo/MediaManager/internal/config"
+	"github.com/daknoblo/MediaManager/internal/gaps"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/scanner"
 	"github.com/daknoblo/MediaManager/internal/store"
 )
 
@@ -43,7 +43,7 @@ func TestUnresolvedTitlesKeepConcreteDeduplicatedDiagnosticsThroughScan(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := scanner.New(catalog, nil, settings, nil).Run(ctx)
+	result, err := gaps.New(catalog, nil, settings, nil).Run(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

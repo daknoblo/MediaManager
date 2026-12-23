@@ -3,7 +3,7 @@ package web
 import "net/url"
 
 import "github.com/daknoblo/MediaManager/internal/i18n"
-import "github.com/daknoblo/MediaManager/internal/suggest"
+import "github.com/daknoblo/MediaManager/internal/planning/suggest"
 
 templ Suggestions(d SuggestionsData) {
 	@Page(d.Layout, suggestionsBody(d))

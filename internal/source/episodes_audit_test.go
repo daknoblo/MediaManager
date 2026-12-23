@@ -17,14 +17,14 @@ import (
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/connectors/jellyfin"
 	"github.com/daknoblo/MediaManager/internal/connectors/tmdb"
+	"github.com/daknoblo/MediaManager/internal/gaps"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/scanner"
 	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 func sourceNumber(n int) *int { return &n }
 
-type episodeTMDB struct{ scanner.TMDBAPI }
+type episodeTMDB struct{ gaps.TMDBAPI }
 
 func (episodeTMDB) TV(context.Context, int64) (tmdb.TVShow, error) {
 	return tmdb.TVShow{ID: 42, Seasons: []tmdb.SeasonSummary{{SeasonNumber: 1, EpisodeCount: 2}}}, nil
@@ -90,7 +90,7 @@ func TestEpisodeFilterAndDefensiveNormalizationDoNotOwnPlaceholders(t *testing.T
 			if err != nil || len(c.Items) != 1 || len(c.Items[0].Episodes) != 1 || filtered.Load() != 1 {
 				t.Fatalf("placeholder accepted or filter omitted: %+v %v requests=%d", c, err, filtered.Load())
 			}
-			result, err := scanner.New(c, episodeTMDB{}, settings, nil).Run(context.Background())
+			result, err := gaps.New(c, episodeTMDB{}, settings, nil).Run(context.Background())
 			if err != nil || result.Media[0].Episodes != 1 || len(result.Findings) != 1 {
 				t.Fatalf("real gap suppressed: %+v %v", result, err)
 			}
@@ -127,7 +127,7 @@ func TestCombinedEpisodeRangeUnionsWithOtherSource(t *testing.T) {
 			if err != nil || len(c.Items) != 1 || len(c.Items[0].Episodes) != 2 {
 				t.Fatalf("combined range union wrong: %+v %v", c, err)
 			}
-			result, err := scanner.New(c, episodeTMDB{}, settings, nil).Run(context.Background())
+			result, err := gaps.New(c, episodeTMDB{}, settings, nil).Run(context.Background())
 			if err != nil || result.Media[0].Episodes != 2 || len(result.Findings) != 0 || len(result.Warnings) != 0 {
 				t.Fatalf("combined file created false gaps: %+v %v", result, err)
 			}

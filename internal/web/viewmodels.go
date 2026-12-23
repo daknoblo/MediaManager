@@ -7,7 +7,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/logbuf"
-	"github.com/daknoblo/MediaManager/internal/suggest"
+	"github.com/daknoblo/MediaManager/internal/planning/suggest"
 )
 
 // Nav identifiers for highlighting the active page.
