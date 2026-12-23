@@ -101,6 +101,10 @@ func (a *jellyfinAdapter) Snapshot(ctx context.Context) (media.Snapshot, error) 
 				}
 				normalized, warnings := normalizeEpisodes(eps, it.Name)
 				n.Episodes = normalized
+				for _, warning := range warnings {
+					// Ignored placeholders are expected; missing numbers are not.
+					n.Incomplete = n.Incomplete || !strings.HasPrefix(warning, "Ignored ")
+				}
 				out.Warnings = append(out.Warnings, warnings...)
 				for _, warning := range warnings {
 					run.ReportLegacy(warning, a.source.Name)

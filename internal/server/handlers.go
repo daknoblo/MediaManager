@@ -80,7 +80,8 @@ func (s *Server) statsData(r *http.Request) web.StatsData {
 	d.Layout = layout
 	d.HistoryUnavailable = historyErr != nil
 	d.DataState = state
-	d.Unconfirmed = d.Unconfirmed || d.DataState != web.DataReady
+	d.Unconfirmed = d.Unconfirmed || (d.DataState != web.DataReady && d.DataState != web.DataIncomplete) ||
+		v.catalog.UnknownInventory || v.catalog.StaleInventory
 	if d.Unconfirmed {
 		d.EpisodePct = -1
 		for i := range d.Libraries {

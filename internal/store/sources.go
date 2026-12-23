@@ -182,6 +182,9 @@ type RunMetadata struct {
 	Mode         string   `json:"mode"`
 	Revision     int64    `json:"revision"`
 	Warnings     []string `json:"warnings,omitempty"`
+	// InventoryIncomplete marks a comparison in which a source inventory was
+	// unknown or stale, so its title count is no measure of the library.
+	InventoryIncomplete bool `json:"inventoryIncomplete,omitempty"`
 }
 
 // PublishScan commits findings, summaries and success together, conditional on

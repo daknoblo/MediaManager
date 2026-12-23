@@ -205,7 +205,7 @@
   "sources.owned": "Vorhanden",
   "sources.incomplete": "Unvollständiger oder veralteter Bestand: Fehlstellen und Vollständigkeit sind unbestätigt.",
   "sources.legacy": "Alter Scan: Ein neuer Scan initialisiert Quellenbestände. Wachstum zählt jetzt nur eindeutigen echten Besitz; ältere Daten haben eine andere Messgrundlage.",
-  "sources.metrics": "Besitzmetriken schließen nur beobachtete Titel aus. Quellen-/Bibliotheksmitgliedschaften können sich überschneiden. Wachstum zählt nur vollständige echte Bestandsabfragen.",
+  "sources.metrics": "Besitzmetriken schließen nur beobachtete Titel aus. Quellen-/Bibliotheksmitgliedschaften können sich überschneiden. Das Wachstum zeigt je Tag einen Punkt aus einem Scan, der eine Quelle neu gelesen hat, während alle Bestände aktuell waren.",
   "sources.trackingRatings": "Bewertungen nur beobachteter Titel",
   "finding.kind.missing_movie": "Beobachteter Film",
   "finding.missingMovie": "Bereits erschienen · nur in der virtuellen Sammlung",

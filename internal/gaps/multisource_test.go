@@ -2,6 +2,8 @@ package gaps
 
 import (
 	"context"
+	"fmt"
+	"reflect"
 	"testing"
 	"time"
 
@@ -32,10 +34,50 @@ func TestMixedSeasonOwnershipAndVirtualMembership(t *testing.T) {
 	if err != nil || len(res.Findings) != 2 || res.Media[0].Episodes != 0 || !res.Media[0].WatchOnly {
 		t.Fatalf("watch-only series invented ownership: %+v %v", res, err)
 	}
-	c.Warnings = []string{"unknown source"}
+	c.UnknownInventory = true
 	res, err = New(c, td, config.Defaults(), nil).Run(context.Background())
 	if err != nil || !res.Findings[0].Unconfirmed {
 		t.Fatal("unknown source yielded confirmed gaps")
+	}
+}
+
+// F3: one problem must not put every other result in doubt.
+func TestProblemsOnlyUnconfirmAffectedTitles(t *testing.T) {
+	season := map[string]tmdb.Season{}
+	shows := map[int64]tmdb.TVShow{}
+	for _, id := range []int64{1, 2, 3, 4} {
+		shows[id] = tmdb.TVShow{ID: id, Name: "Show", Seasons: []tmdb.SeasonSummary{{SeasonNumber: 1, EpisodeCount: 2}}}
+		season[fmt.Sprintf("%d-1", id)] = tmdb.Season{Episodes: []tmdb.Episode{{EpisodeNumber: 1, AirDate: "2020-01-01"}, {EpisodeNumber: 2, AirDate: "2020-01-02"}}}
+	}
+	item := func(id int64, src string, stale, incomplete bool) media.Item {
+		return media.Item{ID: fmt.Sprintf("%s/%d", src, id), Type: media.Series, Name: "Show", Incomplete: incomplete,
+			ProviderIDs: map[string]string{"Tmdb": fmt.Sprint(id)},
+			References:  []media.Reference{{ID: src, Type: media.Jellyfin, LibraryID: src, Stale: stale}},
+			Episodes:    []media.Item{{ParentIndexNumber: intptr(1), IndexNumber: intptr(1)}}}
+	}
+	c := media.Catalog{
+		Items: []media.Item{item(1, "a", false, false), item(2, "b", true, false), item(3, "a", false, true), item(4, "a", false, false),
+			{ID: "a/unknown", Type: media.Series, Name: "Unknown", References: []media.Reference{{ID: "a", LibraryID: "a"}}}},
+		Libraries: []media.Library{{ID: "a"}, {ID: "b"}},
+		Warnings:  []string{"b: stale inventory (last successful snapshot)", "Unresolved title: Unknown"},
+	}
+	delete(season, "4-1")
+	res, err := New(c, &fakeTMDB{tv: shows, seasons: season}, config.Defaults(), nil).Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[int64]bool{}
+	for _, m := range res.Media {
+		got[m.TMDBID] = m.Unconfirmed
+	}
+	want := map[int64]bool{1: false, 2: true, 3: true, 4: true, 0: true}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("unconfirmed titles = %v, want %v", got, want)
+	}
+	for _, f := range res.Findings {
+		if f.Unconfirmed != want[f.TMDBID] {
+			t.Fatalf("finding for %d unconfirmed=%v", f.TMDBID, f.Unconfirmed)
+		}
 	}
 }
 

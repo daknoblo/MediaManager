@@ -646,11 +646,11 @@ func statsBody(d StatsData) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = topList(d.Layout.T.T("stats.topSeries"), d.Layout.T.T("stats.missingEpisodes"), d.TopSeries, emptyGaps(d.Layout.T, d.Unconfirmed)).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = topList(d.Layout.T.T("stats.topSeries"), d.Layout.T.T("stats.missingEpisodes"), d.TopSeries, emptyGaps(d.Layout.T, d.Unconfirmed || d.PartlyUnconfirmed)).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = topList(d.Layout.T.T("stats.topCollections"), d.Layout.T.T("stats.missingParts"), d.TopCollections, emptyGaps(d.Layout.T, d.Unconfirmed)).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = topList(d.Layout.T.T("stats.topCollections"), d.Layout.T.T("stats.missingParts"), d.TopCollections, emptyGaps(d.Layout.T, d.Unconfirmed || d.PartlyUnconfirmed)).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

@@ -353,17 +353,23 @@ type RunTotals struct {
 	MissingCount int
 }
 
-// SuccessfulRunTotals returns the totals of up to limit finished successful
-// runs, oldest first.
-func (s *Store) SuccessfulRunTotals(ctx context.Context, limit int) ([]RunTotals, error) {
-	rows, err := s.db.QueryContext(ctx, `
-        SELECT finished_at, items_scanned, missing_count
-        FROM scan_runs
+// growthRuns selects the newest qualifying refresh of each day, so frequent
+// scheduled scans neither crowd out older days nor grow without bound.
+const growthRuns = `
+        SELECT MAX(id) AS id FROM scan_runs
         WHERE status = 'success' AND finished_at IS NOT NULL
           AND json_extract(metadata_json, '$.basis') = 'owned-v1'
           AND json_extract(metadata_json, '$.mode') = 'refresh'
-          AND COALESCE(json_array_length(json_extract(metadata_json, '$.warnings')), 0) = 0
-        ORDER BY id DESC LIMIT ?`, limit)
+          AND COALESCE(json_extract(metadata_json, '$.inventoryIncomplete'), 0) = 0
+        GROUP BY substr(finished_at, 1, 10)
+        ORDER BY id DESC LIMIT ?`
+
+// SuccessfulRunTotals returns the daily totals of up to limit days, oldest
+// first.
+func (s *Store) SuccessfulRunTotals(ctx context.Context, limit int) ([]RunTotals, error) {
+	rows, err := s.db.QueryContext(ctx, `
+        SELECT finished_at, items_scanned, missing_count
+        FROM scan_runs WHERE id IN (`+growthRuns+`) ORDER BY id DESC`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("store: run totals: %w", err)
 	}
@@ -433,7 +439,7 @@ func (s *Store) ExportSyncState(ctx context.Context) (SyncState, error) {
 	return state, nil
 }
 
-// PruneRuns bounds recent result snapshots and complete refresh history
+// PruneRuns bounds recent result snapshots and the daily refresh history
 // independently. Recomputations cannot evict the growth measurement baseline.
 func (s *Store) PruneRuns(ctx context.Context, keep int) error {
 	if keep < 1 {
@@ -442,14 +448,7 @@ func (s *Store) PruneRuns(ctx context.Context, keep int) error {
 	_, err := s.db.ExecContext(ctx, `
         DELETE FROM scan_runs WHERE id NOT IN (
             SELECT id FROM scan_runs ORDER BY id DESC LIMIT ?
-        ) AND id NOT IN (
-            SELECT id FROM scan_runs
-            WHERE status = 'success' AND finished_at IS NOT NULL
-              AND json_extract(metadata_json, '$.basis') = 'owned-v1'
-              AND json_extract(metadata_json, '$.mode') = 'refresh'
-              AND COALESCE(json_array_length(json_extract(metadata_json, '$.warnings')), 0) = 0
-            ORDER BY id DESC LIMIT ?
-        )`, keep, keep)
+        ) AND id NOT IN (`+growthRuns+`)`, keep, keep)
 	if err != nil {
 		return fmt.Errorf("store: prune runs: %w", err)
 	}

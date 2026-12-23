@@ -23,7 +23,7 @@ func TestCollectionOwnershipRequiresVerifiedCurrentInventory(t *testing.T) {
 		{"legacy run", func(r, _ *store.ScanRun) { r.Metadata.Basis = "" }, web.CollectionUnverified},
 		{"pending", func(r, _ *store.ScanRun) { r.Metadata.Pending = true }, web.CollectionUnverified},
 		{"metadata failed", func(r, _ *store.ScanRun) { r.Media[0].MetadataUnavailable = true }, web.CollectionUnverified},
-		{"warning", func(r, _ *store.ScanRun) { r.Metadata.Warnings = []string{"unresolved"} }, web.CollectionUnverified},
+		{"warning about another title", func(r, _ *store.ScanRun) { r.Metadata.Warnings = []string{"unresolved"} }, web.CollectionComplete},
 		{"uncertain", func(r, _ *store.ScanRun) { r.Media[0].Unconfirmed = true }, web.CollectionUnverified},
 		{"stale source", func(r, _ *store.ScanRun) { r.Media[0].References[0].Stale = true }, web.CollectionUnverified},
 		{"specials changed", func(r, _ *store.ScanRun) { r.Media[0].LibraryAvailability.IncludeSpecials = true }, web.CollectionUnverified},

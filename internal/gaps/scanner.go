@@ -190,6 +190,20 @@ func (s *Scanner) Run(ctx context.Context) (Result, error) {
 		}
 	}
 
+	// Only results touched by a problem are unconfirmed; an unknown source
+	// inventory leaves every title open.
+	unconfirmed := map[string]bool{}
+	mark := func(item media.Item, warned bool) {
+		if !warned && !item.Stale() && !item.Incomplete && item.TMDBID() != 0 {
+			return
+		}
+		unconfirmed["local:"+item.ID] = true
+		if id := item.TMDBID(); id != 0 {
+			unconfirmed[media.Key(item.Type, id)] = true
+		}
+	}
+	collectionOf := map[string]int64{}
+
 	// --- Movies: build owned-TMDB set, then evaluate collections. ---
 	ownedMovie := map[int64]bool{}
 	movieTMDB := make(map[string]int64, len(movies))
@@ -229,6 +243,9 @@ func (s *Scanner) Run(ctx context.Context) (Result, error) {
 				stat := movieStat(movie, m.item, m.libID, libNames[m.libID])
 				stat.Provenance = provenance(m.item)
 				res.Media = append(res.Media, stat)
+				if movie.BelongsToCollection != nil {
+					collectionOf[m.item.ID] = movie.BelongsToCollection.ID
+				}
 				missingCount = s.evalCollection(ctx, m.libID, libNames[m.libID], m.item, movie, ownedMovie, processedCollections, &res)
 				if m.item.WatchOnly {
 					s.watchMovie(movie, m.item, m.libID, libNames[m.libID], &res)
@@ -239,7 +256,12 @@ func (s *Scanner) Run(ctx context.Context) (Result, error) {
 		for _, warning := range res.Warnings[beforeWarnings:] {
 			run.ReportLegacy(warning, "")
 		}
-		run.Advance(len(res.Warnings) > beforeWarnings, m.item.TMDBID() == 0 && !slices.Contains(s.catalog.Warnings, "Unresolved title: "+m.item.Name))
+		warned := len(res.Warnings) > beforeWarnings
+		mark(m.item, warned)
+		if cid := collectionOf[m.item.ID]; cid != 0 && (warned || m.item.Stale() || m.item.Incomplete) {
+			unconfirmed["collection:"+strconv.FormatInt(cid, 10)] = true
+		}
+		run.Advance(warned, m.item.TMDBID() == 0 && !slices.Contains(s.catalog.Warnings, "Unresolved title: "+m.item.Name))
 	}
 
 	// --- Series: evaluate seasons and episodes. ---
@@ -256,6 +278,7 @@ func (s *Scanner) Run(ctx context.Context) (Result, error) {
 		for _, warning := range res.Warnings[beforeWarnings:] {
 			run.ReportLegacy(warning, "")
 		}
+		mark(sv.item, len(res.Warnings) > beforeWarnings)
 		run.Advance(len(res.Warnings) > beforeWarnings, sv.item.TMDBID() == 0 && !slices.Contains(s.catalog.Warnings, "Unresolved title: "+sv.item.Name))
 	}
 
@@ -264,17 +287,30 @@ func (s *Scanner) Run(ctx context.Context) (Result, error) {
 	}
 	sortUpcoming(res.Upcoming)
 	dedupeMovies(&res)
-	for i := range res.Findings {
-		res.Findings[i].Unconfirmed = len(res.Warnings) > 0
-	}
-	for i := range res.Media {
-		res.Media[i].Unconfirmed = len(res.Warnings) > 0
-	}
-	for i := range res.Upcoming {
-		res.Upcoming[i].Unconfirmed = len(res.Warnings) > 0
-	}
+	s.markUnconfirmed(&res, unconfirmed)
 
 	return res, nil
+}
+
+func (s *Scanner) markUnconfirmed(res *Result, keys map[string]bool) {
+	all := s.catalog.UnknownInventory
+	for i := range res.Findings {
+		f := &res.Findings[i]
+		key := media.Key(f.MediaType, f.TMDBID)
+		if f.Kind == store.KindMissingCollection {
+			key = "collection:" + strconv.FormatInt(f.TMDBID, 10)
+		}
+		f.Unconfirmed = all || keys[key]
+	}
+	for i := range res.Media {
+		m := &res.Media[i]
+		m.Unconfirmed = all || keys[media.Key(m.Type, m.TMDBID)] || keys["local:"+m.CatalogID]
+	}
+	for i := range res.Upcoming {
+		u := &res.Upcoming[i]
+		u.Unconfirmed = all || keys[media.Key(u.MediaType, u.TMDBID)] ||
+			(u.Kind == store.UpcomingCollectionPart && keys["collection:"+strconv.FormatInt(u.SourceTMDBID, 10)])
+	}
 }
 
 // scanMovieCollection evaluates a movie's TMDB collection and appends a finding

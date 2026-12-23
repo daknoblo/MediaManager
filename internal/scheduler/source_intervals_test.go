@@ -202,13 +202,13 @@ func TestDueAndRequestedSourcesRefreshOnlySelectedInventory(t *testing.T) {
 		t.Fatalf("manual scan refreshed unrelated source: %v", calls)
 	}
 	partial, err := st.LatestSuccessfulRun(ctx)
-	if err != nil || partial == nil || partial.Metadata.Mode != "recompute" {
-		t.Fatalf("subset refresh masqueraded as full history: %+v %v", partial, err)
+	if err != nil || partial == nil || partial.Metadata.Mode != "refresh" {
+		t.Fatalf("partial refresh not counted as a refresh: %+v %v", partial, err)
 	}
 	s.runScan(ctx, false)
 	partial, err = st.LatestSuccessfulRun(ctx)
-	if err != nil || partial == nil {
-		t.Fatalf("recomputation failed: %v", err)
+	if err != nil || partial == nil || partial.Metadata.Mode != "recompute" {
+		t.Fatalf("recomputation failed: %+v %v", partial, err)
 	}
 	catalog, err := source.CatalogForSources(ctx, st, cfg.Get(), nil, s.sourceFactory)
 	if err != nil || len(catalog.Items) != 1 || len(catalog.Items[0].References) != 3 {
@@ -225,15 +225,20 @@ func TestDueAndRequestedSourcesRefreshOnlySelectedInventory(t *testing.T) {
 	}
 	s.runSources(ctx, false, ids)
 	batch, err := st.LatestSuccessfulRun(ctx)
-	if err != nil || batch == nil || batch.ID != partial.ID+1 || batch.Metadata.Mode != "recompute" {
+	if err != nil || batch == nil || batch.ID != partial.ID+1 || batch.Metadata.Mode != "refresh" {
 		t.Fatalf("due batch did not produce exactly one comparison: %+v %v", batch, err)
 	}
 	for range 25 {
 		s.runSources(ctx, false, []string{"a"})
 	}
+	// F1: scheduled partial scans keep the growth history moving.
+	latest, err := st.LatestSuccessfulRun(ctx)
+	if err != nil || latest == nil {
+		t.Fatal(err)
+	}
 	history, err := st.SuccessfulRunTotals(ctx, 20)
-	if err != nil || len(history) != 1 || !history[0].FinishedAt.Equal(*full.FinishedAt) {
-		t.Fatalf("subset refreshes polluted or pruned complete-refresh history: %+v %v", history, err)
+	if err != nil || len(history) != 1 || !history[0].FinishedAt.Equal(*latest.FinishedAt) {
+		t.Fatalf("scheduled refreshes did not advance the history: %+v %v", history, err)
 	}
 }
 

@@ -18,7 +18,7 @@ func collectionOwnership(entries []store.VirtualEntry, run, latest *store.ScanRu
 		tracked[media.Key(entry.Type, entry.TMDBID)] = true
 	}
 	unverified := updating || run.Metadata.Basis == "" || run.Metadata.Pending || run.Status != store.StatusSuccess ||
-		run.Error != "" || run.FinishedAt == nil || len(run.Metadata.Warnings) > 0 ||
+		run.Error != "" || run.FinishedAt == nil ||
 		latest == nil || latest.ID != run.ID || latest.Status != store.StatusSuccess || latest.Error != ""
 	due := map[string]bool{}
 	for _, item := range run.Upcoming {

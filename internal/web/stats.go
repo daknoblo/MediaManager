@@ -18,54 +18,56 @@ import (
 type StatsData struct {
 	HistoryUnavailable bool
 
-	Unresolved      []StatsRated
-	Unconfirmed     bool
-	TrackingTitles  int
-	TrackingMissing int
-	TrackingRatings []StatsRated
-	Layout          Layout
-	HasData         bool
-	DataState       string
-	LastScan        string
-	Duration        string
-	ItemsScanned    int
-	LibrariesCount  int
-	TotalGaps       int
-	MissingUnits    int
-	MoviesScanned   int
-	SeriesScanned   int
-	SeriesEpisodes  int
-	Completeness    int
-	Libraries       []StatsLibrary
-	ByKind          StatsByKind
-	TopSeries       []StatsTop
-	TopCollections  []StatsTop
-	LibraryRatings  []StatsLibraryRatings
-	FindingRatings  []StatsLibraryRatings
-	SeriesFindings  []StatsLibraryRatings
-	LongestMovies   []StatsRuntime
-	ShortestMovies  []StatsRuntime
-	LongestSeries   []StatsRuntime
-	ShortestSeries  []StatsRuntime
-	Sagas           []StatsRuntime
-	Facts           []StatsFact
-	Niches          []StatsNiche
-	Genres          []StatsBar
-	Years           []StatsBar
-	RatingSpread    []StatsBar
-	Languages       []StatsBar
-	Countries       []StatsBar
-	GenrePie        []PieSlice
-	YearPie         []PieSlice
-	LanguagePie     []PieSlice
-	GenreRatings    []StatsRatedGroup
-	SeasonRatings   []StatsSeasonRatings
-	Completion      []StatsCompletion
-	EpisodePct      int
-	Growth          []StatsGrowth
-	SeriesOptions   []SeriesOption
-	Detail          SeriesDetail
-	Upcoming        StatsUpcoming
+	Unresolved  []StatsRated
+	Unconfirmed bool
+	// PartlyUnconfirmed means some titles could not be checked.
+	PartlyUnconfirmed bool
+	TrackingTitles    int
+	TrackingMissing   int
+	TrackingRatings   []StatsRated
+	Layout            Layout
+	HasData           bool
+	DataState         string
+	LastScan          string
+	Duration          string
+	ItemsScanned      int
+	LibrariesCount    int
+	TotalGaps         int
+	MissingUnits      int
+	MoviesScanned     int
+	SeriesScanned     int
+	SeriesEpisodes    int
+	Completeness      int
+	Libraries         []StatsLibrary
+	ByKind            StatsByKind
+	TopSeries         []StatsTop
+	TopCollections    []StatsTop
+	LibraryRatings    []StatsLibraryRatings
+	FindingRatings    []StatsLibraryRatings
+	SeriesFindings    []StatsLibraryRatings
+	LongestMovies     []StatsRuntime
+	ShortestMovies    []StatsRuntime
+	LongestSeries     []StatsRuntime
+	ShortestSeries    []StatsRuntime
+	Sagas             []StatsRuntime
+	Facts             []StatsFact
+	Niches            []StatsNiche
+	Genres            []StatsBar
+	Years             []StatsBar
+	RatingSpread      []StatsBar
+	Languages         []StatsBar
+	Countries         []StatsBar
+	GenrePie          []PieSlice
+	YearPie           []PieSlice
+	LanguagePie       []PieSlice
+	GenreRatings      []StatsRatedGroup
+	SeasonRatings     []StatsSeasonRatings
+	Completion        []StatsCompletion
+	EpisodePct        int
+	Growth            []StatsGrowth
+	SeriesOptions     []SeriesOption
+	Detail            SeriesDetail
+	Upcoming          StatsUpcoming
 }
 
 // StatsCompletion is one series row of the season completion heatmap.
@@ -245,7 +247,7 @@ func BuildStats(t *i18n.Translator, in StatsInput) StatsData {
 	if run.Metadata.Basis != "" {
 		run.Media = distinctMediaStats(run.Media)
 	}
-	sd.Unconfirmed = run.Metadata.Pending || len(run.Metadata.Warnings) > 0
+	sd.Unconfirmed = run.Metadata.Pending || run.Metadata.InventoryIncomplete
 	originalRun := run
 	ownedRun := *run
 	ownedRun.Media = nil
@@ -392,9 +394,7 @@ func BuildStats(t *i18n.Translator, in StatsInput) StatsData {
 				}
 			}
 		}
-		if len(run.Media) > 0 {
-			sd.Completeness = (len(run.Media) - len(gaps)) * 100 / len(run.Media)
-		}
+		applyCompleteness(&sd, run, gaps)
 		for _, m := range run.Media {
 			if m.Type == store.MediaMovie {
 				sd.MoviesScanned++
@@ -422,6 +422,55 @@ func BuildStats(t *i18n.Translator, in StatsInput) StatsData {
 	sd.Upcoming = buildUpcoming(t, originalRun.Upcoming, now, NormalizeUpcomingQuery("", "", ""))
 
 	return sd
+}
+
+// applyCompleteness measures completeness over confirmed titles only; a title
+// that could not be checked neither counts as complete nor as missing.
+// sd.Libraries follows the order of run.Libraries.
+func applyCompleteness(sd *StatsData, run *store.ScanRun, gaps map[string]bool) {
+	measure := func(keep func(store.MediaStat) bool) (pct, confirmed, open int) {
+		withGaps := 0
+		for _, m := range run.Media {
+			if !keep(m) {
+				continue
+			}
+			if m.Unconfirmed {
+				open++
+				continue
+			}
+			confirmed++
+			if gaps[media.Key(m.Type, m.TMDBID)] {
+				withGaps++
+			}
+		}
+		if confirmed == 0 {
+			return -1, 0, open
+		}
+		return (confirmed - withGaps) * 100 / confirmed, confirmed, open
+	}
+	pct, confirmed, open := measure(func(store.MediaStat) bool { return true })
+	if confirmed > 0 {
+		sd.Completeness = pct
+	} else if open > 0 {
+		sd.Unconfirmed = true
+	}
+	sd.PartlyUnconfirmed = open > 0
+	for i, lib := range run.Libraries {
+		if i >= len(sd.Libraries) {
+			break
+		}
+		pct, _, open := measure(func(m store.MediaStat) bool {
+			for _, member := range libraryMemberships(m.Provenance, m.LibraryID, m.LibraryName) {
+				if member.ID == lib.ID {
+					return true
+				}
+			}
+			return false
+		})
+		if open > 0 {
+			sd.Libraries[i].Completeness = pct
+		}
+	}
 }
 
 // mediaLink points at the item in Jellyfin when the server URL is known, and at
@@ -620,14 +669,12 @@ func computeMediaStats(sd *StatsData, run *store.ScanRun, t *i18n.Translator, je
 // seriesCompletion builds the season heatmap per series plus the overall share
 // of episodes owned across all series.
 func seriesCompletion(t *i18n.Translator, series []store.MediaStat, jellyfinURL string) ([]StatsCompletion, int) {
-	ownedAll, totalAll := 0, 0
+	ownedAll, totalAll, open := 0, 0, 0
 	var rows []StatsCompletion
 	for _, s := range series {
 		if s.TotalEpisodes == 0 {
 			continue
 		}
-		ownedAll += s.Episodes
-		totalAll += s.TotalEpisodes
 		row := StatsCompletion{
 			Title:   s.Title,
 			Library: s.LibraryName,
@@ -636,6 +683,13 @@ func seriesCompletion(t *i18n.Translator, series []store.MediaStat, jellyfinURL 
 			Total:   s.TotalEpisodes,
 			Pct:     percent(s.Episodes, s.TotalEpisodes),
 			Link:    mediaLink(s, jellyfinURL),
+		}
+		if s.Unconfirmed {
+			open++
+			row.Pct = -1
+		} else {
+			ownedAll += s.Episodes
+			totalAll += s.TotalEpisodes
 		}
 		for _, sn := range s.Seasons {
 			pct := percent(sn.Episodes, sn.Total)
@@ -648,11 +702,17 @@ func seriesCompletion(t *i18n.Translator, series []store.MediaStat, jellyfinURL 
 				cell.Label = "S"
 				cell.Hint = t.T("stats.specialsOwned", sn.Episodes, sn.Total)
 			}
+			if s.Unconfirmed {
+				cell.Fill, cell.Hint = "bg-slate-700", t.T("sources.incomplete")
+			}
 			row.Cells = append(row.Cells, cell)
 		}
 		rows = append(rows, row)
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Pct < rows[j].Pct })
+	if totalAll == 0 && open > 0 {
+		return rows, -1
+	}
 	return rows, percent(ownedAll, totalAll)
 }
 

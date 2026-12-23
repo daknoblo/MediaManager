@@ -205,7 +205,7 @@
   "sources.owned": "Owned",
   "sources.incomplete": "Incomplete or outdated inventory: gaps and completion are unconfirmed.",
   "sources.legacy": "Legacy scan: run a new scan to initialize source snapshots. Growth now uses deduplicated real ownership only; old history uses a different basis.",
-  "sources.metrics": "Ownership metrics exclude watch-only titles. Library/source memberships may overlap. Growth includes complete real refreshes only.",
+  "sources.metrics": "Ownership metrics exclude watch-only titles. Library/source memberships may overlap. Growth shows one point per day with a scan that re-read a source while every inventory was current.",
   "sources.trackingRatings": "Watch-only ratings",
   "finding.kind.missing_movie": "Watched movie",
   "finding.missingMovie": "Already released · only in the virtual collection",

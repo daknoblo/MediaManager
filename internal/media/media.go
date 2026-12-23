@@ -53,6 +53,19 @@ type Item struct {
 	References        []Reference       `json:"references,omitempty"`
 	WatchOnly         bool              `json:"watchOnly,omitempty"`
 	Episodes          []Item            `json:"episodes,omitempty"`
+	// Incomplete marks an occurrence whose episode list could not be read
+	// completely, so gaps derived from it are unconfirmed.
+	Incomplete bool `json:"incomplete,omitempty"`
+}
+
+// Stale reports whether any part of this title comes from an outdated snapshot.
+func (i Item) Stale() bool {
+	for _, ref := range i.References {
+		if ref.Stale {
+			return true
+		}
+	}
+	return false
 }
 
 func (i Item) ProviderID(name string) (string, bool) {
@@ -122,6 +135,10 @@ type Catalog struct {
 	Libraries []Library `json:"libraries"`
 	Warnings  []string  `json:"warnings,omitempty"`
 	Revision  int64     `json:"revision"`
+	// UnknownInventory is set when a source was never read successfully, and
+	// StaleInventory when a source shows an older snapshot.
+	UnknownInventory bool `json:"unknownInventory,omitempty"`
+	StaleInventory   bool `json:"staleInventory,omitempty"`
 }
 
 // Merge unions real episodes by season/episode, not by server-local file ID.
@@ -135,9 +152,11 @@ func Merge(items []Item) []Item {
 			dst := &out[n]
 			refs := append(append([]Reference(nil), dst.References...), item.References...)
 			eps := append(append([]Item(nil), dst.Episodes...), item.Episodes...)
+			incomplete := dst.Incomplete || item.Incomplete
 			if dst.WatchOnly && !item.WatchOnly {
 				*dst = item
 			}
+			dst.Incomplete = incomplete
 			dst.References = uniqueRefs(refs)
 			dst.Episodes = uniqueEpisodes(eps)
 			dst.WatchOnly = dst.WatchOnly && item.WatchOnly

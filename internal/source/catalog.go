@@ -74,11 +74,13 @@ func CatalogForSources(ctx context.Context, st *store.Store, settings config.Set
 		}
 		if saved.Snapshot == nil {
 			out.Warnings = append(out.Warnings, fmt.Sprintf("%s: unknown inventory; refresh required", src.Name))
+			out.UnknownInventory = true
 			run.Report(activity.Diagnostic{Reason: activity.SourceUnknown, Severity: activity.Warning, Phase: activity.Inventory, Subject: src.Name})
 			run.Warnings(len(out.Warnings))
 			continue
 		}
 		stale := saved.Error != ""
+		out.StaleInventory = out.StaleInventory || stale
 		for _, warning := range saved.Snapshot.Warnings {
 			out.Warnings = append(out.Warnings, src.Name+": "+warning)
 			run.ReportLegacy(warning, src.Name)

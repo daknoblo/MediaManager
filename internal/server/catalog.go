@@ -74,7 +74,8 @@ func overlayMembership(run *store.ScanRun, settings config.Settings, catalog med
 	if run.FinishedAt != nil && catalog.UpdatedAt.After(*run.FinishedAt) {
 		run.Metadata.Pending = true
 	}
-	unconfirmed := run.Metadata.Pending || len(catalog.Warnings) > 0 || len(run.Metadata.Warnings) > 0
+	// A warning about one title must not put every other result in doubt.
+	unconfirmed := run.Metadata.Pending || catalog.UnknownInventory
 	byKey := map[string]media.Item{}
 	byLocal := map[string]media.Item{}
 	for _, item := range catalog.Items {
@@ -113,7 +114,7 @@ func overlayMembership(run *store.ScanRun, settings config.Settings, catalog med
 		}
 		m.TMDBID, m.CatalogID = item.TMDBID(), item.ID
 		m.References, m.WatchOnly = item.References, item.WatchOnly
-		m.Unconfirmed = unconfirmed || run.Metadata.Pending
+		m.Unconfirmed = m.Unconfirmed || unconfirmed || run.Metadata.Pending || item.Stale() || item.Incomplete
 		if m.Type == store.MediaSeries {
 			oldEpisodes := m.Episodes
 			present := map[[2]int]bool{}
@@ -194,7 +195,8 @@ func overlayMembership(run *store.ScanRun, settings config.Settings, catalog med
 	}
 	upcoming := []store.UpcomingItem{}
 	for _, u := range run.Upcoming {
-		u.Unconfirmed = unconfirmed
+		saved := u.Unconfirmed
+		u.Unconfirmed = saved || unconfirmed
 		keep := false
 		var direct *store.MediaStat
 		collectionContext := store.Provenance{WatchOnly: true}
@@ -223,7 +225,7 @@ func overlayMembership(run *store.ScanRun, settings config.Settings, catalog med
 				if direct != nil {
 					u.Provenance = direct.Provenance
 				}
-				u.Unconfirmed = u.Unconfirmed || unconfirmed
+				u.Unconfirmed = saved || u.Unconfirmed || unconfirmed
 				refs := u.References
 				if direct == nil {
 					refs = u.ContextReferences

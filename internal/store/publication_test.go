@@ -34,7 +34,7 @@ func TestPublicationFailureRollsBackAndPartialRefreshIsNotGrowth(t *testing.T) {
 	if _, err := st.db.ExecContext(ctx, `DROP TRIGGER reject_findings`); err != nil {
 		t.Fatal(err)
 	}
-	meta.Warnings = []string{"unknown inventory"}
+	meta.InventoryIncomplete = true
 	if err := st.PublishScan(ctx, id, nil, nil, nil, nil, meta); err != nil {
 		t.Fatal(err)
 	}

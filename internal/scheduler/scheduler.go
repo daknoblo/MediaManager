@@ -410,13 +410,14 @@ func (s *Scheduler) runSources(ctx context.Context, fullRefresh bool, refreshIDs
 		result, scanErr = sc.Run(ctx)
 	}
 	mode := "recompute"
-	if fullRefresh && len(refreshed) > 0 {
+	if len(refreshed) > 0 {
 		mode = "refresh"
 	}
 	if scanErr == nil {
 		run.Phase(activity.Persistence, -1)
 		scanErr = s.cfg.WithSourcesToken(settings.SourcesToken(), func() error {
-			return s.store.PublishScan(ctx, runID, result.Findings, result.Libraries, result.Media, result.Upcoming, store.RunMetadata{SourcesToken: settings.SourcesToken(), Basis: "owned-v1", Mode: mode, Revision: catalog.Revision, Warnings: result.Warnings})
+			return s.store.PublishScan(ctx, runID, result.Findings, result.Libraries, result.Media, result.Upcoming, store.RunMetadata{SourcesToken: settings.SourcesToken(), Basis: "owned-v1", Mode: mode, Revision: catalog.Revision, Warnings: result.Warnings,
+				InventoryIncomplete: catalog.UnknownInventory || catalog.StaleInventory})
 		})
 	}
 	if errors.Is(scanErr, store.ErrCatalogChanged) || errors.Is(scanErr, config.ErrSourcesChanged) {
