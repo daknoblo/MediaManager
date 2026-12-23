@@ -10,7 +10,7 @@ header is ignored. Access service tokens are refused.
 - The account in `MM_ADMIN_EMAIL` becomes administrator at every start.
 - Anyone else who passes your Access policy for the first time gets an account
   that is **waiting**. It can do nothing until someone assigns a role under
-  **Users**. The menu shows how many accounts are waiting.
+  **Administration > Users**. The menu shows how many accounts are waiting.
 - You can also create accounts there before the first sign-in.
 - A disabled account stays locked even if Access lets the person through. A
   deleted account starts over as waiting.
@@ -22,12 +22,15 @@ permission and cannot be changed. **User** has none of the permissions below by
 default, but you can add some. Create further roles as needed; a role can be
 deleted once no account uses it.
 
-Every role includes suggestions, viewing the virtual collection, and the own
-profile with the interface language.
+Every role includes [planning](planning.md): watchlist, calendar, providers,
+Discover, suggestions and title pages. It also includes the list of owned titles,
+viewing the virtual collection, and the own profile. These pages tell whether a
+title is in the library, but not on which server or in which library it is, or
+what is missing.
 
 | Permission | Allows |
 | --- | --- |
-| View the library | dashboard, gaps, statistics, activity |
+| View the library | servers and libraries of a title, gaps, statistics, activity |
 | Start scans | start scans and background jobs; includes viewing the library |
 | Manage the virtual collection | add and remove titles; includes viewing the library |
 | Settings | settings, connections, exports, log output, audit log, reset |
@@ -41,6 +44,18 @@ Rules the server enforces:
 - At least one active administrator always remains.
 - Account managers can only grant, change or remove permissions their own role
   has. Only administrators can manage administrators.
+
+## Private and shared
+
+| Private to each account | Shared |
+| --- | --- |
+| watchlist with status, chosen providers, interface language | library, gaps, virtual collection, title details |
+
+Administrators cannot open the lists of others, and neither logs nor the audit log
+name titles from them. The audit log only records that somebody changed the own
+list. Deleting an account deletes its list; resets do not. Like all data, the
+lists are stored unencrypted in the database, so whoever can read `appdata` on
+the server can read them.
 
 ## Emergency access
 
@@ -70,7 +85,7 @@ an account and enables a disabled one; the role `none` sets it back to waiting.
 
 ## Audit log
 
-**Settings > Audit log** shows who changed what: accounts, roles, settings,
+**Administration > Audit log** shows who changed what: accounts, roles, settings,
 sources, scans, exports, resets, sign-in links, and refused attempts. It contains
 no API keys.
 

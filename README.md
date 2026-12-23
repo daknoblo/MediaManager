@@ -4,10 +4,11 @@
 [![CodeQL](https://github.com/daknoblo/MediaManager/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/daknoblo/MediaManager/actions/workflows/codeql.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-MediaManager shows what is missing from your media library. It reads your
-[Jellyfin](https://jellyfin.org/) servers, compares them with
-[TMDB](https://www.themoviedb.org/) and lists missing seasons, episodes and
-movies of a collection. It never changes your media.
+MediaManager shows what is missing from your media library and helps you plan
+what to watch. It reads your [Jellyfin](https://jellyfin.org/) servers, compares
+them with [TMDB](https://www.themoviedb.org/) and lists missing seasons, episodes
+and movies of a collection. Everyone gets a private watchlist, a calendar and an
+overview of what the streaming services offer. It never changes your media.
 
 > [!NOTE]
 > This is a personal side project built with heavy AI assistance.
@@ -16,15 +17,23 @@ movies of a collection. It never changes your media.
 
 - **Gaps:** missing seasons and episodes that have aired, and missing entries of
   movie collections, per library or across several Jellyfin servers.
+- **Watchlist and calendar:** every person marks titles as planned, watching,
+  watched or dropped. The calendar shows coming episodes and movies for that list
+  and for the library. Nobody sees the list of anybody else.
+- **Streaming providers:** choose the services you pay for and those you want to
+  browse. *Discover* lists their whole offer with filters for type, genre, year
+  and rating; title pages show who has a title. Subscription, rental and purchase
+  are kept apart.
 - **Suggestions:** trending titles, recommendations based on your library and
   upcoming releases, optionally with picks from an AI model.
 - **Statistics:** completeness, ratings, genres, growth, announced and recent
   releases.
-- **Virtual collection:** keep an eye on titles you do not own. Works with TMDB
-  alone, without a media server.
+- **Virtual collection:** a list shared by all accounts with titles the library
+  should get. They count as gaps until they are there. Works with TMDB alone,
+  without a media server.
 - **Accounts and roles:** people sign in through Cloudflare Access. Roles decide
-  who may see the library, start scans or change settings. Changes are written
-  to an audit log.
+  who may see the library, start scans or change settings. Everyone else only
+  sees whether a title is there. Changes are written to an audit log.
 - English and German interface, usable on phones.
 
 ## Quick start
@@ -46,6 +55,7 @@ set, MediaManager shows only a setup page.
 | Page | Content |
 | --- | --- |
 | [Installation](docs/installation.md) | Compose, Cloudflare Access, first steps, update, backup |
+| [Planning](docs/planning.md) | Watchlist, calendar, providers, Discover, title pages |
 | [Accounts and roles](docs/accounts.md) | Approval, permissions, emergency access, audit log |
 | [Configuration](docs/configuration.md) | Environment variables, settings, how titles are matched |
 | [Development](docs/development.md) | Building, testing, package structure, releases |
@@ -68,5 +78,7 @@ gh attestation verify oci://ghcr.io/daknoblo/mediamanager:latest --owner daknobl
 ## Credits
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
+Availability at streaming providers comes from [JustWatch](https://www.justwatch.com/)
+through TMDB.
 
 [MIT License](LICENSE)

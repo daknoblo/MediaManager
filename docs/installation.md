@@ -64,11 +64,13 @@ the port to them.
 
 ## 4. First steps
 
-1. **Settings > Metadata:** open TMDB and enter the key.
-2. **Settings > Media management:** add your Jellyfin server and select its
+1. **Administration > Settings > Metadata:** open TMDB and enter the key. Under
+   **Interface**, check language and region: offers of streaming providers and
+   release dates apply to the region.
+2. **Media management:** add your Jellyfin server and select its
    libraries. Without a media server, add titles to the virtual collection.
-3. Start a scan on the dashboard.
-4. **Users:** give a role to everyone else, see [accounts](accounts.md).
+3. Start a scan under **Library > Gaps**.
+4. **Administration > Users:** give a role to everyone else, see [accounts](accounts.md).
 
 ## Update
 

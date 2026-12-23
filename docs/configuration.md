@@ -32,17 +32,18 @@ If a server is unreachable, the last inventory stays and is marked as outdated.
 
 ### Metadata
 
-- **TMDB:** API key or read access token, requests per second, episode ratings
-  (one more request per season on the first scan) and the local cache, which is
-  refreshed in small steps and cleaned up at night.
+- **TMDB:** API key or read access token, requests per second (5 by default),
+  episode ratings (one more request per season on the first scan) and how
+  metadata is renewed.
 - **AI suggestions:** optional. Enter the full chat completions URL of an
   OpenAI- or Azure-compatible endpoint, a key and a model. Titles from your
   library are sent to that endpoint. Off by default.
 
 ### Interface
 
-Default language, and language and region for TMDB. Everyone can choose their
-own interface language in the profile.
+Default language, and language and region for TMDB. The region (`DE` by default)
+decides which streaming providers and release dates are shown. Everyone can
+choose their own interface language in the profile.
 
 ### Other
 
@@ -51,11 +52,41 @@ keys. A reset asks for confirmation and only runs while nothing else does:
 
 | Reset | Deletes | Keeps |
 | --- | --- | --- |
-| Metadata | TMDB cache, scan results | sources, virtual collection |
-| Imported media | inventories, scan results | sources, virtual collection, TMDB cache |
-| Factory | sources, API keys, settings, virtual collection, results | accounts, roles, audit log, `master.key` |
+| Metadata | title details, cached lists, scan results | sources, virtual collection, watchlists |
+| Imported media | inventories, scan results | sources, virtual collection, watchlists, title details |
+| Factory | sources, API keys, settings, virtual collection, title details, results | accounts with their watchlists, roles, audit log, `master.key` |
 
 Files on your media servers are never touched.
+
+## How metadata stays current
+
+Titles, seasons and episodes are stored locally and requested from TMDB again when
+they are outdated:
+
+| Data | Lifetime |
+| --- | --- |
+| Running series, their newest season, unreleased and recent movies | 1 day |
+| Other titles, including their offers, and movie collections | 7 days |
+| Finished seasons | 30 days |
+| Lists in Discover | 1 day |
+| List of streaming providers | 7 days |
+
+Every 15 minutes, a task renews outdated entries, at most 1 % of all per run. Both
+values can be changed. Scans use what is stored and only request titles they do not
+know yet. Long lists are loaded when somebody opens them.
+
+If TMDB asks for fewer requests (`429`), all requests wait for the time it names.
+One person can cause a burst of about 60 requests and then one per second, so
+browsing cannot slow down everyone else.
+
+At night, metadata nobody has used for 30 days is deleted. Titles in the library,
+in the virtual collection or on a watchlist stay.
+
+## Background tasks
+
+Scans, metadata updates and their schedules are stored in the database. After a
+restart, interrupted tasks run again and planned ones keep their time.
+**Administration > Activity** lists the latest tasks.
 
 ## How titles are matched
 

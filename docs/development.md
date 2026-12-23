@@ -6,7 +6,7 @@ You need the Go version from [`go.mod`](../go.mod). Generated templates and CSS
 are committed, so nothing else has to be installed to build.
 
 ```bash
-make seed SEED_OUT=./appdata   # invented library and accounts, no server needed
+make seed SEED_OUT=./appdata   # invented library, accounts and watchlists, no server needed
 make run                       # http://127.0.0.1:8080
 ```
 
@@ -53,10 +53,13 @@ bash scripts/container-smoke.sh
 | `internal/store` | SQLite, numbered migrations |
 | `internal/config`, `crypto` | settings and encrypted API keys |
 | `internal/auth`, `audit` | sign-in, accounts, emergency access; audit log |
+| `internal/titles` | title model: movies, series, seasons, episodes and their lifetimes |
+| `internal/tasks` | stored tasks and schedules, recovery after a restart |
 | `internal/connectors/jellyfin`, `connectors/tmdb`, `ai`, `httpx` | clients for other services |
-| `internal/source`, `media`, `tmdbcache` | inventory snapshots, combined catalog, cache |
+| `internal/source`, `media`, `tmdbcache` | inventory snapshots, shared types, cache for lists |
 | `internal/library` | inventory, gaps and virtual collection as the interface sees them |
-| `internal/gaps` | comparison of catalog and TMDB |
+| `internal/gaps` | comparison of the inventory with the title model |
+| `internal/planning` | watchlists, calendar, providers, Discover |
 | `internal/planning/suggest` | suggestions |
 | `internal/scheduler`, `refresher`, `activity` | background work and its progress |
 | `internal/maintenance`, `reset` | exclusive resets with recovery |
@@ -73,6 +76,19 @@ may write files.
 and the action written to the audit log. `guard` checks both before the handler
 runs. A route without a permission is refused for everyone, and
 `TestRightsMatrix` sends every route through the guard for every kind of account.
+
+### Personal data
+
+`internal/planning` takes the account from the acting person and never from a
+request, so no page can ask for the list of somebody else. Keep it that way: no
+user ID in routes or forms. Titles from personal lists must not appear in logs,
+task errors or the audit log.
+
+### Tasks
+
+Work that has to survive a restart goes through `internal/tasks`. A handler
+declares what happens after a crash: `Repeat` for work that is safe to run twice,
+`Review` to leave the decision to a person. Equal waiting tasks are merged by key.
 
 ### Migrations
 
