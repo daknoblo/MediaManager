@@ -8,7 +8,8 @@ MediaManager shows what is missing from your media library, what is there twice,
 helps you plan what to watch. It reads your [Jellyfin](https://jellyfin.org/) servers, compares
 them with [TMDB](https://www.themoviedb.org/) and lists missing seasons, episodes
 and movies of a collection. Everyone gets a private watchlist, a calendar and an
-overview of what the streaming services offer. It never changes your media.
+overview of what the streaming services offer. It never changes your media, and loads
+only what somebody confirms.
 
 > [!NOTE]
 > This is a personal side project built with heavy AI assistance.
@@ -34,8 +35,13 @@ overview of what the streaming services offer. It never changes your media.
   Optionally with picks from an AI model, for those who agree.
 - **Cancellation check:** what only one of your subscriptions has, what others have
   too, and what you already own.
-- **Wishes:** people ask for a movie, series or season; others approve or reject. No
-  downloads yet.
+- **Search and downloads:** finds releases through Prowlarr for gaps, wishes and titles
+  that could be smaller or better, explains which ones fit your quality profile, and hands
+  the one you confirm over to SABnzbd. Shows and controls its queue.
+- **Wishes:** people ask for a movie, series or season; others approve and choose what
+  to load. The person who asked sees how far it is.
+- **Agents and scripts:** the same functions as MCP tools and HTTP interface on an
+  internal port, with tokens, roles, a preview mode and an audit log.
 - **Statistics:** completeness, ratings, genres, growth, announced and recent
   releases.
 - **Virtual collection:** a list shared by all accounts with titles the library
@@ -66,6 +72,8 @@ set, MediaManager shows only a setup page.
 | --- | --- |
 | [Installation](docs/installation.md) | Compose, Cloudflare Access, first steps, update, backup |
 | [Files and quality](docs/files.md) | Media folders, recognition, versions, quality profile |
+| [Downloads](docs/downloads.md) | SABnzbd, Prowlarr, target folder, search, limits, preview mode |
+| [Access for programs](docs/programs.md) | Tokens, MCP, HTTP interface |
 | [Planning](docs/planning.md) | Watchlist, history, suggestions, cancellation check, wishes, calendar, providers, Discover |
 | [Accounts and roles](docs/accounts.md) | Approval, permissions, emergency access, audit log |
 | [Configuration](docs/configuration.md) | Environment variables, settings, AI, how titles are matched |

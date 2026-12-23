@@ -1,0 +1,83 @@
+# Access for programs
+
+Programs, such as an AI agent or a script, can use MediaManager in two ways:
+
+| Interface | Address |
+| --- | --- |
+| [MCP](https://modelcontextprotocol.io/) (Streamable HTTP, stateless) | `http://mediamanager:8081/mcp` |
+| HTTP with JSON | `http://mediamanager:8081/api/v1`, described in `/api/v1/openapi.yaml` ([source](../internal/api/openapi.yaml)) |
+
+Both offer the same operations and both need a token. They have a port of their own
+that shows no pages, and the port of the pages does not offer them.
+
+> [!IMPORTANT]
+> Never publish port 8081, neither in Compose nor through a tunnel. Programs reach it
+> through the Docker network they share with MediaManager.
+
+## Create a token
+
+Open **Profile > Access for programs**, enter a name and choose a role. The token is
+shown once; MediaManager only stores a hash of it.
+
+- A token acts for its owner. Only permissions that **both** the role of the token and
+  the owner have are effective, so it can never do more than you.
+- The built-in role **Agent** may view the library, start scans, search and load
+  releases and wish for titles. It may not delete. Account managers can change it.
+- Your history, watchlist and suggestions stay closed unless you tick the box.
+- Settings, accounts, roles, tokens and the switches for
+  [preview mode and deletion](downloads.md#preview-mode-and-deletion-by-programs) are
+  out of reach for every token. Folders that only administrators see stay hidden, even
+  if the token belongs to an administrator.
+- A token ends when you revoke it. It stops working while its owner is disabled or
+  waiting. Account managers see and revoke all tokens under **Administration > Users**.
+
+Everything a program changes, and everything it is refused, is in the
+[audit log](accounts.md#audit-log) with the name of the token.
+
+## Connect
+
+With a client that speaks MCP over HTTP:
+
+```json
+{
+  "mcpServers": {
+    "mediamanager": {
+      "type": "http",
+      "url": "http://mediamanager:8081/mcp",
+      "headers": { "Authorization": "Bearer mm_…" }
+    }
+  }
+}
+```
+
+Behind an MCP gateway, enter the same address and token as a backend there. The tools
+have no prefix of their own, so the gateway can add the one it uses. If several people
+use the gateway with one token, all of them act as its owner: create the token with an
+account and role made for that, and leave personal data off.
+
+With `curl`, from a container in the same network:
+
+```bash
+curl -H "Authorization: Bearer mm_…" http://mediamanager:8081/api/v1/overview
+```
+
+If the container is reached under another name than `mediamanager`, add it to
+`MM_ALLOWED_HOSTS`.
+
+## How answers work
+
+- **Long operations** return a `task_id` that `get_task` explains. `search_releases`
+  waits up to 20 seconds for a result and otherwise says how to ask later. No call takes
+  longer than 40 seconds.
+- **Lists** come in pages with a `next_cursor`. An answer has at most 4 MB, which fits
+  models with a context of a million tokens. For smaller ones set `MM_API_MAX_BYTES`, or
+  use `limit`.
+- **Nothing happened** is an answer too: `"executed": false` with a reason.
+- **Deleting** takes two steps: `preview_removal` returns a plan, `execute_removal`
+  carries out exactly this plan within 15 minutes, once.
+- Tools are marked as read-only or destructive, so that a client can ask before it uses
+  them.
+- Names of releases and files are chosen by strangers. The tools say so, but a language
+  model can still be fooled by them. That is why nothing is deleted by default and why
+  each download is a call of its own.
+- A token can make 600 requests per minute.

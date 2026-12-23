@@ -271,16 +271,27 @@ func formNumber(f url.Values, name string) (int64, error) {
 	return n, nil
 }
 
+func formCount(f url.Values, name string) (int, error) {
+	if f.Get(name) == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(f.Get(name))
+	if err != nil {
+		return 0, acquisition.ErrInvalid
+	}
+	return n, nil
+}
+
 func (s *Server) handleStartSearch(w http.ResponseWriter, r *http.Request) {
 	f := r.PostForm
 	id, err := formNumber(f, "id")
-	season, seasonErr := formNumber(f, "season")
-	episode, episodeErr := formNumber(f, "episode")
+	season, seasonErr := formCount(f, "season")
+	episode, episodeErr := formCount(f, "episode")
 	file, fileErr := formNumber(f, "file")
 	var search int64
 	if err = errors.Join(err, seasonErr, episodeErr, fileErr); err == nil {
 		search, err = s.acquire.StartSearch(r.Context(), auth.ActorFrom(r.Context()), acquisition.SearchRequest{Kind: mediaKind(f.Get("kind")), TMDBID: id,
-			Scope: domain.Scope{Season: int(season), Episode: int(episode)}, Purpose: domain.Purpose(f.Get("purpose")), File: file, Again: f.Get("again") == "1"})
+			Scope: domain.Scope{Season: season, Episode: episode}, Purpose: domain.Purpose(f.Get("purpose")), File: file, Again: f.Get("again") == "1"})
 	}
 	if err != nil {
 		s.finishDownloads(w, r, "/releases", "", "", err)

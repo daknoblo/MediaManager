@@ -17,9 +17,10 @@ header is ignored. Access service tokens are refused.
 
 ## Roles
 
-Every account has one role. Two roles are built in: **Admin** has every
+Every account has one role. Three roles are built in: **Admin** has every
 permission and cannot be changed. **User** has none of the permissions below by
-default, but you can add some. Create further roles as needed; a role can be
+default, but you can add some. **Agent** is meant for [programs](programs.md): it can
+view the library, scan, load and wish, but not delete. Create further roles as needed; a role can be
 deleted once no account uses it.
 
 Every role includes [planning](planning.md): watchlist, calendar, providers,
@@ -32,7 +33,8 @@ what is missing.
 | --- | --- |
 | View the library | files and versions, servers and libraries of a title, gaps, statistics, activity |
 | Start scans | start scans and background jobs, assign unclear files, ask the AI about versions; includes viewing the library |
-| Manage the virtual collection | add and remove titles; includes viewing the library |
+| Load | [search for releases, load them and control SABnzbd](downloads.md); add and remove titles of the virtual collection; includes viewing the library |
+| Delete | delete downloads with their files; needs *Load* as well |
 | Settings | settings, quality profile, connections, exports, log output, audit log, reset |
 | Manage users and roles | accounts and roles |
 | Wish for titles | [wish](planning.md#wishes) for movies, series and seasons |
@@ -40,8 +42,6 @@ what is missing.
 
 Only administrators choose [media folders](files.md#choose-folders) and see folders that
 are marked as visible to administrators only. No permission replaces that.
-
-*Delete and replace files* can be assigned but has no function in this version.
 
 Rules the server enforces:
 
@@ -99,8 +99,10 @@ an account and enables a disabled one; the role `none` sets it back to waiting.
 ## Audit log
 
 **Administration > Audit log** shows who changed what: accounts, roles, settings,
-sources, scans, exports, resets, sign-in links, and refused attempts. It contains
-no API keys.
+sources, scans, downloads, tokens, exports, resets, sign-in links, and refused attempts.
+Actions of programs start with `agent.` and carry the name of the token; what only would
+have happened is marked as a preview. The log contains no API keys, tokens or names of
+releases.
 
 Within ten minutes, repeating the same action, such as starting a scan, is listed
 once. Of different refusals of one kind, the first five are listed, followed by a

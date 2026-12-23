@@ -86,12 +86,25 @@ expect 401 "plain email header" -H "Cf-Access-Authenticated-User-Email: admin@ex
 expect 401 "settings" "$url/settings"
 expect 421 "unexpected host" -H "Host: rebind.example.com" "$url/"
 
+echo "== programs have a port of their own that needs a token"
+expect 404 "MCP on the port of the pages" -X POST "$url/mcp"
+expect 404 "HTTP interface on the port of the pages" "$url/api/v1/overview"
+[ "$(docker inspect -f '{{json .NetworkSettings.Ports}}' "$name" | grep -c 8081)" = 0 ] || fail "the port for programs is exposed"
+internal() { docker exec "$name" wget -S -q -O /dev/null "$@" 2>&1 | awk '$1 ~ /^HTTP/ { code = $2 } END { print code }'; }
+for path in mcp api/v1/overview settings healthz; do
+  [ "$(internal "http://127.0.0.1:8081/$path")" = 401 ] || fail "/$path on the port for programs answers without a token"
+done
+
 echo "== emergency sign-in as the operator"
 grep -q 'admin@example.com .*Admin' <<<"$(docker exec "$name" /app/mediamanager user list)" || fail "the administrator is missing"
 docker exec "$name" /app/mediamanager user set-role second@example.com User
 sign_in
 expect 200 "users page with the session" -H "Cookie: $cookie" "$url/users"
 expect 403 "second use of the link" "$url$used"
+token=$(curl -fsS -H "Cookie: $cookie" -d "name=smoke&role=1" "$url/tokens" | sed -n 's/.*data-new-token>\(mm_[^<]*\)<.*/\1/p')
+[ -n "$token" ] || fail "no token was created"
+[ "$(internal --header "Authorization: Bearer $token" http://127.0.0.1:8081/api/v1/overview)" = 200 ] || fail "the token does not work"
+[ "$(internal --header "Authorization: Bearer $token" http://127.0.0.1:8081/settings)" = 404 ] || fail "the port for programs shows pages"
 all_owned "the command line" 65532 65532
 
 echo "== restart with files restored as root"

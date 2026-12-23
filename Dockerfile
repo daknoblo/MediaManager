@@ -40,7 +40,10 @@ RUN awk -F: 'BEGIN { print "Alpine packages in this image. Sources: https://gitl
     { key = $1; sub(/^[^:]*:/, "") } key == "P" { p = $0 } key == "V" { v = $0 } key == "L" { print p, v, "-", $0 }' \
     /lib/apk/db/installed > /licenses/alpine-packages.txt
 
+# 8081 is for programs in the same network. It is not exposed on purpose.
 ENV MM_ADDR=:8080 \
+    MM_API_ADDR=:8081 \
+    MM_API_MAX_BYTES=4194304 \
     MM_DATA_DIR=/appdata \
     MM_MEDIA_DIR=/data \
     MM_AUTH_MODE=access \

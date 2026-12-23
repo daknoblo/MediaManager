@@ -32,6 +32,15 @@ may take a couple of weeks.
   for time and output.
 - Files of folders that only administrators may see are left out of every list, number,
   search and title page on the server. Logs do not name them.
+- Programs use a port of their own that is not published, and only with a token. Tokens
+  are stored as SHA-256 hashes, act with the permissions their role and their owner share,
+  and end with the account. Settings, accounts and folders for administrators are out of
+  reach for them.
+- Whatever changes something in SABnzbd passes one place that checks permission, preview
+  mode and whether programs may delete.
+- NZB files are fetched by MediaManager. A redirect may lead to the indexer that is
+  entered in Prowlarr or to a public address, never into the own network. Links and keys
+  do not appear in logs, errors, pages, answers or the audit log.
 - API keys are encrypted at rest and removed from logs. They are only sent to
   the address they were entered for.
 
@@ -42,8 +51,11 @@ These are deliberate and need no report:
 - Whoever can use Docker or read `appdata` on the server controls the
   installation. `master.key` lies next to the database it protects, and the
   emergency commands need no password.
-- MediaManager connects to the Jellyfin and AI addresses that people with the
-  settings permission enter, including private ones.
+- MediaManager connects to the Jellyfin, SABnzbd, Prowlarr and AI addresses that people
+  with the settings permission enter, including private ones.
+- Whoever may view the library sees names and categories of jobs other programs
+  gave to SABnzbd, except those that end up in hidden folders.
+- Names of releases come from strangers and reach the language models that use the tools.
 - Log output can contain server addresses. It is visible with the settings
   permission.
 - `MM_AUTH_MODE=dev` signs everyone on the machine in. It only starts on a

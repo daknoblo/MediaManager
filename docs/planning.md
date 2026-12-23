@@ -114,9 +114,10 @@ already made are refused. People with *Approve or reject wishes* decide under
 counts for everybody who asked for the same thing. Whoever may decide can also decide
 about own wishes.
 
-A wish is only a request. This version downloads nothing, also not after approval.
-Whoever may manage the virtual collection can add an approved title to it, so that
-it is listed as a gap.
+A wish is only a request. If [downloads](downloads.md) are set up, an approval starts a
+search; something is loaded only when somebody with the permission *Load* chooses a
+release. You see how far it is. They can also add an approved title to the virtual
+collection, so that it is listed as a gap.
 
 ## Calendar
 

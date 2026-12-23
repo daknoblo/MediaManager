@@ -50,13 +50,19 @@ bash scripts/container-smoke.sh
 | `cmd/mediamanager` | server, `healthcheck`, `user` commands |
 | `cmd/container-init` | chooses the user, prepares `/appdata`, gives up root, starts the server |
 | `cmd/seed` | invented data for development |
+| `cmd/fakes` | answers like SABnzbd and Prowlarr for development; loads nothing |
 | `internal/domain` | users, roles, permissions, actors; no dependencies |
 | `internal/store` | SQLite, numbered migrations |
 | `internal/config`, `crypto` | settings and encrypted API keys |
 | `internal/auth`, `audit` | sign-in, accounts, emergency access; audit log |
 | `internal/titles` | title model: movies, series, seasons, episodes and their lifetimes |
 | `internal/tasks` | stored tasks and schedules, recovery after a restart |
-| `internal/connectors/jellyfin`, `connectors/tmdb`, `httpx` | clients for other services |
+| `internal/connectors/…`, `httpx` | clients for Jellyfin, TMDB, SABnzbd and Prowlarr |
+| `internal/releases` | what the name of a release says, and whether it is worth loading |
+| `internal/acquisition` | searches, limits of indexers, hand-over to SABnzbd, its queue; `fakes` for tests |
+| `internal/fileops` | the only way to change something outside: permission, preview mode, deletion by programs |
+| `internal/agent` | what programs can do, each operation once with its permission |
+| `internal/api` | HTTP interface and MCP server on the internal port |
 | `internal/foundry`, `ai` | Azure sign-in and deployments; one connection to a language model for all features |
 | `internal/importers`, `importers/netflix` | reading histories; interface for further sources |
 | `internal/identify` | comparing names of titles |
@@ -106,6 +112,25 @@ through `os.Root`, and it has no function that writes. A test and the linter kee
 way, and the smoke test compares the media before and after a scan. Pages get files from
 `internal/inventory`, which filters by the acting person before it counts anything. Scans of
 folders that are hidden from others are `Private` tasks, and log lines name folders by number.
+
+### Downloads
+
+The state of a download is stored before anything leaves the application, so a crash is
+never followed by a blind repetition: `submitting` turns into `unclear`, and only what
+SABnzbd says or a person decides leads out of it. Keep every call that changes something
+in SABnzbd in `internal/fileops`; the linter refuses it elsewhere. An outage is
+`tasks.Later`, which repeats without counting attempts.
+
+To try it out, start `go run ./cmd/fakes -root <media directory>` and enter the printed
+addresses and keys.
+
+### Operations for programs
+
+`internal/agent/operations.go` is the complete list. A new operation appears in both
+interfaces; run `make openapi` afterwards. `TestRightsMatrix` in `internal/api` calls
+every operation through both with each permission alone. Nothing there may change
+settings, accounts, roles or tokens, and every list must come from a service that filters
+by the acting person.
 
 ### Another source for histories
 

@@ -1,0 +1,106 @@
+# Downloads
+
+MediaManager searches through [Prowlarr](https://prowlarr.com/) and loads with
+[SABnzbd](https://sabnzbd.org/). Both are optional. It never loads anything by itself:
+a person chooses a release and confirms it, or tells a [program](programs.md) to do
+exactly that. Finished downloads stay where SABnzbd puts them; this version does not
+sort them into the library.
+
+## Connect
+
+Both programs have to be reachable from the container, for example by their container
+names in the same Docker network. Enter address and API key under
+**Administration > Settings > Downloads**. The keys are stored encrypted.
+
+| Program | Address, for example | API key |
+| --- | --- | --- |
+| SABnzbd | `http://sabnzbd:8080` | **Config > General**, *API Key*, not the *NZB Key* |
+| Prowlarr | `http://prowlarr:9696` | **Settings > General** |
+
+If SABnzbd answers with *does not know the name it was asked under*, add the name from
+the address (`sabnzbd` here) to `host_whitelist` under **Config > Special**.
+
+### Category and target folder
+
+Downloads get a category of their own, `mediamanager` unless you change it. Create it
+in SABnzbd under **Config > Categories** and give it a folder. MediaManager does not
+create it, and hands nothing over while it is missing, because SABnzbd would silently
+use the default category.
+
+The folder should be
+
+- **used by nothing else.** If another program watches the folder for finished
+  downloads and moves or renames them, do not choose that folder or one inside of it.
+  SABnzbd resolves a relative folder below its folder for completed downloads, so enter
+  an absolute path next to it, such as `/data/mediamanager` beside `/data/complete`.
+- **below the media directory** that is mounted in MediaManager, under the same path in
+  both containers if possible. Otherwise MediaManager cannot find the files later.
+- **not part of the library**, so that a media server does not pick up half of a season.
+
+The settings page says where downloads would end up and what is wrong with it. You can
+add the folder as a [media folder](files.md#choose-folders) with the role *Downloads*.
+
+## Search
+
+**Look for a release** is offered on the page of a title, for seasons and episodes, at
+gaps, files and wishes. Without a purpose of its own it looks for what is missing;
+**smaller** looks for the same quality in less space and **better** for higher quality
+than what is there.
+
+Indexers that know IDs of movies and series are asked by ID, the others by name. The
+page explains for every release why it fits or what speaks against it: another title,
+year or episode, only a part of it, not smaller, not better, or something your
+[quality profile](files.md#quality-profile) rejects. What a release contains is read
+from its name, so it is a promise and no fact.
+
+Searching loads nothing. The result can be used for seven days.
+
+### Limits of the indexers
+
+Limits are set in Prowlarr and nowhere else: *Query Limit*, *Grab Limit* and their unit
+on the page of each indexer. MediaManager reads them together with the real use, which
+includes what other programs use through the same Prowlarr.
+
+- Searches in the background, such as for wishes, stop at 90 % of a limit. The reserve
+  of 10 % is for people and can be changed.
+- Before each hand-over the download limit is checked. If nothing is left, the download
+  waits and continues by itself.
+
+## Load
+
+**Load** hands the release over to SABnzbd. MediaManager fetches the NZB file itself, so
+neither the key of Prowlarr nor that of the indexer reaches SABnzbd.
+
+A release is never loaded twice by accident: not by a double click, a lost connection
+or a restart in the middle of a hand-over. If it is unknown whether SABnzbd has received
+something, the download is *unclear*. MediaManager then looks for it in the queue and
+history, and only a person can decide to hand it over again. For the same movie, season
+or episode there is only one download at a time.
+
+**Downloads** shows the queue with speed, remaining size and files, and the history.
+With the permission *Load* you can pause, resume, prioritize and remove one job or all.
+After every change SABnzbd is read again, and the page shows what it really did.
+
+*Remove* leaves the files that were loaded. *Delete with files* needs the permission
+*Delete* as well and first shows what would be deleted. SABnzbd never deletes complete
+downloads this way.
+
+If SABnzbd or Prowlarr does not answer, the last state stays with its age, and searches
+and downloads continue as soon as they are back.
+
+## Preview mode and deletion by programs
+
+**Administration > Settings > Safety** has two switches. They apply everywhere, and
+programs can neither see around nor change them.
+
+| Switch | Default | Effect |
+| --- | --- | --- |
+| Preview mode | off | Nothing is handed over, controlled or deleted. Pages and answers show what would have happened. Searching still works. |
+| Agents may delete | off | Without it, a program that asks for deletion only gets a preview, even if its role may delete. |
+
+## Wishes
+
+An approved [wish](planning.md#wishes) starts a search, and repeats it every day until
+something suitable is found. Somebody with the permission *Load* then chooses a release
+under **Planning > Wishes**. The person who asked sees how far it is, but no names of
+releases, programs or people.

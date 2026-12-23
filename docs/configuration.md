@@ -17,6 +17,8 @@ Only the sign-in and Azure are configured outside the interface.
 | `MM_UID`, `MM_GID` | owner of `/data`, else `65532` | User and group the container runs as, see [files](files.md#mount-the-media). Not `0`. |
 | `TZ` | `Europe/Berlin` | Time zone for timestamps and nightly jobs. |
 | `MM_ADDR` | `:8080` | Listen address. |
+| `MM_API_ADDR` | `:8081` | Listen address for [programs](programs.md). Needs another port than `MM_ADDR`. Never publish it. |
+| `MM_API_MAX_BYTES` | `4194304` | Longest answer for programs in bytes, from 16384 to 67108864. |
 | `MM_DATA_DIR` | `/appdata` | Data directory. |
 | `MM_MEDIA_DIR` | `/data` | Directory that contains the media folders. |
 | `MM_AUTH_MODE` | `access` | `dev` signs in a test account; it only starts on `127.0.0.1`, see [development](development.md). |
@@ -40,6 +42,11 @@ If a server is unreachable, the last inventory stays and is marked as outdated.
 
 See [files and quality](files.md). Only administrators choose folders.
 
+### Downloads and safety
+
+SABnzbd, Prowlarr, category and reserve are described under [downloads](downloads.md), as
+are the preview mode and whether programs may delete.
+
 ### Metadata
 
 - **TMDB:** API key or read access token, requests per second (5 by default),
@@ -52,7 +59,8 @@ Optional and off by default. It is set up once for everything that uses a langua
 model: the personal [suggestions](planning.md#suggestions) and the opinion on
 [versions](files.md#quality-profile). Everything else works without it. Suggestions
 send titles and genres, only for people who agreed; the opinion on versions sends
-technical data without titles.
+technical data without titles. The agreement is for one address or Azure resource. After
+any change of it everybody is asked again, even if the former one comes back.
 
 **Azure AI Foundry:** set all four `AZURE_…` variables, restart the container and turn
 on AI under **Administration > Settings > AI**. MediaManager signs in as the
@@ -93,7 +101,7 @@ keys. A reset asks for confirmation and only runs while nothing else does:
 | --- | --- | --- |
 | Metadata | title details, cached lists, scan results | sources, media folders, files and their titles, virtual collection, personal data |
 | Imported media | inventories, list of files and their titles, scan results | sources, media folders, virtual collection, personal data, title details |
-| Factory | sources, media folders, API keys, settings, virtual collection, title details, results | accounts with their watchlists, histories and wishes, roles, audit log, `master.key` |
+| Factory | sources, media folders, API keys, settings, virtual collection, title details, searches, results | accounts with their watchlists, histories and wishes, roles, tokens for programs, audit log, `master.key` |
 
 Files on your media servers and in your media folders are never touched.
 

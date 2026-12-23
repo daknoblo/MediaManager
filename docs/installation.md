@@ -71,8 +71,9 @@ the port to them.
    libraries. Without a media server, add titles to the virtual collection.
 3. Optional: mount your media read-only and choose [media folders](files.md).
 4. Start a scan under **Library > Gaps**.
-5. Optional: set up [AI](configuration.md#ai) for suggestions.
-6. **Administration > Users:** give a role to everyone else, see [accounts](accounts.md).
+5. Optional: connect SABnzbd and Prowlarr for [downloads](downloads.md).
+6. Optional: set up [AI](configuration.md#ai) for suggestions.
+7. **Administration > Users:** give a role to everyone else, see [accounts](accounts.md).
 
 ## Update
 
@@ -90,7 +91,8 @@ newer database. To go back, stop the container, replace
 `MM_DATA_DIR` and `/data` must not contain each other. If you changed `MM_DATA_DIR` to
 `/data`, set `MM_MEDIA_DIR` to another directory.
 
-Images from before the media folders always ran as user 65532. The current one hands
+People who agreed to an AI service with an image from before the downloads are asked once
+more. Images from before the media folders always ran as user 65532. The current one hands
 `appdata` to the owner of your media if they are mounted, and an older image takes it
 back by itself.
 
