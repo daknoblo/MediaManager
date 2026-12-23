@@ -80,8 +80,7 @@ func main() {
 }
 
 // healthcheck performs a local request to /healthz and returns a process exit
-// code. It is used as the container HEALTHCHECK command (the distroless image
-// has no shell or curl).
+// code. It is used as the container HEALTHCHECK command.
 func healthcheck() int {
 	addr := envDefault("MM_ADDR", ":8080")
 	_, port, err := net.SplitHostPort(addr)

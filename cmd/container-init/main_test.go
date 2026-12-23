@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -85,5 +86,64 @@ func TestPrepareRefusesToLeaveTheDataDirectory(t *testing.T) {
 		if err := prepare(dir, os.Geteuid(), os.Getegid()); err == nil {
 			t.Errorf("accepted %q", dir)
 		}
+	}
+}
+
+func TestIdentify(t *testing.T) {
+	const dataDir, mediaDir = "/appdata", "/data"
+	for name, c := range map[string]struct {
+		env         map[string]string
+		media, data identity
+		err         error
+		want        identity
+		refused     bool
+	}{
+		"nothing mounted":            {err: os.ErrNotExist, data: identity{1000, 1000}, want: identity{appID, appID}},
+		"empty directory of root":    {media: identity{0, 0}, data: identity{appID, appID}, want: identity{appID, appID}},
+		"owner of the media":         {media: identity{1000, 1001}, data: identity{appID, appID}, want: identity{1000, 1001}},
+		"never the group of root":    {media: identity{1000, 0}, want: identity{1000, appID}},
+		"chosen user":                {env: map[string]string{"MM_UID": "1200", "MM_GID": " 1300 "}, media: identity{1000, 1000}, want: identity{1200, 1300}},
+		"chosen user, group follows": {env: map[string]string{"MM_UID": "1200"}, media: identity{1000, 1000}, want: identity{1200, 1000}},
+		"hanging drive":              {err: os.ErrDeadlineExceeded, data: identity{1000, 1000}, want: identity{1000, 1000}},
+		"hanging drive, first start": {err: os.ErrDeadlineExceeded, data: identity{0, 0}, want: identity{appID, appID}},
+		"root by number":             {env: map[string]string{"MM_UID": "0"}, refused: true},
+		"group of root by number":    {env: map[string]string{"MM_GID": "0"}, refused: true},
+		"a name":                     {env: map[string]string{"MM_UID": "alice"}, refused: true},
+		"negative":                   {env: map[string]string{"MM_GID": "-1"}, refused: true},
+		"too large":                  {env: map[string]string{"MM_UID": "4294967296"}, refused: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			asked := false
+			got, err := identify(func(key string) string { return c.env[key] }, func(dir string) (identity, error) {
+				if dir == dataDir {
+					return c.data, nil
+				}
+				asked = true
+				return c.media, c.err
+			}, dataDir, mediaDir)
+			if (err != nil) != c.refused || got != c.want {
+				t.Fatalf("%+v, %v", got, err)
+			}
+			if asked && c.env["MM_UID"] != "" && c.env["MM_GID"] != "" {
+				t.Error("asked the drive although the user is chosen")
+			}
+		})
+	}
+}
+
+func TestOwnerFollowsNoLink(t *testing.T) {
+	dir := t.TempDir()
+	if got, err := owner(dir); err != nil || got.uid != os.Geteuid() {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	link := filepath.Join(t.TempDir(), "data")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner(link); err == nil {
+		t.Error("followed a link")
+	}
+	if _, err := owner(filepath.Join(dir, "missing")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("%v", err)
 	}
 }

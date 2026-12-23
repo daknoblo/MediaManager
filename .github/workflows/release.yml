@@ -1,6 +1,8 @@
 # develop -> :dev, main -> :latest, version tag on main -> :X.Y.Z and :X.Y plus a
 # GitHub Release. A version tag never moves :latest. Nothing is pushed before the
-# candidate has passed the vulnerability scan and the smoke test.
+# candidate has passed the vulnerability scan and the smoke test. The weekly run
+# rebuilds :latest with the current packages of the distribution; it only works
+# once this file is on the default branch.
 name: Release
 on:
   push:
@@ -8,6 +10,8 @@ on:
     tags:
       - "[0-9]+.[0-9]+.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+"
+  schedule:
+    - cron: "41 3 * * 2"
 
 permissions:
   contents: read
@@ -47,11 +51,16 @@ jobs:
     name: Scan and test candidate
     needs: [channel, verify]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
+    outputs:
+      layers: ${{ steps.layers.outputs.layers }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build amd64
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -64,6 +73,7 @@ jobs:
             VERSION=${{ needs.channel.outputs.version }}
             COMMIT=${{ github.sha }}
             DATE=${{ needs.channel.outputs.date }}
+          no-cache-filters: runtime # always the current packages
           cache-from: type=gha,scope=amd64
           cache-to: type=gha,scope=amd64,mode=max
       - name: Build arm64
@@ -74,22 +84,48 @@ jobs:
           load: true
           tags: mediamanager-smoke:arm64
           build-args: *build-args
+          no-cache-filters: runtime # always the current packages
           cache-from: type=gha,scope=arm64
           cache-to: type=gha,scope=arm64,mode=max
-      - name: Scan amd64 (blocks the release)
+      - name: Scan packages of amd64 (blocks the release)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: mediamanager-smoke:local
+          vuln-type: os
+          ignore-unfixed: true # nothing to install yet; the weekly build picks it up
           severity: CRITICAL,HIGH
           exit-code: "1"
-      - name: Scan arm64 (blocks the release)
+      - name: Scan program of amd64 (blocks the release)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: mediamanager-smoke:local
+          vuln-type: library
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+      - name: Scan packages of arm64 (blocks the release)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: mediamanager-smoke:arm64
+          vuln-type: os
+          ignore-unfixed: true # nothing to install yet; the weekly build picks it up
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+      - name: Scan program of arm64 (blocks the release)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: mediamanager-smoke:arm64
+          vuln-type: library
           severity: CRITICAL,HIGH
           exit-code: "1"
       - name: Smoke test
         run: bash scripts/container-smoke.sh
+      - name: ffprobe runs on arm64
+        run: docker run --rm --platform linux/arm64 --entrypoint ffprobe mediamanager-smoke:arm64 -v error -version
+      - name: Remember what was tested
+        id: layers
+        run: |
+          docker image inspect mediamanager-smoke:local mediamanager-smoke:arm64 \
+            | jq -c '{layers: (map({key: .Architecture, value: .RootFS.Layers}) | from_entries)} | "layers=\(.layers | tojson)"' -r >> "$GITHUB_OUTPUT"
 
   # Only this job may write packages and sign, and it runs no third-party scanner.
   publish:
@@ -107,6 +143,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         id: meta
@@ -130,14 +169,14 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - name: Publish with SBOM and provenance
+      # Without a tag nobody gets this image before it is compared.
+      - name: Upload with SBOM and provenance
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           labels: ${{ steps.meta.outputs.labels }}
           build-args: *build-args
           sbom: true
@@ -145,17 +184,34 @@ jobs:
           cache-from: |
             type=gha,scope=amd64
             type=gha,scope=arm64
+      - name: Same layers as the tested candidate
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+          TESTED: ${{ needs.candidate.outputs.layers }}
+        run: |
+          for arch in amd64 arm64; do
+            docker buildx imagetools inspect "$IMAGE@$DIGEST" --format "{{json (index .Image \"linux/$arch\")}}" \
+              | jq -e --arg arch "$arch" --argjson tested "$TESTED" '.rootfs.diff_ids == $tested[$arch]' \
+              || { echo "::error::The $arch image differs from the tested one. Run the workflow again."; exit 1; }
+          done
       - name: Sign build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.push.outputs.digest }}
-      - name: Verify published platforms
+      - name: Publish the tags
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
+          TAGS: ${{ steps.meta.outputs.tags }}
         run: |
-          docker buildx imagetools inspect "$IMAGE@$DIGEST" --raw \
+          args=()
+          while IFS= read -r tag; do args+=(--tag "$tag"); done <<< "$TAGS"
+          docker buildx imagetools create "${args[@]}" "$IMAGE@$DIGEST"
+          first=${args[1]}
+          docker buildx imagetools inspect "$first" --raw \
             | jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64", "arm64"]'
+          [ "$(docker buildx imagetools inspect "$first" --format '{{.Manifest.Digest}}')" = "$DIGEST" ] \
+            || { echo "::error::The tag does not point to the signed image."; exit 1; }
 
   release:
     name: GitHub Release

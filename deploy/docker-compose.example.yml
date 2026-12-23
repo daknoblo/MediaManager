@@ -16,6 +16,8 @@ services:
       # - AZURE_CLIENT_SECRET=<client secret>
     volumes:
       - ./appdata:/appdata
+      # Optional: files and quality, see docs/configuration.md#media-folders.
+      # - <path to your media>:/data:ro
     networks:
       - docker_global
 

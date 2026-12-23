@@ -24,19 +24,25 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     go build -trimpath -ldflags="-s -w" -o /out/container-init ./cmd/container-init && \
     sh scripts/collect-licenses.sh /out/licenses
 
-# distroless/static: no shell, no package manager.
-FROM gcr.io/distroless/static:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+# Alpine for ffprobe, which reads the technical details of media files. A package
+# is patched by its distribution and visible to the vulnerability scan.
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS runtime
+RUN apk upgrade --no-cache && apk add --no-cache ffmpeg tzdata
 LABEL org.opencontainers.image.title="MediaManager" \
-      org.opencontainers.image.description="Finds gaps in your media library and suggests what to watch next." \
+      org.opencontainers.image.description="Finds gaps in your media library, compares versions of files and suggests what to watch next." \
       org.opencontainers.image.source="https://github.com/daknoblo/MediaManager" \
       org.opencontainers.image.licenses="MIT"
 WORKDIR /app
 COPY --from=builder /out/mediamanager /app/mediamanager
 COPY --from=builder /out/container-init /container-init
 COPY --from=builder /out/licenses /licenses
+RUN awk -F: 'BEGIN { print "Alpine packages in this image. Sources: https://gitlab.alpinelinux.org/alpine/aports"; print "" } \
+    { key = $1; sub(/^[^:]*:/, "") } key == "P" { p = $0 } key == "V" { v = $0 } key == "L" { print p, v, "-", $0 }' \
+    /lib/apk/db/installed > /licenses/alpine-packages.txt
 
 ENV MM_ADDR=:8080 \
     MM_DATA_DIR=/appdata \
+    MM_MEDIA_DIR=/data \
     MM_AUTH_MODE=access \
     TZ=Europe/Berlin \
     TMPDIR=/appdata \
@@ -45,7 +51,8 @@ ENV MM_ADDR=:8080 \
 EXPOSE 8080
 VOLUME ["/appdata"]
 
-# Root only prepares /appdata; container-init continues as 65532:65532.
+# Root only prepares /appdata; container-init continues as MM_UID:MM_GID, the
+# owner of /data or 65532:65532.
 USER 0:0
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD ["/container-init", "-healthcheck"]

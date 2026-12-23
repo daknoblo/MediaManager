@@ -92,11 +92,21 @@ jobs:
           context: .
           load: true
           tags: mediamanager-smoke:local
+          no-cache-filters: runtime # always the current packages
           cache-from: type=gha
-      - name: Scan
+      - name: Scan packages
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: mediamanager-smoke:local
+          vuln-type: os
+          ignore-unfixed: true
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+      - name: Scan program
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: mediamanager-smoke:local
+          vuln-type: library
           severity: CRITICAL,HIGH
           exit-code: "1"
       - name: Smoke test

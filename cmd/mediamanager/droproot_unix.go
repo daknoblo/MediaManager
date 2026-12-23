@@ -8,7 +8,7 @@ import (
 	"syscall"
 )
 
-const appID = 65532
+const appID = 65532 // as in container-init
 
 // dropRoot continues as the owner of the data directory. Nothing changes for
 // callers that are not root.
