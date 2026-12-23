@@ -226,10 +226,79 @@ Ein Film, den es nicht gibt | ?
 Kupferne Nächte | ?
 `
 
+const englishSample = `
+Gull Tower: Season 1: Low Tide | tv/1 1x1
+Gull Tower: Season 1: High Tide | tv/1 1x2
+Gull Tower: Season 1: The Beacon | tv/1 1x3
+Gull Tower: Season 1: Foghorn | tv/1 1x4
+Gull Tower: Season 2: Flotsam | tv/1 2x1
+Gull Tower: Season 2: The Crossing | tv/1 2x2
+Gull Tower: Season 2: Salt | tv/1 2x3
+Copper Lake: Season 1: The Pier | tv/2 1x1
+Copper Lake: Season 1: Cold Water | tv/2 1x2
+Copper Lake: Season 2: Chapter Two: Low Water | tv/2 2x2
+Copper Lake: Season 3: The Last Dam | tv/2 3x3
+The Canal Office: Season 1: Monday | tv/4 1x1
+The Canal Office: Season 1: Notice | tv/4 1x3
+Night Archive: Night Archive 3: Chapter One: Dust | tv/5 3x1
+Night Archive: Night Archive 4: Chapter Two: Smoke | tv/5 4x2
+The Pendulum: Limited Series: Episode 1 | tv/6 1x1
+The Pendulum: Limited Series: Episode 2 | tv/6 1x2
+The Pendulum: Limited Series: Episode 3 | tv/6 1x3
+The Pendulum: Limited Series: Episode 4 | tv/6 1x4
+The Pendulum: Limited Series: Episode 5 | tv/6 1x5
+The Pendulum: Limited Series: Episode 6 | tv/6 1x6
+Harbor Heist: Part 1: Episode 1 | tv/7 1x1
+Harbor Heist: Part 1: Episode 2 | tv/7 1x2
+Harbor Heist: Part 1: Episode 3 | tv/7 1x3
+Harbor Heist: Part 1: Episode 4 | tv/7 1x4
+Harbor Heist: Part 1: Episode 5 | tv/7 1x5
+Harbor Heist: Part 1: Episode 6 | tv/7 1x6
+Harbor Heist: Part 1: Episode 7 | tv/7 1x7
+Harbor Heist: Part 1: Episode 8 | tv/7 1x8
+Harbor Heist: Part 1: Episode 9 | tv/7 1x9
+Harbor Heist: Part 2: Episode 1 | tv/7 2x1
+Harbor Heist: Part 2: Episode 2 | tv/7 2x2
+Harbor Heist: Part 2: Episode 3 | tv/7 2x3
+Harbor Heist: Part 2: Episode 4 | tv/7 2x4
+Harbor Heist: Part 2: Episode 5 | tv/7 2x5
+Harbor Heist: Part 2: Episode 6 | tv/7 2x6
+Harbor Heist: Part 2: Episode 7 | tv/7 2x7
+Harbor Heist: Part 2: Episode 8 | tv/7 2x8
+Marley's Cosmos: The Defenders: Season 1: Departure | tv/8 1x1
+The Clockmaker: Spring | tv/9 1x1
+The Clockmaker: Hand | tv/9 1x3
+Northern Wildlife: Polar Bears | tv/10 1x1
+Northern Wildlife: Walruses | tv/10 1x2
+The Train That Never Stops | movie/101
+Star Orchard: Part 2 | movie/102
+Mission: Orchid – The Fall | movie/104
+Copper Days | movie/109
+Tailwind III | movie/111
+Above Roofs and Below Bridges | movie/112
+Glasshouse | ?
+A Film Nobody Made | ?
+`
+
+// Of what is matched without asking, at least 95 % has to be right.
 func TestInventedSampleIsRecognized(t *testing.T) {
+	automatic, right, lines := 0, 0, 0
+	for name, text := range map[string]string{"German": sample, "English": englishSample} {
+		t.Run(name, func(t *testing.T) {
+			a, r, l := recognize(t, text)
+			automatic, right, lines = automatic+a, right+r, lines+l
+		})
+	}
+	t.Logf("%d of %d lines matched automatically, %d of them right", automatic, lines, right)
+	if lines < 100 || right*100 < automatic*95 || automatic*100 < lines*90 {
+		t.Errorf("%d lines, %d automatic, %d right", lines, automatic, right)
+	}
+}
+
+func recognize(t *testing.T, sample string) (automatic, right, lines int) {
+	t.Helper()
 	want := map[string]string{}
 	file := "Title,Date\n"
-	lines := 0
 	for i, l := range strings.Split(strings.TrimSpace(sample), "\n") {
 		title, target, _ := strings.Cut(l, " | ")
 		want[title] = target
@@ -264,7 +333,6 @@ func TestInventedSampleIsRecognized(t *testing.T) {
 		}
 		clusters[n.Cluster] = append(clusters[n.Cluster], n)
 	}
-	automatic, right := 0, 0
 	for _, c := range order {
 		matches, err := m.cluster(t.Context(), clusters[c])
 		if err != nil {
@@ -287,10 +355,7 @@ func TestInventedSampleIsRecognized(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("%d of %d lines matched automatically, %d of them right, with %d requests", automatic, lines, right, requests)
-	if right*100 < automatic*95 || automatic*100 < lines*90 {
-		t.Errorf("%d automatic, %d right", automatic, right)
-	}
+	return automatic, right, lines
 }
 
 func describe(m store.Match, row int64) string {

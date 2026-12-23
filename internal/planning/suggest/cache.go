@@ -2,7 +2,6 @@ package suggest
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -23,10 +22,11 @@ type persistedCache struct {
 	IdentityResolvedAt time.Time
 }
 
+// settingsKey names what stored suggestions depend on. Another API key gives the
+// same answers, so not even a hash of it is stored.
 func (s *Service) settingsKey() string {
-	cfg := s.cfg.Get()
-	b, _ := json.Marshal([]any{cfg.TMDB.APIKey, cfg.TMDB.Language, cfg.TMDB.Region})
-	return fmt.Sprintf("%x", sha256.Sum256(b))
+	cfg := s.cfg.Get().TMDB
+	return fmt.Sprintf("%t %s %s", cfg.APIKey != "", cfg.Language, cfg.Region)
 }
 
 func (s *Service) loadCache() {
