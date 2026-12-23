@@ -154,7 +154,7 @@ func (s *Service) Discover(ctx context.Context, actor domain.Actor, f Filter) (R
 
 	query := tmdb.Discover{Region: s.Region(), Providers: ids, YearFrom: f.YearFrom, YearTo: f.YearTo, MinRating: f.MinRating,
 		Sort: f.Sort, Page: f.Page, SubscriptionOffers: true}
-	today := s.now().UTC().Truncate(24 * time.Hour)
+	today := s.now() // where the people are, not in UTC
 	if f.New || f.Sort == SortNewest {
 		query.ReleasedUntil = today // announced titles are in the calendar
 	}
