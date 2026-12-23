@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -69,6 +70,8 @@ func TestSuggestionPageVisitsAndWatchEditsUseWarmCache(t *testing.T) {
 	}
 }
 
+var timeAttribute = regexp.MustCompile(` datetime="[^"]*"`)
+
 func TestNativeRefreshRedirectsAndPersistedErrorsReachDiagnostics(t *testing.T) {
 	s := featureServer(t)
 	s.activities = activity.New()
@@ -100,7 +103,8 @@ func TestNativeRefreshRedirectsAndPersistedErrorsReachDiagnostics(t *testing.T) 
 		if !strings.Contains(html, `data-health="error"`) {
 			t.Fatal("persisted suggestion failure disappeared after restart")
 		}
-		html = diagRequest(s, "/partials/diagnostics", locale, "").Body.String()
+		// The fraction of a second can contain any number.
+		html = timeAttribute.ReplaceAllString(diagRequest(s, "/partials/diagnostics", locale, "").Body.String(), "")
 		if !strings.Contains(html, s.catalog.For(locale).T("diagnostics.reason.suggestionsUnavailable")) || strings.Contains(html, fmt.Sprint(http.StatusUnauthorized)) {
 			t.Fatal("persisted diagnostics lost the localized safe reason")
 		}
