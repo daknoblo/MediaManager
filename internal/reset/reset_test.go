@@ -70,6 +70,15 @@ func fixture(t *testing.T) (*config.Manager, *store.Store) {
 	return cfg, st
 }
 
+func settingsSnapshot(t *testing.T, st *store.Store) map[string]store.Setting {
+	t.Helper()
+	rows, err := st.Settings(context.Background())
+	if err != nil || len(rows) == 0 {
+		t.Fatalf("settings unavailable: %v", err)
+	}
+	return rows
+}
+
 func TestResetScopeMatrixAndPersistentKey(t *testing.T) {
 	for _, scope := range []store.ResetScope{store.ResetMetadata, store.ResetMedia, store.ResetFactory} {
 		t.Run(string(scope), func(t *testing.T) {
@@ -79,10 +88,7 @@ func TestResetScopeMatrixAndPersistentKey(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			configBefore, err := os.ReadFile(cfg.Path())
-			if err != nil {
-				t.Fatal(err)
-			}
+			configBefore := settingsSnapshot(t, st)
 			ctx := context.Background()
 			entriesBefore, revisionBefore, err := st.VirtualEntries(ctx)
 			if err != nil {
@@ -139,8 +145,7 @@ func TestResetScopeMatrixAndPersistentKey(t *testing.T) {
 				if !reflect.DeepEqual(entries, entriesBefore) || !reflect.DeepEqual(cfg.Get(), before) {
 					t.Fatal("retained settings or membership changed")
 				}
-				configAfter, err := os.ReadFile(cfg.Path())
-				if err != nil || !bytes.Equal(configBefore, configAfter) {
+				if !reflect.DeepEqual(configBefore, settingsSnapshot(t, st)) {
 					t.Fatal("non-factory reset rewrote credentials/config")
 				}
 			}
@@ -170,25 +175,23 @@ func TestFactoryFailureIsRecoverableWithoutRepeatingDatabaseDeletion(t *testing.
 	for _, restart := range []bool{false, true} {
 		t.Run(map[bool]string{false: "retry", true: "restart"}[restart], func(t *testing.T) {
 			cfg, st := fixture(t)
-			before, err := os.ReadFile(cfg.Path())
+			before := settingsSnapshot(t, st)
+			db, err := sql.Open("sqlite", st.Path())
 			if err != nil {
 				t.Fatal(err)
 			}
-			blocker := cfg.Path() + ".tmp"
-			if err := os.Mkdir(blocker, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			child := filepath.Join(blocker, "block")
-			if err := os.WriteFile(child, []byte("fixture"), 0o600); err != nil {
-				t.Fatal(err)
+			defer func() { _ = db.Close() }()
+			for _, event := range []string{"UPDATE", "DELETE"} {
+				if _, err := db.Exec(`CREATE TRIGGER block_settings_` + event + ` BEFORE ` + event + ` ON settings BEGIN SELECT RAISE(ABORT,'fixture failure'); END`); err != nil {
+					t.Fatal(err)
+				}
 			}
 			ctx := context.Background()
 			token := cfg.Gate().Token()
 			if err := New(cfg, st).Apply(ctx, store.ResetFactory, token, nil); err == nil {
 				t.Fatal("partial factory reset reported success")
 			}
-			after, err := os.ReadFile(cfg.Path())
-			if err != nil || !bytes.Equal(before, after) {
+			if !reflect.DeepEqual(before, settingsSnapshot(t, st)) {
 				t.Fatal("failed persistence changed config")
 			}
 			state, err := st.ResetState(ctx)
@@ -198,11 +201,10 @@ func TestFactoryFailureIsRecoverableWithoutRepeatingDatabaseDeletion(t *testing.
 			if _, err := cfg.Gate().Enter(); !errors.Is(err, maintenance.ErrRecovery) {
 				t.Fatal("partial reset admitted data work")
 			}
-			if err := os.Remove(child); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Remove(blocker); err != nil {
-				t.Fatal(err)
+			for _, event := range []string{"UPDATE", "DELETE"} {
+				if _, err := db.Exec(`DROP TRIGGER block_settings_` + event); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if restart {
 				dbPath := st.Path()
@@ -235,10 +237,7 @@ func TestFactoryFailureIsRecoverableWithoutRepeatingDatabaseDeletion(t *testing.
 
 func TestDatabaseFailureRollsBackWithoutTouchingConfiguration(t *testing.T) {
 	cfg, st := fixture(t)
-	before, err := os.ReadFile(cfg.Path())
-	if err != nil {
-		t.Fatal(err)
-	}
+	before := settingsSnapshot(t, st)
 	db, err := sql.Open("sqlite", st.Path())
 	if err != nil {
 		t.Fatal(err)
@@ -250,8 +249,7 @@ func TestDatabaseFailureRollsBackWithoutTouchingConfiguration(t *testing.T) {
 	if err := New(cfg, st).Apply(context.Background(), store.ResetFactory, cfg.Gate().Token(), nil); err == nil {
 		t.Fatal("DB failure hidden")
 	}
-	after, err := os.ReadFile(cfg.Path())
-	if err != nil || !bytes.Equal(before, after) {
+	if !reflect.DeepEqual(before, settingsSnapshot(t, st)) {
 		t.Fatal("DB failure changed config")
 	}
 	if rows, err := st.FindingsForRun(context.Background(), 1); err != nil || len(rows) != 1 {

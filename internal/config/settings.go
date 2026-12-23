@@ -84,15 +84,13 @@ type CacheSettings struct {
 
 // Settings is the full in-memory configuration with decrypted API keys.
 type Settings struct {
-	Sources   []Source         `json:"sources"`
-	Locale    string           `json:"locale"`
-	LogLevel  string           `json:"logLevel"`
-	Jellyfin  JellyfinSettings `json:"-"` // legacy fixture compatibility; not used at runtime
-	TMDB      TMDBSettings     `json:"tmdb"`
-	AI        AISettings       `json:"ai"`
-	Scan      ScanSettings     `json:"scan"`
-	Cache     CacheSettings    `json:"cache"`
-	Libraries []Library        `json:"-"` // legacy fixture compatibility
+	Sources  []Source      `json:"sources"`
+	Locale   string        `json:"locale"`
+	LogLevel string        `json:"logLevel"`
+	TMDB     TMDBSettings  `json:"tmdb"`
+	AI       AISettings    `json:"ai"`
+	Scan     ScanSettings  `json:"scan"`
+	Cache    CacheSettings `json:"cache"`
 }
 
 // Defaults returns a Settings value with sensible defaults.
@@ -101,9 +99,6 @@ func Defaults() Settings {
 		Sources:  []Source{VirtualSource()},
 		Locale:   LocaleEN,
 		LogLevel: LogLevelInfo,
-		Jellyfin: JellyfinSettings{
-			URL: "",
-		},
 		TMDB: TMDBSettings{
 			Language: "en-US",
 			Region:   "US",
@@ -121,11 +116,10 @@ func Defaults() Settings {
 			CleanupEnabled:         true,
 			CleanupMaxAgeDays:      30,
 		},
-		Libraries: []Library{},
 	}
 }
 
-// Clone returns a deep copy of the settings (the Libraries slice is copied).
+// Clone returns a deep copy of the settings.
 func (s Settings) Clone() Settings {
 	cp := s
 	cp.Sources = append([]Source(nil), s.Sources...)
@@ -133,7 +127,6 @@ func (s Settings) Clone() Settings {
 		cp.Sources[i].Libraries = append([]Library(nil), s.Sources[i].Libraries...)
 		cp.Sources[i].ScanIntervalMinutes = cloneInt(s.Sources[i].ScanIntervalMinutes)
 	}
-	cp.Libraries = append([]Library(nil), s.Libraries...)
 	return cp
 }
 
@@ -141,7 +134,6 @@ func (s Settings) Clone() Settings {
 // for logging or non-sensitive display.
 func (s Settings) Redacted() Settings {
 	cp := s.Clone()
-	cp.Jellyfin.APIKey = ""
 	cp.TMDB.APIKey = ""
 	cp.AI.APIKey = ""
 	for i := range cp.Sources {
@@ -184,8 +176,8 @@ func ParseLogLevel(level string) slog.Level {
 	}
 }
 
-// DataDir resolves the directory used to store the config file and database:
-// MM_DATA_DIR is set to /data by the image; local development uses ./appdata.
+// DataDir resolves the directory holding the database and the encryption key:
+// MM_DATA_DIR is set to /appdata by the image; local development uses ./appdata.
 func DataDir() string {
 	if dir := strings.TrimSpace(os.Getenv("MM_DATA_DIR")); dir != "" {
 		return dir

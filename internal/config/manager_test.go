@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -38,12 +39,19 @@ func TestLoadGeneratesKeyAndRoundTripsSecrets(t *testing.T) {
 		t.Fatalf("Save: %v", err)
 	}
 
-	raw, err := os.ReadFile(filepath.Join(dir, "config.json"))
+	raw, err := m.db.Settings(context.Background())
 	if err != nil {
-		t.Fatalf("read config: %v", err)
+		t.Fatalf("read settings: %v", err)
 	}
-	if strings.Contains(string(raw), "jf-secret") || strings.Contains(string(raw), "tmdb-secret") || strings.Contains(string(raw), "ai-secret") {
-		t.Fatal("api keys were written in plaintext")
+	for key, row := range raw {
+		for _, secret := range []string{"jf-secret", "tmdb-secret", "ai-secret"} {
+			if strings.Contains(row.Value, secret) {
+				t.Fatalf("api key written in plaintext to %s", key)
+			}
+		}
+	}
+	if !raw["secret.tmdb"].Encrypted || !raw["secret.source.test"].Encrypted || raw["sources"].Encrypted {
+		t.Fatal("secret rows are not marked as encrypted")
 	}
 
 	reloaded, err := Load(dir)

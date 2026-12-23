@@ -97,7 +97,6 @@ templ settingsBody(d SettingsData) {
 			<dl class="grid gap-2 text-sm">
 				<div><dt class="text-slate-400">{ d.Layout.T.T("settings.dataDir") }</dt><dd class="break-all font-mono">{ d.DataDir }</dd></div>
 				<div><dt class="text-slate-400">{ d.Layout.T.T("settings.dbSize") }</dt><dd>{ d.DBSize }</dd></div>
-				<div><dt class="text-slate-400">{ d.Layout.T.T("settings.configSize") }</dt><dd>{ d.ConfigSize }</dd></div>
 				<div><dt class="text-slate-400">{ d.Layout.T.T("settings.cacheEntries") }</dt><dd>{ strconv.Itoa(d.CacheEntries) }</dd></div>
 			</dl>
 		</div>

@@ -77,7 +77,12 @@ func run() error {
 
 	dataDir := config.DataDir()
 
-	cfg, err := config.Load(dataDir)
+	st, err := store.Open(filepath.Join(dataDir, config.DatabaseFileName))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+	cfg, err := config.LoadStore(dataDir, st)
 	if err != nil {
 		return err
 	}
@@ -92,11 +97,6 @@ func run() error {
 			"keyFile", cfg.KeyPath())
 	}
 
-	st, err := store.Open(filepath.Join(dataDir, "mediamanager.db"))
-	if err != nil {
-		return err
-	}
-	defer func() { _ = st.Close() }()
 	if err := reset.New(cfg, st).Recover(context.Background()); err != nil {
 		return err
 	}

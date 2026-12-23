@@ -1,12 +1,6 @@
 package config
 
-import (
-	"fmt"
-	"os"
-	"path/filepath"
-
-	"github.com/daknoblo/MediaManager/internal/maintenance"
-)
+import "github.com/daknoblo/MediaManager/internal/maintenance"
 
 // Gate is shared by all services receiving this configuration manager.
 func (m *Manager) Gate() *maintenance.Gate { return m.gate }
@@ -26,6 +20,8 @@ func (m *Manager) UpdateGlobals(update func(*Settings) error) (Settings, error) 
 // FactoryDefaults is only used under an exclusive maintenance lease after the
 // database's recoverable factory-reset marker is committed. Unlike normal saves
 // it deliberately discards unreadable ciphertext as well as decrypted keys.
+// The following FinishFactoryReset commit is synchronous and makes this write
+// durable as well, because both share one write-ahead log.
 func (m *Manager) FactoryDefaults() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -33,18 +29,6 @@ func (m *Manager) FactoryDefaults() error {
 	disk := storedFromSettings(defaults)
 	if err := m.persist(disk); err != nil {
 		return err
-	}
-	dir, err := os.Open(filepath.Dir(m.path))
-	if err != nil {
-		return fmt.Errorf("config: open reset directory: %w", err)
-	}
-	err = dir.Sync()
-	closeErr := dir.Close()
-	if err != nil {
-		return fmt.Errorf("config: sync reset directory: %w", err)
-	}
-	if closeErr != nil {
-		return closeErr
 	}
 	m.settings, m.disk, m.keysUnreadable = defaults, disk, false
 	return nil

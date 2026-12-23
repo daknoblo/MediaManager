@@ -31,7 +31,7 @@ func (s *Store) ResetState(ctx context.Context) (ResetState, error) {
 }
 
 // ResetData requires exclusive application admission. FULL synchronous mode
-// makes the journal durable before a factory reset can replace config.json.
+// makes the journal durable before a factory reset replaces the settings.
 func (s *Store) ResetData(ctx context.Context, scope ResetScope) (result ResetState, resultErr error) {
 	if !scope.Valid() {
 		return ResetState{}, errors.New("unknown reset scope")

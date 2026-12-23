@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/store"
 )
 
@@ -45,11 +46,8 @@ func main() {
 	out := flag.String("out", "appdata", "data directory to write mediamanager.db into")
 	force := flag.Bool("force", false, "overwrite an existing database")
 	flag.Parse()
-	if _, err := os.Stat(filepath.Join(*out, "config.json")); err == nil {
-		log.Fatal("seed: use a fresh directory; an existing config is never overwritten")
-	}
 
-	path := filepath.Join(*out, "mediamanager.db")
+	path := filepath.Join(*out, config.DatabaseFileName)
 	if _, err := os.Stat(path); err == nil && !*force {
 		log.Fatalf("seed: %s already exists; pass -force to overwrite", path)
 	} else if err != nil && !errors.Is(err, os.ErrNotExist) {

@@ -176,12 +176,11 @@ func (s *Server) handleAbout(w http.ResponseWriter, r *http.Request) {
 	dbPath := s.store.Path()
 	dbSize := fileSize(dbPath) + fileSize(dbPath+"-wal") + fileSize(dbPath+"-shm")
 	d := web.AboutData{
-		Layout:     s.layout(r, web.NavAbout),
-		Version:    s.info.Version,
-		DBSize:     web.HumanSize(dbSize),
-		ConfigSize: web.HumanSize(fileSize(s.cfg.Path())),
-		GoVersion:  s.info.GoVer,
-		Repo:       repoURL,
+		Layout:    s.layout(r, web.NavAbout),
+		Version:   s.info.Version,
+		DBSize:    web.HumanSize(dbSize),
+		GoVersion: s.info.GoVer,
+		Repo:      repoURL,
 	}
 	// Every stable version, including patches, has a release page.
 	if s.info.IsRelease() {

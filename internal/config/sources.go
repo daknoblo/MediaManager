@@ -12,8 +12,6 @@ import (
 	"github.com/daknoblo/MediaManager/internal/media"
 )
 
-const LegacySourceID = "jellyfin-default"
-
 // MaxSourceScanIntervalMinutes bounds source schedules to one year.
 const MaxSourceScanIntervalMinutes = 365 * 24 * 60
 

@@ -1,8 +1,6 @@
 package config
 
 import (
-	"encoding/json"
-	"os"
 	"testing"
 
 	"github.com/daknoblo/MediaManager/internal/media"
@@ -20,19 +18,10 @@ func TestSourceScanIntervalMigrationAndPersistence(t *testing.T) {
 	if err := cfg.Save(settings); err != nil {
 		t.Fatal(err)
 	}
-	disk, err := readStored(cfg.Path())
-	if err != nil {
-		t.Fatal(err)
-	}
+	disk := readStoredSettings(t, cfg)
 	ciphertext := disk.Sources[1].Jellyfin.APIKeyEnc
 	disk.Sources[1].ScanIntervalMinutes = nil
-	data, err := json.Marshal(disk)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(cfg.Path(), data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	overwriteStored(t, cfg, disk)
 	cfg, err = Load(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -41,9 +30,9 @@ func TestSourceScanIntervalMigrationAndPersistence(t *testing.T) {
 	if src.ScanIntervalMinutes == nil || src.ScanInterval(60) != 37 {
 		t.Fatalf("legacy interval not migrated: %+v", src)
 	}
-	disk, err = readStored(cfg.Path())
-	if err != nil || disk.Sources[1].ScanIntervalMinutes == nil || *disk.Sources[1].ScanIntervalMinutes != 37 || disk.Sources[1].Jellyfin.APIKeyEnc != ciphertext {
-		t.Fatalf("migration did not persist interval and preserve ciphertext: %v", err)
+	disk = readStoredSettings(t, cfg)
+	if disk.Sources[1].ScanIntervalMinutes == nil || *disk.Sources[1].ScanIntervalMinutes != 37 || disk.Sources[1].Jellyfin.APIKeyEnc != ciphertext {
+		t.Fatal("migration did not persist interval and preserve ciphertext")
 	}
 	settings = cfg.Get()
 	settings.Scan.IntervalMinutes = 99

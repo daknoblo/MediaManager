@@ -18,9 +18,6 @@ const (
 
 // validate performs basic sanity checks on settings before persisting.
 func validate(s Settings) error {
-	if err := validateEndpoint("jellyfin url", s.Jellyfin.URL); err != nil {
-		return err
-	}
 	if err := validateEndpoint("ai endpoint", s.AI.Endpoint); err != nil {
 		return err
 	}

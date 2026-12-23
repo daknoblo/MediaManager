@@ -19,7 +19,11 @@ type fakeJF struct {
 
 func (f *fakeJF) catalog(settings config.Settings) jellyfin.Catalog {
 	var c jellyfin.Catalog
-	for _, lib := range settings.Libraries {
+	var libraries []config.Library
+	for _, src := range settings.Sources {
+		libraries = append(libraries, src.Libraries...)
+	}
+	for _, lib := range libraries {
 		if !lib.Enabled {
 			continue
 		}
@@ -125,8 +129,8 @@ func TestScanFindsGaps(t *testing.T) {
 	}
 
 	settings := config.Settings{
-		Libraries: []config.Library{{ID: "lib1", Name: "Mixed", Enabled: true}},
-		Scan:      config.ScanSettings{IncludeSpecials: false},
+		Sources: []config.Source{{Libraries: []config.Library{{ID: "lib1", Name: "Mixed", Enabled: true}}}},
+		Scan:    config.ScanSettings{IncludeSpecials: false},
 	}
 
 	s := New(jf.catalog(settings), td, settings, nil)
@@ -216,7 +220,7 @@ func TestScanCollectsUpcoming(t *testing.T) {
 		},
 	}
 
-	settings := config.Settings{Libraries: []config.Library{{ID: "lib1", Name: "Mixed", Enabled: true}}}
+	settings := config.Settings{Sources: []config.Source{{Libraries: []config.Library{{ID: "lib1", Name: "Mixed", Enabled: true}}}}}
 	s := New(jf.catalog(settings), td, settings, nil)
 	s.now = func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) }
 

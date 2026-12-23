@@ -203,15 +203,19 @@ func TestSameEndpointHost(t *testing.T) {
 	}
 }
 
+func testJellyfinSource() config.Source {
+	return config.Source{ID: "jf", Name: "Jellyfin", Type: "jellyfin", Enabled: true,
+		Jellyfin:  config.JellyfinSettings{URL: "http://jellyfin.local:8096", APIKey: "jf"},
+		Libraries: []config.Library{{ID: "l1", Name: "Movies", Enabled: true}}}
+}
+
 // An empty list must never be presented as a statement about the library
 // unless a successful scan actually produced it.
 func TestScanConfigured(t *testing.T) {
 	full := func() config.Settings {
 		s := config.Defaults()
-		s.Jellyfin.URL = "http://jellyfin.local:8096"
-		s.Jellyfin.APIKey = "jf"
+		s.Sources = append(s.Sources, testJellyfinSource())
 		s.TMDB.APIKey = "td"
-		s.Libraries = []config.Library{{ID: "l1", Name: "Movies", Enabled: true}}
 		return s
 	}
 	if !scanConfigured(full()) {
@@ -276,10 +280,8 @@ func TestDataState(t *testing.T) {
 	configure := func(t *testing.T, mgr *config.Manager) {
 		t.Helper()
 		cfg := mgr.Get()
-		cfg.Jellyfin.URL = "http://jellyfin.local:8096"
-		cfg.Jellyfin.APIKey = "jf"
+		cfg.Sources = append(cfg.Sources, testJellyfinSource())
 		cfg.TMDB.APIKey = "td"
-		cfg.Libraries = []config.Library{{ID: "l1", Name: "Movies", Enabled: true}}
 		if err := mgr.Save(cfg); err != nil {
 			t.Fatalf("Save: %v", err)
 		}

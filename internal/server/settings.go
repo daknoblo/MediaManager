@@ -57,7 +57,6 @@ func (s *Server) renderSettingsDraft(w http.ResponseWriter, r *http.Request, mes
 		MetadataOpen: tab == "metadata" && r.URL.Query().Get("provider") == "tmdb",
 		DataDir:      filepath.Dir(s.cfg.Path()),
 		DBSize:       web.HumanSize(fileSize(dbPath) + fileSize(dbPath+"-wal") + fileSize(dbPath+"-shm")),
-		ConfigSize:   web.HumanSize(fileSize(s.cfg.Path())),
 		Layout:       s.layout(r, web.NavSettings),
 		Settings:     cur,
 		HasTMDBKey:   cur.TMDB.APIKey != "",

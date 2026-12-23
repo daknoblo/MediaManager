@@ -1,10 +1,6 @@
 package config
 
-import (
-	"encoding/json"
-	"os"
-	"testing"
-)
+import "testing"
 
 func TestCredentialGenerationMigrationPreservesCiphertext(t *testing.T) {
 	m, dir := credentialManager(t)
@@ -12,10 +8,7 @@ func TestCredentialGenerationMigrationPreservesCiphertext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var before stored
-	if err := json.Unmarshal(data, &before); err != nil {
-		t.Fatal(err)
-	}
+	before := decodeExport(t, data)
 	var ciphertext string
 	for i := range before.Sources {
 		if before.Sources[i].ID == "a" {
@@ -23,13 +16,7 @@ func TestCredentialGenerationMigrationPreservesCiphertext(t *testing.T) {
 			before.Sources[i].CredentialGeneration = ""
 		}
 	}
-	data, err = json.Marshal(before)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(m.Path(), data, 0600); err != nil {
-		t.Fatal(err)
-	}
+	overwriteStored(t, m, before)
 	var generation string
 	for i := 0; i < 3; i++ {
 		m, err = Load(dir)

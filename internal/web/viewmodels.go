@@ -141,7 +141,6 @@ type SettingsData struct {
 	Sources      SourcesData
 	DataDir      string
 	DBSize       string
-	ConfigSize   string
 	Layout       Layout
 	Settings     config.Settings
 	HasTMDBKey   bool
@@ -164,7 +163,6 @@ type AboutData struct {
 	RefURL     string
 	RefIsTag   bool
 	DBSize     string
-	ConfigSize string
 	GoVersion  string
 	Repo       string
 }

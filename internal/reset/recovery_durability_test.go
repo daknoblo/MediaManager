@@ -48,7 +48,7 @@ func TestReopenedFactoryRecoveryCommitsMarkerWithFullDurability(t *testing.T) {
 	}
 
 	// Reopen both components; reusing the old Store would retain FULL and mask
-	// the bug. Config is file-backed and has no Close method.
+	// the bug.
 	cfg, err = config.Load(dir)
 	if err != nil {
 		t.Fatal(err)

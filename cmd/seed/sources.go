@@ -17,6 +17,7 @@ func sourceFixtures(ctx context.Context, st *store.Store, path string, stats []s
 	if err != nil {
 		return nil, nil, nil, nil, store.RunMetadata{}, err
 	}
+	defer func() { _ = cfg.Close() }()
 	settings := cfg.Get()
 	settings.Scan.RunOnStart = false
 	settings.Scan.IntervalMinutes = 0
