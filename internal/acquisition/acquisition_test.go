@@ -505,6 +505,47 @@ func TestAnOutageIsWaitedOut(t *testing.T) {
 	}
 }
 
+// The pauses between attempts grow, but nobody waits for the next one once the service
+// is back.
+func TestEverythingGoesOnAsSoonAsTheServiceIsBack(t *testing.T) {
+	f := newFixture(t)
+	if err := f.poll(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	d := f.confirm()
+	f.sab.Set(func() { f.sab.Down = true })
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); f.queue.Run(ctx) }()
+	var open []domain.Task
+	due := func() bool {
+		var err error
+		if open, err = f.st.OpenTasks(t.Context(), TaskHandoff); err != nil {
+			t.Fatal(err)
+		}
+		return len(open) == 1 && open[0].State == domain.TaskQueued && !open[0].RunAfter.After(time.Now())
+	}
+	for range 200 {
+		if now, _, err := f.Download(t.Context(), f.loader, d.ID); err != nil || (now.Problem == domain.ProblemOffline && !due() && len(open) == 1 && open[0].State == domain.TaskQueued) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	stop()
+	<-done
+	if due() || len(open) != 1 {
+		t.Fatalf("not waiting: %+v", open)
+	}
+	_ = f.poll(t.Context(), true)
+	if due() {
+		t.Fatal("tried again although nothing has changed")
+	}
+	f.sab.Set(func() { f.sab.Down = false })
+	if err := f.poll(t.Context(), true); err != nil || !due() {
+		t.Fatalf("still waiting: %+v, %v", open, err)
+	}
+}
+
 func TestTheLastStateStaysVisibleDuringAnOutage(t *testing.T) {
 	f := newFixture(t)
 	f.step(f.confirm().ID)

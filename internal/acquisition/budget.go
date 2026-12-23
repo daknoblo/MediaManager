@@ -150,6 +150,9 @@ func (s *Service) budgets(ctx context.Context, age time.Duration) ([]IndexerStat
 	if b.health.Problem != "" {
 		s.log.Info("Prowlarr is available again")
 	}
+	if b.health.Problem != "" || b.health.At.IsZero() {
+		defer s.carryOn(ctx)
+	}
 	b.health.good(now)
 	b.failures, b.list, b.version, b.warnings = 0, list, version, warnings
 	return slices.Clone(list), nil

@@ -195,6 +195,37 @@ func (s *Service) resume(ctx context.Context) error {
 	return nil
 }
 
+// carryOn lets everything that waits for a service look again now that one answers.
+func (s *Service) carryOn(ctx context.Context) {
+	outage := func(problem string) bool {
+		switch problem {
+		case domain.ProblemOffline, domain.ProblemAnswer, domain.ProblemKey, domain.ProblemHost, domain.ProblemSetup:
+			return true
+		}
+		return false
+	}
+	var keys []string
+	downloads, err := s.store.ActiveDownloads(ctx)
+	for _, d := range downloads {
+		if (d.State == domain.DownloadWaiting && outage(d.Problem)) || (d.State == domain.DownloadUnclear && d.Problem == "") {
+			keys = append(keys, key(TaskHandoff, d.ID))
+		}
+	}
+	searches, searchErr := s.store.OpenSearches(ctx)
+	for _, q := range searches {
+		if q.State == domain.SearchWaiting && outage(q.Problem) {
+			keys = append(keys, key(TaskSearch, q.ID))
+		}
+	}
+	err = errors.Join(err, searchErr)
+	for _, k := range keys {
+		err = errors.Join(err, s.queue.Hurry(ctx, k))
+	}
+	if err != nil && ctx.Err() == nil {
+		s.log.Error("waiting downloads and searches could not be continued", "err", err)
+	}
+}
+
 // AfterReset forgets everything that is only remembered and resumes what is left.
 func (s *Service) AfterReset(ctx context.Context) {
 	s.live.reset()

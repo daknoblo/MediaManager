@@ -209,6 +209,7 @@ func (s *Service) poll(ctx context.Context, all bool) error {
 		l.mu.Unlock()
 		return nil
 	}
+	recovered := l.health.Problem != "" || l.health.At.IsZero()
 	if l.health.Problem != "" {
 		s.log.Info("SABnzbd is available again")
 	}
@@ -224,6 +225,9 @@ func (s *Service) poll(ctx context.Context, all bool) error {
 		l.files, l.filesAt = files, now
 	}
 	l.mu.Unlock()
+	if recovered {
+		s.carryOn(ctx)
+	}
 	if err := s.follow(ctx, sab, queue); err != nil && ctx.Err() == nil {
 		s.log.Error("state of downloads could not be updated", "err", err)
 	}
