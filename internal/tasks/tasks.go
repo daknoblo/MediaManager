@@ -64,6 +64,17 @@ func (e permanentError) Unwrap() error { return e.error }
 // Permanent marks an error that another attempt cannot fix.
 func Permanent(err error) error { return permanentError{err} }
 
+type laterError struct {
+	error
+	wait time.Duration
+}
+
+func (e laterError) Unwrap() error { return e.error }
+
+// Later marks an error that says nothing about the task itself, such as another
+// service being down. The task is repeated after wait, however often that takes.
+func Later(err error, wait time.Duration) error { return laterError{err, wait} }
+
 // Queue stores and runs tasks.
 type Queue struct {
 	store *store.Store
@@ -158,6 +169,13 @@ func (q *Queue) Enqueue(ctx context.Context, r Request) (bool, error) {
 	added, err := q.store.EnqueueTask(ctx, t)
 	q.Wake()
 	return added, err
+}
+
+// Hurry makes waiting tasks with a key due now.
+func (q *Queue) Hurry(ctx context.Context, key string) error {
+	err := q.store.HurryTasks(ctx, key)
+	q.Wake()
+	return err
 }
 
 // Wake makes the queue look for due tasks now.
@@ -426,6 +444,7 @@ func (q *Queue) execute(ctx context.Context, t domain.Task) {
 	defer cancel()
 	var stored error
 	var permanent permanentError
+	var later laterError
 	switch {
 	case err == nil:
 		stored = q.store.FinishTask(done, t.ID, domain.TaskDone, "")
@@ -433,6 +452,9 @@ func (q *Queue) execute(ctx context.Context, t domain.Task) {
 		stored = q.store.RequeueTask(done, t.ID, q.now(), "", true)
 	case errors.Is(context.Cause(running), errCancelled):
 		stored = q.store.FinishTask(done, t.ID, domain.TaskCancelled, "")
+	case errors.As(err, &later):
+		q.logFor(h).Debug("task waits", "type", t.Type, "in", later.wait.Round(time.Second), "err", err)
+		stored = q.store.RequeueTask(done, t.ID, q.now().Add(later.wait), err.Error(), true)
 	case errors.As(err, &permanent) || t.Attempts >= t.MaxAttempts:
 		q.logFor(h).Warn("task failed", "type", t.Type, "attempts", t.Attempts, "err", err)
 		stored = q.store.FinishTask(done, t.ID, domain.TaskFailed, err.Error())

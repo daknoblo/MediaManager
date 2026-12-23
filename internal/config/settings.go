@@ -16,6 +16,9 @@ import (
 // from a passphrase but generated once and stored in the data directory.
 const SchemaVersion = 3
 
+// DefaultCategory is the category of SABnzbd for jobs of MediaManager.
+const DefaultCategory = "mediamanager"
+
 // Supported UI locales.
 const (
 	LocaleEN = "en"
@@ -68,6 +71,39 @@ type AISettings struct {
 
 	Deployment            string `json:"deployment"` // empty chooses automatically
 	SuggestionsDeployment string `json:"suggestionsDeployment"`
+
+	// Backend and Generation identify the service people agree to. The generation
+	// changes with every change of the service, so that going back to an earlier one
+	// does not bring back what somebody agreed to then.
+	Backend    string `json:"backend,omitempty"`
+	Generation string `json:"generation,omitempty"`
+}
+
+// ServiceSettings holds the connection to another service.
+type ServiceSettings struct {
+	URL    string `json:"url"`
+	APIKey string `json:"apiKey"` // plaintext in memory; encrypted on disk
+}
+
+// Ready reports whether the connection is complete.
+func (s ServiceSettings) Ready() bool { return s.URL != "" && s.APIKey != "" }
+
+// DownloadSettings says where releases are searched and loaded.
+type DownloadSettings struct {
+	SABnzbd  ServiceSettings `json:"sabnzbd"`
+	Prowlarr ServiceSettings `json:"prowlarr"`
+	// Category is what SABnzbd files jobs of MediaManager under.
+	Category string `json:"category"`
+	// ReservePercent of the requests an indexer allows stays for people:
+	// background searches stop before it.
+	ReservePercent int `json:"reservePercent"`
+}
+
+// SafetySettings limit what has an effect outside MediaManager. They are only
+// looked at in internal/fileops.
+type SafetySettings struct {
+	WhatIf          bool `json:"whatIf"`          // show what would happen, change nothing
+	AgentsMayDelete bool `json:"agentsMayDelete"` // programs with the permission may delete
 }
 
 // ScanSettings controls scan scheduling and TMDB request behaviour.
@@ -100,6 +136,9 @@ type Settings struct {
 	AI       AISettings    `json:"ai"`
 	Scan     ScanSettings  `json:"scan"`
 	Cache    CacheSettings `json:"cache"`
+
+	Downloads DownloadSettings `json:"downloads"`
+	Safety    SafetySettings   `json:"safety"`
 }
 
 // Defaults returns a Settings value with sensible defaults.
@@ -125,6 +164,7 @@ func Defaults() Settings {
 			CleanupEnabled:         true,
 			CleanupMaxAgeDays:      30,
 		},
+		Downloads: DownloadSettings{Category: DefaultCategory, ReservePercent: 10},
 	}
 }
 
@@ -145,6 +185,7 @@ func (s Settings) Redacted() Settings {
 	cp := s.Clone()
 	cp.TMDB.APIKey = ""
 	cp.AI.APIKey = ""
+	cp.Downloads.SABnzbd.APIKey, cp.Downloads.Prowlarr.APIKey = "", ""
 	for i := range cp.Sources {
 		cp.Sources[i].Jellyfin.APIKey = ""
 	}

@@ -1,0 +1,465 @@
+package acquisition
+
+import (
+	"context"
+	"path"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/daknoblo/MediaManager/internal/connectors/sabnzbd"
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/media"
+	"github.com/daknoblo/MediaManager/internal/quality"
+	"github.com/daknoblo/MediaManager/internal/releases"
+	"github.com/daknoblo/MediaManager/internal/store"
+)
+
+// Download is a confirmed release with its state.
+type Download = store.Download
+
+// JobView is a job of the queue.
+type JobView struct {
+	sabnzbd.Job
+	Download  *Download // nil for jobs of others
+	FilesLeft int
+	Files     int // 0 if not known
+}
+
+// Percent is how much of the job is loaded.
+func (j JobView) Percent() int { return percent(j.Job) }
+
+// EntryView is an entry of the history of SABnzbd.
+type EntryView struct {
+	sabnzbd.Entry
+	Download *Download
+}
+
+// Overview is everything about downloads somebody may see.
+type Overview struct {
+	Health    Health
+	Version   string
+	Paused    bool
+	Speed     int64
+	Size      int64
+	Left      int64
+	TimeLeft  time.Duration
+	Free      int64
+	Jobs      []JobView
+	History   []EntryView
+	Downloads []Download // those that are not in SABnzbd or not there yet, and ended ones
+	WhatIf    bool
+}
+
+const downloadsShown = 100
+
+// jobDownloads returns the downloads behind jobs.
+func (s *Service) jobDownloads(ctx context.Context, jobs []sabnzbd.Job, entries []sabnzbd.Entry) (map[string]*Download, error) {
+	var ids []string
+	for _, j := range jobs {
+		ids = append(ids, j.ID)
+	}
+	for _, e := range entries {
+		ids = append(ids, e.ID)
+	}
+	list, err := s.store.DownloadsByJob(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]*Download{}
+	for i := range list {
+		out[list[i].Job] = &list[i]
+	}
+	return out, nil
+}
+
+// job reports whether the actor may know about a job. Jobs of others are judged by
+// where they will end up.
+func (v sight) job(id, folder string, mine map[string]*Download) bool {
+	if d := mine[id]; d != nil && !v.download(*d) {
+		return false
+	}
+	return v.place(folder)
+}
+
+func (v sight) entry(e sabnzbd.Entry, folder string, mine map[string]*Download) bool {
+	return v.job(e.ID, folder, mine) && v.place(e.Storage)
+}
+
+// Overview returns the state of all downloads. watching keeps it current.
+func (s *Service) Overview(ctx context.Context, actor domain.Actor, watching bool) (Overview, error) {
+	if !actor.Can(domain.LibraryView) {
+		return Overview{}, domain.ErrForbidden
+	}
+	if watching {
+		s.live.watch(s.now())
+	}
+	see, err := s.sight(ctx, actor)
+	if err != nil {
+		return Overview{}, err
+	}
+	l := &s.live
+	l.mu.Lock()
+	health, queue, history, setup, files := l.health, l.queue, l.history, l.setup, l.files
+	l.mu.Unlock()
+	health.Configured, _ = s.Configured()
+	out := Overview{Health: health, Version: queue.Version, Paused: queue.Paused, Speed: queue.Speed, Free: queue.Free, WhatIf: s.Safety().WhatIf}
+	mine, err := s.jobDownloads(ctx, queue.Jobs, history)
+	if err != nil {
+		return out, err
+	}
+	shown := map[int64]bool{}
+	for _, j := range queue.Jobs {
+		if !see.job(j.ID, setup.Folder(j.Category), mine) {
+			continue
+		}
+		v := JobView{Job: j, Download: mine[j.ID], FilesLeft: files[j.ID].files, Files: files[j.ID].all}
+		if v.Download != nil {
+			shown[v.Download.ID] = true
+		}
+		out.Jobs = append(out.Jobs, v)
+		out.Size, out.Left = out.Size+j.Size, out.Left+j.Left
+	}
+	if len(out.Jobs) == len(queue.Jobs) {
+		out.TimeLeft = queue.TimeLeft
+	} else if n := len(out.Jobs); n > 0 {
+		out.TimeLeft = out.Jobs[n-1].TimeLeft
+	}
+	for _, e := range history {
+		if see.entry(e, setup.Folder(e.Category), mine) {
+			out.History = append(out.History, EntryView{Entry: e, Download: mine[e.ID]})
+		}
+	}
+	all, err := s.store.Downloads(ctx, 2*downloadsShown)
+	if err != nil {
+		return out, err
+	}
+	for _, d := range all {
+		if !shown[d.ID] && see.download(d) && len(out.Downloads) < downloadsShown {
+			out.Downloads = append(out.Downloads, d)
+		}
+	}
+	return out, nil
+}
+
+// Download returns one download with its job, if SABnzbd has it.
+func (s *Service) Download(ctx context.Context, actor domain.Actor, id int64) (Download, *JobView, error) {
+	d, err := s.downloadFor(ctx, actor, id)
+	if err != nil || d.Job == "" {
+		return d, nil, err
+	}
+	s.live.mu.Lock()
+	defer s.live.mu.Unlock()
+	for _, j := range s.live.queue.Jobs {
+		if j.ID == d.Job {
+			f := s.live.files[j.ID]
+			return d, &JobView{Job: j, Download: &d, FilesLeft: f.files, Files: f.all}, nil
+		}
+	}
+	return d, nil, nil
+}
+
+// DownloadList returns downloads somebody may see, active ones first.
+func (s *Service) DownloadList(ctx context.Context, actor domain.Actor, limit int) ([]Download, error) {
+	if !actor.Can(domain.LibraryView) {
+		return nil, domain.ErrForbidden
+	}
+	see, err := s.sight(ctx, actor)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.store.Downloads(ctx, limit)
+	return slices.DeleteFunc(list, func(d Download) bool { return !see.download(d) }), err
+}
+
+// OfTitle returns the downloads of a title somebody may see.
+func (s *Service) OfTitle(ctx context.Context, actor domain.Actor, kind string, id int64) ([]Download, error) {
+	if !actor.Can(domain.LibraryView) {
+		return nil, domain.ErrForbidden
+	}
+	see, err := s.sight(ctx, actor)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.store.DownloadsOf(ctx, kind, id)
+	return slices.DeleteFunc(list, func(d Download) bool { return !see.download(d) }), err
+}
+
+// Totals are numbers for the menu and the start page.
+type Totals struct {
+	Configured bool
+	Problem    string
+	Active     int
+	Attention  int // unclear, failed lately or waiting for somebody
+	Speed      int64
+	Left       int64
+}
+
+// Totals counts what somebody may see.
+func (s *Service) Totals(ctx context.Context, actor domain.Actor) (Totals, error) {
+	list, err := s.DownloadList(ctx, actor, downloadsShown)
+	if err != nil {
+		return Totals{}, err
+	}
+	s.live.mu.Lock()
+	out := Totals{Problem: s.live.health.Problem, Speed: s.live.queue.Speed}
+	s.live.mu.Unlock()
+	out.Configured, _ = s.Configured()
+	for _, d := range list {
+		switch {
+		case d.State == domain.DownloadUnclear && d.Problem != "", d.State == domain.DownloadWaiting && d.Problem != "":
+			out.Attention++
+			out.Active++
+		case d.State.Active():
+			out.Active++
+			out.Left += d.Size * int64(100-d.Percent) / 100
+		case d.State == domain.DownloadFailed && s.now().Sub(d.FinishedAt) < 24*time.Hour:
+			out.Attention++
+		}
+	}
+	return out, nil
+}
+
+// Offer is a release with a judgement.
+type Offer struct {
+	store.Hit
+	releases.Verdict
+	Clean    string    // name without a password
+	Download *Download // the newest one of this release
+	Grabs    bool      // the indexer allows a download as far as is known
+}
+
+// Result is a search with what it found, the most useful first.
+type Result struct {
+	store.Search
+	Offers  []Offer
+	Fitting int
+	Have    []*domain.File // what the releases were compared with
+	Profile quality.Profile
+	// Active is another download for the same part of the title.
+	Active  *Download
+	Usable  bool // young enough to choose from
+	WhatIf  bool
+	Waiting Health // of Prowlarr
+}
+
+// Result judges what a search has found, by what the asking person may know.
+func (s *Service) Result(ctx context.Context, actor domain.Actor, id int64) (Result, error) {
+	q, err := s.searchFor(ctx, actor, id)
+	if err != nil {
+		return Result{}, err
+	}
+	out := Result{Search: q, WhatIf: s.Safety().WhatIf, Usable: q.State == domain.SearchDone && s.now().Sub(q.FinishedAt) <= hitsUsable}
+	s.budget.mu.Lock()
+	out.Waiting = s.budget.health
+	s.budget.mu.Unlock()
+	if out.Profile, err = s.files.Profile(ctx, actor); err != nil {
+		return out, err
+	}
+	view := actor
+	if q.Origin == domain.OriginWish {
+		view = domain.AnyoneActor()
+	}
+	if q.Purpose != domain.PurposeMissing {
+		if out.Have, err = s.present(ctx, view, q.Title.Kind, q.Title.TMDBID, q.Scope, q.FileID); err != nil {
+			return out, err
+		}
+	}
+	hits, err := s.store.Hits(ctx, id)
+	if err != nil {
+		return out, err
+	}
+	identities := make([]string, len(hits))
+	for i, h := range hits {
+		identities[i] = h.Identity
+	}
+	downloads, err := s.store.DownloadsByIdentity(ctx, identities)
+	if err != nil {
+		return out, err
+	}
+	see, err := s.sight(ctx, actor)
+	if err != nil {
+		return out, err
+	}
+	of := map[string]*Download{}
+	for i := range downloads {
+		if d := &downloads[i]; see.download(*d) && (of[d.Identity] == nil || (d.State.Active() && !of[d.Identity].State.Active())) {
+			of[d.Identity] = d
+		}
+	}
+	goal := s.goal(ctx, q, out.Profile, out.Have)
+	for _, h := range hits {
+		o := Offer{Hit: h, Verdict: goal.Assess(h.Name, h.Size, h.ByID), Download: of[h.Identity], Grabs: true}
+		o.Clean, _ = releases.Password(h.Name)
+		if ix, ok := s.knownIndexer(h.IndexerID); ok {
+			o.Grabs = ix.Grabs()
+		}
+		if o.Fits {
+			out.Fitting++
+		}
+		out.Offers = append(out.Offers, o)
+	}
+	slices.SortStableFunc(out.Offers, func(a, b Offer) int { return goal.Rank(a.Verdict, b.Verdict, a.Size, b.Size) })
+	all, err := s.store.DownloadsOf(ctx, q.Title.Kind, q.Title.TMDBID)
+	if err != nil {
+		return out, err
+	}
+	for i := range all {
+		if d := &all[i]; d.State.Active() && see.download(*d) && overlaps(d.Scope, q.Scope) {
+			out.Active = d
+			break
+		}
+	}
+	return out, nil
+}
+
+func overlaps(a, b domain.Scope) bool {
+	return a.All() || b.All() || (a.Season == b.Season && (a.Episode == 0 || b.Episode == 0 || a.Episode == b.Episode))
+}
+
+func (s *Service) goal(ctx context.Context, q store.Search, p quality.Profile, have []*domain.File) releases.Goal {
+	g := releases.Goal{Purpose: q.Purpose, Series: q.Title.Kind == media.MediaSeries, Scope: q.Scope, Names: q.Names, Year: q.Title.Year, Original: q.Title.OriginalLanguage, Profile: p, Have: have}
+	if len(g.Names) == 0 {
+		g.Names = []string{q.Title.Name}
+	}
+	if len(have) == 0 && g.Purpose != domain.PurposeMissing {
+		g.Purpose = domain.PurposeMissing // it is gone in the meantime
+	}
+	if !g.Series || q.Scope.Episode > 0 {
+		g.Minutes = q.Title.Runtime
+	}
+	return g
+}
+
+// SearchList returns the newest searches somebody may see.
+func (s *Service) SearchList(ctx context.Context, actor domain.Actor, limit int) ([]store.Search, error) {
+	if !actor.Can(domain.Download) {
+		return nil, domain.ErrForbidden
+	}
+	see, err := s.sight(ctx, actor)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.store.Searches(ctx, limit)
+	return slices.DeleteFunc(list, func(q store.Search) bool { return !see.search(q) }), err
+}
+
+// Findings about the category of SABnzbd.
+const (
+	PlaceMissing = "missing" // SABnzbd does not have the category
+	PlaceShared  = "shared"  // its folder is the one of all other downloads, or inside of it
+	PlaceLibrary = "library" // its folder is part of the library
+	PlaceOutside = "outside" // not below the root of the media folders
+	PlaceUnknown = "unknown"
+)
+
+// Place says where downloads of MediaManager end up.
+type Place struct {
+	Category string
+	Folder   string
+	Finding  string // empty if everything is fine
+}
+
+// Connections is what the settings show about both services.
+type Connections struct {
+	SABnzbd  Health
+	Version  string
+	Place    Place
+	Prowlarr Health
+	Indexers []IndexerState
+	Reserve  int
+	Warnings int
+	Release  string // version of Prowlarr
+}
+
+// Connections returns the state of both services for people who set them up.
+func (s *Service) Connections(ctx context.Context, actor domain.Actor, fresh bool) (Connections, error) {
+	if !actor.Can(domain.Settings) {
+		return Connections{}, domain.ErrForbidden
+	}
+	if fresh {
+		quick, cancel := context.WithTimeout(ctx, 25*time.Second)
+		defer cancel()
+		_ = s.poll(quick, true)
+		_, _ = s.budgets(quick, 0)
+	}
+	settings := s.cfg.Get().Downloads
+	l := &s.live
+	l.mu.Lock()
+	out := Connections{SABnzbd: l.health, Version: l.setup.Version, Reserve: settings.ReservePercent}
+	setup := l.setup
+	l.mu.Unlock()
+	out.Indexers, out.Prowlarr, out.Warnings, out.Release = s.indexerView(true)
+	out.SABnzbd.Configured, out.Prowlarr.Configured = settings.SABnzbd.Ready(), settings.Prowlarr.Ready()
+	folders, err := s.store.Folders(ctx)
+	if err != nil {
+		return out, err
+	}
+	out.Place = place(setup, settings.Category, s.files.Root(), folders)
+	return out, nil
+}
+
+func (s *Service) indexerView(watching bool) ([]IndexerState, Health, int, string) {
+	b := &s.budget
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if watching {
+		b.watched = s.now()
+	}
+	return slices.Clone(b.list), b.health, b.warnings, b.version
+}
+
+// Indexers returns the indexers with their limits for people who search.
+func (s *Service) Indexers(_ context.Context, actor domain.Actor) ([]IndexerState, Health, error) {
+	if !actor.Can(domain.Download) {
+		return nil, Health{}, domain.ErrForbidden
+	}
+	list, health, _, _ := s.indexerView(true)
+	_, health.Configured = s.Configured()
+	return list, health, nil
+}
+
+// Services returns whether both services answer.
+func (s *Service) Services() (sab, indexers Health) {
+	s.live.mu.Lock()
+	sab = s.live.health
+	s.live.mu.Unlock()
+	s.budget.mu.Lock()
+	indexers = s.budget.health
+	s.budget.mu.Unlock()
+	sab.Configured, indexers.Configured = s.Configured()
+	return sab, indexers
+}
+
+func place(setup sabnzbd.Setup, category, root string, folders []domain.Folder) Place {
+	out := Place{Category: category}
+	if len(setup.Categories) == 0 {
+		out.Finding = PlaceUnknown
+		return out
+	}
+	if _, ok := setup.Find(category); !ok {
+		out.Finding = PlaceMissing
+		return out
+	}
+	out.Folder = setup.Folder(category)
+	common := setup.Folder(sabnzbd.DefaultCategory)
+	if out.Folder == "" {
+		out.Finding = PlaceUnknown
+		return out
+	}
+	if common != "" && (out.Folder == common || strings.HasPrefix(out.Folder, strings.TrimSuffix(path.Clean(common), "/")+"/")) {
+		out.Finding = PlaceShared
+		return out
+	}
+	at, ok := target(root, out.Folder)
+	if !ok {
+		out.Finding = PlaceOutside
+		return out
+	}
+	for _, f := range folders {
+		if f.Role.Library() && (strings.EqualFold(at, f.Path) || strings.HasPrefix(strings.ToLower(at), strings.ToLower(f.Path)+"/")) {
+			out.Finding = PlaceLibrary
+		}
+	}
+	return out
+}

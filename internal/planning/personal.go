@@ -1034,7 +1034,7 @@ func (s *Service) Unwanted(ctx context.Context, actor domain.Actor) (map[string]
 
 // Confirm returns a title that exists, asking TMDB only if necessary.
 func (s *Service) Confirm(ctx context.Context, actor domain.Actor, kind string, id int64) (media.Title, error) {
-	if !actor.Member() {
+	if !actor.Approved() {
 		return media.Title{}, domain.ErrForbidden
 	}
 	if !validTitle(kind, id) {

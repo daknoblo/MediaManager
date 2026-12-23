@@ -269,6 +269,7 @@ type FileQuery struct {
 	Language string
 	Sort     string
 	Page     int
+	Size     int // files per page, 0 for the usual number
 }
 
 const filesPerPage = 50
@@ -390,11 +391,15 @@ func (s *Service) Files(ctx context.Context, actor domain.Actor, q FileQuery) (F
 		q.Sort = SortName
 	}
 	slices.SortStableFunc(rows, by)
-	out.Total, out.Pages = len(rows), max(1, (len(rows)+filesPerPage-1)/filesPerPage)
+	size := filesPerPage
+	if q.Size > 0 {
+		size = q.Size
+	}
+	out.Total, out.Pages = len(rows), max(1, (len(rows)+size-1)/size)
 	q.Page = max(1, min(q.Page, out.Pages))
 	out.Query = q
-	from := (q.Page - 1) * filesPerPage
-	out.Rows = rows[from:min(len(rows), from+filesPerPage)]
+	from := (q.Page - 1) * size
+	out.Rows = rows[from:min(len(rows), from+size)]
 	for c := range codecs {
 		out.Codecs = append(out.Codecs, c)
 	}
@@ -548,6 +553,19 @@ type VersionList struct {
 
 const groupsPerPage = 20
 
+// AllVersions returns every title and episode that exists more than once, those with
+// the largest saving first.
+func (s *Service) AllVersions(ctx context.Context, actor domain.Actor) ([]*Group, error) {
+	if !actor.Can(domain.LibraryView) {
+		return nil, domain.ErrForbidden
+	}
+	v, err := s.view(ctx, actor)
+	if err != nil {
+		return nil, err
+	}
+	return v.groups, nil
+}
+
 // Versions lists titles and episodes that exist more than once, those with the
 // largest saving first.
 func (s *Service) Versions(ctx context.Context, actor domain.Actor, page int) (VersionList, error) {
@@ -564,4 +582,47 @@ func (s *Service) Versions(ctx context.Context, actor domain.Actor, page int) (V
 	out.Groups = v.groups[from:min(len(v.groups), from+groupsPerPage)]
 	out.Advice, err = s.adviceFor(ctx, out.Groups)
 	return out, err
+}
+
+// Hidden says what must stay with administrators. Other services use it to leave out
+// what would give it away; it is never shown.
+type Hidden struct {
+	Titles  map[string]bool // that only exist in hidden folders
+	folders []string
+}
+
+// Inside reports whether a path below the root is in a hidden folder.
+func (h Hidden) Inside(file string) bool {
+	return slices.ContainsFunc(h.folders, func(folder string) bool { return strings.EqualFold(file, folder) || inside(file, folder) })
+}
+
+// Hidden returns what is hidden from everybody who is not an administrator.
+func (s *Service) Hidden(ctx context.Context) (Hidden, error) {
+	out := Hidden{Titles: map[string]bool{}}
+	folders, err := s.store.Folders(ctx)
+	if err != nil {
+		return out, err
+	}
+	for _, f := range folders {
+		if f.AdminOnly {
+			out.folders = append(out.folders, f.Path)
+		}
+	}
+	if len(out.folders) == 0 {
+		return out, nil
+	}
+	all, err := s.Summaries(ctx, domain.SystemActor())
+	if err != nil {
+		return out, err
+	}
+	owned, err := s.library.Owned(ctx)
+	if err != nil {
+		return out, err
+	}
+	for key, sum := range all {
+		if sum.Hidden && !owned[key] {
+			out.Titles[key] = true
+		}
+	}
+	return out, nil
 }

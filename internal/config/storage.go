@@ -18,8 +18,12 @@ const (
 	keyScan        = "scan"
 	keyCache       = "cache"
 	keySources     = "sources"
+	keyDownloads   = "downloads"
+	keySafety      = "safety"
 	secretTMDB     = "secret.tmdb"
 	secretAI       = "secret.ai"
+	secretSABnzbd  = "secret.sabnzbd"
+	secretProwlarr = "secret.prowlarr"
 	secretSourceID = "secret.source."
 )
 
@@ -43,6 +47,15 @@ type aiRow struct {
 	SuggestionsModel      string `json:"suggestionsModel,omitempty"`
 	Deployment            string `json:"deployment,omitempty"`
 	SuggestionsDeployment string `json:"suggestionsDeployment,omitempty"`
+	Backend               string `json:"backend,omitempty"`
+	Generation            string `json:"generation,omitempty"`
+}
+
+type downloadsRow struct {
+	SABnzbd        string `json:"sabnzbd"`
+	Prowlarr       string `json:"prowlarr"`
+	Category       string `json:"category"`
+	ReservePercent int    `json:"reservePercent"`
 }
 
 func encodeRows(st stored) (map[string]store.Setting, error) {
@@ -58,10 +71,13 @@ func encodeRows(st stored) (map[string]store.Setting, error) {
 		keyGeneral: generalRow{SchemaVersion: st.SchemaVersion, Locale: st.Locale, LogLevel: st.LogLevel},
 		keyTMDB:    tmdbRow{Language: st.TMDB.Language, Region: st.TMDB.Region, RegionConfirmed: st.TMDB.RegionConfirmed},
 		keyAI: aiRow{Enabled: st.AI.Enabled, Endpoint: st.AI.Endpoint, Model: st.AI.Model, SuggestionsModel: st.AI.SuggestionsModel,
-			Deployment: st.AI.Deployment, SuggestionsDeployment: st.AI.SuggestionsDeployment},
+			Deployment: st.AI.Deployment, SuggestionsDeployment: st.AI.SuggestionsDeployment, Backend: st.AI.Backend, Generation: st.AI.Generation},
 		keyScan:    st.Scan,
 		keyCache:   st.Cache,
 		keySources: sources,
+		keyDownloads: downloadsRow{SABnzbd: st.Downloads.SABnzbd.URL, Prowlarr: st.Downloads.Prowlarr.URL, Category: st.Downloads.Category,
+			ReservePercent: st.Downloads.ReservePercent},
+		keySafety: st.Safety,
 	} {
 		data, err := json.Marshal(value)
 		if err != nil {
@@ -74,6 +90,12 @@ func encodeRows(st stored) (map[string]store.Setting, error) {
 	}
 	if st.AI.APIKeyEnc != "" {
 		rows[secretAI] = store.Setting{Value: st.AI.APIKeyEnc, Encrypted: true}
+	}
+	if st.Downloads.SABnzbd.APIKeyEnc != "" {
+		rows[secretSABnzbd] = store.Setting{Value: st.Downloads.SABnzbd.APIKeyEnc, Encrypted: true}
+	}
+	if st.Downloads.Prowlarr.APIKeyEnc != "" {
+		rows[secretProwlarr] = store.Setting{Value: st.Downloads.Prowlarr.APIKeyEnc, Encrypted: true}
 	}
 	return rows, nil
 }
@@ -102,6 +124,21 @@ func decodeRows(rows map[string]store.Setting) (st stored, ok bool, err error) {
 	st.TMDB.Language, st.TMDB.Region, st.TMDB.RegionConfirmed = tmdb.Language, tmdb.Region, tmdb.RegionConfirmed
 	st.AI.Enabled, st.AI.Endpoint, st.AI.Model, st.AI.SuggestionsModel = ai.Enabled, ai.Endpoint, ai.Model, ai.SuggestionsModel
 	st.AI.Deployment, st.AI.SuggestionsDeployment = ai.Deployment, ai.SuggestionsDeployment
+	st.AI.Backend, st.AI.Generation = ai.Backend, ai.Generation
+	// Earlier versions did not have these. What is there but cannot be read stops the
+	// start, so that nobody loses the limits they set.
+	defaults := Defaults()
+	downloads := downloadsRow{Category: defaults.Downloads.Category, ReservePercent: defaults.Downloads.ReservePercent}
+	for key, target := range map[string]any{keyDownloads: &downloads, keySafety: &st.Safety} {
+		if row, found := rows[key]; found {
+			if err := json.Unmarshal([]byte(row.Value), target); err != nil {
+				return st, false, fmt.Errorf("config: parse setting %q: %w", key, err)
+			}
+		}
+	}
+	st.Downloads.SABnzbd.URL, st.Downloads.Prowlarr.URL = downloads.SABnzbd, downloads.Prowlarr
+	st.Downloads.Category, st.Downloads.ReservePercent = downloads.Category, downloads.ReservePercent
+	st.Downloads.SABnzbd.APIKeyEnc, st.Downloads.Prowlarr.APIKeyEnc = rows[secretSABnzbd].Value, rows[secretProwlarr].Value
 	st.TMDB.APIKeyEnc = rows[secretTMDB].Value
 	st.AI.APIKeyEnc = rows[secretAI].Value
 	for key, row := range rows {

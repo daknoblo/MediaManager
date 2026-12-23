@@ -39,10 +39,25 @@ type stored struct {
 		SuggestionsModel      string `json:"suggestionsModel,omitempty"`
 		Deployment            string `json:"deployment,omitempty"`
 		SuggestionsDeployment string `json:"suggestionsDeployment,omitempty"`
+		Backend               string `json:"backend,omitempty"`
+		Generation            string `json:"generation,omitempty"`
 	} `json:"ai"`
 
 	Scan  ScanSettings  `json:"scan"`
 	Cache CacheSettings `json:"cache"`
+
+	Downloads struct {
+		SABnzbd        storedService `json:"sabnzbd"`
+		Prowlarr       storedService `json:"prowlarr"`
+		Category       string        `json:"category"`
+		ReservePercent int           `json:"reservePercent"`
+	} `json:"downloads"`
+	Safety SafetySettings `json:"safety"`
+}
+
+type storedService struct {
+	URL       string `json:"url"`
+	APIKeyEnc string `json:"apiKeyEnc"`
 }
 
 type storedSource struct {
@@ -217,6 +232,15 @@ func (m *Manager) saveLocked(s Settings, replacedCredentials ...string) error {
 		return err
 	}
 
+	if old := m.settings.AI; s.AI.Endpoint != old.Endpoint || s.AI.Backend != old.Backend || s.AI.Generation == "" {
+		generation, err := newCredentialGeneration()
+		if err != nil {
+			return err
+		}
+		s.AI.Generation = generation
+	} else {
+		s.AI.Generation = old.Generation
+	}
 	st := storedFromSettings(s)
 
 	tEnc, err := m.cipher.Encrypt(s.TMDB.APIKey)
@@ -227,6 +251,15 @@ func (m *Manager) saveLocked(s Settings, replacedCredentials ...string) error {
 	if err != nil {
 		return fmt.Errorf("config: encrypt ai key: %w", err)
 	}
+	sEnc, err := m.cipher.Encrypt(s.Downloads.SABnzbd.APIKey)
+	if err != nil {
+		return fmt.Errorf("config: encrypt sabnzbd key: %w", err)
+	}
+	pEnc, err := m.cipher.Encrypt(s.Downloads.Prowlarr.APIKey)
+	if err != nil {
+		return fmt.Errorf("config: encrypt prowlarr key: %w", err)
+	}
+	st.Downloads.SABnzbd.APIKeyEnc, st.Downloads.Prowlarr.APIKeyEnc = sEnc, pEnc
 	st.TMDB.APIKeyEnc = tEnc
 	st.AI.APIKeyEnc = aEnc
 	// A missing master key must never erase unreadable ciphertext on an
@@ -240,6 +273,12 @@ func (m *Manager) saveLocked(s Settings, replacedCredentials ...string) error {
 	}
 	preserve(s.TMDB.APIKey, m.disk.TMDB.APIKeyEnc, &st.TMDB.APIKeyEnc)
 	preserve(s.AI.APIKey, m.disk.AI.APIKeyEnc, &st.AI.APIKeyEnc)
+	if s.Downloads.SABnzbd.URL == m.disk.Downloads.SABnzbd.URL {
+		preserve(s.Downloads.SABnzbd.APIKey, m.disk.Downloads.SABnzbd.APIKeyEnc, &st.Downloads.SABnzbd.APIKeyEnc)
+	}
+	if s.Downloads.Prowlarr.URL == m.disk.Downloads.Prowlarr.URL {
+		preserve(s.Downloads.Prowlarr.APIKey, m.disk.Downloads.Prowlarr.APIKeyEnc, &st.Downloads.Prowlarr.APIKeyEnc)
+	}
 	for i, src := range s.Sources {
 		if src.ID == "virtual" {
 			continue
@@ -308,6 +347,7 @@ func (m *Manager) decryptStored(st stored) (Settings, bool) {
 	s.AI.Endpoint = st.AI.Endpoint
 	s.AI.Model, s.AI.SuggestionsModel = st.AI.Model, st.AI.SuggestionsModel
 	s.AI.Deployment, s.AI.SuggestionsDeployment = st.AI.Deployment, st.AI.SuggestionsDeployment
+	s.AI.Backend, s.AI.Generation = st.AI.Backend, st.AI.Generation
 
 	unreadable := false
 	decrypt := func(enc string) string {
@@ -320,6 +360,12 @@ func (m *Manager) decryptStored(st stored) (Settings, bool) {
 	}
 	s.TMDB.APIKey = decrypt(st.TMDB.APIKeyEnc)
 	s.AI.APIKey = decrypt(st.AI.APIKeyEnc)
+	s.Downloads = DownloadSettings{
+		SABnzbd:  ServiceSettings{URL: st.Downloads.SABnzbd.URL, APIKey: decrypt(st.Downloads.SABnzbd.APIKeyEnc)},
+		Prowlarr: ServiceSettings{URL: st.Downloads.Prowlarr.URL, APIKey: decrypt(st.Downloads.Prowlarr.APIKeyEnc)},
+		Category: st.Downloads.Category, ReservePercent: st.Downloads.ReservePercent,
+	}
+	s.Safety = st.Safety
 	for _, src := range st.Sources {
 		key, err := m.cipher.Decrypt(src.Jellyfin.APIKeyEnc)
 		if err != nil {
@@ -372,8 +418,12 @@ func storedFromSettings(s Settings) stored {
 	st.AI.Endpoint = s.AI.Endpoint
 	st.AI.Model, st.AI.SuggestionsModel = s.AI.Model, s.AI.SuggestionsModel
 	st.AI.Deployment, st.AI.SuggestionsDeployment = s.AI.Deployment, s.AI.SuggestionsDeployment
+	st.AI.Backend, st.AI.Generation = s.AI.Backend, s.AI.Generation
 	st.Scan = s.Scan
 	st.Cache = s.Cache
+	st.Downloads.SABnzbd.URL, st.Downloads.Prowlarr.URL = s.Downloads.SABnzbd.URL, s.Downloads.Prowlarr.URL
+	st.Downloads.Category, st.Downloads.ReservePercent = s.Downloads.Category, s.Downloads.ReservePercent
+	st.Safety = s.Safety
 	for _, src := range s.Sources {
 		ss := storedSource{ID: src.ID, Type: src.Type, Name: src.Name, Enabled: src.Enabled, ScanIntervalMinutes: cloneInt(src.ScanIntervalMinutes), Revision: src.Revision, CredentialGeneration: src.CredentialGeneration, Libraries: append([]Library(nil), src.Libraries...)}
 		ss.Jellyfin.URL, ss.Jellyfin.UserID = src.Jellyfin.URL, src.Jellyfin.UserID

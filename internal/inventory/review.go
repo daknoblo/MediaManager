@@ -82,6 +82,18 @@ func (s *Service) Review(ctx context.Context, actor domain.Actor, page int) (Rev
 	return out, nil
 }
 
+// Unclear returns all groups of files nobody but a person can assign.
+func (s *Service) Unclear(ctx context.Context, actor domain.Actor) ([]*ReviewGroup, error) {
+	if !actor.Can(domain.LibraryView) {
+		return nil, domain.ErrForbidden
+	}
+	v, err := s.view(ctx, actor)
+	if err != nil {
+		return nil, err
+	}
+	return reviewGroups(v.files), nil
+}
+
 // Candidate is a title a file can be assigned to.
 type Candidate struct {
 	Kind   string

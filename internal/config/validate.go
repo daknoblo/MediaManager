@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -21,6 +22,17 @@ func validate(s Settings) error {
 	if err := validateEndpoint("ai endpoint", s.AI.Endpoint); err != nil {
 		return err
 	}
+	for name, address := range map[string]string{"sabnzbd address": s.Downloads.SABnzbd.URL, "prowlarr address": s.Downloads.Prowlarr.URL} {
+		if err := validateEndpoint(name, address); err != nil {
+			return err
+		}
+	}
+	if !ValidCategory(s.Downloads.Category) {
+		return fmt.Errorf("config: invalid category for downloads")
+	}
+	if err := inRange("reserve of requests", s.Downloads.ReservePercent, 0, 90); err != nil {
+		return err
+	}
 	if err := inRange("scan interval", s.Scan.IntervalMinutes, 0, maxScanIntervalMinutes); err != nil {
 		return err
 	}
@@ -37,6 +49,13 @@ func validate(s Settings) error {
 		return err
 	}
 	return nil
+}
+
+var category = regexp.MustCompile(`^[\pL\pN][\pL\pN _.-]{0,49}$`)
+
+// ValidCategory reports whether a name can be a category of its own in SABnzbd.
+func ValidCategory(name string) bool {
+	return category.MatchString(name) && !strings.EqualFold(name, "default") && !strings.EqualFold(name, "none")
 }
 
 // validateEndpoint accepts an empty value (feature not configured) or an

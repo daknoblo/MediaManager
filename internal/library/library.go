@@ -291,9 +291,10 @@ func (s *Service) Untrack(ctx context.Context, actor domain.Actor, kind string, 
 	return s.store.MutateVirtual(ctx, media.VirtualEntry{Type: kind, TMDBID: id}, true)
 }
 
-// Search looks up titles that can be added to the virtual collection.
+// Search looks up titles that can be added to the virtual collection, wished for or
+// loaded.
 func (s *Service) Search(ctx context.Context, actor domain.Actor, kind, query string) ([]media.VirtualEntry, error) {
-	if !actor.Can(domain.Download) {
+	if !actor.Can(domain.Download) && !actor.Can(domain.Wish) {
 		return nil, domain.ErrForbidden
 	}
 	ctx, done, err := s.titles.Personal(ctx, actor.UserID, 1)

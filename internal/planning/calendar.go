@@ -62,10 +62,10 @@ type Event struct {
 // Calendar returns coming episodes and movies for the own list and the shared
 // inventory, in order of their dates.
 func (s *Service) Calendar(ctx context.Context, actor domain.Actor, q CalendarQuery) ([]Event, error) {
-	if !actor.Member() {
+	q = q.Normalize()
+	if !actor.Member() && (q.Scope != ScopeLibrary || !actor.Approved()) {
 		return nil, domain.ErrForbidden
 	}
-	q = q.Normalize()
 	owned, err := s.library.Owned(ctx)
 	if err != nil {
 		return nil, err
@@ -98,6 +98,11 @@ func (s *Service) Calendar(ctx context.Context, actor domain.Actor, q CalendarQu
 		out = append(out, Event{Date: r.Date, Kind: r.Kind, TMDBID: r.TMDBID, Name: r.Name, Poster: r.Poster, Season: r.Season,
 			FirstNumber: r.Episode, LastNumber: r.Episode, EpisodeName: r.Episodic, Release: r.Release, Collection: r.Collection,
 			Owned: owned[key], Status: statuses[key]})
+	}
+	if !actor.Member() {
+		for i := range out {
+			out[i].Status = "" // from the personal list
+		}
 	}
 	return out, nil
 }

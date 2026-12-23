@@ -21,6 +21,7 @@ type ListQuery struct {
 	Query string
 	Kind  string // media.MediaMovie, media.MediaSeries or empty for both
 	Page  int
+	Size  int // titles per page, 0 for the usual number
 }
 
 // Listed is one owned title. State is only set for accounts that may see the
@@ -48,7 +49,7 @@ type List struct {
 // Titles lists what is owned. Where a title is and what is missing stays with
 // accounts that may see the library.
 func (s *Service) Titles(ctx context.Context, actor domain.Actor, q ListQuery) (List, error) {
-	if !actor.Member() {
+	if !actor.Approved() {
 		return List{}, domain.ErrForbidden
 	}
 	q.Query = strings.TrimSpace(q.Query)
@@ -91,7 +92,11 @@ func (s *Service) Titles(ctx context.Context, actor domain.Actor, q ListQuery) (
 	slices.SortStableFunc(all, func(a, b Listed) int {
 		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.Year, b.Year), cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.TMDBID, b.TMDBID))
 	})
-	pages := max(1, (len(all)+pageSize-1)/pageSize)
+	size := pageSize
+	if q.Size > 0 {
+		size = q.Size
+	}
+	pages := max(1, (len(all)+size-1)/size)
 	if actor.Can(domain.LibraryView) {
 		out.Total, out.Pages = len(all), pages
 		q.Page = min(q.Page, pages)
@@ -99,8 +104,8 @@ func (s *Service) Titles(ctx context.Context, actor domain.Actor, q ListQuery) (
 	// For others, the last page does not reveal itself: beyond it, all are empty.
 	out.Query.Page = max(1, min(q.Page, maxPage))
 	out.More = out.Query.Page < pages
-	from := min((out.Query.Page-1)*pageSize, len(all))
-	out.Titles = all[from:min(len(all), from+pageSize)]
+	from := min((out.Query.Page-1)*size, len(all))
+	out.Titles = all[from:min(len(all), from+size)]
 
 	keys := make([]string, 0, len(out.Titles))
 	entries := make([]media.VirtualEntry, 0, len(out.Titles))

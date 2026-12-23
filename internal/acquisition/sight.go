@@ -1,0 +1,152 @@
+package acquisition
+
+import (
+	"context"
+	"slices"
+
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/inventory"
+	"github.com/daknoblo/MediaManager/internal/media"
+	"github.com/daknoblo/MediaManager/internal/store"
+)
+
+// sight decides what one actor may know about searches, downloads and jobs.
+type sight struct {
+	all    bool // administrators
+	actor  domain.Actor
+	hidden inventory.Hidden
+	root   string
+}
+
+func (s *Service) sight(ctx context.Context, actor domain.Actor) (sight, error) {
+	v := sight{all: actor.Administrator(), actor: actor}
+	if v.all {
+		return v, nil
+	}
+	v.root = s.files.Root()
+	var err error
+	v.hidden, err = s.files.Hidden(ctx)
+	return v, err
+}
+
+// concealed reports whether a title only exists where others may not look.
+func (s *Service) concealed(ctx context.Context, title string) (bool, error) {
+	hidden, err := s.files.Hidden(ctx)
+	return hidden.Titles[title], err
+}
+
+func (v sight) own(user int64) bool { return user > 0 && user == v.actor.UserID }
+
+// about reports whether the actor may know that somebody deals with a title. Wishes
+// are made by people who cannot see what is hidden, so they give nothing away.
+func (v sight) about(title media.Title, concealed bool, origin string, user int64) bool {
+	if v.all {
+		return true
+	}
+	return !concealed && (!v.hidden.Titles[title.Key()] || origin == domain.OriginWish || v.own(user))
+}
+
+func (v sight) search(q store.Search) bool {
+	return v.about(q.Title, q.Concealed, q.Origin, q.UserID)
+}
+
+func (v sight) download(d store.Download) bool {
+	return v.about(d.Title, d.Concealed, d.Origin, d.UserID) && v.place(d.Storage)
+}
+
+// place reports whether the actor may know what is in a directory of SABnzbd.
+func (v sight) place(dir string) bool {
+	if v.all || dir == "" {
+		return true
+	}
+	at, ok := target(v.root, dir)
+	return !ok || !v.hidden.Inside(at)
+}
+
+// searchFor returns a search somebody may use. What is hidden does not exist.
+func (s *Service) searchFor(ctx context.Context, actor domain.Actor, id int64) (store.Search, error) {
+	if !actor.Can(domain.Download) {
+		return store.Search{}, domain.ErrForbidden
+	}
+	q, err := s.store.Search(ctx, id)
+	if err != nil {
+		return q, err
+	}
+	see, err := s.sight(ctx, actor)
+	if err != nil {
+		return q, err
+	}
+	if !see.search(q) {
+		return store.Search{}, domain.ErrNotFound
+	}
+	return q, nil
+}
+
+// downloadFor returns a download somebody may see.
+func (s *Service) downloadFor(ctx context.Context, actor domain.Actor, id int64) (store.Download, error) {
+	if !actor.Can(domain.LibraryView) {
+		return store.Download{}, domain.ErrForbidden
+	}
+	d, err := s.store.Download(ctx, id)
+	if err != nil {
+		return d, err
+	}
+	see, err := s.sight(ctx, actor)
+	if err != nil {
+		return d, err
+	}
+	if !see.download(d) {
+		return store.Download{}, domain.ErrNotFound
+	}
+	return d, nil
+}
+
+// present returns the files somebody may see that a release would compete with: one
+// file, or for each episode of the scope the version that would stay.
+func (s *Service) present(ctx context.Context, actor domain.Actor, kind string, id int64, scope domain.Scope, file int64) ([]*domain.File, error) {
+	if !actor.Can(domain.LibraryView) {
+		return nil, domain.ErrForbidden
+	}
+	of, err := s.files.OfTitle(ctx, actor, kind, id)
+	if err != nil {
+		return nil, err
+	}
+	stays := map[int64]bool{}
+	grouped := map[int64]bool{}
+	for _, g := range of.Groups {
+		keep := g.Keep
+		if keep == nil && len(g.Files) > 0 {
+			keep = g.Files[0].File
+			for _, f := range g.Files {
+				if f.File.Tech.Lines() > keep.Tech.Lines() {
+					keep = f.File
+				}
+			}
+		}
+		for _, f := range g.Files {
+			grouped[f.File.ID] = true
+		}
+		if keep != nil {
+			stays[keep.ID] = true
+		}
+	}
+	var out []*domain.File
+	for _, r := range of.Rows {
+		if file != 0 {
+			if r.ID == file {
+				return []*domain.File{r.File}, nil
+			}
+			continue
+		}
+		if r.Aside != "" || (grouped[r.ID] && !stays[r.ID]) {
+			continue
+		}
+		if kind == media.MediaSeries && !scope.All() {
+			if r.Season != scope.Season || (scope.Episode > 0 && !slices.Contains(r.Episodes, scope.Episode)) {
+				continue
+			}
+		}
+		out = append(out, r.File)
+	}
+	return out, nil
+}

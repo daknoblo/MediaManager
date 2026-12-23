@@ -1,5 +1,5 @@
-// Package wishes lets people ask for titles and others decide about it. A wish
-// starts no download; this version only records what is wanted.
+// Package wishes lets people ask for titles and others decide about it. An approved
+// wish starts a search, but never a download.
 package wishes
 
 import (
@@ -39,6 +39,7 @@ type Service struct {
 	planning *planning.Service
 	library  *library.Service
 	log      *slog.Logger
+	approved func(context.Context, store.Wish)
 }
 
 // New builds the service.
@@ -47,6 +48,40 @@ func New(st *store.Store, plan *planning.Service, lib *library.Service, log *slo
 		log = slog.Default()
 	}
 	return &Service{store: st, planning: plan, library: lib, log: log}
+}
+
+// OnApproved registers what happens after a wish was approved.
+func (s *Service) OnApproved(f func(context.Context, Stored)) { s.approved = f }
+
+// Approved returns what was approved and is not complete yet, each wish once. It is
+// meant for the application itself.
+func (s *Service) Approved(ctx context.Context) ([]Wish, error) {
+	list, err := s.store.AllWishes(ctx, domain.WishApproved, listLimit)
+	if err != nil {
+		return nil, err
+	}
+	all, err := s.complete(ctx, list)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[[2]int64]bool{}
+	return slices.DeleteFunc(all, func(w Wish) bool {
+		k := [2]int64{w.Title.ID, int64(w.Season)}
+		again := seen[k]
+		seen[k] = true
+		return again || w.Presence == Complete
+	}), nil
+}
+
+// Wanted reports whether somebody's approved wish covers a part of a title.
+func (s *Service) Wanted(ctx context.Context, kind string, id int64, scope domain.Scope) (bool, error) {
+	list, err := s.store.AllWishes(ctx, domain.WishApproved, listLimit)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(list, func(w store.Wish) bool {
+		return w.Title.Kind == kind && w.Title.TMDBID == id && (w.Season == 0 || scope.All() || w.Season == scope.Season)
+	}), nil
 }
 
 // How much of what a wish asks for is in the library.
@@ -102,7 +137,7 @@ type Wish struct {
 
 // Create records a wish for a title or one of its seasons.
 func (s *Service) Create(ctx context.Context, actor domain.Actor, kind string, id int64, season int, note string) error {
-	if !actor.Member() || !actor.Can(domain.Wish) {
+	if !actor.Approved() || !actor.Can(domain.Wish) {
 		return domain.ErrForbidden
 	}
 	note = strings.TrimSpace(note)
@@ -149,7 +184,7 @@ func (s *Service) complete(ctx context.Context, list []store.Wish) ([]Wish, erro
 
 // Mine returns the own wishes, open ones first.
 func (s *Service) Mine(ctx context.Context, actor domain.Actor) ([]Wish, error) {
-	if !actor.Member() {
+	if !actor.Approved() {
 		return nil, domain.ErrForbidden
 	}
 	list, err := s.store.WishesOf(ctx, actor.UserID, listLimit)
@@ -161,7 +196,7 @@ func (s *Service) Mine(ctx context.Context, actor domain.Actor) ([]Wish, error) 
 
 // MarkSeen notes that the person has seen the decisions about the own wishes.
 func (s *Service) MarkSeen(ctx context.Context, actor domain.Actor) error {
-	if !actor.Member() {
+	if !actor.Approved() {
 		return domain.ErrForbidden
 	}
 	return s.store.MarkWishesSeen(ctx, actor.UserID)
@@ -169,7 +204,7 @@ func (s *Service) MarkSeen(ctx context.Context, actor domain.Actor) error {
 
 // Of returns the own active wishes for a title.
 func (s *Service) Of(ctx context.Context, actor domain.Actor, kind string, id int64) ([]store.Wish, error) {
-	if !actor.Member() {
+	if !actor.Approved() {
 		return nil, domain.ErrForbidden
 	}
 	list, err := s.store.WishesOf(ctx, actor.UserID, listLimit)
@@ -183,7 +218,7 @@ func (s *Service) Of(ctx context.Context, actor domain.Actor, kind string, id in
 
 // Withdraw takes back an own wish nobody has decided about.
 func (s *Service) Withdraw(ctx context.Context, actor domain.Actor, id int64) error {
-	if !actor.Member() {
+	if !actor.Approved() {
 		return domain.ErrForbidden
 	}
 	return s.store.WithdrawWish(ctx, actor.UserID, id)
@@ -235,7 +270,7 @@ func (s *Service) Requests(ctx context.Context, actor domain.Actor, state domain
 // Decide approves or rejects a wish and all open ones for the same thing. With
 // collect set, the title is also added to the virtual collection.
 func (s *Service) Decide(ctx context.Context, actor domain.Actor, id int64, approve bool, answer string, collect bool) error {
-	if !actor.Member() || !actor.Can(domain.WishApprove) {
+	if !actor.Approved() || !actor.Can(domain.WishApprove) {
 		return domain.ErrForbidden
 	}
 	answer = strings.TrimSpace(answer)
@@ -252,6 +287,9 @@ func (s *Service) Decide(ctx context.Context, actor domain.Actor, id int64, appr
 	}
 	if err := s.store.DecideWish(ctx, id, actor.UserID, state, answer); err != nil {
 		return err
+	}
+	if approve && s.approved != nil {
+		s.approved(ctx, w)
 	}
 	if !approve || !collect || !actor.Can(domain.Download) || w.Title.Monitored {
 		return nil
@@ -282,7 +320,7 @@ func (s *Service) Counts(ctx context.Context, actor domain.Actor) (Counts, error
 			return c, err
 		}
 	}
-	if actor.Member() {
+	if actor.Approved() {
 		c.Unseen, err = s.store.CountUnseenWishes(ctx, actor.UserID)
 	}
 	return c, err
