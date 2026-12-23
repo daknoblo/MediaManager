@@ -1,0 +1,69 @@
+package web
+
+import "github.com/daknoblo/MediaManager/internal/i18n"
+
+// NoticeData describes a page shown instead of the application.
+type NoticeData struct {
+	T            *i18n.Translator
+	AssetVersion string
+	Title        string
+	Message      string
+	Items        []NoticeItem
+	Hint         string
+	Command      string
+	Email        string
+	SignOutURL   string
+}
+
+// NoticeItem is one term with its explanation.
+type NoticeItem struct {
+	Term, Text string
+}
+
+templ Notice(d NoticeData) {
+	<!DOCTYPE html>
+	<html lang={ d.T.Locale() } class="h-full">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="color-scheme" content="dark"/>
+			<title>{ d.Title } · { d.T.T("app.title") }</title>
+			<link rel="icon" type="image/svg+xml" sizes="any" href={ "/static/mediamanager-icon.svg?v=" + d.AssetVersion }/>
+			<link rel="stylesheet" href={ "/static/app.css?v=" + d.AssetVersion }/>
+		</head>
+		<body class="min-h-full bg-slate-950 text-slate-100 antialiased">
+			<main class="mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center gap-4 px-4 py-10">
+				<div class="flex items-center gap-2 text-2xl font-bold tracking-tight text-indigo-400">
+					<img src={ "/static/mediamanager-icon.svg?v=" + d.AssetVersion } width="32" height="32" class="h-8 w-8" alt="" aria-hidden="true"/>
+					{ d.T.T("app.title") }
+				</div>
+				<section class="card grid gap-3">
+					<h1 class="text-lg font-semibold">{ d.Title }</h1>
+					<p class="text-sm text-slate-300">{ d.Message }</p>
+					if d.Email != "" {
+						<p class="break-all text-sm text-slate-400">{ d.T.T("notice.signedInAs", d.Email) }</p>
+					}
+					if len(d.Items) > 0 {
+						<dl class="grid gap-2 text-sm">
+							for _, item := range d.Items {
+								<div class="rounded-lg bg-slate-900/60 p-3">
+									<dt class="break-all font-mono text-amber-200">{ item.Term }</dt>
+									<dd class="mt-1 text-slate-400">{ item.Text }</dd>
+								</div>
+							}
+						</dl>
+					}
+					if d.Hint != "" {
+						<p class="text-sm text-slate-400">{ d.Hint }</p>
+					}
+					if d.Command != "" {
+						<pre class="overflow-x-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-300"><code>{ d.Command }</code></pre>
+					}
+					if d.SignOutURL != "" {
+						<a class="btn-ghost justify-self-start" href={ templ.SafeURL(d.SignOutURL) }>{ d.T.T("profile.signOut") }</a>
+					}
+				</section>
+			</main>
+		</body>
+	</html>
+}

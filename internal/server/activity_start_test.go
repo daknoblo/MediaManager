@@ -26,7 +26,9 @@ func activityServer(t *testing.T) *Server {
 	s.sched = scheduler.New(s.cfg, s.store, s.log, s.activities)
 	s.suggest.Close()
 	s.suggest = suggest.New(s.cfg, s.store, s.log, s.activities)
-	return s.WithRefresher(refresher.New(s.cfg, s.store, s.log, s.activities))
+	s.WithRefresher(refresher.New(s.cfg, s.store, s.log, s.activities))
+	testHandler(t, s)
+	return s
 }
 
 func startActivity(s *Server, job, token string, htmx bool) *httptest.ResponseRecorder {
@@ -67,7 +69,7 @@ func TestActivityStartSetupCSRFAndResetProtection(t *testing.T) {
 		req := httptest.NewRequest("POST", "/activity/"+job+"/start", nil)
 		req.Header.Set("Sec-Fetch-Site", "cross-site")
 		w := httptest.NewRecorder()
-		s.Handler().ServeHTTP(w, req)
+		testHandler(t, s).ServeHTTP(w, req)
 		if w.Code != http.StatusForbidden {
 			t.Fatal("activity start accepted cross-site mutation")
 		}

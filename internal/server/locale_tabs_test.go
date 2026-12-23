@@ -16,7 +16,7 @@ func TestInterfaceLanguageUsesSettingsDespiteOldCookie(t *testing.T) {
 	req.Header.Set("HX-Request", "true")
 	req.AddCookie(&http.Cookie{Name: localeCookie, Value: "de"})
 	w := httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, req)
+	testHandler(t, s).ServeHTTP(w, req)
 	if w.Header().Get("X-MM-Redirect") != "" || len(w.Result().Cookies()) != 0 {
 		t.Fatal("obsolete cookie influenced language save or new override cookies were set")
 	}
@@ -29,7 +29,7 @@ func TestInterfaceLanguageUsesSettingsDespiteOldCookie(t *testing.T) {
 	get := httptest.NewRequest("GET", w.Header().Get("Location"), nil)
 	get.AddCookie(&http.Cookie{Name: localeCookie, Value: "en"})
 	rendered := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rendered, get)
+	testHandler(t, s).ServeHTTP(rendered, get)
 	if !strings.Contains(rendered.Body.String(), `lang="de"`) || !strings.Contains(rendered.Body.String(), `name="tab" value="interface"`) {
 		t.Fatal("native language save did not use the persisted language")
 	}

@@ -1,0 +1,186 @@
+package web
+
+import (
+	"slices"
+	"strconv"
+
+	"github.com/daknoblo/MediaManager/internal/domain"
+)
+
+// UsersData is the model of the users and roles page.
+type UsersData struct {
+	Layout  Layout
+	Users   []domain.User
+	Roles   []domain.Role
+	Message string
+	IsError bool
+}
+
+func userName(u domain.User) string {
+	if u.Name != "" {
+		return u.Name
+	}
+	return u.Email
+}
+
+func roleSelected(u domain.User, r domain.Role) bool { return u.Role != nil && u.Role.ID == r.ID }
+
+templ Users(d UsersData) {
+	@Page(d.Layout, usersBody(d))
+}
+
+templ roleOptions(d UsersData, u domain.User) {
+	<option value="" selected?={ u.Role == nil }>{ d.Layout.T.T("users.noRole") }</option>
+	for _, r := range d.Roles {
+		<option value={ strconv.FormatInt(r.ID, 10) } selected?={ roleSelected(u, r) }>{ RoleName(d.Layout.T, &r) }</option>
+	}
+}
+
+templ usersBody(d UsersData) {
+	<h1 class="mb-4 text-2xl font-semibold">{ d.Layout.T.T("users.title") }</h1>
+	if d.Message != "" {
+		<div role="status" class={ "mb-4 rounded-lg px-4 py-3 text-sm", templ.KV("alert-ok", !d.IsError), templ.KV("alert-error", d.IsError) }>{ d.Message }</div>
+	}
+	<section class="grid gap-3" aria-labelledby="accounts-heading">
+		<h2 id="accounts-heading" class="text-lg font-semibold">{ d.Layout.T.T("users.accounts") }</h2>
+		for _, u := range d.Users {
+			<article class="card grid gap-3" data-user={ u.Email }>
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<div class="min-w-0">
+						<p class="break-all font-medium">{ userName(u) }</p>
+						if u.Name != "" {
+							<p class="break-all text-sm text-slate-400">{ u.Email }</p>
+						}
+						<p class="text-xs text-slate-500">
+							if u.LastSeen != nil {
+								{ d.Layout.T.T("users.lastSeen", FormatTimeValue(*u.LastSeen)) }
+							} else {
+								{ d.Layout.T.T("users.neverSeen") }
+							}
+						</p>
+					</div>
+					if u.Disabled {
+						<span class="badge bg-rose-500/20 text-rose-200">{ d.Layout.T.T("users.disabled") }</span>
+					} else if u.Waiting() {
+						<span class="badge bg-amber-500/20 text-amber-200">{ d.Layout.T.T("users.waiting") }</span>
+					} else {
+						<span class="badge">{ RoleName(d.Layout.T, u.Role) }</span>
+					}
+				</div>
+				<form method="post" action={ "/users/" + strconv.FormatInt(u.ID, 10) } class="grid gap-3 sm:flex sm:flex-wrap sm:items-end">
+					@MutationEpoch()
+					<label class="grid gap-1 text-sm sm:flex-1">
+						<span class="text-slate-300">{ d.Layout.T.T("users.name") }</span>
+						<input class="input" type="text" name="name" maxlength="100" value={ u.Name } autocomplete="off"/>
+					</label>
+					<label class="grid gap-1 text-sm">
+						<span class="text-slate-300">{ d.Layout.T.T("users.role") }</span>
+						<select class="input" name="role">
+							@roleOptions(d, u)
+						</select>
+					</label>
+					<label class="flex items-center gap-2 py-2 text-sm">
+						<input type="checkbox" class="checkbox" name="disabled" value="yes" checked?={ u.Disabled }/>
+						<span class="text-slate-300">{ d.Layout.T.T("users.disable") }</span>
+					</label>
+					<button class="btn-primary" type="submit">{ d.Layout.T.T("users.save") }</button>
+				</form>
+				<details class="text-sm">
+					<summary class="cursor-pointer text-rose-300">{ d.Layout.T.T("users.delete") }</summary>
+					<form method="post" action={ "/users/" + strconv.FormatInt(u.ID, 10) + "/delete" } class="mt-2 grid justify-items-start gap-2">
+						@MutationEpoch()
+						<label class="flex items-start gap-2"><input type="checkbox" class="checkbox" name="confirm" value="yes" required/>{ d.Layout.T.T("users.deleteConfirm") }</label>
+						<button class="btn-danger" type="submit">{ d.Layout.T.T("users.delete") }</button>
+					</form>
+				</details>
+			</article>
+		}
+		<form method="post" action="/users" class="card grid gap-3 sm:flex sm:flex-wrap sm:items-end">
+			@MutationEpoch()
+			<h3 class="w-full font-semibold">{ d.Layout.T.T("users.add") }</h3>
+			<label class="grid gap-1 text-sm sm:flex-1">
+				<span class="text-slate-300">{ d.Layout.T.T("users.email") }</span>
+				<input class="input" type="email" name="email" required maxlength="254" autocomplete="off"/>
+			</label>
+			<label class="grid gap-1 text-sm sm:flex-1">
+				<span class="text-slate-300">{ d.Layout.T.T("users.name") }</span>
+				<input class="input" type="text" name="name" maxlength="100" autocomplete="off"/>
+			</label>
+			<label class="grid gap-1 text-sm">
+				<span class="text-slate-300">{ d.Layout.T.T("users.role") }</span>
+				<select class="input" name="role">
+					@roleOptions(d, domain.User{})
+				</select>
+			</label>
+			<button class="btn-primary" type="submit">{ d.Layout.T.T("users.add") }</button>
+		</form>
+	</section>
+	<section class="mt-8 grid gap-3" aria-labelledby="roles-heading">
+		<h2 id="roles-heading" class="text-lg font-semibold">{ d.Layout.T.T("users.roles") }</h2>
+		<p class="text-sm text-slate-400">{ d.Layout.T.T("users.rolesHint") }</p>
+		<div class="grid gap-3 lg:grid-cols-2">
+			for _, r := range d.Roles {
+				@roleCard(d, r)
+			}
+			<form method="post" action="/roles" class="card grid gap-3">
+				@MutationEpoch()
+				<h3 class="font-semibold">{ d.Layout.T.T("users.newRole") }</h3>
+				<label class="grid gap-1 text-sm">
+					<span class="text-slate-300">{ d.Layout.T.T("users.roleName") }</span>
+					<input class="input" type="text" name="name" required maxlength="50" autocomplete="off"/>
+				</label>
+				@permissionBoxes(d, domain.Role{}, false)
+				<button class="btn-primary justify-self-start" type="submit">{ d.Layout.T.T("users.newRole") }</button>
+			</form>
+		</div>
+	</section>
+}
+
+templ roleCard(d UsersData, r domain.Role) {
+	<div class="card grid gap-3" data-role={ r.Name }>
+		<div class="flex items-center justify-between gap-2">
+			<h3 class="break-all font-semibold">{ RoleName(d.Layout.T, &r) }</h3>
+			<span class="text-xs text-slate-500">{ d.Layout.T.T("users.roleUsers", r.Users) }</span>
+		</div>
+		if r.Builtin == domain.BuiltinAdmin {
+			<p class="text-sm text-slate-400">{ d.Layout.T.T("users.adminRole") }</p>
+		} else {
+			<form method="post" action={ "/roles/" + strconv.FormatInt(r.ID, 10) } class="grid gap-3">
+				@MutationEpoch()
+				if r.Builtin == "" {
+					<label class="grid gap-1 text-sm">
+						<span class="text-slate-300">{ d.Layout.T.T("users.roleName") }</span>
+						<input class="input" type="text" name="name" required maxlength="50" value={ r.Name } autocomplete="off"/>
+					</label>
+				} else {
+					<input type="hidden" name="name" value={ r.Name }/>
+				}
+				@permissionBoxes(d, r, false)
+				<button class="btn-primary justify-self-start" type="submit">{ d.Layout.T.T("users.save") }</button>
+			</form>
+		}
+		if r.Builtin == "" && r.Users == 0 {
+			<form method="post" action={ "/roles/" + strconv.FormatInt(r.ID, 10) + "/delete" }>
+				@MutationEpoch()
+				<button class="btn-ghost text-rose-300" type="submit">{ d.Layout.T.T("users.deleteRole") }</button>
+			</form>
+		}
+	</div>
+}
+
+templ permissionBoxes(d UsersData, r domain.Role, disabled bool) {
+	<fieldset class="grid gap-1 text-sm" disabled?={ disabled }>
+		<legend class="sr-only">{ d.Layout.T.T("users.permissions") }</legend>
+		for _, p := range domain.Permissions {
+			<label class="flex items-start gap-2 py-1">
+				<input type="checkbox" class="checkbox mt-0.5" name="permission" value={ string(p) } checked?={ slices.Contains(r.Permissions, p) }/>
+				<span>
+					<span class="text-slate-200">{ d.Layout.T.T(PermissionKey(p)) }</span>
+					if PermissionPlanned(p) {
+						<span class="ml-1 text-xs text-slate-500">({ d.Layout.T.T("perm.planned") })</span>
+					}
+				</span>
+			</label>
+		}
+	</fieldset>
+}

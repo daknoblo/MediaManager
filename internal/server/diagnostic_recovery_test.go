@@ -95,6 +95,7 @@ func TestNewCleanScanRetiresOldSuggestionIdentityWarnings(t *testing.T) {
 	service := suggest.New(cfg, st, s.log, tracker)
 	defer func() { service.Close(); _ = st.Close() }()
 	restarted := New(cfg, st, scheduler.New(cfg, st, s.log, tracker), service, logbuf.New(10), s.catalog, s.log, nil, tracker)
+	testHandler(t, restarted)
 	assertResolvedSuggestion(t, restarted)
 	if got, _ := service.Result(); got == nil || !got.GeneratedAt.Equal(before.GeneratedAt) || calls.Load() != beforeCalls {
 		t.Fatal("restart did not keep the original cached suggestion result")

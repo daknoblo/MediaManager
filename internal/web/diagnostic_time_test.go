@@ -1,7 +1,6 @@
 package web
 
 import (
-	"context"
 	"strings"
 	"testing"
 	"time"
@@ -29,7 +28,7 @@ func TestDiagnosticTimeLabelsDistinguishExactFallbackAndUnknown(t *testing.T) {
 		} {
 			var b strings.Builder
 			d := DiagnosticView{Diagnostic: activity.Diagnostic{Reason: activity.CacheUnavailable, Severity: activity.Error, OccurredAt: tc.at, TimeApproximate: tc.approximate}}
-			if err := DiagnosticsPanel(tr, DiagnosticsData{Items: []DiagnosticView{d}}).Render(context.Background(), &b); err != nil {
+			if err := DiagnosticsPanel(tr, DiagnosticsData{Items: []DiagnosticView{d}}).Render(testContext(), &b); err != nil {
 				t.Fatal(err)
 			}
 			html := b.String()

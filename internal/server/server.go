@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/activity"
 	"github.com/daknoblo/MediaManager/internal/config"
+	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/logbuf"
 	"github.com/daknoblo/MediaManager/internal/planning/suggest"
@@ -49,6 +49,7 @@ type Server struct {
 	assetVer        string
 	activities      *activity.Tracker
 	diagnosticCache diagnosticCache
+	access          *Access
 }
 
 // New constructs a Server.
@@ -92,60 +93,11 @@ func computeAssetVersion(info version.Info) string {
 	return strconv.FormatInt(time.Now().Unix(), 10)
 }
 
-// Handler builds the HTTP routing tree.
-func (s *Server) Handler() http.Handler {
-	mux := http.NewServeMux()
-
-	staticSub, _ := fs.Sub(web.StaticFS, "assets/static")
-	mux.Handle("GET /static/", cacheControl(http.StripPrefix("/static/", http.FileServerFS(staticSub))))
-
-	mux.HandleFunc("GET /healthz", s.handleHealth)
-
-	mux.HandleFunc("GET /{$}", s.withScanView(s.handleDashboard))
-	mux.HandleFunc("GET /stats", s.withScanView(s.handleStats))
-	mux.HandleFunc("GET /suggestions", s.handleSuggestions)
-	mux.HandleFunc("POST /suggestions/generate", s.handleGenerateSuggestions)
-	mux.HandleFunc("GET /partials/suggestions", s.handlePartialSuggestions)
-	mux.HandleFunc("GET /logs", s.handleLogs)
-	mux.HandleFunc("POST /activity/{job}/start", s.handleStartActivity)
-	mux.HandleFunc("GET /settings", s.handleSettings)
-	mux.HandleFunc("POST /settings", s.handleSaveSettings)
-	mux.HandleFunc("POST /settings/reset", s.handleReset)
-	mux.HandleFunc("GET /sources", s.handleSources)
-	mux.HandleFunc("POST /sources", s.handleAddSource)
-	mux.HandleFunc("POST /sources/{id}", s.handleUpdateSource)
-	mux.HandleFunc("POST /sources/{id}/remove", s.handleRemoveSource)
-	mux.HandleFunc("POST /sources/{id}/libraries", s.handleSourceLibraries)
-	mux.HandleFunc("POST /sources/{id}/test", s.handleTestSource)
-	mux.HandleFunc("POST /sources/{id}/scan", s.handleScanSource)
-	mux.HandleFunc("GET /collection", s.handleCollection)
-	mux.HandleFunc("POST /collection/add", s.handleWatchAdd)
-	mux.HandleFunc("POST /collection/remove", s.handleWatchRemove)
-	mux.HandleFunc("GET /about", s.handleAbout)
-
-	mux.HandleFunc("POST /scan", s.handleScan)
-
-	mux.HandleFunc("GET /partials/status", s.handlePartialStatus)
-	mux.HandleFunc("GET /partials/findings", s.withScanView(s.handlePartialFindings))
-	mux.HandleFunc("GET /partials/log", s.handlePartialLog)
-	mux.HandleFunc("GET /partials/activity", s.handlePartialActivity)
-	mux.HandleFunc("GET /partials/health-indicator", s.handleHealthIndicator)
-	mux.HandleFunc("GET /partials/diagnostics", s.handleDiagnostics)
-	mux.HandleFunc("GET /partials/series-flow", s.handlePartialSeriesDetail)
-	mux.HandleFunc("GET /partials/upcoming", s.handlePartialUpcoming)
-
-	mux.HandleFunc("GET /export/settings", s.handleExportSettings)
-	mux.HandleFunc("GET /export/sync", s.handleExportSync)
-
-	// CrossOriginProtection rejects unsafe (state-changing) cross-origin browser
-	// requests based on Sec-Fetch-Site / Origin, which protects every POST route
-	// against CSRF without needing per-form tokens.
-	csrf := http.NewCrossOriginProtection()
-	return logRequests(s.log, securityHeaders(limitRequestBody(csrf.Handler(s.admission(mux)))))
-}
-
-// The saved interface setting is authoritative for every client and partial.
-func (s *Server) locale(_ *http.Request) string {
+// The language a signed-in account chose wins over the saved default.
+func (s *Server) locale(r *http.Request) string {
+	if locale := web.ViewerFrom(r.Context()).User.Locale; locale != "" {
+		return locale
+	}
 	return config.NormalizeLocale(s.cfg.Get().Locale)
 }
 
@@ -163,9 +115,13 @@ func (s *Server) layout(r *http.Request, active string) web.Layout {
 		count = -1
 	}
 	notices := setupNotices(settings, count)
+	var severity activity.Severity
+	if web.Can(r.Context(), domain.LibraryView) {
+		severity = s.diagnostics(r.Context()).Severity
+	}
 	return web.Layout{
 		SetupNotices:   notices,
-		HealthSeverity: s.diagnostics(r.Context()).Severity,
+		HealthSeverity: severity,
 		T:              t,
 		Active:         active,
 		Version:        s.info.Version,

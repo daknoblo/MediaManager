@@ -2,7 +2,6 @@ package web
 
 import (
 	"bytes"
-	"context"
 	"strings"
 	"testing"
 
@@ -21,7 +20,7 @@ func TestVirtualLabelsReplaceRedundantWatchOnlyHint(t *testing.T) {
 		tr := catalog.For(locale)
 		for _, kind := range []string{media.Movie, media.Series} {
 			item := (store.VirtualEntry{Type: kind, TMDBID: 42, Title: "Virtual title"}).Item()
-			ctx := WithProvenance(context.Background(), media.Catalog{Items: []media.Item{item}}, nil)
+			ctx := WithProvenance(testContext(), media.Catalog{Items: []media.Item{item}}, nil)
 			link := WatchURL(kind, 42)
 			row := FindingRow{Title: item.Name, FindingMetadata: FindingMetadata{TMDBLink: link}, LibraryID: media.VirtualID, LibraryReferences: item.References}
 			for _, component := range []templ.Component{

@@ -1,7 +1,6 @@
 package web
 
 import (
-	"context"
 	"strings"
 	"testing"
 	"time"
@@ -23,7 +22,7 @@ func TestActivityManualActionsAreLocalizedAndDisabledUnlessAllowed(t *testing.T)
 				views[i].CanStart = allowed
 			}
 			var b strings.Builder
-			if err := ActivityPanel(tr, views).Render(WithMutationEpoch(context.Background(), "test-epoch"), &b); err != nil {
+			if err := ActivityPanel(tr, views).Render(WithMutationEpoch(testContext(), "test-epoch"), &b); err != nil {
 				t.Fatal(err)
 			}
 			html := b.String()

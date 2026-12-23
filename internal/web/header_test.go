@@ -2,7 +2,6 @@ package web
 
 import (
 	"bytes"
-	"context"
 	"strings"
 	"testing"
 
@@ -20,7 +19,7 @@ func TestHeaderPlacesOneIndicatorAfterAboutWithoutLanguageControl(t *testing.T) 
 		for _, severity := range []activity.Severity{"", activity.Warning, activity.Error} {
 			var b bytes.Buffer
 			layout := Layout{T: catalog.For(locale), HealthSeverity: severity}
-			if err := Page(layout, templ.Raw("")).Render(context.Background(), &b); err != nil {
+			if err := Page(layout, templ.Raw("")).Render(testContext(), &b); err != nil {
 				t.Fatal(err)
 			}
 			html := b.String()

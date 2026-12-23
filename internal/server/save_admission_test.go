@@ -33,7 +33,7 @@ func TestSettingsSaveProbeHoldsResetAdmission(t *testing.T) {
 		r.Header.Set("HX-Request", "true")
 		r.Header.Set("HX-Trigger-Name", "ai_endpoint")
 		w := httptest.NewRecorder()
-		s.Handler().ServeHTTP(w, r)
+		testHandler(t, s).ServeHTTP(w, r)
 		done <- w
 	}()
 	select {
@@ -59,7 +59,7 @@ func TestSourceValidationPreservesDraftWithoutRebindingKey(t *testing.T) {
 	r := httptest.NewRequest("POST", "/sources/fixture", strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, r)
+	testHandler(t, s).ServeHTTP(w, r)
 	html := w.Body.String()
 	saved, _ := s.cfg.Get().Source("fixture")
 	if !strings.Contains(html, `value="https://new.invalid"`) || !strings.Contains(html, `value="Draft name"`) || !strings.Contains(html, `name="tab" value="media"`) || !strings.Contains(html, `data-source-dirty="true"`) || strings.Contains(html, "retained-secret") || saved.Jellyfin.URL != "https://original.invalid" || saved.Jellyfin.APIKey != "retained-secret" {

@@ -2,7 +2,6 @@ package web
 
 import (
 	"bytes"
-	"context"
 	"strings"
 	"testing"
 
@@ -19,7 +18,7 @@ func TestSuggestionNoticesDoNotReturnInPageOrPartial(t *testing.T) {
 	}
 	for _, locale := range []string{"en", "de"} {
 		tr := catalog.For(locale)
-		ctx := WithActionTranslator(context.Background(), tr)
+		ctx := WithActionTranslator(testContext(), tr)
 		for _, tc := range []struct {
 			message  string
 			severity activity.Severity

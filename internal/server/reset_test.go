@@ -46,7 +46,7 @@ func TestResetValidationCSRFAndBusyDoNotMutate(t *testing.T) {
 		t.Fatal("cross-origin reset allowed")
 	}
 	w := httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/settings/reset", nil))
+	testHandler(t, s).ServeHTTP(w, httptest.NewRequest("GET", "/settings/reset", nil))
 	if w.Code != 405 {
 		t.Fatal("GET reset did not reject mutation")
 	}
@@ -128,7 +128,7 @@ func TestSourceDiscoveryAndSettingsSaveHoldAdmission(t *testing.T) {
 		r := httptest.NewRequest("POST", "/sources", strings.NewReader(url.Values{"name": {"Busy source"}, "url": {upstream.URL}, "key": {"fixture"}}.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		w := httptest.NewRecorder()
-		s.Handler().ServeHTTP(w, r)
+		testHandler(t, s).ServeHTTP(w, r)
 		done <- w
 	}()
 	<-entered

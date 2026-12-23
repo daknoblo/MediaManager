@@ -2,7 +2,6 @@ package web
 
 import (
 	"bytes"
-	"context"
 	"strings"
 	"testing"
 
@@ -25,7 +24,7 @@ func TestSourceTilesAreVirtualFirstWithIndependentDialogs(t *testing.T) {
 			{ID: "archive", Name: "Archive", Type: media.Jellyfin},
 		}}
 		var b bytes.Buffer
-		if err := Sources(d).Render(context.Background(), &b); err != nil {
+		if err := Sources(d).Render(testContext(), &b); err != nil {
 			t.Fatal(err)
 		}
 		html := b.String()

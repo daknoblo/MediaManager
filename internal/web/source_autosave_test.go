@@ -2,7 +2,6 @@ package web
 
 import (
 	"bytes"
-	"context"
 	"regexp"
 	"strings"
 	"testing"
@@ -18,7 +17,7 @@ func TestSettingsManualSaveButtonsOnlyExistWithoutJavaScript(t *testing.T) {
 	for _, tab := range SettingsTabs {
 		var b bytes.Buffer
 		d := SettingsData{Tab: tab, Layout: Layout{T: tr}, Settings: config.Defaults(), Sources: SourcesData{Layout: Layout{T: tr}}}
-		if err := Settings(d).Render(context.Background(), &b); err != nil {
+		if err := Settings(d).Render(testContext(), &b); err != nil {
 			t.Fatal(err)
 		}
 		html := b.String()
@@ -44,7 +43,7 @@ func TestSourceAutosaveMarkupAndProviderColors(t *testing.T) {
 		tr := catalog.For(locale)
 		d := SourcesData{Layout: Layout{T: tr}, Sources: []config.Source{config.VirtualSource(), {ID: "jf", Name: "Home", Type: media.Jellyfin}, {ID: "em", Name: "Archive", Type: "emby"}, {ID: "px", Name: "Cinema", Type: "plex"}}}
 		var b bytes.Buffer
-		if err := Sources(d).Render(context.Background(), &b); err != nil {
+		if err := Sources(d).Render(testContext(), &b); err != nil {
 			t.Fatal(err)
 		}
 		html := b.String()

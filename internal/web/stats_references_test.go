@@ -2,7 +2,6 @@ package web
 
 import (
 	"bytes"
-	"context"
 	"strings"
 	"testing"
 
@@ -24,7 +23,7 @@ func TestStatsControlsPrecedeResults(t *testing.T) {
 		{UpcomingContent(tr, StatsUpcoming{HasAny: true}), `id="upcoming-type"`, "grid-cols-2"},
 	} {
 		var b bytes.Buffer
-		if err := tc.card.Render(t.Context(), &b); err != nil {
+		if err := tc.card.Render(testContext(), &b); err != nil {
 			t.Fatal(err)
 		}
 		control, results := strings.Index(b.String(), tc.control), strings.Index(b.String(), tc.results)
@@ -46,7 +45,7 @@ func TestStatsTitlesAndUpcomingTilesDoNotRepeatSourceBadges(t *testing.T) {
 	real.References = []media.Reference{{ID: "server", Type: media.Jellyfin, Name: "Example server", URL: realURL}}
 	for _, locale := range []string{"en", "de"} {
 		tr := catalog.For(locale)
-		ctx := WithProvenance(WithActionTranslator(context.Background(), tr), media.Catalog{Items: media.Merge([]media.Item{real, virtual})}, nil)
+		ctx := WithProvenance(WithActionTranslator(testContext(), tr), media.Catalog{Items: media.Merge([]media.Item{real, virtual})}, nil)
 		for _, component := range []templ.Component{
 			titleLink(virtual.Name, WatchURL(media.Series, 42)),
 			upcomingTile(UpcomingEntry{Title: virtual.Name, Link: WatchURL(media.Series, 42)}),

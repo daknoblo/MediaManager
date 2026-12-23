@@ -2,7 +2,6 @@ package web
 
 import (
 	"bytes"
-	"context"
 	"strings"
 	"testing"
 
@@ -13,7 +12,7 @@ import (
 
 func TestCollectionEntryWithoutIdentityDoesNotOfferMutation(t *testing.T) {
 	var b bytes.Buffer
-	if err := collectionEntry(testTranslator(t), store.VirtualEntry{Type: media.Movie, Title: "Unidentified"}, false, "").Render(context.Background(), &b); err != nil {
+	if err := collectionEntry(testTranslator(t), store.VirtualEntry{Type: media.Movie, Title: "Unidentified"}, false, "").Render(testContext(), &b); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(b.String(), "/collection/add") || strings.Contains(b.String(), "/collection/remove") {
@@ -40,7 +39,7 @@ func TestCollectionEntriesKeepExplicitAddAndRemoveActions(t *testing.T) {
 				{"saved entry without catalog context", true, false, "/collection/remove", "/collection/add", "sources.unwatch"},
 				{"search result already tracked", false, true, "/collection/remove", "/collection/add", "sources.unwatch"},
 			} {
-				ctx := context.Background()
+				ctx := testContext()
 				if tc.member {
 					ctx = WithProvenance(ctx, media.Catalog{Items: []media.Item{entry.Item()}}, nil)
 				}

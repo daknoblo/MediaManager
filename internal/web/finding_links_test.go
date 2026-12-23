@@ -2,7 +2,6 @@ package web
 
 import (
 	"bytes"
-	"context"
 	"strings"
 	"testing"
 
@@ -26,7 +25,7 @@ func TestFindingRatingsRespectProviderAndMissingEpisodes(t *testing.T) {
 	for _, sources := range []FindingSources{{}, {TMDB: true}, {TMDB: true, IMDb: true}} {
 		rows := BuildFindingRows(tr, findings, sources, stats)
 		var b bytes.Buffer
-		if err := FindingsTable(tr, rows, SortTitle, DirAsc, DataReady).Render(t.Context(), &b); err != nil {
+		if err := FindingsTable(tr, rows, SortTitle, DirAsc, DataReady).Render(testContext(), &b); err != nil {
 			t.Fatal(err)
 		}
 		html := b.String()
@@ -53,7 +52,7 @@ func TestStandaloneMovieLinkDoesNotRequireCollection(t *testing.T) {
 		stats := []store.MediaStat{{Type: store.MediaMovie, TMDBID: 42, CollectionID: id}}
 		rows := BuildFindingRows(testTranslator(t), []store.Finding{f}, FindingSources{TMDB: true}, stats)
 		var b bytes.Buffer
-		if err := FindingsTable(testTranslator(t), rows, SortTitle, DirAsc, DataReady).Render(t.Context(), &b); err != nil {
+		if err := FindingsTable(testTranslator(t), rows, SortTitle, DirAsc, DataReady).Render(testContext(), &b); err != nil {
 			t.Fatal(err)
 		}
 		if !strings.Contains(b.String(), `href="https://www.themoviedb.org/movie/42"`) ||
@@ -91,7 +90,7 @@ func TestFindingLinksAvoidDuplicateDestinations(t *testing.T) {
 			{"removed server fallback", []media.Item{virtual}, realURL, false},
 			{"no source link", []media.Item{virtual}, "", false},
 		} {
-			ctx := WithProvenance(context.Background(), media.Catalog{Items: tc.items}, previous)
+			ctx := WithProvenance(testContext(), media.Catalog{Items: tc.items}, previous)
 			row := FindingRow{Title: virtual.Name, FindingMetadata: FindingMetadata{TMDBLink: tmdbURL}, JellyfinLink: tc.sourceURL, LibraryReferences: tc.items[0].References}
 			var b bytes.Buffer
 			if err := FindingsTable(tr, []FindingRow{row}, SortTitle, DirAsc, DataReady).Render(ctx, &b); err != nil {

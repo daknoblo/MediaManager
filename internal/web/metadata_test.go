@@ -2,7 +2,6 @@ package web
 
 import (
 	"bytes"
-	"context"
 	"strings"
 	"testing"
 
@@ -19,7 +18,7 @@ func TestMetadataProvidersKeepTMDBFieldsInOneDialogAndAISeparate(t *testing.T) {
 		tr := catalog.For(locale)
 		d := SettingsData{Layout: Layout{T: tr}, Tab: "metadata", Settings: config.Defaults(), HasTMDBKey: true}
 		var b bytes.Buffer
-		if err := Settings(d).Render(context.Background(), &b); err != nil {
+		if err := Settings(d).Render(testContext(), &b); err != nil {
 			t.Fatal(err)
 		}
 		html := b.String()

@@ -90,7 +90,7 @@ func TestUnchangedSeriesOverlayStaysReadyAfterAllSeasons(t *testing.T) {
 				t.Fatalf("confirmed completeness hidden: %+v", stats)
 			}
 			rendered := httptest.NewRecorder()
-			s.Handler().ServeHTTP(rendered, httptest.NewRequest("GET", "/stats", nil))
+			testHandler(t, s).ServeHTTP(rendered, httptest.NewRequest("GET", "/stats", nil))
 			if !strings.Contains(rendered.Body.String(), `data-pct="50"`) || !strings.Contains(rendered.Body.String(), "50%") {
 				t.Fatal("ready series percentage was not rendered")
 			}
@@ -217,7 +217,7 @@ func TestUpcomingCollectionUsesOnlyCurrentProvenance(t *testing.T) {
 				}
 				check(current)
 				w := httptest.NewRecorder()
-				s.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/export/sync", nil))
+				testHandler(t, s).ServeHTTP(w, httptest.NewRequest("GET", "/export/sync", nil))
 				var exported store.SyncState
 				if err := json.Unmarshal(w.Body.Bytes(), &exported); err != nil {
 					t.Fatal(err)

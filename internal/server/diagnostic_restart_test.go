@@ -41,6 +41,7 @@ func TestDiagnosticWarningsSurviveFreshRuntimeAndUnfinishedScanIsVisible(t *test
 	sug := suggest.New(cfg, st, s.log)
 	t.Cleanup(func() { sug.Close(); _ = st.Close() })
 	restarted := New(cfg, st, scheduler.New(cfg, st, s.log), sug, logbuf.New(10), s.catalog, s.log, nil, activity.New())
+	testHandler(t, restarted)
 	html := diagRequest(restarted, "/partials/diagnostics", "en", "").Body.String()
 	if !strings.Contains(html, "Persisted after restart") || !strings.Contains(html, `data-reason="unresolved"`) {
 		t.Fatal("new runtime lost stored scan warnings")

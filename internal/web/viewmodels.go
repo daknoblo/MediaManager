@@ -18,6 +18,8 @@ const (
 	NavLogs        = "logs"
 	NavSettings    = "settings"
 	NavAbout       = "about"
+	NavUsers       = "users"
+	NavProfile     = "profile"
 )
 
 // LangOption is a selectable interface language.

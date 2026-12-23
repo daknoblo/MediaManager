@@ -1,7 +1,6 @@
 package web
 
 import (
-	"context"
 	"strings"
 	"testing"
 	"time"
@@ -21,7 +20,7 @@ func TestActivitySuccessIsGreenOnlyAfterConfirmedCompletion(t *testing.T) {
 				state := activity.State{Job: job, Status: status}
 				views := BuildActivities([]activity.State{state}, false, time.Now())
 				var html strings.Builder
-				if err := ActivityPanel(catalog.For(locale), views).Render(context.Background(), &html); err != nil {
+				if err := ActivityPanel(catalog.For(locale), views).Render(testContext(), &html); err != nil {
 					t.Fatal(err)
 				}
 				wantOK := status == activity.Completed

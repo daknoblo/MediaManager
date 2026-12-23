@@ -106,7 +106,7 @@ func TestSourceAutosaveRejectsInvalidConflictingAndUnsafeEdits(t *testing.T) {
 	req.Header.Set("X-MM-Source-Autosave", "true")
 	req.Header.Set("Sec-Fetch-Site", "cross-site")
 	w = httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, req)
+	testHandler(t, s).ServeHTTP(w, req)
 	if w.Code != http.StatusForbidden {
 		t.Fatal("autosave lost CSRF protection")
 	}

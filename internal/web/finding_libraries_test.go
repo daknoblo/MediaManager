@@ -2,7 +2,6 @@ package web
 
 import (
 	"bytes"
-	"context"
 	"strings"
 	"testing"
 
@@ -97,7 +96,7 @@ func TestCollectionFindingsShowReferencesOnlyInLibraryColumn(t *testing.T) {
 	}}
 	rows := BuildFindingRows(tr, findings, FindingSources{TMDB: true, IMDb: true}, nil)
 	var b bytes.Buffer
-	if err := FindingsTable(tr, rows, SortTitle, DirAsc, DataReady).Render(context.Background(), &b); err != nil {
+	if err := FindingsTable(tr, rows, SortTitle, DirAsc, DataReady).Render(testContext(), &b); err != nil {
 		t.Fatal(err)
 	}
 	html := b.String()
@@ -143,7 +142,7 @@ func TestDashboardIncompleteInventoryUsesHeaderInsteadOfRepeatedBanners(t *testi
 				wantMessages = 0
 			}
 			var b bytes.Buffer
-			if err := Dashboard(d).Render(context.Background(), &b); err != nil {
+			if err := Dashboard(d).Render(testContext(), &b); err != nil {
 				t.Fatal(err)
 			}
 			html := b.String()
@@ -154,7 +153,7 @@ func TestDashboardIncompleteInventoryUsesHeaderInsteadOfRepeatedBanners(t *testi
 				t.Fatal("incomplete inventory needs one header indicator, never an all-clear message")
 			}
 			b.Reset()
-			if err := StatusCard(tr, d.Status).Render(context.Background(), &b); err != nil {
+			if err := StatusCard(tr, d.Status).Render(testContext(), &b); err != nil {
 				t.Fatal(err)
 			}
 			if strings.Contains(b.String(), tr.T("sources.incomplete")) {

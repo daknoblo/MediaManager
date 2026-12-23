@@ -37,7 +37,7 @@ func TestSettingsTabsRenderOnlyOwnedFieldsAndSourceRedirect(t *testing.T) {
 			w := httptest.NewRecorder()
 			req := httptest.NewRequest("GET", "/settings?tab="+tab, nil)
 			req.AddCookie(&http.Cookie{Name: localeCookie, Value: locale})
-			s.Handler().ServeHTTP(w, req)
+			testHandler(t, s).ServeHTTP(w, req)
 			html := w.Body.String()
 			if w.Code != 200 || !strings.Contains(html, `name="tab" value="`+tab+`"`) || strings.Count(html, `aria-current="page"`) != 1 {
 				t.Fatalf("bad tab %s: %s", tab, html)
@@ -77,7 +77,7 @@ func TestSettingsTabsRenderOnlyOwnedFieldsAndSourceRedirect(t *testing.T) {
 		}
 	}
 	w := httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/sources", nil))
+	testHandler(t, s).ServeHTTP(w, httptest.NewRequest("GET", "/sources", nil))
 	if w.Code != 303 || w.Header().Get("Location") != "/settings?tab=media" {
 		t.Fatal("source bookmark not redirected")
 	}
@@ -156,7 +156,7 @@ func TestLegacyLocaleActionCannotOverrideSettings(t *testing.T) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Referer", "http://example.com/settings?tab=metadata")
 	w := httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, req)
+	testHandler(t, s).ServeHTTP(w, req)
 	if w.Code != http.StatusNotFound || s.cfg.Get().Locale != "en" || len(w.Result().Cookies()) != 0 {
 		t.Fatal("removed language endpoint still modifies browser or settings language")
 	}

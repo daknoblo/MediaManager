@@ -24,7 +24,7 @@ func TestGrowthOnlyShowsChangedDailyClosingTotals(t *testing.T) {
 
 func TestGrowthCardInitiallyShowsFiveDays(t *testing.T) {
 	var b strings.Builder
-	if err := growthCard(testTranslator(t), make([]StatsGrowth, 12), "").Render(t.Context(), &b); err != nil {
+	if err := growthCard(testTranslator(t), make([]StatsGrowth, 12), "").Render(testContext(), &b); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Count(b.String(), " hidden") != 7 || !strings.Contains(b.String(), `class="rated-limit lang-select"`) {

@@ -6,12 +6,14 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -19,7 +21,10 @@ import (
 	_ "time/tzdata" // embed the timezone database so TZ works on any base image
 
 	"github.com/daknoblo/MediaManager/internal/activity"
+	"github.com/daknoblo/MediaManager/internal/audit"
+	"github.com/daknoblo/MediaManager/internal/auth"
 	"github.com/daknoblo/MediaManager/internal/config"
+	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/logbuf"
 	"github.com/daknoblo/MediaManager/internal/planning/suggest"
@@ -76,6 +81,9 @@ func run() error {
 	logger.Info("starting MediaManager", "version", version.Get().String())
 
 	dataDir := config.DataDir()
+	if err := os.MkdirAll(dataDir, 0o750); err != nil {
+		return fmt.Errorf("create data directory: %w", err)
+	}
 
 	st, err := store.Open(filepath.Join(dataDir, config.DatabaseFileName))
 	if err != nil {
@@ -107,6 +115,11 @@ func run() error {
 		return err
 	}
 
+	access, listenAddr, err := setupAccess(context.Background(), st, logger)
+	if err != nil {
+		return err
+	}
+
 	activities := activity.New()
 	sched := scheduler.New(cfg, st, logger, activities)
 	suggestSvc := suggest.New(cfg, st, logger, activities)
@@ -123,9 +136,9 @@ func run() error {
 	go func() { defer workers.Done(); suggestSvc.Run(ctx) }()
 	defer func() { stop(); workers.Wait() }()
 
-	srv := server.New(cfg, st, sched, suggestSvc, logBuf, catalog, logger, levelVar, activities).WithRefresher(ref)
+	srv := server.New(cfg, st, sched, suggestSvc, logBuf, catalog, logger, levelVar, activities).WithRefresher(ref).WithAccess(access)
 	httpServer := &http.Server{
-		Addr:              envDefault("MM_ADDR", ":8080"),
+		Addr:              listenAddr,
 		Handler:           srv.Handler(),
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -152,6 +165,53 @@ func run() error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return httpServer.Shutdown(shutdownCtx)
+}
+
+// setupAccess builds sign-in from the environment and returns the address to
+// listen on. With an incomplete configuration only the setup page is served.
+func setupAccess(ctx context.Context, st *store.Store, logger *slog.Logger) (*server.Access, string, error) {
+	cfg, err := auth.ConfigFromEnv(os.Getenv)
+	if err != nil {
+		return nil, "", err
+	}
+	trail := audit.New(st, logger)
+	accounts := auth.NewAccounts(st, trail)
+	if cfg.AdminEmail != "" {
+		if err := accounts.EnsureAdmin(ctx, cfg.AdminEmail); err != nil {
+			return nil, "", err
+		}
+	} else if cfg.Mode == auth.ModeAccess {
+		users, err := accounts.List(ctx)
+		if err != nil {
+			return nil, "", err
+		}
+		hasAdmin := false
+		for _, u := range users {
+			hasAdmin = hasAdmin || u.Can(domain.Users) && u.Role.Builtin == domain.BuiltinAdmin
+		}
+		if !hasAdmin && !slices.Contains(cfg.Problems, "MM_ADMIN_EMAIL") {
+			cfg.Problems = append(cfg.Problems, "MM_ADMIN_EMAIL")
+		}
+	}
+	gate := &auth.Gate{
+		Accounts: accounts,
+		Hosts:    auth.NewHosts(cfg.AllowedHosts, cfg.Mode == auth.ModeDev),
+		Mode:     cfg.Mode,
+		Problems: cfg.Problems,
+	}
+	switch {
+	case cfg.Mode == auth.ModeDev:
+		if err := accounts.EnsureDevUser(ctx, cfg.DevEmail, cfg.DevRole); err != nil {
+			return nil, "", err
+		}
+		gate.Authenticator = auth.NewDev(cfg.DevEmail)
+		logger.Warn("development sign-in active: every local request is signed in", "user", cfg.DevEmail)
+	case cfg.Ready() && len(cfg.Problems) == 0:
+		gate.Authenticator = auth.NewAccess(cfg.Issuer, cfg.Audience)
+	default:
+		logger.Warn("sign-in is not configured; only the setup page is served", "missing", strings.Join(cfg.Problems, ", "))
+	}
+	return &server.Access{Gate: gate, Audit: trail}, cfg.ListenAddr, nil
 }
 
 func envDefault(key, def string) string {

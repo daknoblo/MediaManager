@@ -40,6 +40,7 @@ func featureServer(t *testing.T) *Server {
 	if err := s.cfg.Save(settings); err != nil {
 		t.Fatal(err)
 	}
+	testHandler(t, s)
 	return s
 }
 
@@ -69,7 +70,7 @@ func TestCollectionEndpointsUseVerifiedMetadataAndProtectMutations(t *testing.T)
 			req.Header.Set("Sec-Fetch-Site", "cross-site")
 		}
 		w := httptest.NewRecorder()
-		s.Handler().ServeHTTP(w, req)
+		testHandler(t, s).ServeHTTP(w, req)
 		return w
 	}
 	form := url.Values{"kind": {media.Movie}, "id": {"42"}, "title": {"Forged"}, "owned": {"true"}}
@@ -90,7 +91,7 @@ func TestCollectionEndpointsUseVerifiedMetadataAndProtectMutations(t *testing.T)
 		req := httptest.NewRequest("GET", "/collection?q=Verified", nil)
 		req.AddCookie(&http.Cookie{Name: localeCookie, Value: locale})
 		w := httptest.NewRecorder()
-		s.Handler().ServeHTTP(w, req)
+		testHandler(t, s).ServeHTTP(w, req)
 		if w.Code != 200 || !strings.Contains(w.Body.String(), "Verified title") || !strings.Contains(w.Body.String(), "/collection/remove") {
 			t.Fatalf("collection not immediately visible: %s", w.Body.String())
 		}
@@ -123,7 +124,7 @@ func TestSourceFormsAreIndependent(t *testing.T) {
 		req := httptest.NewRequest("POST", path, strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		w := httptest.NewRecorder()
-		s.Handler().ServeHTTP(w, req)
+		testHandler(t, s).ServeHTTP(w, req)
 		return w
 	}
 
@@ -149,7 +150,7 @@ func TestSourceFormsAreIndependent(t *testing.T) {
 		t.Fatal("stale form overwrote name")
 	}
 	w := httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/settings?tab=media", nil))
+	testHandler(t, s).ServeHTTP(w, httptest.NewRequest("GET", "/settings?tab=media", nil))
 	if strings.Contains(w.Body.String(), "key-A") || strings.Contains(w.Body.String(), "key-B") {
 		t.Fatal("source form leaked keys")
 	}

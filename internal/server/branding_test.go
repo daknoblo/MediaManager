@@ -36,7 +36,7 @@ func TestBrandingAndDevelopmentTabTitles(t *testing.T) {
 					req := httptest.NewRequest("GET", path, nil)
 					req.AddCookie(&http.Cookie{Name: localeCookie, Value: locale})
 					w := httptest.NewRecorder()
-					s.Handler().ServeHTTP(w, req)
+					testHandler(t, s).ServeHTTP(w, req)
 					tr := s.catalog.For(locale)
 					title := tr.T("app.title") + " — " + tr.T("app.tagline")
 					if build.dev {
@@ -61,7 +61,7 @@ func TestBrandingAndDevelopmentTabTitles(t *testing.T) {
 func TestIconIsServedAsEmbeddedSVG(t *testing.T) {
 	s := featureServer(t)
 	w := httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/static/mediamanager-icon.svg?v=test", nil))
+	testHandler(t, s).ServeHTTP(w, httptest.NewRequest("GET", "/static/mediamanager-icon.svg?v=test", nil))
 	if w.Code != 200 || !strings.Contains(w.Header().Get("Content-Type"), "image/svg+xml") {
 		t.Fatalf("favicon not served correctly: %d %s", w.Code, w.Header().Get("Content-Type"))
 	}

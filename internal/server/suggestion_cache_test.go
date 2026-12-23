@@ -88,7 +88,7 @@ func TestNativeRefreshRedirectsAndPersistedErrorsReachDiagnostics(t *testing.T) 
 	req := httptest.NewRequest("POST", "/suggestions/generate", strings.NewReader(""))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, req)
+	testHandler(t, s).ServeHTTP(w, req)
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/suggestions" {
 		t.Fatal("non-HTMX refresh did not redirect to a full page")
 	}

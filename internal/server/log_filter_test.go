@@ -55,7 +55,7 @@ func TestLogLevelFilterAppliesToPageAndPollingWithoutChangingBuffer(t *testing.T
 	}
 	for _, path := range []string{"/logs?level=INVALID", "/partials/log?level=WARN%3Cscript%3E"} {
 		w := httptest.NewRecorder()
-		s.Handler().ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		testHandler(t, s).ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		if w.Code != http.StatusBadRequest {
 			t.Fatal("invalid log filter must be explicitly rejected")
 		}

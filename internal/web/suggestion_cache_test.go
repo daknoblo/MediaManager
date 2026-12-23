@@ -2,7 +2,6 @@ package web
 
 import (
 	"bytes"
-	"context"
 	"regexp"
 	"strings"
 	"testing"
@@ -27,7 +26,7 @@ func TestCachedSuggestionsStayVisibleAndRefreshButtonRecovers(t *testing.T) {
 				Result: &suggest.Result{Trending: []suggest.Item{{Title: "Cached pick", TMDBLink: WatchURL(media.Series, 42)}}},
 			}
 			var b bytes.Buffer
-			if err := SuggestionsContent(d).Render(WithActionTranslator(context.Background(), tr), &b); err != nil {
+			if err := SuggestionsContent(d).Render(WithActionTranslator(testContext(), tr), &b); err != nil {
 				t.Fatal(err)
 			}
 			html := b.String()
@@ -57,11 +56,11 @@ func TestCachedSuggestionsFilterLiveOwnershipWithoutMutation(t *testing.T) {
 		{TMDBLink: WatchURL(media.Series, 42), Title: "Tracked"},
 		{TMDBLink: WatchURL(media.Series, 43), Title: "New"},
 	}
-	ctx := WithProvenance(context.Background(), media.Catalog{Items: []media.Item{virtual}}, nil)
+	ctx := WithProvenance(testContext(), media.Catalog{Items: []media.Item{virtual}}, nil)
 	if got := unownedSuggestions(ctx, items); len(got) != 2 {
 		t.Fatal("watch-only titles should remain in suggestions")
 	}
-	ctx = WithProvenance(context.Background(), media.Catalog{Items: media.Merge([]media.Item{virtual, real})}, nil)
+	ctx = WithProvenance(testContext(), media.Catalog{Items: media.Merge([]media.Item{virtual, real})}, nil)
 	filtered := unownedSuggestions(ctx, items)
 	if len(filtered) != 1 || filtered[0].Title != "New" || items[0].Title != "Tracked" || len(items) != 2 {
 		t.Fatal("live ownership was not filtered or modified the shared cached result")

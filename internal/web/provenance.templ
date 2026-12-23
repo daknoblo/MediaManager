@@ -1,10 +1,11 @@
 package web
 
+import "github.com/daknoblo/MediaManager/internal/domain"
 import "github.com/daknoblo/MediaManager/internal/media"
 import "github.com/daknoblo/MediaManager/internal/i18n"
 
 templ MediaSources(t *i18n.Translator, link string) {
-	if target := Target(ctx,link); len(target.References)>0 {
+	if target := Target(ctx,link); len(target.References)>0 && Can(ctx, domain.LibraryView) {
 		<div class="mt-1 flex flex-wrap items-center gap-1 text-xs">
 			@SourceBadges(t,target.References)
 		</div>

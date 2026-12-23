@@ -2,7 +2,6 @@ package web
 
 import (
 	"bytes"
-	"context"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +23,7 @@ func TestSourceRemovalSharesActionRowAndRequiresConfirmation(t *testing.T) {
 			config.VirtualSource(),
 			{ID: "test-source", Type: media.Jellyfin, Name: "Test", Revision: 2},
 		}}
-		if err := Sources(d).Render(context.Background(), &b); err != nil {
+		if err := Sources(d).Render(testContext(), &b); err != nil {
 			t.Fatal(err)
 		}
 		html := b.String()
@@ -57,7 +56,7 @@ func TestSourceBadgesUseCurrentMembershipAndSafeLinks(t *testing.T) {
 	real := v
 	real.WatchOnly = false
 	real.References = []media.Reference{{ID: "one", Type: media.Jellyfin, Name: "Server one", URL: "https://one.example/web/#/details?id=same"}}
-	ctx := WithProvenance(context.Background(), media.Catalog{Items: media.Merge([]media.Item{real, v})}, nil)
+	ctx := WithProvenance(testContext(), media.Catalog{Items: media.Merge([]media.Item{real, v})}, nil)
 	for _, locale := range []string{"en", "de"} {
 		var b bytes.Buffer
 		if err := MediaSources(cat.For(locale), WatchURL(media.Movie, 1)).Render(ctx, &b); err != nil {
@@ -72,11 +71,11 @@ func TestSourceBadgesUseCurrentMembershipAndSafeLinks(t *testing.T) {
 		}
 	}
 	run := &store.ScanRun{Media: []store.MediaStat{{Type: store.MediaMovie, TMDBID: 1, Provenance: store.Provenance{References: real.References}}}}
-	ctx = WithProvenance(context.Background(), media.Catalog{Items: []media.Item{v}}, run)
+	ctx = WithProvenance(testContext(), media.Catalog{Items: []media.Item{v}}, run)
 	if got := MediaHref(ctx, real.References[0].URL); got != WatchURL(media.Movie, 1) {
 		t.Fatal("removed source still linked")
 	}
-	ctx = WithProvenance(context.Background(), media.Catalog{}, run)
+	ctx = WithProvenance(testContext(), media.Catalog{}, run)
 	if Target(ctx, WatchURL(media.Movie, 1)).Watching {
 		t.Fatal("removed virtual membership leaked")
 	}

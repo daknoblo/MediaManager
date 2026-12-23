@@ -163,7 +163,7 @@ func TestCollectionCompletenessUsesReleasedEpisodeUnion(t *testing.T) {
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			req.Header.Set("Referer", "http://example.com/collection")
 			w := httptest.NewRecorder()
-			s.Handler().ServeHTTP(w, req)
+			testHandler(t, s).ServeHTTP(w, req)
 			if w.Code != http.StatusSeeOther {
 				t.Fatal("manual removal failed")
 			}
@@ -212,7 +212,7 @@ func TestSuggestionAddPersistsVerifiedSeriesAndReturnsToSuggestions(t *testing.T
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.Header.Set("Referer", "http://example.com/suggestions")
 		w := httptest.NewRecorder()
-		s.Handler().ServeHTTP(w, req)
+		testHandler(t, s).ServeHTTP(w, req)
 		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/suggestions" {
 			t.Fatalf("suggestion add did not return to suggestions: %d %s", w.Code, w.Body.String())
 		}

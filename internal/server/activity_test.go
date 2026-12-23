@@ -31,7 +31,7 @@ func TestActivityLogsAndIndependentPartialLocalized(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, path, nil)
 			req.AddCookie(&http.Cookie{Name: localeCookie, Value: locale})
 			w := httptest.NewRecorder()
-			s.Handler().ServeHTTP(w, req)
+			testHandler(t, s).ServeHTTP(w, req)
 			html := w.Body.String()
 			if w.Code != 200 || !strings.Contains(html, tr.T("activity.heading")) {
 				t.Fatalf("%s %s: %d %s", locale, path, w.Code, html)
@@ -69,7 +69,7 @@ func TestActivityLogsAndIndependentPartialLocalized(t *testing.T) {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest("GET", path, nil)
 		r.Header.Set(viewTagHeader, tag)
-		s.Handler().ServeHTTP(w, r)
+		testHandler(t, s).ServeHTTP(w, r)
 		return w
 	}
 	first := request("/partials/activity", "")
@@ -108,7 +108,7 @@ func TestActivityWaitingSetupAndIdleLocalization(t *testing.T) {
 			w := httptest.NewRecorder()
 			r := httptest.NewRequest("GET", "/partials/activity", nil)
 			r.AddCookie(&http.Cookie{Name: localeCookie, Value: locale})
-			s.Handler().ServeHTTP(w, r)
+			testHandler(t, s).ServeHTTP(w, r)
 			key := "activity.status.waiting"
 			if configured {
 				key = "activity.status.ok"
@@ -130,7 +130,7 @@ func TestActivityWaitingSetupAndIdleLocalization(t *testing.T) {
 				w = httptest.NewRecorder()
 				r = httptest.NewRequest("GET", "/logs", nil)
 				r.AddCookie(&http.Cookie{Name: localeCookie, Value: locale})
-				s.Handler().ServeHTTP(w, r)
+				testHandler(t, s).ServeHTTP(w, r)
 				if strings.Count(w.Body.String(), s.catalog.For(locale).T("sources.tmdbRequired")) != 1 {
 					t.Fatal("logs must retain exactly one global TMDB setup instruction")
 				}

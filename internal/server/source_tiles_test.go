@@ -59,7 +59,7 @@ func TestSourceDialogAddProviderIntervalAndDiscovery(t *testing.T) {
 		t.Fatal("new source should open its discovered libraries immediately")
 	}
 	get := httptest.NewRecorder()
-	s.Handler().ServeHTTP(get, httptest.NewRequest("GET", w.Header().Get("Location"), nil))
+	testHandler(t, s).ServeHTTP(get, httptest.NewRequest("GET", w.Header().Get("Location"), nil))
 	if strings.Count(get.Body.String(), `data-source-auto-open="true"`) != 1 {
 		t.Fatal("redirect must open exactly the new source dialog")
 	}
@@ -88,7 +88,7 @@ func TestSourceDialogActionsKeepFeedbackInSelectedSource(t *testing.T) {
 	req := httptest.NewRequest("POST", "/sources/local/scan", nil)
 	req.Header.Set("Sec-Fetch-Site", "cross-site")
 	cross := httptest.NewRecorder()
-	s.Handler().ServeHTTP(cross, req)
+	testHandler(t, s).ServeHTTP(cross, req)
 	if cross.Code != http.StatusForbidden {
 		t.Fatal("source scan route lost CSRF protection")
 	}

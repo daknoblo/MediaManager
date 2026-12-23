@@ -1,7 +1,6 @@
 package web
 
 import (
-	"context"
 	"strings"
 	"testing"
 	"time"
@@ -22,7 +21,7 @@ func TestActivityLastFinishedUsesEndNotStart(t *testing.T) {
 			ended := now.Add(-age)
 			state := activity.State{Job: activity.Cache, Status: activity.Completed, StartedAt: ended.Add(-2 * time.Hour), EndedAt: ended}
 			var b strings.Builder
-			if err := ActivityPanel(tr, BuildActivities([]activity.State{state}, true, now)).Render(t.Context(), &b); err != nil {
+			if err := ActivityPanel(tr, BuildActivities([]activity.State{state}, true, now)).Render(testContext(), &b); err != nil {
 				t.Fatal(err)
 			}
 			if !strings.Contains(b.String(), tr.T("activity.lastFinished", FormatRelative(tr, &ended))) || !strings.Contains(b.String(), ended.Format(time.RFC3339)) {
@@ -44,7 +43,7 @@ func TestActivitySeparatesProgressFromTitleDiagnostics(t *testing.T) {
 	run.Advance(true, false)
 	run.Report(activity.Diagnostic{Reason: activity.CacheUnavailable, Severity: activity.Error, Query: "/tv/42/season/2?api_key=private", Current: "Example series"})
 	var card, panel strings.Builder
-	if err := ActivityPanel(tr, BuildActivities(tracker.Snapshot(), true, time.Now())).Render(t.Context(), &card); err != nil {
+	if err := ActivityPanel(tr, BuildActivities(tracker.Snapshot(), true, time.Now())).Render(testContext(), &card); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(card.String(), "Aufgabe 2 von 7") || !strings.Contains(card.String(), "Jetzt starten") ||
@@ -52,7 +51,7 @@ func TestActivitySeparatesProgressFromTitleDiagnostics(t *testing.T) {
 		t.Fatal("tile must show phase progress without diagnostic detail")
 	}
 	d := tracker.Snapshot()[1].Diagnostics[0]
-	if err := DiagnosticsPanel(tr, DiagnosticsData{Items: []DiagnosticView{{Diagnostic: d}}}).Render(t.Context(), &panel); err != nil {
+	if err := DiagnosticsPanel(tr, DiagnosticsData{Items: []DiagnosticView{{Diagnostic: d}}}).Render(testContext(), &panel); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(panel.String(), "Example series") || !strings.Contains(panel.String(), `href="https://www.themoviedb.org/tv/42/season/2"`) || strings.Contains(panel.String(), "private") {
@@ -75,7 +74,7 @@ func TestActivityModeUsesLocalizedLabelWithoutChangingJobIdentity(t *testing.T) 
 			views := BuildActivities(tracker.Snapshot(), true, time.Now())
 			tr := catalog.For(locale)
 			var html strings.Builder
-			if err := ActivityPanel(tr, views).Render(context.Background(), &html); err != nil {
+			if err := ActivityPanel(tr, views).Render(testContext(), &html); err != nil {
 				t.Fatal(err)
 			}
 			key := "activity.job.scan"

@@ -36,7 +36,7 @@ func TestSavedInterfaceLanguageIsAuthoritativeAcrossPagesAndClients(t *testing.T
 					req.AddCookie(&http.Cookie{Name: localeGenerationCookie, Value: "0"})
 				}
 				w := httptest.NewRecorder()
-				s.Handler().ServeHTTP(w, req)
+				testHandler(t, s).ServeHTTP(w, req)
 				html := w.Body.String()
 				if w.Code != http.StatusOK || !strings.Contains(html, `lang="`+locale+`"`) {
 					t.Fatalf("%s cookie=%q path=%s ignored saved locale", locale, cookieValue, path)
@@ -52,7 +52,7 @@ func TestSavedInterfaceLanguageIsAuthoritativeAcrossPagesAndClients(t *testing.T
 			req := httptest.NewRequest("GET", "/partials/activity", nil)
 			req.AddCookie(&http.Cookie{Name: localeCookie, Value: opposite})
 			w := httptest.NewRecorder()
-			s.Handler().ServeHTTP(w, req)
+			testHandler(t, s).ServeHTTP(w, req)
 			if !strings.Contains(w.Body.String(), s.catalog.For(locale).T("activity.heading")) {
 				t.Fatal("partial response used old language cookie")
 			}

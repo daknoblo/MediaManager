@@ -30,7 +30,7 @@ func TestSetupNoticeIsCentralAndLocalized(t *testing.T) {
 				req := httptest.NewRequest(http.MethodGet, path, nil)
 				req.AddCookie(&http.Cookie{Name: localeCookie, Value: locale})
 				w := httptest.NewRecorder()
-				s.Handler().ServeHTTP(w, req)
+				testHandler(t, s).ServeHTTP(w, req)
 				html := w.Body.String()
 				if w.Code != http.StatusOK {
 					t.Fatalf("unexpected response %d: %s", w.Code, html)
@@ -55,7 +55,7 @@ func TestSetupNoticeIsCentralAndLocalized(t *testing.T) {
 		}
 		for _, path := range []string{"/partials/status", "/partials/findings"} {
 			w := httptest.NewRecorder()
-			s.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+			testHandler(t, s).ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 			html := w.Body.String()
 			if strings.Contains(html, "tmdb api key is not configured") || strings.Contains(html, "common.stateUnconfigured") {
 				t.Fatal("polling reintroduced setup error")

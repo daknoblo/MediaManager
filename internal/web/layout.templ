@@ -1,6 +1,11 @@
 package web
 
-import "github.com/daknoblo/MediaManager/internal/i18n"
+import (
+	"strconv"
+
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/i18n"
+)
 
 templ navLink(t *i18n.Translator, href, id, active, label string) {
 	<a
@@ -12,18 +17,43 @@ templ navLink(t *i18n.Translator, href, id, active, label string) {
 }
 
 templ primaryNavLinks(l Layout) {
-	@navLink(l.T, "/", NavDashboard, l.Active, l.T.T("nav.dashboard"))
+	if Can(ctx, domain.LibraryView) {
+		@navLink(l.T, "/", NavDashboard, l.Active, l.T.T("nav.dashboard"))
+	}
 	@navLink(l.T, "/suggestions", NavSuggestions, l.Active, l.T.T("nav.suggestions"))
-	@navLink(l.T, "/stats", NavStats, l.Active, l.T.T("nav.stats"))
+	if Can(ctx, domain.LibraryView) {
+		@navLink(l.T, "/stats", NavStats, l.Active, l.T.T("nav.stats"))
+	}
 	@navLink(l.T, "/collection", "collection", l.Active, l.T.T("sources.collection"))
-	@navLink(l.T, "/logs", NavLogs, l.Active, l.T.T("nav.logs"))
-	@navLink(l.T, "/settings", NavSettings, l.Active, l.T.T("nav.settings"))
+	if Can(ctx, domain.LibraryView) {
+		@navLink(l.T, "/logs", NavLogs, l.Active, l.T.T("nav.logs"))
+	}
+	if Can(ctx, domain.Settings) {
+		@navLink(l.T, "/settings", NavSettings, l.Active, l.T.T("nav.settings"))
+	}
+	if Can(ctx, domain.Users) {
+		<a href="/users" class={ "nav-link gap-1.5", templ.KV("nav-link-active", l.Active == NavUsers) }>
+			{ l.T.T("nav.users") }
+			if viewer(ctx).Waiting > 0 {
+				<span class="badge bg-amber-500/20 text-amber-200" title={ l.T.T("users.waitingCount", viewer(ctx).Waiting) }>{ strconv.Itoa(viewer(ctx).Waiting) }</span>
+			}
+		</a>
+	}
+}
+
+templ profileLink(l Layout) {
+	if email := viewer(ctx).User.Email; email != "" {
+		<a href="/profile" class={ "nav-link max-w-[14rem]", templ.KV("nav-link-active", l.Active == NavProfile) } title={ email }>
+			<span class="truncate">{ userName(viewer(ctx).User) }</span>
+		</a>
+	}
 }
 
 // navLinks renders the complete set for the mobile panel.
 templ navLinks(l Layout) {
 	@primaryNavLinks(l)
 	@navLink(l.T, "/about", NavAbout, l.Active, l.T.T("nav.about"))
+	@profileLink(l)
 }
 
 // navIcons holds both states of the mobile menu button; app.js toggles them.
@@ -81,10 +111,13 @@ templ Page(l Layout, body templ.Component) {
 							<div class="flex items-center gap-1">
 								<div class="hidden md:contents">
 									@navLink(l.T, "/about", NavAbout, l.Active, l.T.T("nav.about"))
+									@profileLink(l)
 								</div>
-								<div id="health-indicator" hx-get="/partials/health-indicator" hx-trigger="every 3s" hx-swap="innerHTML" class="flex shrink-0 items-center empty:hidden">
-									@HealthIndicator(l.T,l.HealthSeverity)
-								</div>
+								if Can(ctx, domain.LibraryView) {
+									<div id="health-indicator" hx-get="/partials/health-indicator" hx-trigger="every 3s" hx-swap="innerHTML" class="flex shrink-0 items-center empty:hidden">
+										@HealthIndicator(l.T,l.HealthSeverity)
+									</div>
+								}
 							</div>
 						</nav>
 					</div>
@@ -92,13 +125,13 @@ templ Page(l Layout, body templ.Component) {
 						@navLinks(l)
 					</nav>
 				</header>
-				if l.KeysUnreadable {
+				if l.KeysUnreadable && Can(ctx, domain.Settings) {
 					<div class="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
 						{ l.T.T("warning.keysUnreadable") }
 					</div>
 				}
 				<main class="flex-1 pb-10">
-					if len(l.SetupNotices) > 0 {
+					if len(l.SetupNotices) > 0 && Can(ctx, domain.Settings) {
 						<div class={ "mb-4 grid gap-3", templ.KV("sm:grid-cols-2", len(l.SetupNotices) > 1) }>
 							for _, notice := range l.SetupNotices {
 								<section role="status" data-setup-category={ notice.CategoryKey } class="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4">

@@ -2,6 +2,7 @@ package web
 
 import "strings"
 
+import "github.com/daknoblo/MediaManager/internal/domain"
 import "github.com/daknoblo/MediaManager/internal/i18n"
 import "strconv"
 
@@ -47,12 +48,14 @@ templ StatusCard(t *i18n.Translator, s StatusView) {
 					<div class="text-lg font-semibold">{ s.StateLabel }</div>
 				</div>
 			</div>
-			<form hx-post="/scan" hx-target="#status-card" hx-swap="outerHTML" class="w-full sm:w-auto">
-				@MutationEpoch()
-				<button type="submit" class="btn-primary w-full sm:w-auto" disabled?={ s.Running || s.SetupRequired }>
-					{ t.T("dashboard.scanNow") }
-				</button>
-			</form>
+			if Can(ctx, domain.Sort) {
+				<form hx-post="/scan" hx-target="#status-card" hx-swap="outerHTML" class="w-full sm:w-auto">
+					@MutationEpoch()
+					<button type="submit" class="btn-primary w-full sm:w-auto" disabled?={ s.Running || s.SetupRequired }>
+						{ t.T("dashboard.scanNow") }
+					</button>
+				</form>
+			}
 		</div>
 		if s.Running && s.CurrentItem != "" {
 			<div class="mt-3 flex items-center gap-2 rounded-lg bg-slate-900/60 px-3 py-2 text-sm">

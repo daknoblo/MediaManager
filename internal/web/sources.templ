@@ -5,6 +5,7 @@ import "github.com/daknoblo/MediaManager/internal/media"
 import "github.com/daknoblo/MediaManager/internal/i18n"
 import "github.com/daknoblo/MediaManager/internal/store"
 import "github.com/daknoblo/MediaManager/internal/config"
+import "github.com/daknoblo/MediaManager/internal/domain"
 
 templ Sources(d SourcesData) {
 	@Page(d.Layout, sourcesBody(d))
@@ -140,7 +141,9 @@ templ sourceDialog(d SourcesData,src config.Source) {
 		</form>
 		<p class="my-3 text-xs text-slate-400">{ d.Layout.T.T("sources.savedActions") }</p>
 		<div class="source-actions flex flex-wrap items-start gap-2">
-			<form method="post" action={ "/sources/" + src.ID + "/scan" }>@MutationEpoch()<button type="submit" class="btn-ghost" disabled?={ !src.Enabled }>{ d.Layout.T.T("sources.scanNow") }</button></form>
+			if Can(ctx, domain.Sort) {
+				<form method="post" action={ "/sources/" + src.ID + "/scan" }>@MutationEpoch()<button type="submit" class="btn-ghost" disabled?={ !src.Enabled }>{ d.Layout.T.T("sources.scanNow") }</button></form>
+			}
 			<form method="post" action={ "/sources/" + src.ID + "/libraries" }>@MutationEpoch()<button type="submit" class="btn-ghost">{ d.Layout.T.T("settings.refreshLibraries") }</button></form>
 			<form method="post" action={ "/sources/" + src.ID + "/test" }>@MutationEpoch()<button type="submit" class="btn-ghost">{ d.Layout.T.T("sources.test") }</button></form>
 			<details class="ml-auto max-w-full text-right">
@@ -166,7 +169,7 @@ templ collectionBody(d CollectionData) {
 	if d.Updating && d.Configured {
 		<p role="status" class="mb-4 text-amber-200">{ d.Layout.T.T("sources.updating") }</p>
 	}
-	if d.Configured {
+	if d.Configured && Can(ctx, domain.Download) {
 		<form method="get" action="/collection" class="card mb-4 flex flex-wrap gap-3">
 			<label class="grid flex-1 gap-1">{ d.Layout.T.T("sources.search") }<input class="input" type="search" name="q" maxlength="200" value={ d.Query } required/></label>
 			<label class="grid gap-1">{ d.Layout.T.T("sources.kind") }<select class="input" name="kind"><option value="Movie" selected?={ d.Kind == media.Movie }>{ d.Layout.T.T("sources.movie") }</option><option value="Series" selected?={ d.Kind == media.Series }>{ d.Layout.T.T("sources.series") }</option></select></label>
@@ -241,6 +244,12 @@ templ collectionForm(t *i18n.Translator,kind string,id int64,remove bool) {
 }
 
 templ watchControl(t *i18n.Translator,kind string,id int64,watching,suggestion bool) {
+	if Can(ctx, domain.Download) {
+		@watchForm(t, kind, id, watching, suggestion)
+	}
+}
+
+templ watchForm(t *i18n.Translator,kind string,id int64,watching,suggestion bool) {
 	<div data-watch-control data-kind={ kind } data-id={ strconv.FormatInt(id,10) } data-watch-context={ watchContext(suggestion) }
 		data-failed={ t.T("sources.watchFailed") } data-added={ t.T("sources.alreadyTracked") }
 		if !suggestion {

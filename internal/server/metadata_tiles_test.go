@@ -14,7 +14,7 @@ func TestMetadataDialogRoutesAndAssets(t *testing.T) {
 		setTestLocale(t, s, locale)
 		for _, provider := range []string{"tmdb", "imdb", "unknown"} {
 			w := httptest.NewRecorder()
-			s.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/settings?tab=metadata&provider="+provider, nil))
+			testHandler(t, s).ServeHTTP(w, httptest.NewRequest("GET", "/settings?tab=metadata&provider="+provider, nil))
 			if w.Code != http.StatusOK {
 				t.Fatal("metadata settings did not render")
 			}
@@ -26,7 +26,7 @@ func TestMetadataDialogRoutesAndAssets(t *testing.T) {
 	}
 	for _, asset := range []string{"tmdb-mark.svg", "imdb-mark.svg"} {
 		w := httptest.NewRecorder()
-		s.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/static/"+asset, nil))
+		testHandler(t, s).ServeHTTP(w, httptest.NewRequest("GET", "/static/"+asset, nil))
 		if w.Code != http.StatusOK || !strings.Contains(w.Header().Get("Content-Type"), "image/svg+xml") || !strings.Contains(w.Body.String(), "<svg") {
 			t.Fatalf("provider mark not served: %s", asset)
 		}
@@ -39,7 +39,7 @@ func TestNativeMetadataDialogSaveRetainsValidationDraft(t *testing.T) {
 	req := httptest.NewRequest("POST", "/settings?tab=metadata&provider=tmdb", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, req)
+	testHandler(t, s).ServeHTTP(w, req)
 	if !strings.Contains(w.Body.String(), `data-settings-auto-open="true"`) || !strings.Contains(w.Body.String(), `name="cache_refresh_percent" value="0"`) {
 		t.Fatal("native failure must reopen the dialog with the invalid draft")
 	}

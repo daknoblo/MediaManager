@@ -28,7 +28,7 @@ func TestAddSourceDiscoversLibrariesAndPreservesSelectionOnRefresh(t *testing.T)
 	req := httptest.NewRequest("POST", "/sources", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, req)
+	testHandler(t, s).ServeHTTP(w, req)
 	if w.Code != http.StatusSeeOther || calls.Load() != 1 {
 		t.Fatalf("discovery not performed on add: status=%d calls=%d", w.Code, calls.Load())
 	}
@@ -59,7 +59,7 @@ func TestAddSourceDiscoversLibrariesAndPreservesSelectionOnRefresh(t *testing.T)
 		t.Fatal("stale discovery revision overwrote a newer source")
 	}
 	w = httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/settings?tab=media", nil))
+	testHandler(t, s).ServeHTTP(w, httptest.NewRequest("GET", "/settings?tab=media", nil))
 	if !strings.Contains(w.Body.String(), `value="`+strconv.FormatInt(refreshed.Revision, 10)+`"`) || !strings.Contains(w.Body.String(), "Films") {
 		t.Fatal("discovered libraries not visible in returned source form")
 	}
@@ -79,7 +79,7 @@ func TestAddSourceDiscoveryFailureKeepsOneSavedSourceAndExplainsRetry(t *testing
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			req.AddCookie(&http.Cookie{Name: localeCookie, Value: locale})
 			w := httptest.NewRecorder()
-			s.Handler().ServeHTTP(w, req)
+			testHandler(t, s).ServeHTTP(w, req)
 			if len(s.cfg.Get().Sources) != 2 {
 				t.Fatal("failed discovery lost or duplicated the source")
 			}

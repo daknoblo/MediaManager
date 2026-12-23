@@ -1,0 +1,124 @@
+package web
+
+import (
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/store"
+)
+
+// ProfileData is the model of the personal page.
+type ProfileData struct {
+	Layout  Layout
+	Message string
+}
+
+// AuditData is the model of the audit log page.
+type AuditData struct {
+	Layout  Layout
+	Entries []store.AuditEntry
+}
+
+func grantedPermissions(r *domain.Role) []domain.Permission {
+	var out []domain.Permission
+	for _, p := range domain.Permissions {
+		if r != nil && r.Has(p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+templ Profile(d ProfileData) {
+	@Page(d.Layout, profileBody(d))
+}
+
+templ profileBody(d ProfileData) {
+	{{ v := viewer(ctx) }}
+	<h1 class="mb-4 text-2xl font-semibold">{ d.Layout.T.T("profile.title") }</h1>
+	if d.Message != "" {
+		<div role="status" class="alert-ok mb-4 rounded-lg px-4 py-3 text-sm">{ d.Message }</div>
+	}
+	<div class="grid gap-4">
+		<section class="card grid gap-2 text-sm">
+			<p class="break-all">{ d.Layout.T.T("notice.signedInAs", v.User.Email) }</p>
+			<p>{ d.Layout.T.T("users.role") }: <span class="badge">{ RoleName(d.Layout.T, v.User.Role) }</span></p>
+			if len(grantedPermissions(v.User.Role)) > 0 {
+				<ul class="list-inside list-disc text-slate-400">
+					for _, p := range grantedPermissions(v.User.Role) {
+						if !PermissionPlanned(p) {
+							<li>{ d.Layout.T.T(PermissionKey(p)) }</li>
+						}
+					}
+				</ul>
+			}
+		</section>
+		<form method="post" action="/profile" class="card grid gap-3">
+			@MutationEpoch()
+			<label class="grid max-w-xs gap-1 text-sm">
+				<span class="text-slate-300">{ d.Layout.T.T("profile.language") }</span>
+				<select class="input" name="locale">
+					<option value="" selected?={ v.User.Locale == "" }>{ d.Layout.T.T("profile.languageDefault") }</option>
+					for _, lang := range d.Layout.Languages {
+						<option value={ lang.Code } selected?={ v.User.Locale == lang.Code }>{ lang.Label }</option>
+					}
+				</select>
+			</label>
+			<button class="btn-primary justify-self-start" type="submit">{ d.Layout.T.T("users.save") }</button>
+		</form>
+		if v.Emergency {
+			<form method="post" action="/auth/logout" class="card grid gap-3">
+				@MutationEpoch()
+				<p class="text-sm text-amber-200">{ d.Layout.T.T("profile.emergency") }</p>
+				<button class="btn-ghost justify-self-start" type="submit">{ d.Layout.T.T("profile.signOut") }</button>
+			</form>
+		} else if v.SignOutURL != "" {
+			<a class="btn-ghost justify-self-start" href={ templ.SafeURL(v.SignOutURL) }>{ d.Layout.T.T("profile.signOut") }</a>
+		}
+	</div>
+}
+
+templ Audit(d AuditData) {
+	@Page(d.Layout, auditBody(d))
+}
+
+templ auditBody(d AuditData) {
+	<h1 class="mb-2 text-2xl font-semibold">{ d.Layout.T.T("audit.title") }</h1>
+	<p class="mb-4 text-sm text-slate-400">{ d.Layout.T.T("audit.hint") }</p>
+	<div class="card overflow-x-auto">
+		if len(d.Entries) == 0 {
+			<p class="text-sm text-slate-500">{ d.Layout.T.T("audit.empty") }</p>
+		} else {
+			<table class="table-cards w-full text-left text-sm">
+				<thead class="text-xs uppercase tracking-wide text-slate-500">
+					<tr>
+						<th class="px-3 py-2">{ d.Layout.T.T("audit.time") }</th>
+						<th class="px-3 py-2">{ d.Layout.T.T("audit.actor") }</th>
+						<th class="px-3 py-2">{ d.Layout.T.T("audit.action") }</th>
+						<th class="px-3 py-2">{ d.Layout.T.T("audit.object") }</th>
+						<th class="px-3 py-2">{ d.Layout.T.T("audit.outcome") }</th>
+					</tr>
+				</thead>
+				<tbody class="divide-y divide-slate-800">
+					for _, e := range d.Entries {
+						<tr>
+							<td class="px-3 py-2 text-slate-400" data-label={ d.Layout.T.T("audit.time") }>{ FormatTimeValue(e.At) }</td>
+							<td class="break-all px-3 py-2" data-label={ d.Layout.T.T("audit.actor") }>{ e.ActorID }</td>
+							<td class="px-3 py-2 font-mono text-xs" data-label={ d.Layout.T.T("audit.action") }>{ e.Action }</td>
+							<td class="break-all px-3 py-2 text-slate-400" data-label={ d.Layout.T.T("audit.object") }>
+								if e.Detail != "" {
+									{ e.Detail }
+								} else if e.ObjectID != "" {
+									{ e.ObjectType } { e.ObjectID }
+								} else {
+									—
+								}
+							</td>
+							<td class="px-3 py-2" data-label={ d.Layout.T.T("audit.outcome") }>
+								<span class={ "badge", templ.KV("bg-rose-500/20 text-rose-200", e.Outcome != "ok") }>{ d.Layout.T.T("audit.outcome." + e.Outcome) }</span>
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		}
+	</div>
+}

@@ -28,7 +28,7 @@ func TestAsyncWatchAddReturnsSavedControlsWithoutRedirect(t *testing.T) {
 		req.Header.Set("X-MM-Collection-Async", "true")
 		req.Header.Set("Referer", "http://example.com/suggestions")
 		w := httptest.NewRecorder()
-		s.Handler().ServeHTTP(w, req)
+		testHandler(t, s).ServeHTTP(w, req)
 		if w.Code != http.StatusOK || w.Header().Get("Location") != "" || !strings.Contains(w.Header().Get("Content-Type"), "application/json") {
 			t.Fatalf("async add must not reload the page: %d %s", w.Code, w.Body.String())
 		}
@@ -76,7 +76,7 @@ func TestAsyncWatchAddRejectsInvalidStaleAndForeignRequests(t *testing.T) {
 			req.Header.Set("Sec-Fetch-Site", "cross-site")
 		}
 		w := httptest.NewRecorder()
-		s.Handler().ServeHTTP(w, req)
+		testHandler(t, s).ServeHTTP(w, req)
 		if w.Code != tc.status {
 			t.Fatalf("expected %d, got %d", tc.status, w.Code)
 		}

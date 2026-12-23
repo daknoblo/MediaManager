@@ -2,7 +2,6 @@ package web
 
 import (
 	"bytes"
-	"context"
 	"strings"
 	"testing"
 
@@ -21,7 +20,7 @@ func TestSuggestionActionsAddOnlyAndReflectMembership(t *testing.T) {
 		for _, kind := range []string{media.Movie, media.Series} {
 			entry := store.VirtualEntry{Type: kind, TMDBID: 42, Title: "Suggestion"}
 			for _, tracked := range []bool{false, true} {
-				ctx := context.Background()
+				ctx := testContext()
 				if tracked {
 					ctx = WithProvenance(ctx, media.Catalog{Items: []media.Item{entry.Item()}}, nil)
 				}
@@ -58,7 +57,7 @@ func TestCollectionCompleteStatusOffersRemovalOnlyThere(t *testing.T) {
 		for _, status := range []string{CollectionComplete, CollectionPartial, CollectionUnverified} {
 			var b bytes.Buffer
 			entry := store.VirtualEntry{Type: media.Series, TMDBID: 42, Title: "Owned series"}
-			if err := collectionEntry(tr, entry, true, status).Render(context.Background(), &b); err != nil {
+			if err := collectionEntry(tr, entry, true, status).Render(testContext(), &b); err != nil {
 				t.Fatal(err)
 			}
 			html := b.String()
