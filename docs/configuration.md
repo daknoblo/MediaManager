@@ -71,13 +71,16 @@ they are outdated:
 | Lists in Discover | 1 day |
 | List of streaming providers | 7 days |
 
-Every 15 minutes, a task renews outdated entries, at most 1 % of all per run. Both
-values can be changed. Scans use what is stored and only request titles they do not
-know yet. Long lists are loaded when somebody opens them.
+Every 15 minutes, a task renews outdated entries, at most 1 % of all and never more
+than 500 per run. Interval and percentage can be changed. Titles somebody only
+opened are renewed when they are opened again. Search terms are not stored. Scans
+use what is stored and only request titles they do not know yet. Long lists are
+loaded when somebody opens them.
 
 If TMDB asks for fewer requests (`429`), all requests wait for the time it names.
 One person can cause a burst of about 60 requests and then one per second, so
-browsing cannot slow down everyone else.
+browsing cannot slow down everyone else. Nobody can tell from a title page whether
+somebody else has opened or listed the title.
 
 At night, metadata nobody has used for 30 days is deleted. Titles in the library,
 in the virtual collection or on a watchlist stay.
@@ -86,7 +89,8 @@ in the virtual collection or on a watchlist stay.
 
 Scans, metadata updates and their schedules are stored in the database. After a
 restart, interrupted tasks run again and planned ones keep their time.
-**Administration > Activity** lists the latest tasks.
+**Administration > Activity** lists the latest tasks. Tasks caused by somebody's
+watchlist are neither listed nor logged.
 
 ## How titles are matched
 

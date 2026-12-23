@@ -203,7 +203,7 @@ func TestCollectionOwnedMovieDoesNotRequireEpisodeCounts(t *testing.T) {
 func TestSuggestionAddPersistsVerifiedSeriesAndReturnsToSuggestions(t *testing.T) {
 	s := featureServer(t)
 	ctx := context.Background()
-	knownTitle(t, s, media.Title{Kind: media.MediaSeries, TMDBID: 42, Name: "Verified series", ReleaseDate: "2020-01-01", Year: 2020})
+	fakeTMDB(t, map[string]string{"/tv/42": `{"id":42,"name":"Verified series","first_air_date":"2020-01-01"}`})
 	form := url.Values{"kind": {media.Series}, "id": {"42"}, "title": {"Forged title"}}
 	for i := 0; i < 2; i++ {
 		req := httptest.NewRequest("POST", "/collection/add", strings.NewReader(form.Encode()))

@@ -42,7 +42,10 @@ type Handler struct {
 	Lane        string // tasks of one lane share its number of workers
 	Recovery    Recovery
 	MaxAttempts int // attempts before a task counts as failed, at least 1
-	Run         func(ctx context.Context, t domain.Task) error
+	// Private tasks exist because of what a single person does. Neither the list
+	// of tasks nor the log mentions them.
+	Private bool
+	Run     func(ctx context.Context, t domain.Task) error
 }
 
 // Timetable plans a recurring task. Every is read before each run, so changed
@@ -174,7 +177,23 @@ func (q *Queue) Active(ctx context.Context, typ string) bool {
 
 // Recent returns the newest tasks for display.
 func (q *Queue) Recent(ctx context.Context, limit int) ([]domain.Task, error) {
-	return q.store.RecentTasks(ctx, limit)
+	q.mu.Lock()
+	var hidden []string
+	for typ, h := range q.handlers {
+		if h.Private {
+			hidden = append(hidden, typ)
+		}
+	}
+	q.mu.Unlock()
+	return q.store.RecentTasks(ctx, limit, hidden)
+}
+
+// logFor returns the log for messages about the progress of a task.
+func (q *Queue) logFor(h Handler) *slog.Logger {
+	if h.Private {
+		return slog.New(slog.DiscardHandler)
+	}
+	return q.log
 }
 
 // Run recovers interrupted tasks and then works until ctx is cancelled. Tasks
@@ -229,7 +248,7 @@ func (q *Queue) recover(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		q.log.Info("interrupted task recovered", "type", t.Type, "task", t.ID)
+		q.logFor(h).Info("interrupted task recovered", "type", t.Type)
 	}
 	return nil
 }
@@ -377,16 +396,16 @@ func (q *Queue) execute(ctx context.Context, t domain.Task) {
 	case ctx.Err() != nil:
 		stored = q.store.RequeueTask(done, t.ID, q.now(), "", true)
 	case errors.As(err, &permanent) || t.Attempts >= t.MaxAttempts:
-		q.log.Warn("task failed", "type", t.Type, "task", t.ID, "attempts", t.Attempts, "err", err)
+		q.logFor(h).Warn("task failed", "type", t.Type, "attempts", t.Attempts, "err", err)
 		stored = q.store.FinishTask(done, t.ID, domain.TaskFailed, err.Error())
 	default:
 		wait := min(retryBase<<min(t.Attempts-1, 10), retryMax)
 		wait += rand.N(wait/4 + 1)
-		q.log.Info("task will be repeated", "type", t.Type, "task", t.ID, "attempt", t.Attempts, "in", wait.Round(time.Second), "err", err)
+		q.logFor(h).Info("task will be repeated", "type", t.Type, "attempt", t.Attempts, "in", wait.Round(time.Second), "err", err)
 		stored = q.store.RequeueTask(done, t.ID, q.now().Add(wait), err.Error(), false)
 	}
 	if stored != nil {
-		q.log.Error("task outcome could not be stored", "type", t.Type, "task", t.ID, "err", stored)
+		q.log.Error("task outcome could not be stored", "type", t.Type, "err", stored)
 	}
 	if err := q.store.PruneTasks(done, historyKept); err != nil {
 		q.log.Warn("old tasks could not be removed", "err", err)
@@ -396,7 +415,7 @@ func (q *Queue) execute(ctx context.Context, t domain.Task) {
 func (q *Queue) call(ctx context.Context, h Handler, t domain.Task) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			q.log.Error("task panicked", "type", t.Type, "task", t.ID, "panic", r)
+			q.log.Error("task panicked", "type", t.Type, "panic", r)
 			err = Permanent(errors.New("internal error"))
 		}
 	}()

@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/media"
@@ -57,10 +56,10 @@ func setTestLocale(t *testing.T, s *Server, locale string) {
 func TestCollectionEndpointsUseVerifiedMetadataAndProtectMutations(t *testing.T) {
 	s := featureServer(t)
 	ctx := context.Background()
-	knownTitle(t, s, media.Title{Kind: media.MediaMovie, TMDBID: 42, Name: "Verified title", ReleaseDate: "2020-01-01", Year: 2020, Rating: 8})
-	if err := testStore(s).TMDBCachePut(ctx, "/search/movie?include_adult=false&language=en-US&page=1&query=Verified", []byte(`{"results":[{"id":42,"title":"Verified title","release_date":"2020-01-01"}]}`), time.Hour); err != nil {
-		t.Fatal(err)
-	}
+	fakeTMDB(t, map[string]string{
+		"/movie/42":     `{"id":42,"title":"Verified title","release_date":"2020-01-01","vote_average":8}`,
+		"/search/movie": `{"results":[{"id":42,"title":"Verified title","release_date":"2020-01-01"}]}`,
+	})
 	post := func(path string, form url.Values, foreign bool) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("POST", path, strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")

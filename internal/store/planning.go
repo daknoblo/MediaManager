@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -16,6 +17,12 @@ type UserTitle struct {
 	Status    domain.WatchStatus
 	UpdatedAt time.Time
 }
+
+// MaxUserTitles is how many titles one list can hold.
+const MaxUserTitles = 10_000
+
+// ErrListFull reports a list that has reached MaxUserTitles.
+var ErrListFull = errors.New("list is full")
 
 // SetUserTitle puts a title on the list of one person and, in the same
 // transaction, queues what has to follow. An empty status removes the title.
@@ -32,6 +39,13 @@ func (s *Store) SetUserTitle(ctx context.Context, userID int64, title media.Titl
 		id, err := ensureTitle(ctx, q, title)
 		if err != nil {
 			return err
+		}
+		var others int
+		if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_titles WHERE user_id = ? AND title_id <> ?`, userID, id).Scan(&others); err != nil {
+			return fmt.Errorf("store: count list: %w", err)
+		}
+		if others >= MaxUserTitles {
+			return ErrListFull
 		}
 		if _, err := q.ExecContext(ctx, `
             INSERT INTO user_titles(user_id, title_id, status, source, updated_at) VALUES(?, ?, ?, 'manual', ?)

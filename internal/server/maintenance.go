@@ -58,6 +58,7 @@ func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
 	}
 	err := s.resets.Apply(r.Context(), scope, r.FormValue("_epoch"), func() {
 		s.suggest.Clear()
+		s.planning.Forget()
 		s.sched.ResetState()
 		s.activities.Clear()
 		s.diagnosticCache.mu.Lock()

@@ -177,20 +177,27 @@ templ discoverResults(d DiscoverData) {
 			}
 		</div>
 		if r.Pages > 1 {
-			@pager(t, r.Filter.Page, r.Pages, d.page)
+			@pager(t, r.Filter.Page, r.Pages, r.Filter.Page < r.Pages, d.page)
 		}
 	</section>
 }
 
-templ pager(t *i18n.Translator, page, pages int, address func(int) string) {
+// pager links the neighbouring pages. Zero pages means the number is not shown.
+templ pager(t *i18n.Translator, page, pages int, more bool, address func(int) string) {
 	<nav class="flex items-center justify-between gap-2" aria-label={ t.T("pager.label") }>
 		if page > 1 {
 			<a class="btn-ghost" rel="prev" href={ templ.SafeURL(address(page - 1)) }>← { t.T("pager.previous") }</a>
 		} else {
 			<span></span>
 		}
-		<span class="text-sm text-slate-400">{ t.T("pager.position", page, pages) }</span>
-		if page < pages {
+		<span class="text-sm text-slate-400">
+			if pages > 0 {
+				{ t.T("pager.position", page, pages) }
+			} else {
+				{ strconv.Itoa(page) }
+			}
+		</span>
+		if more {
 			<a class="btn-ghost" rel="next" href={ templ.SafeURL(address(page + 1)) }>{ t.T("pager.next") } →</a>
 		} else {
 			<span></span>
@@ -218,7 +225,7 @@ templ titlesBody(d TitlesData) {
 			<button class="btn-primary" type="submit">{ t.T("discover.searchAction") }</button>
 		</form>
 		@kindChips(t, q.Kind, func(kind string) string { return d.url(kind, 0) })
-		if d.List.Total == 0 {
+		if len(d.List.Titles) == 0 {
 			<div class="card grid justify-items-start gap-3 text-sm text-slate-300">
 				if q.Query != "" || q.Kind != "" {
 					<p>{ t.T("library.noMatch") }</p>
@@ -233,14 +240,16 @@ templ titlesBody(d TitlesData) {
 				}
 			</div>
 		} else {
-			<p class="text-sm text-slate-400" role="status">{ t.T("library.total", d.List.Total) }</p>
+			if d.List.Total > 0 {
+				<p class="text-sm text-slate-400" role="status">{ t.T("library.total", d.List.Total) }</p>
+			}
 			<div class="poster-grid">
 				for _, c := range d.cards() {
 					@titleCard(t, c, false)
 				}
 			</div>
-			if d.List.Pages > 1 {
-				@pager(t, q.Page, d.List.Pages, func(page int) string { return d.url(q.Kind, page) })
+			if d.List.More || q.Page > 1 {
+				@pager(t, q.Page, d.List.Pages, d.List.More, func(page int) string { return d.url(q.Kind, page) })
 			}
 		}
 	</div>

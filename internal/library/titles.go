@@ -11,7 +11,10 @@ import (
 )
 
 // Owned titles per page of the list.
-const pageSize = 60
+const (
+	pageSize = 60
+	maxPage  = 10_000
+)
 
 // ListQuery selects titles of the inventory.
 type ListQuery struct {
@@ -31,10 +34,12 @@ type Listed struct {
 	State  string // media.Ownership...
 }
 
-// List is one page of owned titles.
+// List is one page of owned titles. How many there are is only set for accounts
+// that may see the library.
 type List struct {
 	Query  ListQuery
 	Titles []Listed
+	More   bool // another page follows
 	Total  int
 	Pages  int
 }
@@ -66,10 +71,15 @@ func (s *Service) Titles(ctx context.Context, actor domain.Actor, q ListQuery) (
 	slices.SortStableFunc(all, func(a, b Listed) int {
 		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.Year, b.Year))
 	})
-	out.Total = len(all)
-	out.Pages = max(1, (len(all)+pageSize-1)/pageSize)
-	out.Query.Page = max(1, min(q.Page, out.Pages))
-	from := (out.Query.Page - 1) * pageSize
+	pages := max(1, (len(all)+pageSize-1)/pageSize)
+	if actor.Can(domain.LibraryView) {
+		out.Total, out.Pages = len(all), pages
+		q.Page = min(q.Page, pages)
+	}
+	// For others, the last page does not reveal itself: beyond it, all are empty.
+	out.Query.Page = max(1, min(q.Page, maxPage))
+	out.More = out.Query.Page < pages
+	from := min((out.Query.Page-1)*pageSize, len(all))
 	out.Titles = all[from:min(len(all), from+pageSize)]
 
 	keys := make([]string, 0, len(out.Titles))

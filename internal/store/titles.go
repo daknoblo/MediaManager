@@ -322,11 +322,6 @@ func (s *Store) Collection(ctx context.Context, id int64) (*media.Collection, er
 		return nil, fmt.Errorf("store: read collection: %w", err)
 	}
 	c.FetchedAt, c.ExpiresAt = parseStamp(fetched), parseStamp(expires)
-	now := time.Now()
-	if _, err := s.db.ExecContext(ctx, `UPDATE collections SET used_at = ? WHERE tmdb_id = ? AND COALESCE(used_at, '') < ?`,
-		stamp(now), id, stamp(now.Add(-24*time.Hour))); err != nil {
-		return nil, fmt.Errorf("store: mark collection as used: %w", err)
-	}
 	rows, err := s.db.QueryContext(ctx, `SELECT `+titleColumns+titleFrom+`JOIN collection_parts p ON p.title_id = t.id WHERE p.collection_id = ? ORDER BY p.position`, id)
 	if err != nil {
 		return nil, fmt.Errorf("store: read collection parts: %w", err)
@@ -340,6 +335,17 @@ func (s *Store) Collection(ctx context.Context, id int64) (*media.Collection, er
 		c.Parts = append(c.Parts, t)
 	}
 	return &c, rows.Err()
+}
+
+// UseCollection notes that the shared inventory needs a collection, at most once
+// a day.
+func (s *Store) UseCollection(ctx context.Context, id int64) error {
+	now := time.Now()
+	if _, err := s.db.ExecContext(ctx, `UPDATE collections SET used_at = ? WHERE tmdb_id = ? AND COALESCE(used_at, '') < ?`,
+		stamp(now), id, stamp(now.Add(-24*time.Hour))); err != nil {
+		return fmt.Errorf("store: mark collection as used: %w", err)
+	}
+	return nil
 }
 
 // SaveCollection replaces a collection and its list of parts.
@@ -389,30 +395,34 @@ type Due struct {
 	Shared bool
 }
 
-// inUse selects titles somebody still needs: the inventory, the shared virtual
-// collection, a personal list or a recently opened page.
-const inUse = `(t.monitored = 1 OR COALESCE(t.used_at, '') >= ?1 OR COALESCE(t.viewed_at, '') >= ?1
+// maintained selects titles kept current in the background: the inventory, the
+// shared virtual collection and personal lists. inUse adds recently opened
+// pages; those are renewed when somebody opens them again.
+const (
+	maintained = `(t.monitored = 1 OR COALESCE(t.used_at, '') >= ?1
     OR EXISTS (SELECT 1 FROM user_titles u WHERE u.title_id = t.id))`
+	inUse = `(` + maintained + ` OR COALESCE(t.viewed_at, '') >= ?1)`
+)
 
 const modelEntries = `
     SELECT 'title' AS entry, t.kind AS kind, t.tmdb_id AS tmdb_id, 0 AS season, t.name AS name,
         t.monitored = 1 OR COALESCE(t.used_at, '') >= ?1 AS shared, COALESCE(t.expires_at, '') AS expires, COALESCE(t.attempted_at, '') AS attempted
-    FROM titles t WHERE ` + inUse + ` AND (t.fetched_at IS NOT NULL OR t.monitored = 1 OR EXISTS (SELECT 1 FROM user_titles u WHERE u.title_id = t.id))
+    FROM titles t WHERE ` + maintained + ` AND (t.fetched_at IS NOT NULL OR t.monitored = 1 OR EXISTS (SELECT 1 FROM user_titles u WHERE u.title_id = t.id))
     UNION ALL
     SELECT 'season', 'series', t.tmdb_id, s.number, t.name, t.monitored = 1 OR COALESCE(t.used_at, '') >= ?1,
         COALESCE(s.expires_at, ''), COALESCE(s.attempted_at, '')
-    FROM seasons s JOIN titles t ON t.id = s.title_id WHERE s.fetched_at IS NOT NULL AND ` + inUse + `
+    FROM seasons s JOIN titles t ON t.id = s.title_id WHERE s.fetched_at IS NOT NULL AND ` + maintained + `
     UNION ALL
     SELECT 'collection', 'movie', c.tmdb_id, 0, c.name, 1, COALESCE(c.expires_at, ''), COALESCE(c.attempted_at, '')
     FROM collections c WHERE c.fetched_at IS NOT NULL AND COALESCE(c.used_at, '') >= ?1`
 
-// ModelEntries counts the entries of the title model somebody still needs.
-func (s *Store) ModelEntries(ctx context.Context, usedSince time.Time) (int, error) {
-	var n int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM (`+modelEntries+`)`, stamp(usedSince)).Scan(&n); err != nil {
-		return 0, fmt.Errorf("store: count titles: %w", err)
+// ModelEntries counts the entries of the title model that are kept current, and
+// how many of them belong to the shared inventory. Only the latter may be shown.
+func (s *Store) ModelEntries(ctx context.Context, usedSince time.Time) (all, shared int, err error) {
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(shared), 0) FROM (`+modelEntries+`)`, stamp(usedSince)).Scan(&all, &shared); err != nil {
+		return 0, 0, fmt.Errorf("store: count titles: %w", err)
 	}
-	return n, nil
+	return all, shared, nil
 }
 
 // DueEntries returns up to limit entries, longest overdue first. With all set it
@@ -451,6 +461,19 @@ func (s *Store) RefreshFailed(ctx context.Context, d Due) error {
 		_, err = s.db.ExecContext(ctx, `UPDATE titles SET attempted_at = ? WHERE kind = ? AND tmdb_id = ?`, now, d.Media, d.TMDBID)
 	}
 	return err
+}
+
+// TrimViewed deletes titles that were only opened, except for the last keep.
+func (s *Store) TrimViewed(ctx context.Context, keep int) error {
+	// Nothing was used after this moment, so only other reasons keep a title.
+	_, err := s.db.ExecContext(ctx, `DELETE FROM titles WHERE id IN (SELECT t.id FROM titles t
+        WHERE t.viewed_at IS NOT NULL AND t.used_at IS NULL AND NOT `+maintained+`
+            AND NOT EXISTS (SELECT 1 FROM collection_parts p WHERE p.title_id = t.id)
+        ORDER BY t.viewed_at DESC LIMIT -1 OFFSET ?2)`, stamp(time.Now().Add(time.Hour)), keep)
+	if err != nil {
+		return fmt.Errorf("store: trim opened titles: %w", err)
+	}
+	return nil
 }
 
 // PruneTitles deletes titles nobody has needed since cutoff.

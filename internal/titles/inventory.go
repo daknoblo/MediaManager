@@ -121,6 +121,9 @@ func (v *Inventory) Season(ctx context.Context, seriesID int64, number int) (tmd
 // Collection returns a series of movies with its parts.
 func (v *Inventory) Collection(ctx context.Context, id int64) (tmdb.Collection, error) {
 	c, err := v.s.store.Collection(ctx, id)
+	if err == nil {
+		err = v.s.store.UseCollection(ctx, id)
+	}
 	if err != nil {
 		return tmdb.Collection{}, err
 	}

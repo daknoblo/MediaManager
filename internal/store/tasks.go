@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -132,10 +133,15 @@ func (s *Store) RunningTasks(ctx context.Context) ([]domain.Task, error) {
 	return s.tasks(ctx, `WHERE state = 'running' ORDER BY id`)
 }
 
-// RecentTasks returns the newest tasks, unfinished ones first.
-func (s *Store) RecentTasks(ctx context.Context, limit int) ([]domain.Task, error) {
-	return s.tasks(ctx, `ORDER BY CASE WHEN state IN ('running', 'needs_confirmation') THEN 0 WHEN state = 'queued' THEN 1 ELSE 2 END,
-        COALESCE(finished_at, run_after) DESC, id DESC LIMIT ?`, limit)
+// RecentTasks returns the newest tasks except for the hidden types, unfinished
+// ones first.
+func (s *Store) RecentTasks(ctx context.Context, limit int, hidden []string) ([]domain.Task, error) {
+	types, err := json.Marshal(append([]string{}, hidden...))
+	if err != nil {
+		return nil, err
+	}
+	return s.tasks(ctx, `WHERE type NOT IN (SELECT value FROM json_each(?)) ORDER BY CASE WHEN state IN ('running', 'needs_confirmation') THEN 0 WHEN state = 'queued' THEN 1 ELSE 2 END,
+        COALESCE(finished_at, run_after) DESC, id DESC LIMIT ?`, string(types), limit)
 }
 
 func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]domain.Task, error) {

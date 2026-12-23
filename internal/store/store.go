@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -133,6 +134,9 @@ func (s *Store) TMDBCacheEntry(ctx context.Context, key string) (payload []byte,
 	return payload, fetched, nil
 }
 
+// Combinations of filters are endless, so only the latest offers are kept.
+const maxOffers = 2000
+
 // TMDBCachePut stores or replaces the payload for key.
 func (s *Store) TMDBCachePut(ctx context.Context, key string, payload []byte, ttl time.Duration) error {
 	at := time.Now()
@@ -144,6 +148,22 @@ func (s *Store) TMDBCachePut(ctx context.Context, key string, payload []byte, tt
 		key, string(payload), now, now, stamp(at.Add(ttl)))
 	if err != nil {
 		return fmt.Errorf("store: tmdb cache put: %w", err)
+	}
+	if strings.HasPrefix(key, "/discover/") {
+		return s.trimOffers(ctx, maxOffers)
+	}
+	return nil
+}
+
+func (s *Store) trimOffers(ctx context.Context, keep int) error {
+	const offers = `FROM tmdb_cache WHERE cache_key >= '/discover/' AND cache_key < '/discover0'`
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) `+offers).Scan(&n)
+	if err == nil && n > keep {
+		_, err = s.db.ExecContext(ctx, `DELETE FROM tmdb_cache WHERE cache_key IN (SELECT cache_key `+offers+` ORDER BY fetched_at DESC LIMIT -1 OFFSET ?)`, keep*9/10)
+	}
+	if err != nil {
+		return fmt.Errorf("store: trim cached offers: %w", err)
 	}
 	return nil
 }

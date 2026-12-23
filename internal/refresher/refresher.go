@@ -39,6 +39,9 @@ type Refresher struct {
 	activities *activity.Tracker
 }
 
+// maxBatch bounds one run, however much is stored.
+const maxBatch = 500
+
 // cleanupHour is the local hour of day (24h) at which the nightly cleanup runs.
 const cleanupHour = 3
 
@@ -123,34 +126,42 @@ func (r *Refresher) refresh(ctx context.Context, manual bool) error {
 		return nil
 	}
 	since := usedSince(settings.Cache)
-	count, err := r.store.ModelEntries(ctx, since)
+	count, _, err := r.store.ModelEntries(ctx, since)
 	if err != nil {
 		run.Report(activity.Diagnostic{Reason: activity.StorageUnavailable, Severity: activity.Error})
 		return err
 	}
-	batch := max(1, count*min(max(1, settings.Cache.RefreshPercent), 100)/100)
+	batch := min(max(1, count*min(max(1, settings.Cache.RefreshPercent), 100)/100), maxBatch)
 	due, err := r.titles.Due(ctx, since, batch, manual)
 	if err != nil {
 		run.Report(activity.Diagnostic{Reason: activity.StorageUnavailable, Severity: activity.Error})
 		return err
 	}
-	run.Phase(activity.Refresh, len(due))
+	// Progress and logs count and name shared titles only. What a single person
+	// follows is nobody else's business.
+	shared := 0
+	for _, d := range due {
+		if d.Shared {
+			shared++
+		}
+	}
+	run.Phase(activity.Refresh, shared)
 
 	var refreshed, failed int
 	for _, d := range due {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		// Progress and logs name shared titles only. What a single person
-		// follows is nobody else's business.
-		work, path, label := ctx, "", ""
+		work := ctx
 		if d.Shared {
-			work, path, label = activity.WithRun(ctx, run), duePath(d), d.Name
+			work = activity.WithRun(ctx, run)
 		}
 		err := r.titles.Refresh(work, d)
 		if err == nil {
-			refreshed++
-			run.Advance(false, false)
+			if d.Shared {
+				refreshed++
+				run.Advance(false, false)
+			}
 			continue
 		}
 		if ctx.Err() != nil {
@@ -163,18 +174,20 @@ func (r *Refresher) refresh(ctx context.Context, manual bool) error {
 			outcome = activity.Completed
 			return nil
 		}
-		run.Report(activity.Diagnostic{Reason: activity.CacheUnavailable, Severity: activity.Error, Query: path, Current: label})
-		run.Advance(true, false)
-		failed++
-		r.log.Warn("metadata refresh failed", "path", path, "error", err)
+		if d.Shared {
+			run.Report(activity.Diagnostic{Reason: activity.CacheUnavailable, Severity: activity.Error, Query: duePath(d), Current: d.Name})
+			run.Advance(true, false)
+			failed++
+			r.log.Warn("metadata refresh failed", "path", duePath(d), "error", err)
+		}
 		if err := r.store.RefreshFailed(ctx, d); err != nil {
 			run.Problem(activity.StorageUnavailable, activity.Error)
 			return err
 		}
 	}
 	outcome = activity.Completed
-	if len(due) > 0 {
-		r.log.Info("metadata refreshed", "refreshed", refreshed, "failed", failed, "total", count)
+	if shared > 0 {
+		r.log.Info("metadata refreshed", "refreshed", refreshed, "failed", failed)
 	}
 	return nil
 }
@@ -214,7 +227,7 @@ func (r *Refresher) cleanup(ctx context.Context) error {
 		return err
 	}
 	if lists+removed > 0 {
-		r.log.Info("metadata cleaned up", "titles", removed, "lists", lists)
+		r.log.Info("metadata cleaned up")
 	}
 	outcome = activity.Completed
 	return nil

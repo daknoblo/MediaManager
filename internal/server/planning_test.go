@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/gaps"
 	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/media"
@@ -19,6 +20,7 @@ import (
 // planningFixture has one owned series with a gap, and two people.
 func planningFixture(t *testing.T) *accessFixture {
 	t.Helper()
+	fakeTMDB(t, map[string]string{"/movie/7": `{"id":7,"title":"Secret favourite","release_date":"2001-02-03"}`})
 	f := newAccessFixture(t)
 	st := testStore(f.Server)
 	one := 1
@@ -89,10 +91,20 @@ func TestMembersLearnOnlyWhetherATitleIsOwned(t *testing.T) {
 	if err != nil || list.Total != 1 || list.Titles[0].State != media.OwnershipPartial {
 		t.Errorf("administrators see the state: %+v, %v", list, err)
 	}
+	bob, err := testStore(f.Server).UserByEmail(t.Context(), "bob@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list, err = f.library.Titles(t.Context(), domain.UserActor(bob), library.ListQuery{}); err != nil || len(list.Titles) != 1 || list.Total != 0 || list.Pages != 0 {
+		t.Errorf("others see the size of the library: %+v, %v", list, err)
+	}
+	if list, err = f.library.Titles(t.Context(), domain.UserActor(bob), library.ListQuery{Page: 900}); err != nil || len(list.Titles) != 0 || list.Query.Page != 900 {
+		t.Errorf("a page beyond the end reveals the last one: %+v, %v", list, err)
+	}
 	if _, err := f.library.Track(t.Context(), f.admin, media.Series, 42); err != nil {
 		t.Fatal(err)
 	}
-	secrets := []string{"Audit source", "jellyfin", "data-library-state", "link-jellyfin", "data-collection-ownership", "1 of 2", ">Gaps<"}
+	secrets := []string{"Audit source", "jellyfin", "data-library-state", "link-jellyfin", "data-collection-ownership", "1 of 2", f.catalog.For("en").T("sources.updating"), f.catalog.For("en").T("library.total", 1), ">Gaps<"}
 	seen := false
 	for _, secret := range secrets {
 		seen = seen || strings.Contains(f.send("GET", "/title/tv/42", testAdmin, nil).Body.String(), secret)

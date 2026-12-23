@@ -22,6 +22,9 @@ import (
 // ErrLookup reports that TMDB could not confirm a title.
 var ErrLookup = errors.New("title lookup failed")
 
+// ErrBusy reports that a person has used up their requests to TMDB for now.
+var ErrBusy = titles.ErrBusy
+
 // Service reads the inventory and changes the shared virtual collection.
 type Service struct {
 	cfg    *config.Manager
@@ -128,12 +131,39 @@ func (s *Service) Track(ctx context.Context, actor domain.Actor, kind string, id
 	if !actor.Can(domain.Download) {
 		return entry, domain.ErrForbidden
 	}
-	t, err := s.titles.Details(ctx, strings.ToLower(kind), id)
+	ctx, done, err := s.titles.Personal(ctx, actor.UserID, 1)
 	if err != nil {
-		return entry, errors.Join(ErrLookup, err)
+		return entry, err
+	}
+	defer done()
+	t, err := s.confirm(ctx, strings.ToLower(kind), id)
+	if err != nil {
+		return entry, err
 	}
 	entry.Title, entry.Year, entry.Poster = t.Name, t.Year, t.Poster
 	return entry, s.store.MutateVirtual(ctx, entry, false)
+}
+
+// confirm returns the details of a title. Unless everybody can see why it is
+// stored, it asks TMDB, so that the answer does not tell who looked at it.
+func (s *Service) confirm(ctx context.Context, kind string, id int64) (*media.Title, error) {
+	stored, err := s.titles.Lookup(ctx, kind, id)
+	if err != nil {
+		return nil, err
+	}
+	owned, err := s.Owned(ctx)
+	if err != nil {
+		return nil, err
+	}
+	load := s.titles.Fetch
+	if stored != nil && (stored.Monitored || owned[stored.Key()]) {
+		load = s.titles.Details
+	}
+	t, err := load(ctx, kind, id)
+	if err != nil {
+		return nil, errors.Join(ErrLookup, err)
+	}
+	return t, nil
 }
 
 // Untrack removes a title from the shared virtual collection.
@@ -149,6 +179,11 @@ func (s *Service) Search(ctx context.Context, actor domain.Actor, kind, query st
 	if !actor.Can(domain.Download) {
 		return nil, domain.ErrForbidden
 	}
+	ctx, done, err := s.titles.Personal(ctx, actor.UserID, 1)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	results, err := titles.Client(s.cfg.Get(), s.store).SearchTitles(ctx, kind, query)
 	if err != nil {
 		return nil, errors.Join(ErrLookup, err)
@@ -191,14 +226,11 @@ func (s *Service) Export(ctx context.Context) (media.SyncState, error) {
 	return state, err
 }
 
-// StoredMetadata counts the titles, seasons and lists kept from TMDB.
+// StoredMetadata counts the titles, seasons and collections kept for the shared
+// inventory. What only individual people look at is not part of the number.
 func (s *Service) StoredMetadata(ctx context.Context) (int, error) {
-	lists, err := s.store.TMDBCacheCount(ctx)
-	if err != nil {
-		return 0, err
-	}
-	entries, err := s.store.ModelEntries(ctx, time.Time{})
-	return lists + entries, err
+	_, shared, err := s.store.ModelEntries(ctx, time.Time{})
+	return shared, err
 }
 
 // CheckTMDB verifies the TMDB credentials in settings.

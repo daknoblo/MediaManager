@@ -22,7 +22,7 @@ func (s *Server) handleCollection(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, t.T("sources.storeError"), 500)
 		return
 	}
-	d := web.CollectionData{Layout: s.layout(r, web.NavCollection), Entries: entries, Revision: revision, Query: strings.TrimSpace(r.URL.Query().Get("q")), Kind: r.URL.Query().Get("kind"), Configured: s.cfg.Get().TMDB.APIKey != ""}
+	d := web.CollectionData{Layout: s.layout(r, web.NavCollection), Entries: entries, Query: strings.TrimSpace(r.URL.Query().Get("q")), Kind: r.URL.Query().Get("kind"), Configured: s.cfg.Get().TMDB.APIKey != ""}
 	if d.Kind != media.Series {
 		d.Kind = media.Movie
 	}
@@ -36,9 +36,10 @@ func (s *Server) handleCollection(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, t.T("sources.storeError"), 500)
 		return
 	}
-	d.Updating = run == nil || run.Metadata.Pending || run.Metadata.Revision != revision || s.sched.Running()
 	actor := auth.ActorFrom(r.Context())
 	if actor.Can(domain.LibraryView) {
+		d.Revision = revision
+		d.Updating = run == nil || run.Metadata.Pending || run.Metadata.Revision != revision || s.sched.Running()
 		d.Ownership = s.library.Ownership(entries, run, latest, d.Updating)
 	} else {
 		// Everybody may know whether a title is there, but not what is missing.
@@ -60,7 +61,9 @@ func (s *Server) handleCollection(w http.ResponseWriter, r *http.Request) {
 			d.Message = t.T("sources.searchError")
 		} else {
 			results, err := s.library.Search(r.Context(), actor, d.Kind, d.Query)
-			if err != nil {
+			if errors.Is(err, library.ErrBusy) {
+				d.Message = t.T("planning.busy")
+			} else if err != nil {
 				d.Message = t.T("sources.searchError")
 			} else {
 				d.Results = results
@@ -105,6 +108,8 @@ func (s *Server) collectionError(w http.ResponseWriter, r *http.Request, err err
 	switch {
 	case errors.Is(err, domain.ErrForbidden):
 		http.Error(w, "forbidden", http.StatusForbidden)
+	case errors.Is(err, library.ErrBusy):
+		http.Error(w, s.translator(r).T("planning.busy"), http.StatusTooManyRequests)
 	case errors.Is(err, library.ErrLookup):
 		http.Error(w, s.translator(r).T("sources.searchError"), http.StatusBadGateway)
 	default:

@@ -27,6 +27,8 @@ func (s *Server) planningError(r *http.Request, err error) (key string, status i
 		return "title.notFound", http.StatusNotFound
 	case errors.Is(err, planning.ErrNotConfigured):
 		return "planning.notConfigured", http.StatusConflict
+	case errors.Is(err, planning.ErrListFull):
+		return "planning.listFull", http.StatusConflict
 	case errors.Is(err, planning.ErrBusy):
 		return "planning.busy", http.StatusTooManyRequests
 	default:

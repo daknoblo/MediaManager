@@ -3,6 +3,7 @@ package planning
 import (
 	"cmp"
 	"context"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -53,7 +54,7 @@ func (f *Filter) normalize() {
 		f.Sort = SortPopular
 	}
 	f.Page = max(1, min(f.Page, tmdb.MaxPages))
-	f.MinRating = max(0, min(f.MinRating, 10))
+	f.MinRating = math.Floor(max(0, min(f.MinRating, 10)))
 	for _, year := range []*int{&f.YearFrom, &f.YearTo} {
 		if *year < 1870 || *year > 2200 {
 			*year = 0
@@ -132,8 +133,6 @@ func (s *Service) Discover(ctx context.Context, actor domain.Actor, f Filter) (R
 	if !s.Configured() {
 		return r, ErrNotConfigured
 	}
-	ctx, cancel := context.WithTimeout(ctx, pageTimeout)
-	defer cancel()
 	client := s.clientFor()
 	if f.Query != "" {
 		return s.search(ctx, actor, client, r)
@@ -142,9 +141,11 @@ func (s *Service) Discover(ctx context.Context, actor domain.Actor, f Filter) (R
 	if len(ids) == 0 {
 		return r, nil
 	}
-	if err := s.spend(actor, 2); err != nil {
+	ctx, done, err := s.titles.Personal(ctx, actor.UserID, 2)
+	if err != nil {
 		return r, err
 	}
+	defer done()
 	movies, series, err := genres(ctx, client)
 	if err != nil {
 		return r, translate(err)
@@ -214,9 +215,11 @@ func selectProviders(groups []ProviderGroup, f Filter) []int64 {
 }
 
 func (s *Service) search(ctx context.Context, actor domain.Actor, client *tmdb.Client, r Result) (Result, error) {
-	if err := s.spend(actor, 2); err != nil {
+	ctx, done, err := s.titles.Personal(ctx, actor.UserID, 2)
+	if err != nil {
 		return r, err
 	}
+	defer done()
 	r.Pages = 1
 	for _, k := range []struct{ kind, search string }{{media.MediaMovie, media.Movie}, {media.MediaSeries, media.Series}} {
 		if r.Filter.Kind != "" && r.Filter.Kind != k.kind {

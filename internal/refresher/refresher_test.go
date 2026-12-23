@@ -185,13 +185,21 @@ func TestFailuresAreExplainedAndDoNotBlockOthers(t *testing.T) {
 func TestPersonalTitlesAreNeverNamed(t *testing.T) {
 	f := newFixture(t)
 	f.movie(t, 4711, "Private taste", 5)
-	f.exec(t, `UPDATE titles SET used_at = NULL, viewed_at = ?`, time.Now().UTC().Format("2006-01-02T15:04:05.000Z"))
+	user, err := f.store.CreateUser(t.Context(), "user@example.com", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.exec(t, `UPDATE titles SET used_at = NULL`)
+	f.exec(t, `INSERT INTO user_titles(user_id, title_id, status, updated_at) SELECT ?, id, 'planned', '' FROM titles`, user)
 	f.answer = func(*http.Request) (int, string) { return http.StatusInternalServerError, "" }
 	if err := f.refresh(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.requested()) != 1 || f.state().Failures != 1 {
-		t.Fatalf("the title was not refreshed: %v %+v", f.requested(), f.state())
+	if len(f.requested()) != 1 {
+		t.Fatalf("the title was not refreshed: %v", f.requested())
+	}
+	if s := f.state(); s.Total != 0 || s.Done != 0 || s.Failures != 0 {
+		t.Fatalf("the progress view counts personal titles: %+v", s)
 	}
 	var shown strings.Builder
 	shown.WriteString(f.stdout.String())

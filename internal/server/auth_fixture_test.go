@@ -2,8 +2,10 @@ package server
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -42,6 +44,24 @@ func testServices(cfg *config.Manager, st *store.Store, log *slog.Logger) Servic
 }
 
 // knownTitle stores current details, so that no request to TMDB is needed.
+type fixedAnswers map[string]string
+
+func (a fixedAnswers) RoundTrip(r *http.Request) (*http.Response, error) {
+	status, body := http.StatusOK, a[strings.TrimPrefix(r.URL.Path, "/3")]
+	if body == "" {
+		status = http.StatusNotFound
+	}
+	return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+}
+
+// fakeTMDB answers requests by path; everything else is not found.
+func fakeTMDB(t *testing.T, answers map[string]string) {
+	t.Helper()
+	old := http.DefaultTransport
+	http.DefaultTransport = fixedAnswers(answers)
+	t.Cleanup(func() { http.DefaultTransport = old })
+}
+
 func knownTitle(t *testing.T, s *Server, title media.Title) {
 	t.Helper()
 	settings := s.cfg.Get()

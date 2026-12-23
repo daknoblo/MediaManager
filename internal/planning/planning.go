@@ -10,11 +10,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
-
-	"golang.org/x/time/rate"
 
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/connectors/tmdb"
@@ -33,12 +33,17 @@ const (
 )
 
 const (
-	lane              = "tmdb"
+	lane = "tmdb"
+	// Followed titles have a lane of their own: they are few and small, and
+	// neither wait for a long refresh nor delay it.
+	followLane        = "follow"
 	providersInterval = 7 * 24 * time.Hour
-	// Requests to TMDB one person can cause: a burst for browsing, then one per
-	// second. Everybody shares the budget with scans.
-	personalBurst = 60
-	pageTimeout   = 12 * time.Second
+	// How long and for how many titles a person is remembered to have opened a
+	// page. Beyond that, TMDB is asked again.
+	openedFor  = 24 * time.Hour
+	openedMost = 500
+	// Titles that were only opened are kept up to this number.
+	viewedMost = 1000
 )
 
 var (
@@ -49,7 +54,9 @@ var (
 	// ErrNotConfigured reports a missing TMDB key.
 	ErrNotConfigured = titles.ErrNotConfigured
 	// ErrBusy reports that TMDB or the person's own budget needs a break.
-	ErrBusy = errors.New("too many requests, try again shortly")
+	ErrBusy = titles.ErrBusy
+	// ErrListFull reports a list that cannot take more titles.
+	ErrListFull = store.ErrListFull
 )
 
 // Service offers the personal planning features.
@@ -63,8 +70,9 @@ type Service struct {
 	now     func() time.Time
 	client  func(config.Settings) *tmdb.Client
 
-	mu      sync.Mutex
-	budgets map[int64]*rate.Limiter
+	mu     sync.Mutex
+	opened map[int64]map[string]time.Time
+	fetch  int
 }
 
 type followPayload struct {
@@ -78,8 +86,8 @@ func New(cfg *config.Manager, st *store.Store, model *titles.Service, lib *libra
 		log = slog.Default()
 	}
 	s := &Service{cfg: cfg, store: st, titles: model, library: lib, queue: queue, log: log, now: time.Now,
-		client: func(settings config.Settings) *tmdb.Client { return titles.Client(settings, st) }, budgets: map[int64]*rate.Limiter{}}
-	queue.Handle(TaskFollow, tasks.Handler{Lane: lane, MaxAttempts: 5, Run: func(ctx context.Context, t domain.Task) error {
+		client: func(settings config.Settings) *tmdb.Client { return titles.Client(settings, st) }, opened: map[int64]map[string]time.Time{}}
+	queue.Handle(TaskFollow, tasks.Handler{Lane: followLane, Private: true, MaxAttempts: 5, Run: func(ctx context.Context, t domain.Task) error {
 		var p followPayload
 		if err := json.Unmarshal(t.Payload, &p); err != nil {
 			return tasks.Permanent(err)
@@ -107,21 +115,6 @@ func (s *Service) Configured() bool { return s.cfg.Get().TMDB.APIKey != "" }
 
 // Region returns the region offers and release dates refer to.
 func (s *Service) Region() string { return s.cfg.Get().TMDB.Region }
-
-// spend takes n requests from the budget of one person.
-func (s *Service) spend(actor domain.Actor, n int) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	b := s.budgets[actor.UserID]
-	if b == nil {
-		b = rate.NewLimiter(1, personalBurst)
-		s.budgets[actor.UserID] = b
-	}
-	if !b.AllowN(time.Now(), n) {
-		return ErrBusy
-	}
-	return nil
-}
 
 func translate(err error) error {
 	if errors.Is(err, titles.ErrRateLimited) || errors.Is(err, context.DeadlineExceeded) {
@@ -186,22 +179,87 @@ func (s *Service) SetStatus(ctx context.Context, actor domain.Actor, kind string
 	if err != nil {
 		return err
 	}
-	// The details needed for the calendar follow in the background. The task does
-	// not say whose list it was.
-	follow, err := s.queue.Task(tasks.Request{Type: TaskFollow, Key: TaskFollow + ":" + media.Key(kind, id), Payload: followPayload{kind, id}, Priority: 1})
+	own, err := s.store.UserStatuses(ctx, actor.UserID)
 	if err != nil {
 		return err
 	}
-	if err := s.store.SetUserTitle(ctx, actor.UserID, title, status, &follow); err != nil {
+	if own[media.Key(kind, id)] != "" {
+		return s.store.SetUserTitle(ctx, actor.UserID, title, status, nil) // already followed
+	}
+	// Charged whether or not something is missing: a difference would tell what
+	// others have looked at.
+	cost := 1
+	if kind == media.MediaSeries {
+		cost = 2
+	}
+	shared, err := s.shared(ctx, &title)
+	if err != nil {
+		return err
+	}
+	if !shared {
+		if err := s.loadCurrent(ctx, actor, &title, cost); err != nil {
+			return err
+		}
+		return s.store.SetUserTitle(ctx, actor.UserID, title, status, nil)
+	}
+	if err := s.titles.Spend(actor.UserID, cost); err != nil {
+		return err
+	}
+	// The details needed for the calendar follow in the background.
+	var follow *domain.Task
+	missing, err := s.titles.NeedsSync(ctx, kind, id)
+	if err != nil {
+		return err
+	}
+	if missing && s.Configured() {
+		t, err := s.queue.Task(tasks.Request{Type: TaskFollow, Key: TaskFollow + ":" + media.Key(kind, id), Payload: followPayload{kind, id}})
+		if err != nil {
+			return err
+		}
+		follow = &t
+	}
+	if err := s.store.SetUserTitle(ctx, actor.UserID, title, status, follow); err != nil {
 		return err
 	}
 	s.queue.Wake()
 	return nil
 }
 
-// known returns a title that exists, asking TMDB only about unknown ones.
+// loadCurrent loads the seasons with coming episodes before a series goes on
+// the own list, even if they are stored: the list gives access to them, and
+// what appears there must not depend on others.
+func (s *Service) loadCurrent(ctx context.Context, actor domain.Actor, t *media.Title, cost int) error {
+	var numbers []int
+	for _, sn := range t.Seasons {
+		if sn.Number > 0 && sn.Number >= titles.CurrentSeason(t) && !s.hasOpened(actor, seasonKey(t, sn.Number)) {
+			numbers = append(numbers, sn.Number)
+		}
+	}
+	if len(numbers) == 0 {
+		return s.titles.Spend(actor.UserID, cost)
+	}
+	if !s.Configured() {
+		return ErrNotConfigured
+	}
+	asking, done, err := s.titles.Personal(ctx, actor.UserID, cost)
+	if err != nil {
+		return err
+	}
+	defer done()
+	for _, number := range numbers {
+		if _, err := s.titles.FetchSeason(asking, t.TMDBID, number); err != nil && !errors.Is(err, ErrNotFound) {
+			return translate(err)
+		}
+		s.noteOpened(ctx, actor, seasonKey(t, number))
+	}
+	return nil
+}
+
+func seasonKey(t *media.Title, number int) string { return fmt.Sprintf("%s:%d", t.Key(), number) }
+
+// known returns a title that exists, asking TMDB only if necessary.
 func (s *Service) known(ctx context.Context, actor domain.Actor, kind string, id int64) (media.Title, error) {
-	stored, err := s.titles.Lookup(ctx, kind, id)
+	stored, err := s.stored(ctx, actor, kind, id)
 	if err != nil {
 		return media.Title{}, err
 	}
@@ -215,35 +273,104 @@ func (s *Service) known(ctx context.Context, actor domain.Actor, kind string, id
 	return *t, nil
 }
 
+// stored returns what is stored about a title if this person may know that it
+// is stored: because everybody can see why, or because it was them. For all
+// other titles it returns nil, as if nobody had ever looked at them.
+func (s *Service) stored(ctx context.Context, actor domain.Actor, kind string, id int64) (*media.Title, error) {
+	t, err := s.titles.Lookup(ctx, kind, id)
+	if err != nil || t == nil {
+		return nil, err
+	}
+	if s.hasOpened(actor, media.Key(kind, id)) {
+		return t, nil
+	}
+	shared, err := s.shared(ctx, t)
+	if err != nil || shared {
+		return t, err
+	}
+	own, err := s.store.UserStatuses(ctx, actor.UserID)
+	if err != nil || own[t.Key()] == "" {
+		return nil, err
+	}
+	return t, nil
+}
+
+// shared reports whether a title is in the inventory or on the shared virtual
+// collection, which everybody can see.
+func (s *Service) shared(ctx context.Context, t *media.Title) (bool, error) {
+	if t.Monitored {
+		return true, nil
+	}
+	owned, err := s.library.Owned(ctx)
+	return owned[t.Key()], err
+}
+
+// Forget drops what is remembered about opened pages. After a reset it would
+// tell which titles were kept because somebody follows them.
+func (s *Service) Forget() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	clear(s.opened)
+}
+
+func (s *Service) hasOpened(actor domain.Actor, key string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	at, ok := s.opened[actor.UserID][key]
+	return ok && s.now().Sub(at) < openedFor
+}
+
+// noteOpened remembers what a person loaded and, now and then, removes titles
+// nobody came back to.
+func (s *Service) noteOpened(ctx context.Context, actor domain.Actor, key string) {
+	s.mu.Lock()
+	mine := s.opened[actor.UserID]
+	if mine == nil || len(mine) >= openedMost {
+		mine = map[string]time.Time{}
+		s.opened[actor.UserID] = mine
+	}
+	mine[key] = s.now()
+	s.fetch++
+	trim := s.fetch%100 == 0
+	s.mu.Unlock()
+	if trim {
+		if err := s.store.TrimViewed(ctx, viewedMost); err != nil {
+			s.log.Warn("opened titles could not be trimmed", "error", err)
+		}
+	}
+}
+
 func (s *Service) details(ctx context.Context, actor domain.Actor, kind string, id int64) (*media.Title, error) {
-	stored, err := s.titles.Lookup(ctx, kind, id)
+	stored, err := s.stored(ctx, actor, kind, id)
 	if err != nil {
 		return nil, err
 	}
-	if s.titles.NeedsRequest(stored) {
-		if !s.Configured() {
-			if stored != nil {
-				return stored, nil
-			}
-			return nil, ErrNotConfigured
-		}
-		if err := s.spend(actor, 1); err != nil {
-			if stored != nil && !stored.FetchedAt.IsZero() {
-				return stored, nil
-			}
-			return nil, err
-		}
+	if stored != nil && !s.titles.NeedsRequest(stored) {
+		return stored, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, pageTimeout)
-	defer cancel()
-	t, err := s.titles.Details(ctx, kind, id)
+	if !s.Configured() {
+		if stored != nil {
+			return stored, nil
+		}
+		return nil, ErrNotConfigured
+	}
+	asking, done, err := s.titles.Personal(ctx, actor.UserID, 1)
 	if err != nil {
-		// A placeholder is better than an error page.
-		if stored != nil && stored.Name != "" && !errors.Is(err, ErrNotFound) {
+		if stored != nil && !stored.FetchedAt.IsZero() {
+			return stored, nil
+		}
+		return nil, err
+	}
+	defer done()
+	t, err := s.titles.Fetch(asking, kind, id)
+	if err != nil {
+		// Something older or a placeholder is better than an error page.
+		if stored != nil && stored.Name != "" && (!stored.FetchedAt.IsZero() || !errors.Is(err, ErrNotFound)) {
 			return stored, nil
 		}
 		return nil, translate(err)
 	}
+	s.noteOpened(ctx, actor, media.Key(kind, id))
 	return t, nil
 }
 
@@ -322,28 +449,53 @@ func (s *Service) Title(ctx context.Context, actor domain.Actor, kind string, id
 }
 
 func (s *Service) season(ctx context.Context, actor domain.Actor, t *media.Title, number int) (*media.Season, error) {
-	listed := false
-	for _, sn := range t.Seasons {
-		if sn.Number == number {
-			listed = true
-			if sn.FetchedAt.IsZero() || s.now().After(sn.ExpiresAt) {
-				if !s.Configured() {
-					return nil, ErrNotConfigured
-				}
-				if err := s.spend(actor, 1); err != nil {
-					return nil, err
-				}
-			}
-		}
-	}
-	if !listed {
+	i := slices.IndexFunc(t.Seasons, func(sn media.Season) bool { return sn.Number == number })
+	if i < 0 {
 		return nil, ErrNotFound
 	}
-	ctx, cancel := context.WithTimeout(ctx, pageTimeout)
-	defer cancel()
-	sn, err := s.titles.Season(ctx, t.TMDBID, number)
-	if err != nil && !errors.Is(err, ErrNotFound) {
+	listed := t.Seasons[i]
+	key := seasonKey(t, number)
+	mine := s.hasOpened(actor, key)
+	if !mine {
+		var err error
+		if mine, err = s.shared(ctx, t); err != nil {
+			return nil, err
+		}
+	}
+	if !mine && number >= titles.CurrentSeason(t) {
+		// These are loaded for everybody who follows the series.
+		own, err := s.store.UserStatuses(ctx, actor.UserID)
+		if err != nil {
+			return nil, err
+		}
+		mine = own[t.Key()] != ""
+	}
+	mine = mine && !listed.FetchedAt.IsZero()
+	if mine && !s.titles.SeasonNeedsRequest(listed) {
+		return s.titles.Season(ctx, t.TMDBID, number)
+	}
+	var asking context.Context
+	var done func()
+	err := ErrNotConfigured
+	if s.Configured() {
+		asking, done, err = s.titles.Personal(ctx, actor.UserID, 1)
+	}
+	if err != nil {
+		if mine {
+			return s.store.Season(ctx, t.TMDBID, number) // outdated is better than nothing
+		}
+		return nil, err
+	}
+	defer done()
+	var sn *media.Season
+	if mine {
+		sn, err = s.titles.Season(asking, t.TMDBID, number) // keeps what is stored if TMDB fails
+	} else {
+		sn, err = s.titles.FetchSeason(asking, t.TMDBID, number)
+	}
+	if err != nil {
 		return nil, translate(err)
 	}
-	return sn, err
+	s.noteOpened(ctx, actor, key)
+	return sn, nil
 }

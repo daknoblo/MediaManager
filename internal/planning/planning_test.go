@@ -550,11 +550,147 @@ func TestOnePersonCannotUseUpTheBudget(t *testing.T) {
 			break
 		}
 	}
-	if busy == 0 || f.tmdb.count("") > personalBurst+5 {
+	if busy == 0 || f.tmdb.count("") > 65 {
 		t.Fatalf("%d refused, %d requests", busy, f.tmdb.count(""))
 	}
 	if _, err := f.Discover(t.Context(), f.bob, Filter{Query: "x"}); err != nil {
 		t.Fatalf("somebody else is locked out: %v", err)
+	}
+}
+
+// Whether a title is already stored tells that somebody looked at it. The answer
+// must therefore be the same as for a title nobody ever opened.
+func TestTitlePageDoesNotTellWhatOthersOpened(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	f.set(t, f.alice, media.MediaMovie, 2, domain.StatusPlanned)
+	if _, err := f.Title(ctx, f.alice, media.MediaSeries, 3, 1); err != nil {
+		t.Fatal(err)
+	}
+	carol, dave := f.bob, f.bob // budgets and memories belong to user IDs
+	carol.UserID, dave.UserID = 1001, 1002
+	outcomes := func(who domain.Actor) []error {
+		_, stored := f.Title(ctx, who, media.MediaMovie, 2, -1)
+		_, season := f.Title(ctx, who, media.MediaSeries, 3, 1)
+		_, unknown := f.Title(ctx, who, media.MediaMovie, 1, -1)
+		return []error{stored, season, unknown, f.SetStatus(ctx, who, media.MediaMovie, 2, domain.StatusPlanned)}
+	}
+	expect := func(what string, want error, got []error) {
+		t.Helper()
+		for i, err := range got {
+			if !errors.Is(err, want) {
+				t.Errorf("%s, case %d: %v, want %v", what, i, err, want)
+			}
+		}
+	}
+	for f.titles.Spend(f.bob.UserID, 1) == nil {
+	}
+	expect("without budget", ErrBusy, outcomes(f.bob))
+	for f.titles.Spend(f.admin.UserID, 1) == nil {
+	}
+	_, search := f.library.Search(ctx, f.admin, media.Movie, "x")
+	_, track := f.library.Track(ctx, f.admin, media.Movie, 2)
+	expect("shared collection without budget", ErrBusy, []error{search, track})
+
+	settings := f.cfg.Get()
+	settings.TMDB.APIKey = ""
+	if err := f.cfg.Save(settings); err != nil {
+		t.Fatal(err)
+	}
+	expect("without key", ErrNotConfigured, outcomes(carol))
+	if _, err := f.Title(ctx, f.alice, media.MediaMovie, 2, -1); err != nil {
+		t.Errorf("the own title is gone: %v", err)
+	}
+
+	settings.TMDB.APIKey = "fixture"
+	if err := f.cfg.Save(settings); err != nil {
+		t.Fatal(err)
+	}
+	n := f.tmdb.count("/movie/2") + f.tmdb.count("/tv/3") + f.tmdb.count("/tv/3/season/1")
+	for range 2 {
+		if _, err := f.Title(ctx, dave, media.MediaMovie, 2, -1); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Title(ctx, dave, media.MediaSeries, 3, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := f.tmdb.count("/movie/2") + f.tmdb.count("/tv/3") + f.tmdb.count("/tv/3/season/1") - n; got != 3 {
+		t.Errorf("%d requests for two titles and a season opened twice, want 3", got)
+	}
+}
+
+func TestStatusChangesAreChargedAndFollowedOnce(t *testing.T) {
+	f := newFixture(t)
+	f.set(t, f.alice, media.MediaSeries, 3, domain.StatusPlanned)
+	f.work(t)
+	f.set(t, f.alice, media.MediaSeries, 3, domain.StatusWatching)
+	if open, err := f.st.OpenTasks(t.Context(), TaskFollow); err != nil || len(open) != 0 {
+		t.Errorf("a complete title is requested again: %+v, %v", open, err)
+	}
+	if recent, err := f.queue.Recent(t.Context(), 50); err != nil || slices.ContainsFunc(recent, func(t domain.Task) bool { return t.Type == TaskFollow }) {
+		t.Errorf("the list of tasks tells that somebody follows a title: %+v, %v", recent, err)
+	}
+	for f.titles.Spend(f.alice.UserID, 1) == nil {
+	}
+	if err := f.SetStatus(t.Context(), f.alice, media.MediaSeries, 3, domain.StatusWatched); err != nil {
+		t.Errorf("a title on the own list cannot be changed without budget: %v", err)
+	}
+	if d, err := f.Title(t.Context(), f.alice, media.MediaSeries, 3, 2); err != nil || d.Season == nil || len(d.Season.Episodes) != 4 {
+		t.Errorf("the season of a followed series is missing without budget: %+v, %v", d.SeasonErr, err)
+	}
+	f.set(t, f.alice, media.MediaSeries, 3, "")
+	if err := f.SetStatus(t.Context(), f.alice, media.MediaSeries, 3, domain.StatusPlanned); !errors.Is(err, ErrBusy) {
+		t.Errorf("following again is free: %v", err)
+	}
+}
+
+// The own list gives access to the current season. If it could not be loaded for
+// this person, episodes on the page would come from somebody else.
+func TestFollowingLoadsTheCurrentSeasonItself(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	f.set(t, f.alice, media.MediaSeries, 3, domain.StatusWatching)
+	if _, err := f.Title(ctx, f.bob, media.MediaSeries, 3, -1); err != nil {
+		t.Fatal(err)
+	}
+	f.tmdb.mu.Lock()
+	f.tmdb.status = http.StatusUnauthorized
+	f.tmdb.mu.Unlock()
+	if err := f.SetStatus(ctx, f.bob, media.MediaSeries, 3, domain.StatusPlanned); err == nil {
+		t.Fatal("the series was added although its season could not be loaded")
+	}
+	if events, err := f.Calendar(ctx, f.bob, CalendarQuery{Days: 30, Scope: ScopeMine}); err != nil || len(events) != 0 {
+		t.Errorf("the calendar shows what somebody else loaded: %+v, %v", events, err)
+	}
+	if d, err := f.Title(ctx, f.alice, media.MediaSeries, 3, 2); err != nil || d.Season == nil {
+		t.Errorf("the follower lost the season: %v, %v", d.SeasonErr, err)
+	}
+}
+
+// Someone could open a title, reset the metadata without a key and look again:
+// what is still there is on somebody's list.
+func TestResetDoesNotTellWhatOthersFollow(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	f.set(t, f.alice, media.MediaMovie, 2, domain.StatusPlanned)
+	if _, err := f.Title(ctx, f.admin, media.MediaMovie, 2, -1); err != nil {
+		t.Fatal(err)
+	}
+	settings := f.cfg.Get()
+	settings.TMDB.APIKey = ""
+	if err := f.cfg.Save(settings); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.ResetData(ctx, store.ResetMetadata); err != nil {
+		t.Fatal(err)
+	}
+	f.Forget()
+	if _, err := f.Title(ctx, f.admin, media.MediaMovie, 2, -1); !errors.Is(err, ErrNotConfigured) {
+		t.Errorf("the page tells that the title is on a list: %v", err)
+	}
+	if _, err := f.library.Track(ctx, f.admin, media.Movie, 2); err == nil {
+		t.Error("the shared collection tells that the title is on a list")
 	}
 }
 

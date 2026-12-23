@@ -331,6 +331,7 @@ func (c *Client) Season(ctx context.Context, tvID int64, seasonNumber int) (Seas
 }
 
 // SearchTitles is deliberately bounded to TMDB's first page (at most 20).
+// What people type is not kept.
 func (c *Client) SearchTitles(ctx context.Context, kind, query string) ([]MediaResult, error) {
 	path := "/search/movie"
 	if kind == "Series" {
@@ -339,7 +340,7 @@ func (c *Client) SearchTitles(ctx context.Context, kind, query string) ([]MediaR
 	var response struct {
 		Results []MediaResult `json:"results"`
 	}
-	err := c.get(ctx, path, url.Values{"query": {query}, "page": {"1"}, "include_adult": {"false"}}, searchTTL, &response)
+	err := c.get(ctx, path, url.Values{"query": {query}, "page": {"1"}, "include_adult": {"false"}}, 0, &response)
 	if len(response.Results) > 20 {
 		response.Results = response.Results[:20]
 	}

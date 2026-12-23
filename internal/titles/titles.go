@@ -55,6 +55,8 @@ type Service struct {
 	log   *slog.Logger
 	api   func(config.Settings) API
 	now   func() time.Time
+
+	budgets budgets
 }
 
 // New builds the service.
@@ -121,6 +123,22 @@ func (s *Service) Details(ctx context.Context, kind string, id int64) (*media.Ti
 	return s.store.Title(ctx, kind, id, store.UsePersonal)
 }
 
+// Fetch asks TMDB about a title, whatever is stored about it.
+func (s *Service) Fetch(ctx context.Context, kind string, id int64) (*media.Title, error) {
+	if err := s.fetchTitle(ctx, s.cfg.Get(), kind, id); err != nil {
+		return nil, err
+	}
+	return s.store.Title(ctx, kind, id, store.UsePersonal)
+}
+
+// FetchSeason asks TMDB about a season, whatever is stored about it.
+func (s *Service) FetchSeason(ctx context.Context, seriesID int64, number int) (*media.Season, error) {
+	if err := s.fetchSeason(ctx, s.cfg.Get(), seriesID, number); err != nil {
+		return nil, err
+	}
+	return s.store.Season(ctx, seriesID, number)
+}
+
 // Season returns one season with its episodes for display.
 func (s *Service) Season(ctx context.Context, seriesID int64, number int) (*media.Season, error) {
 	settings := s.cfg.Get()
@@ -160,8 +178,8 @@ func (s *Service) Sync(ctx context.Context, kind string, id int64) error {
 	return s.syncSeasons(ctx, settings, kind, id)
 }
 
-// currentSeason is the first season that can still get new episodes.
-func currentSeason(t *media.Title) int {
+// CurrentSeason is the first season that can still get new episodes.
+func CurrentSeason(t *media.Title) int {
 	last := 0
 	for _, sn := range t.Seasons {
 		last = max(last, sn.Number)
@@ -172,6 +190,35 @@ func currentSeason(t *media.Title) int {
 	return last
 }
 
+// outdatedSeasons returns the seasons with coming episodes that need a request.
+func (s *Service) outdatedSeasons(t *media.Title, settings config.Settings) []media.Season {
+	var out []media.Season
+	from := CurrentSeason(t)
+	for _, sn := range t.Seasons {
+		if sn.Number > 0 && sn.Number >= from && !s.freshSeason(sn, settings) {
+			out = append(out, sn)
+		}
+	}
+	return out
+}
+
+func (s *Service) freshSeason(sn media.Season, settings config.Settings) bool {
+	return !sn.FetchedAt.IsZero() && sn.Language == language(settings) && s.now().Before(sn.ExpiresAt)
+}
+
+// SeasonNeedsRequest reports whether Season would have to ask TMDB.
+func (s *Service) SeasonNeedsRequest(sn media.Season) bool { return !s.freshSeason(sn, s.cfg.Get()) }
+
+// NeedsSync reports whether Sync would have to ask TMDB.
+func (s *Service) NeedsSync(ctx context.Context, kind string, id int64) (bool, error) {
+	settings := s.cfg.Get()
+	t, err := s.store.Title(ctx, kind, id, store.UseNone)
+	if err != nil || !s.fresh(t, settings) {
+		return true, err
+	}
+	return kind == media.MediaSeries && len(s.outdatedSeasons(t, settings)) > 0, nil
+}
+
 func (s *Service) syncSeasons(ctx context.Context, settings config.Settings, kind string, id int64) error {
 	if kind != media.MediaSeries {
 		return nil
@@ -180,14 +227,7 @@ func (s *Service) syncSeasons(ctx context.Context, settings config.Settings, kin
 	if err != nil || t == nil {
 		return err
 	}
-	from := currentSeason(t)
-	for _, sn := range t.Seasons {
-		if sn.Number == 0 || sn.Number < from {
-			continue
-		}
-		if !sn.FetchedAt.IsZero() && sn.Language == language(settings) && s.now().Before(sn.ExpiresAt) {
-			continue
-		}
+	for _, sn := range s.outdatedSeasons(t, settings) {
 		if err := s.fetchSeason(ctx, settings, id, sn.Number); err != nil && !errors.Is(err, ErrNotFound) {
 			return err
 		}
@@ -318,7 +358,7 @@ func running(t media.Title) bool {
 }
 
 func seasonTTL(t media.Title, sn media.Season, now time.Time) time.Duration {
-	if running(t) && sn.Number >= currentSeason(&t) {
+	if running(t) && sn.Number >= CurrentSeason(&t) {
 		return runningTTL
 	}
 	for _, ep := range sn.Episodes {
