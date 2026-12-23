@@ -51,6 +51,15 @@ func TestSeedCreatesPersistedOfflineDataset(t *testing.T) {
 	if findings, err := st.FindingsForRun(ctx, run.ID); err != nil || len(findings) == 0 {
 		t.Fatal("seed did not persist findings")
 	}
+	for email, want := range map[string]int{"admin@example.com": 3, "user@example.com": 6, "curator@example.com": 0} {
+		u, err := st.UserByEmail(ctx, email)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if list, err := st.UserTitles(ctx, u.ID); err != nil || len(list) != want {
+			t.Fatalf("list of %s: %d titles, %v", email, len(list), err)
+		}
+	}
 	if len(run.Upcoming) == 0 {
 		t.Fatal("seed has no release examples")
 	}

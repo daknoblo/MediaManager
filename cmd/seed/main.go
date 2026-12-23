@@ -226,6 +226,9 @@ func seed(ctx context.Context, st *store.Store, path string) error {
 	if err := seedAccounts(ctx, st); err != nil {
 		return err
 	}
+	if err := seedPlanning(ctx, st, titles, upcoming); err != nil {
+		return err
+	}
 
 	fmt.Printf("seed: wrote %s (%d titles, %d findings, %d announced releases)\n",
 		path, len(titles), len(findings), len(upcoming))
