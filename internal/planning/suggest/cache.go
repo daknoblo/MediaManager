@@ -138,6 +138,30 @@ func (s *Service) ConfirmIdentityResolution(ctx context.Context, scanStarted tim
 	return scanStarted, nil
 }
 
+// keepFailedSections adopts a partly failed generation. Only sections that came
+// out empty keep their previous content, so one permanently failing lookup
+// cannot freeze every recommendation. A generation without any result keeps the
+// previous one as a whole.
+func keepFailedSections(previous, next *Result) *Result {
+	if !hasSuggestions(next) {
+		return previous
+	}
+	merged := *next
+	keep := func(current *[]Item, old []Item) {
+		if len(*current) == 0 {
+			*current = old
+		}
+	}
+	keep(&merged.Trending, previous.Trending)
+	keep(&merged.Similar, previous.Similar)
+	keep(&merged.UpcomingTaste, previous.UpcomingTaste)
+	keep(&merged.UpcomingRegion, previous.UpcomingRegion)
+	if merged.AIEnabled && len(merged.AI) == 0 {
+		merged.AI = previous.AI
+	}
+	return &merged
+}
+
 func (s *Service) publish(ctx context.Context, res *Result, epoch uint64, key string, run *activity.Run) activity.Status {
 	state := s.activities.Snapshot()[2]
 	diagnostics := make([]activity.Diagnostic, 0, len(state.Diagnostics))
@@ -153,9 +177,14 @@ func (s *Service) publish(ctx context.Context, res *Result, epoch uint64, key st
 	if ctx.Err() != nil || epoch != s.epoch || key != s.settingsKey() {
 		return activity.Cancelled
 	}
-	result := s.result
-	if !failed || (result == nil && hasSuggestions(res)) {
-		result = res
+	result := res
+	if failed {
+		switch {
+		case s.result != nil:
+			result = keepFailedSections(s.result, res)
+		case !hasSuggestions(res):
+			result = nil
+		}
 	}
 	cached := persistedCache{
 		Version: 1, SettingsKey: key, AttemptedAt: s.now(),

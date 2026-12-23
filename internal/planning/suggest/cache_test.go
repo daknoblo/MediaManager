@@ -27,10 +27,11 @@ type cacheBlock struct {
 }
 
 type cacheTransport struct {
-	calls   atomic.Int64
-	version atomic.Int64
-	fail    atomic.Bool
-	block   atomic.Pointer[cacheBlock]
+	calls    atomic.Int64
+	version  atomic.Int64
+	fail     atomic.Bool
+	failPath atomic.Pointer[string]
+	block    atomic.Pointer[cacheBlock]
 }
 
 func (f *cacheTransport) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -44,7 +45,7 @@ func (f *cacheTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 	}
 	status := http.StatusOK
-	if f.fail.Load() {
+	if p := f.failPath.Load(); f.fail.Load() || (p != nil && strings.Contains(r.URL.Path, *p)) {
 		status = http.StatusUnauthorized
 	}
 	body := fmt.Sprintf(`{"results":[{"id":900,"name":"Pick %d","title":"Pick %d","release_date":"2030-01-01","first_air_date":"2030-01-01"}]}`, f.version.Load(), f.version.Load())
@@ -223,6 +224,32 @@ func TestRefreshKeepsCacheThroughOverlapInvalidationAndFailure(t *testing.T) {
 	s.wg.Wait()
 	if cacheTitle(t, s) != "Pick 3" || s.SavedDiagnostics().Severity() != "" {
 		t.Fatal("successful retry did not replace old results and diagnostics")
+	}
+}
+
+// F2: a permanently failing lookup must not freeze the other recommendations.
+func TestSingleFailureDoesNotFreezeSuggestions(t *testing.T) {
+	s, fake := cacheService(t)
+	s.Generate()
+	s.wg.Wait()
+	path := "/trending/tv/"
+	fake.failPath.Store(&path)
+	for version := int64(2); version <= 3; version++ {
+		fake.version.Store(version)
+		s.Generate()
+		s.wg.Wait()
+		if cacheTitle(t, s) != fmt.Sprintf("Pick %d", version) || s.SavedDiagnostics().Severity() != activity.Error {
+			t.Fatalf("round %d: old results kept or error hidden", version)
+		}
+	}
+	// A section that only came out empty keeps its previous content.
+	path = "/trending/"
+	fake.version.Store(4)
+	s.Generate()
+	s.wg.Wait()
+	result, _ := s.Result()
+	if cacheTitle(t, s) != "Pick 3" || len(result.UpcomingRegion) == 0 || result.UpcomingRegion[0].Title != "Pick 4" {
+		t.Fatalf("failed section not preserved: %+v", result)
 	}
 }
 
