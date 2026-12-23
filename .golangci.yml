@@ -6,8 +6,46 @@ run:
 linters:
   default: standard
   enable:
+    - depguard
+    - forbidigo
     - misspell
+  exclusions:
+    rules:
+      # Application data only. Media files are never changed.
+      - path: ^(cmd|internal/(config|crypto|store))/|_test\.go$
+        linters: [forbidigo]
   settings:
+    # Package boundaries.
+    depguard:
+      rules:
+        domain:
+          files: ["**/internal/domain/**", "!$test"]
+          deny:
+            - pkg: github.com/daknoblo/MediaManager
+              desc: domain holds plain types and depends on nothing else
+        connectors:
+          files: ["**/internal/connectors/**", "!$test"]
+          deny:
+            - pkg: github.com/daknoblo/MediaManager/internal/config
+              desc: connectors receive their configuration
+            - pkg: github.com/daknoblo/MediaManager/internal/store
+              desc: connectors know neither storage nor user interface
+            - pkg: github.com/daknoblo/MediaManager/internal/server
+              desc: connectors know neither storage nor user interface
+            - pkg: github.com/daknoblo/MediaManager/internal/web
+              desc: connectors know neither storage nor user interface
+        services:
+          files: ["**/internal/**", "!**/internal/server/**", "!**/internal/web/**", "!$test"]
+          deny:
+            - pkg: github.com/daknoblo/MediaManager/internal/server
+              desc: only the program wires the HTTP layer
+            - pkg: github.com/daknoblo/MediaManager/internal/web
+              desc: services do not depend on the user interface
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^os\.(Rename|Remove|RemoveAll|Create|WriteFile|OpenFile|Mkdir|MkdirAll|Chmod|Chown|Truncate|Link|Symlink)$
+          msg: this build only reads media; application data belongs to config, crypto and store
     errcheck:
       exclude-functions:
         - (io.Closer).Close

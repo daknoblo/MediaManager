@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -22,7 +23,7 @@ const userUsage = `  mediamanager user list
   mediamanager user login-link <email>
 `
 
-var errUserUsage = errors.New("usage:\n" + userUsage)
+var errUserUsage = errors.New("usage:\n" + strings.TrimSpace(userUsage))
 
 // userCommand is the way back in when Cloudflare Access is unavailable or
 // nobody holds the administrator role. It needs a shell on the server and works
@@ -54,8 +55,8 @@ func userCommand(ctx context.Context, dataDir string, args []string, out io.Writ
 		if err := accounts.SetRole(ctx, args[1], args[2]); err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "%s now has the role %s.\n", args[1], args[2])
-		return nil
+		_, err := fmt.Fprintf(out, "%s now has the role %s.\n", args[1], args[2])
+		return err
 	default:
 		token, err := accounts.CreateLoginLink(ctx, args[1])
 		if errors.Is(err, store.ErrNotFound) {
@@ -64,13 +65,13 @@ func userCommand(ctx context.Context, dataDir string, args []string, out io.Writ
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(out, `Open this link once within %d minutes, on the direct port and not through Cloudflare:
+		_, err = fmt.Fprintf(out, `Open this link once within %d minutes, on the direct port and not through Cloudflare:
 
   http://127.0.0.1:8090/auth/link?token=%s
 
 Adjust address and port if yours differ. The session lasts %d hours.
 `, int(auth.LoginLinkTTL/time.Minute), token, int(auth.SessionTTL/time.Hour))
-		return nil
+		return err
 	}
 }
 
@@ -80,7 +81,7 @@ func listUsers(ctx context.Context, accounts *auth.Accounts, out io.Writer) erro
 		return err
 	}
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "EMAIL\tROLE\tSTATE\tLAST SEEN")
+	lines := []string{"EMAIL\tROLE\tSTATE\tLAST SEEN"}
 	for _, u := range users {
 		role, state, seen := "-", "active", "never"
 		if u.Role != nil {
@@ -95,7 +96,10 @@ func listUsers(ctx context.Context, accounts *auth.Accounts, out io.Writer) erro
 		if u.LastSeen != nil {
 			seen = u.LastSeen.UTC().Format(time.RFC3339)
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", u.Email, role, state, seen)
+		lines = append(lines, strings.Join([]string{u.Email, role, state, seen}, "\t"))
+	}
+	if _, err := io.WriteString(w, strings.Join(lines, "\n")+"\n"); err != nil {
+		return err
 	}
 	return w.Flush()
 }
