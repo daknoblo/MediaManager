@@ -22,6 +22,10 @@ may take a couple of weeks.
 - Every route declares a permission and is refused without it.
 - Requests from other sites cannot change anything, and requests without a token
   must use a known host name.
+- Lists, histories and wishes are read for the signed-in account only; no route
+  takes the ID of another one. Logs, the audit log and errors name no titles from them.
+- Uploaded histories are limited in size and lines, read in memory and not kept.
+- A language model gets titles and genres only, and only for people who agreed.
 - API keys are encrypted at rest and removed from logs. They are only sent to
   the address they were entered for.
 

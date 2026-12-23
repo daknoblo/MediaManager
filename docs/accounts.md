@@ -23,7 +23,7 @@ default, but you can add some. Create further roles as needed; a role can be
 deleted once no account uses it.
 
 Every role includes [planning](planning.md): watchlist, calendar, providers,
-Discover, suggestions and title pages. It also includes the list of owned titles,
+Discover, suggestions, history, cancellation check and title pages. It also includes the list of owned titles,
 viewing the virtual collection, and the own profile. These pages tell whether a
 title is in the library, but not on which server or in which library it is, or
 what is missing.
@@ -35,9 +35,10 @@ what is missing.
 | Manage the virtual collection | add and remove titles; includes viewing the library |
 | Settings | settings, connections, exports, log output, audit log, reset |
 | Manage users and roles | accounts and roles |
+| Wish for titles | [wish](planning.md#wishes) for movies, series and seasons |
+| Approve or reject wishes | see the wishes of everybody and decide about them |
 
-*Delete and replace files*, *Wish for titles* and *Approve or reject wishes* can
-be assigned but have no function in this version.
+*Delete and replace files* can be assigned but has no function in this version.
 
 Rules the server enforces:
 
@@ -49,13 +50,22 @@ Rules the server enforces:
 
 | Private to each account | Shared |
 | --- | --- |
-| watchlist with status, chosen providers, interface language | library, gaps, virtual collection, title details |
+| watchlist with status, history, ratings, suggestions, consent to AI, chosen providers, interface language | library, gaps, virtual collection, title details |
 
-Administrators cannot open the lists of others, and neither logs nor the audit log
-name titles from them. The audit log only records that somebody changed the own
-list. Deleting an account deletes its list; resets do not. Like all data, the
-lists are stored unencrypted in the database, so whoever can read `appdata` on
-the server can read them.
+Wishes are visible to the person and to everyone who may decide about them.
+
+Administrators cannot open the lists and histories of others, and neither logs nor
+the audit log name titles from them. The audit log only records that somebody
+changed the own list or imported a history. Deleting an account deletes all of it;
+resets do not. Like all data, it is stored unencrypted in the database, so whoever can read `appdata` on
+the server can read it.
+
+### Jellyfin accounts
+
+Administrators can link an account with an account on a Jellyfin server under
+**Administration > Users**. What was watched with it then appears in the history of
+that person, so choose the right one. The person can switch this off. The page names
+the account, never what was watched.
 
 ## Emergency access
 

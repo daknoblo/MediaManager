@@ -21,6 +21,101 @@ titles the library should get. They are listed as gaps until they are there. Add
 titles to it needs the permission *Manage the virtual collection*. A title can be
 on both lists.
 
+A history can fill the list for you, see below. What you set yourself always wins:
+the history only moves a planned title or a series you are watching forward when
+you have watched something since.
+
+A title page also asks what you think of a title: *Favorite*, *I like it* or *Not
+for me*. Ratings steer the suggestions and are as private as the list.
+
+## History
+
+What you have watched, from two sources. Nobody else can see it, not even
+administrators.
+
+### Import from Netflix
+
+1. Sign in to Netflix in a browser, open your account, your profile and **Viewing
+   activity**, and choose **Download all** at the bottom.
+2. Upload the CSV file under **Planning > History**.
+3. Look at the preview. Nothing counts before you add it.
+
+Download the file before you cancel a subscription; afterwards it is hard to get.
+
+MediaManager reads the short file with title and date and the table
+`ViewingActivity.csv` from the data copy Netflix sends on request. Language,
+separator, encoding and the order of day and month are detected. If the order
+stays unclear, the page asks. Limits are 8 MB, 100,000 lines and 10,000 different
+titles. The file is read in memory and not kept.
+
+Titles are looked up on TMDB. Exact names are matched automatically. If several
+titles share a name, their episodes decide. Everything else waits under **Unclear
+titles**: choose what is meant for one name or for all names of a series at once,
+search for something else, or leave it out. This can wait; the clear titles are
+added first. **Show matches** lists every match with how certain it is, and lets
+you change it.
+
+Importing again adds only new entries, and your earlier answers are used again.
+Trailers are left out.
+
+### From Jellyfin
+
+An administrator links your account with your Jellyfin account under
+**Administration > Users**. From then on, what you watch there is added to your
+history several times a day. You can switch that off in the history.
+
+### Status, download and deletion
+
+With *Update my list from the history*, finished titles become *Watched* and series
+you started within the last six months become *Watching*. **Download as CSV** gives
+you everything. **Delete history** removes all entries, matches, an open import, the
+suggestions based on them and what the history put on your list, and stops reading
+from Jellyfin. Database copies made before earlier updates still contain it until
+newer ones replace them, see [backup](installation.md#backup).
+
+## Suggestions
+
+**For you** is built from your history, list and ratings: titles TMDB recommends
+for what you liked, weighted by your genres. Each one says why it is there. Titles
+you have watched, dropped, dismissed or that are in the library are left out. Limit
+them to your subscriptions or to all services you have chosen. **Not interested**
+removes a title for good; you can take it back.
+
+If an administrator has set up AI, a second list is available. It needs your
+consent first: titles and genres from your history, list and ratings are sent to the
+service that is named there, never dates, names or accounts. Every title in the
+answer is looked up on TMDB, and those that do not exist are dropped. You can
+withdraw your consent at any time. If the service changes, you are asked again.
+
+**For everyone** shows trending titles, upcoming releases and titles similar to
+the library.
+
+## Cancellation check
+
+For every service you subscribe to, the page compares your history and list:
+
+- **Only here:** on none of your other subscriptions and nowhere for free. The
+  headline counts those still ahead of you: planned titles, series you are watching
+  and series that continue.
+- **Also elsewhere:** also on another of your subscriptions or free of charge.
+- **Already owned:** in the library.
+
+Offers come from JustWatch through TMDB and are renewed weekly; the page says when.
+They apply to whole titles, so a service may not have every season. Nobody knows how
+long a title stays. Check with the service before you cancel.
+
+## Wishes
+
+With the permission *Wish for titles*, title pages let you wish for a movie, a
+series or one season, with a note. Titles the library already has and wishes you
+already made are refused. People with *Approve or reject wishes* decide under
+**Planning > Wishes** and can leave a note; you see the decision there. One decision
+counts for everybody who asked for the same thing.
+
+A wish is only a request. This version downloads nothing, also not after approval.
+Whoever may manage the virtual collection can add an approved title to it, so that
+it is listed as a gap.
+
 ## Calendar
 
 Coming episodes, cinema starts and digital releases for the own watchlist, the

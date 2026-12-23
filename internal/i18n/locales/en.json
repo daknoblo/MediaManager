@@ -974,7 +974,7 @@
   "matches.changeName": "Change match: %s",
   "serverLink.open": "Link media server account",
   "serverLink.title": "Media server: %s",
-  "serverLink.hint": "Links the account with one on the media server. What was watched is only added once the person switches it on in their history. You cannot see the history.",
+  "serverLink.hint": "What was watched with this account on the media server appears in the history of the person, so choose the right one. The person can switch this off in the history. You cannot see the history.",
   "serverLink.none": "No media server with accounts of its own is set up. This works with Jellyfin.",
   "serverLink.account": "Account on the server",
   "serverLink.noAccount": "None",

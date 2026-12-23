@@ -19,13 +19,20 @@ overview of what the streaming services offer. It never changes your media.
   movie collections, per library or across several Jellyfin servers.
 - **Watchlist and calendar:** every person marks titles as planned, watching,
   watched or dropped. The calendar shows coming episodes and movies for that list
-  and for the library. Nobody sees the list of anybody else.
+  and for the library. Nobody sees the list or history of anybody else.
 - **Streaming providers:** choose the services you pay for and those you want to
   browse. *Discover* lists their whole offer with filters for type, genre, year
   and rating; title pages show who has a title. Subscription, rental and purchase
   are kept apart.
-- **Suggestions:** trending titles, recommendations based on your library and
-  upcoming releases, optionally with picks from an AI model.
+- **History:** import what you watched from Netflix or let Jellyfin add it. Unclear
+  titles are settled in a short review.
+- **Suggestions:** picked for each person from history, watchlist and ratings, with
+  a reason for every title, and limited to the own subscriptions if wanted.
+  Optionally with picks from an AI model, for those who agree.
+- **Cancellation check:** what only one of your subscriptions has, what others have
+  too, and what you already own.
+- **Wishes:** people ask for a movie, series or season; others approve or reject. No
+  downloads yet.
 - **Statistics:** completeness, ratings, genres, growth, announced and recent
   releases.
 - **Virtual collection:** a list shared by all accounts with titles the library
@@ -55,9 +62,9 @@ set, MediaManager shows only a setup page.
 | Page | Content |
 | --- | --- |
 | [Installation](docs/installation.md) | Compose, Cloudflare Access, first steps, update, backup |
-| [Planning](docs/planning.md) | Watchlist, calendar, providers, Discover, title pages |
+| [Planning](docs/planning.md) | Watchlist, history, suggestions, cancellation check, wishes, calendar, providers, Discover |
 | [Accounts and roles](docs/accounts.md) | Approval, permissions, emergency access, audit log |
-| [Configuration](docs/configuration.md) | Environment variables, settings, how titles are matched |
+| [Configuration](docs/configuration.md) | Environment variables, settings, AI, how titles are matched |
 | [Development](docs/development.md) | Building, testing, package structure, releases |
 | [Security policy](.github/SECURITY.md) | Reporting vulnerabilities, known limits |
 

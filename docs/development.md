@@ -6,7 +6,7 @@ You need the Go version from [`go.mod`](../go.mod). Generated templates and CSS
 are committed, so nothing else has to be installed to build.
 
 ```bash
-make seed SEED_OUT=./appdata   # invented library, accounts and watchlists, no server needed
+make seed SEED_OUT=./appdata   # invented library, accounts, histories and wishes, no server needed
 make run                       # http://127.0.0.1:8080
 ```
 
@@ -16,6 +16,7 @@ interface as someone else:
 
 ```bash
 MM_DEV_USER=user@example.com MM_DEV_ROLE=User make run       # role User
+MM_DEV_USER=wisher@example.com MM_DEV_ROLE=Wisher make run   # may wish for titles
 MM_DEV_USER=waiting@example.com MM_DEV_ROLE=none make run    # waiting account
 go run ./cmd/mediamanager                                    # setup page
 ```
@@ -55,12 +56,17 @@ bash scripts/container-smoke.sh
 | `internal/auth`, `audit` | sign-in, accounts, emergency access; audit log |
 | `internal/titles` | title model: movies, series, seasons, episodes and their lifetimes |
 | `internal/tasks` | stored tasks and schedules, recovery after a restart |
-| `internal/connectors/jellyfin`, `connectors/tmdb`, `ai`, `httpx` | clients for other services |
+| `internal/connectors/jellyfin`, `connectors/tmdb`, `httpx` | clients for other services |
+| `internal/foundry`, `ai` | Azure sign-in and deployments; one connection to a language model for all features |
+| `internal/importers`, `importers/netflix` | reading histories; interface for further sources |
+| `internal/identify` | comparing names of titles |
+| `internal/history` | imports, matching, review, watched state of media servers |
+| `internal/wishes` | wishes and decisions |
 | `internal/source`, `media`, `tmdbcache` | inventory snapshots, shared types, cache for lists |
 | `internal/library` | inventory, gaps and virtual collection as the interface sees them |
 | `internal/gaps` | comparison of the inventory with the title model |
-| `internal/planning` | watchlists, calendar, providers, Discover |
-| `internal/planning/suggest` | suggestions |
+| `internal/planning` | watchlists, calendar, providers, Discover, personal suggestions, cancellation check |
+| `internal/planning/suggest` | suggestions for everyone |
 | `internal/scheduler`, `refresher`, `activity` | background work and its progress |
 | `internal/maintenance`, `reset` | exclusive resets with recovery |
 | `internal/server`, `web`, `i18n`, `logbuf` | HTTP, templates, translations, log view |
@@ -81,8 +87,18 @@ runs. A route without a permission is refused for everyone, and
 
 `internal/planning` takes the account from the acting person and never from a
 request, so no page can ask for the list of somebody else. Keep it that way: no
-user ID in routes or forms. Titles from personal lists must not appear in logs,
-task errors or the audit log.
+user ID in routes or forms. `internal/history` works the same way. Titles from
+personal lists and histories must not appear in logs, task errors or the audit log;
+tasks for one person are registered as `Private`.
+
+Never commit a real viewing history. `scripts/check-no-histories.sh` runs in CI and
+refuses tables and files that look like one. Tests build theirs from invented titles.
+
+### Another source for histories
+
+Implement `importers.Importer`: recognize the file and return its records as
+title, day and, if the source knows them, series, season and episode. Matching,
+review, preview and duplicates are independent of the source.
 
 ### Tasks
 

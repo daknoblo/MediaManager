@@ -9,6 +9,11 @@ services:
       - MM_ACCESS_TEAM_DOMAIN=<team>.cloudflareaccess.com
       - MM_ACCESS_AUD=<application audience tag>
       - MM_ADMIN_EMAIL=<your email address>
+      # Optional: AI suggestions with Azure AI Foundry, see docs/configuration.md.
+      # - AZURE_RESOURCE_ID=<full resource ID>
+      # - AZURE_TENANT_ID=<tenant ID>
+      # - AZURE_CLIENT_ID=<client ID>
+      # - AZURE_CLIENT_SECRET=<client secret>
     volumes:
       - ./appdata:/appdata
     networks:

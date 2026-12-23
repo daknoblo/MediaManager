@@ -41,6 +41,7 @@ func Open(path string) (*Store, error) {
 		"&_pragma=journal_mode(WAL)"+
 		"&_pragma=synchronous(NORMAL)"+
 		"&_pragma=foreign_keys(ON)"+
+		"&_pragma=secure_delete(ON)"+ // a deleted history must not stay in the file
 		"&_pragma=cache_size(-8000)", path)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {

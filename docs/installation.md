@@ -70,7 +70,8 @@ the port to them.
 2. **Media management:** add your Jellyfin server and select its
    libraries. Without a media server, add titles to the virtual collection.
 3. Start a scan under **Library > Gaps**.
-4. **Administration > Users:** give a role to everyone else, see [accounts](accounts.md).
+4. Optional: set up [AI](configuration.md#ai) for suggestions.
+5. **Administration > Users:** give a role to everyone else, see [accounts](accounts.md).
 
 ## Update
 

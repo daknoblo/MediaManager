@@ -8,6 +8,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/media"
 )
 
@@ -112,6 +113,45 @@ func TestUpgradeFromTheFirstStageKeepsData(t *testing.T) {
 	}
 	if entries, _, err := s.VirtualEntries(ctx); err != nil || len(entries) != 1 {
 		t.Fatalf("after removal: %+v, %v", entries, err)
+	}
+}
+
+// Lists people keep since the second stage stay their own decisions: a history
+// they import later must not overrule them.
+func TestUpgradeFromTheSecondStageKeepsLists(t *testing.T) {
+	all, err := loadMigrations(migrationsFS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "mediamanager.db")
+	openAt(t, path, all, 16)
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+        INSERT INTO users(email, name, role_id, created_at) SELECT 'user@example.com', '', id, '2026-01-01T00:00:00Z' FROM roles WHERE builtin = 'user';
+        INSERT INTO titles(kind, tmdb_id, name) VALUES('series', 5, 'Dropped series');
+        INSERT INTO user_titles(user_id, title_id, status, updated_at) SELECT u.id, t.id, 'dropped', '2026-01-01T00:00:00Z' FROM users u, titles t;`); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	u, err := s.UserByEmail(t.Context(), "user@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.UserTitles(t.Context(), u.ID)
+	if err != nil || len(list) != 1 || list[0].Status != domain.StatusDropped {
+		t.Fatalf("%+v, %v", list, err)
+	}
+	var source string
+	if err := s.db.QueryRowContext(t.Context(), `SELECT source FROM user_titles`).Scan(&source); err != nil || source == "history" {
+		t.Fatalf("source %q, %v", source, err)
 	}
 }
 

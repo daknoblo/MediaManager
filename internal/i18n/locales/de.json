@@ -974,7 +974,7 @@
   "matches.changeName": "Zuordnung ändern: %s",
   "serverLink.open": "Konto auf dem Medienserver zuordnen",
   "serverLink.title": "Medienserver: %s",
-  "serverLink.hint": "Verbindet das Konto mit einem Konto auf dem Medienserver. Übernommen wird Gesehenes erst, wenn die Person es in ihrem Verlauf einschaltet. Du siehst den Verlauf nicht.",
+  "serverLink.hint": "Was mit diesem Konto auf dem Medienserver gesehen wurde, kommt in den Verlauf der Person. Achte deshalb auf das richtige Konto. Die Person kann das in ihrem Verlauf abschalten. Du siehst den Verlauf nicht.",
   "serverLink.none": "Es ist kein Medienserver mit eigenen Konten eingerichtet. Das geht mit Jellyfin.",
   "serverLink.account": "Konto auf dem Server",
   "serverLink.noAccount": "Keines",
