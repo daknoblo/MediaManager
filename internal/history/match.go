@@ -20,7 +20,7 @@ const (
 	// certain is the confidence from which a name needs no person to look at it.
 	certain = 0.9
 	// likely candidates are preselected in the review.
-	likely = 0.6
+	likely = 0.8
 
 	maxCandidates = 5
 	maxCompared   = 3  // series whose episodes are compared
@@ -332,7 +332,7 @@ func (m *matcher) unmarked(ctx context.Context, n name) (store.Match, option, er
 	if confidence >= certain {
 		return store.Match{State: domain.MatchFound, Title: movies[0].title(), Confidence: confidence, Candidates: candidates(movies...)}, movies[0], nil
 	}
-	var shows []option
+	var shows, similar []option
 	for _, p := range importers.Prefixes(n.Name) {
 		options, err := m.search(ctx, media.MediaSeries, p.Series, n.Last)
 		if err != nil {
@@ -340,8 +340,11 @@ func (m *matcher) unmarked(ctx context.Context, n name) (store.Match, option, er
 		}
 		compared := 0
 		for _, o := range options {
+			if !o.exact && o.score >= 0.7 && len(similar) < maxCompared {
+				similar = append(similar, o) // worth offering, nothing more
+			}
 			if !o.exact || compared == maxCompared {
-				break
+				continue
 			}
 			compared++
 			shows = append(shows, o)
@@ -354,6 +357,7 @@ func (m *matcher) unmarked(ctx context.Context, n name) (store.Match, option, er
 			}
 		}
 	}
+	shows = append(shows, similar...)
 	if len(movies) == 0 && len(shows) == 0 {
 		// Some series consist of a single entry without a season.
 		if shows, err = m.search(ctx, media.MediaSeries, n.Name, n.Last); err != nil {

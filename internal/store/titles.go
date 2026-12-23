@@ -452,6 +452,25 @@ func (s *Store) DueEntries(ctx context.Context, usedSince, now, retry time.Time,
 	return out, rows.Err()
 }
 
+// ForeignTitles returns titles people planned, watched or wished for and those of
+// the virtual collection whose offers belong to another region.
+func (s *Store) ForeignTitles(ctx context.Context, region string) ([]media.Title, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT t.kind, t.tmdb_id FROM titles t WHERE t.region <> ? AND (t.monitored = 1 OR `+personal+`) ORDER BY t.id`, region)
+	if err != nil {
+		return nil, fmt.Errorf("store: find titles of another region: %w", err)
+	}
+	defer rows.Close()
+	var out []media.Title
+	for rows.Next() {
+		var t media.Title
+		if err := rows.Scan(&t.Kind, &t.TMDBID); err != nil {
+			return nil, fmt.Errorf("store: find titles of another region: %w", err)
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
 // RefreshFailed notes a failed attempt without touching what is stored.
 func (s *Store) RefreshFailed(ctx context.Context, d Due) error {
 	now := stamp(time.Now())

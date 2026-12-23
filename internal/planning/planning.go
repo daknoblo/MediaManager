@@ -114,6 +114,28 @@ func New(cfg *config.Manager, st *store.Store, model *titles.Service, lib *libra
 	return s
 }
 
+func followRequest(kind string, id int64) tasks.Request {
+	return tasks.Request{Type: TaskFollow, Key: TaskFollow + ":" + media.Key(kind, id), Payload: followPayload{kind, id}}
+}
+
+// RegionChanged loads offers and dates for the new region now. Without it they
+// would follow over the next days, whenever a title is due anyway.
+func (s *Service) RegionChanged(ctx context.Context) error {
+	if !s.Configured() || s.Region() == "" {
+		return nil
+	}
+	foreign, err := s.store.ForeignTitles(ctx, s.Region())
+	if err != nil {
+		return err
+	}
+	for _, t := range foreign {
+		if _, err := s.queue.Enqueue(ctx, followRequest(t.Kind, t.TMDBID)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Configured reports whether TMDB can be asked at all.
 func (s *Service) Configured() bool { return s.cfg.Get().TMDB.APIKey != "" }
 
@@ -216,7 +238,7 @@ func (s *Service) SetStatus(ctx context.Context, actor domain.Actor, kind string
 		return err
 	}
 	if missing && s.Configured() {
-		t, err := s.queue.Task(tasks.Request{Type: TaskFollow, Key: TaskFollow + ":" + media.Key(kind, id), Payload: followPayload{kind, id}})
+		t, err := s.queue.Task(followRequest(kind, id))
 		if err != nil {
 			return err
 		}

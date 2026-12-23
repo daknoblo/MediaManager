@@ -36,6 +36,7 @@ func (s *Server) admission(next http.Handler) http.Handler {
 			}
 			var tooLarge *http.MaxBytesError
 			if errors.As(err, &tooLarge) && r.URL.Path == importPath {
+				discardRest(r)
 				noteOutcome(r, outcomeOf(http.StatusBadRequest), "tooLarge")
 				http.Redirect(w, r, "/history?error=tooLarge#import", http.StatusSeeOther)
 				return

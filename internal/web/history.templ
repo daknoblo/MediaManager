@@ -145,7 +145,7 @@ templ importPreview(t *i18n.Translator, o history.Overview) {
 		</div>
 		<div class="rounded-lg bg-slate-900/60 p-3">
 			<dt class="text-xs text-slate-400">{ t.T("import.review") }</dt>
-			<dd class="text-xl font-semibold text-amber-200">{ strconv.Itoa(o.Counts.Titles[domain.MatchReview]) }</dd>
+			<dd class="text-xl font-semibold text-amber-200">{ strconv.Itoa(o.Groups) }</dd>
 			<dd class="text-xs text-slate-500">{ plural(t, "history.lines", o.Counts.Lines[domain.MatchReview]) }</dd>
 		</div>
 	</dl>

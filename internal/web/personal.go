@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/daknoblo/MediaManager/internal/domain"
@@ -39,6 +40,9 @@ func (d ForYouData) url(kind, scope string) string {
 func (d ForYouData) partial() string {
 	return "/partials/for-you" + strings.TrimPrefix(d.url(d.List.Query.Kind, d.List.Query.Scope), "/suggestions")
 }
+
+// suggestionsShown is how many suggestions are visible at once.
+const suggestionsShown = 15
 
 func suggestedCard(s planning.Suggested) TitleCard {
 	return TitleCard{Kind: s.Kind, ID: s.TMDBID, Name: s.Name, Year: yearText(s.Date, 0), Poster: s.Poster, Rating: ratingText(s.Rating)}
@@ -127,6 +131,8 @@ func checkNote(t *i18n.Translator, i planning.CheckItem) string {
 		parts = append(parts, t.T(statusKey(i.Status)))
 	case i.Relevant:
 		parts = append(parts, t.T("check.continues"))
+	case i.Title.Kind == media.MediaSeries && i.Status != domain.StatusWatched:
+		parts = append(parts, t.T("check.started"))
 	default:
 		parts = append(parts, t.T("check.watched"))
 	}
@@ -161,6 +167,11 @@ func wishScope(t *i18n.Translator, w wishes.Stored) string {
 		return t.T("wish.wholeSeries")
 	}
 	return t.T("title.season", w.Season)
+}
+
+// wishedWhole reports whether nothing is left to wish for.
+func wishedWhole(list []wishes.Stored) bool {
+	return slices.ContainsFunc(list, func(w wishes.Stored) bool { return w.Season == 0 })
 }
 
 func wishColor(s domain.WishState) string {

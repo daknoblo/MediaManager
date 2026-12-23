@@ -141,6 +141,9 @@ func Prefixes(title string) []Record {
 		rest := p[n:]
 		if season, _, ok := marked(rest[0], partWords); ok && len(rest) > 1 {
 			r.Season, r.Part, rest = season, rest[0], rest[1:]
+		} else if m := trailingNumber.FindString(rest[0]); m != "" && len(rest) > 1 && strings.HasPrefix(strings.ToLower(rest[0]), strings.ToLower(p[n-1])+" ") {
+			// The part repeats the name: "Series: Series 3: Episode".
+			r.Season, r.Part, rest = number(m), rest[0], rest[1:]
 		}
 		r.Number, r.Episode, _ = EpisodeNumber(strings.Join(rest, ": "))
 		out = append(out, r)

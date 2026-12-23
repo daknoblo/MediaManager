@@ -285,6 +285,12 @@ func regionHint(settings config.Settings, locale string) *web.RegionHint {
 	return h
 }
 
+func (s *Server) regionChanged(r *http.Request) {
+	if err := s.planning.RegionChanged(r.Context()); err != nil {
+		s.log.Error("offers of the new region are not requested yet", "err", err)
+	}
+}
+
 func (s *Server) handleRegion(w http.ResponseWriter, r *http.Request) {
 	choice := r.PostForm.Get("choice")
 	hint := regionHint(s.cfg.Get(), s.locale(r))
@@ -311,6 +317,7 @@ func (s *Server) handleRegion(w http.ResponseWriter, r *http.Request) {
 		if choice == "apply" {
 			s.sched.Recompute()
 			s.suggest.Invalidate()
+			s.regionChanged(r)
 		}
 	}
 	redirectBack(w, r)

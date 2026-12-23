@@ -370,10 +370,14 @@ templ startTile(href, title, text string) {
 
 // libraryStatus sums up the comparison for accounts that may see the library.
 templ libraryStatus(t *i18n.Translator, s StatusView) {
-	<section class="card flex flex-wrap items-center justify-between gap-4" aria-label={ t.T("nav.library") }>
-		<div class="flex items-center gap-3">
-			<span class={ "status-dot", templ.KV("status-dot-running", s.Running) }></span>
-			<div>
+	<section id="library-status" class="card flex flex-wrap items-center justify-between gap-4" aria-label={ t.T("nav.library") }
+		if s.Running {
+			hx-get="/" hx-select="#library-status" hx-trigger="every 5s" hx-swap="outerHTML"
+		}
+	>
+		<div class={ "flex items-start gap-3", templ.KV("w-full", s.Running) }>
+			<span class={ "status-dot mt-1.5 shrink-0", templ.KV("status-dot-running", s.Running) }></span>
+			<div class="min-w-0 flex-1">
 				<p class="font-semibold">{ s.StateLabel }</p>
 				if s.Running {
 					@scanProgress(t, s)

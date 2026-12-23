@@ -100,11 +100,12 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	t := s.translator(r)
 	var pending []string
-	var localeChanged, metadataLocaleChanged bool
+	var localeChanged, metadataLocaleChanged, regionChanged bool
 	ns, err := s.cfg.UpdateGlobals(func(current *config.Settings) error {
 		next, held := parseSettingsFormFrom(r, *current)
 		localeChanged = (tab == "" || tab == "interface") && next.Locale != t.Locale()
 		metadataLocaleChanged = next.TMDB.Language != current.TMDB.Language || next.TMDB.Region != current.TMDB.Region
+		regionChanged = next.TMDB.Region != current.TMDB.Region
 		*current, pending = next, held
 		return validateSettingsNumbers(r, tab)
 	})
@@ -116,6 +117,9 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	if tab == "" || tab == "media" || tab == "metadata" || metadataLocaleChanged {
 		s.sched.Recompute()
 		s.suggest.Invalidate()
+	}
+	if regionChanged {
+		s.regionChanged(r)
 	}
 	tt := t
 	if (tab == "" || tab == "interface") && s.catalog.Has(ns.Locale) {

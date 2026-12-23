@@ -214,6 +214,16 @@ func TestModelGetsOnlyTitlesAndGenresAfterConsent(t *testing.T) {
 	if err := f.AllowAI(t.Context(), f.alice, true); err != nil {
 		t.Fatal(err)
 	}
+	// Opening the page while the model is being asked must not ask it again.
+	if _, err := f.st.ClaimTask(t.Context(), time.Now().Add(time.Minute), []string{personalLane}); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := f.Suggested(t.Context(), f.alice, SuggestionQuery{}); err != nil || !s.BusyAI {
+		t.Fatalf("%+v, %v", s, err)
+	}
+	if open, err := f.st.OpenTasks(t.Context(), TaskSuggestAI); err != nil || len(open) != 1 {
+		t.Fatalf("%d requests to the model, %v", len(open), err)
+	}
 	if err := f.suggestAI(t.Context(), f.alice.UserID); err != nil || len(received) != 1 {
 		t.Fatalf("%v, %v", received, err)
 	}

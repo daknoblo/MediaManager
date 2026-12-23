@@ -264,7 +264,7 @@ func (p Importer) Parse(data []byte, o importers.Options) (importers.Result, err
 				continue
 			}
 		}
-		if row["kind"] != "" || tooShort(row["duration"]) {
+		if row["kind"] != "" || tooShort(row["duration"]) || trailer.MatchString(row["title"]) {
 			res.Skipped++
 			continue
 		}
@@ -311,6 +311,10 @@ func (p Importer) Parse(data []byte, o importers.Options) (importers.Result, err
 	res.Language = importers.Split(res.Records)
 	return res, nil
 }
+
+// trailer recognizes previews by their name, such as "Series: Official Trailer"
+// and "Series: Season 2 (Trailer)".
+var trailer = regexp.MustCompile(`(?i)[:(]\s*(\pL+ )?(teaser|trailer)([ -]?trailer)?( \d+)?\)?$`)
 
 func tooShort(duration string) bool {
 	parts := strings.Split(duration, ":")

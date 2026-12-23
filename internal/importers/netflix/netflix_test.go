@@ -93,6 +93,15 @@ func TestBrokenLinesDoNotAffectOthers(t *testing.T) {
 	}
 }
 
+func TestTrailersAreLeftOut(t *testing.T) {
+	r, err := (Importer{}).Parse([]byte("Title,Date\n"+
+		"\"Der Möwenturm: Staffel 2 (Trailer)\",\"03.12.2024\"\n\"Der Möwenturm: Offizieller Trailer 2\",\"03.12.2024\"\n\"Copper Lake: Teaser\",\"03.12.2024\"\n"+
+		"\"Trailer Park Sommer\",\"03.12.2024\"\n\"Der Trailer\",\"03.12.2024\"\n\"Copper Lake: Staffel 1: Der Trailer brennt\",\"03.12.2024\"\n"), importers.Options{})
+	if err != nil || r.Skipped != 3 || len(r.Records) != 3 {
+		t.Fatalf("%d left out, %d records, %v", r.Skipped, len(r.Records), err)
+	}
+}
+
 func TestDayAndMonthAreToldApart(t *testing.T) {
 	file := func(days ...string) string {
 		text := "Title,Date\n"

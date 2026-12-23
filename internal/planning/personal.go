@@ -814,12 +814,7 @@ func (s *Service) Suggested(ctx context.Context, actor domain.Actor, q Suggestio
 		return out, err
 	}
 	out.Basis = len(seen)+len(statuses)+len(ratings) > 0
-	if s.Configured() && out.Basis && s.now().Sub(out.Built) > suggestTTL {
-		if err := s.queuePersonal(ctx, TaskSuggest, actor.UserID); err != nil {
-			return out, err
-		}
-	}
-	if out.Building, err = s.waiting(ctx, TaskSuggest, actor.UserID); err != nil {
+	if out.Building, err = s.working(ctx, TaskSuggest, actor.UserID, out.Basis && s.now().Sub(out.Built) > suggestTTL); err != nil {
 		return out, err
 	}
 
@@ -843,23 +838,25 @@ func (s *Service) Suggested(ctx context.Context, actor domain.Actor, q Suggestio
 	if out.ProblemAI, err = s.store.UserSetting(ctx, actor.UserID, store.SettingAIProblem); err != nil {
 		return out, err
 	}
-	if s.Configured() && out.Basis && out.ProblemAI == "" && s.now().Sub(out.BuiltAI) > suggestAITTL {
-		if err := s.queuePersonal(ctx, TaskSuggestAI, actor.UserID); err != nil {
-			return out, err
-		}
-	}
-	out.BusyAI, err = s.waiting(ctx, TaskSuggestAI, actor.UserID)
+	out.BusyAI, err = s.working(ctx, TaskSuggestAI, actor.UserID, out.Basis && out.ProblemAI == "" && s.now().Sub(out.BuiltAI) > suggestAITTL)
 	return out, err
 }
 
-// waiting reports whether a task of one person is queued or running.
-func (s *Service) waiting(ctx context.Context, typ string, userID int64) (bool, error) {
+// working reports whether a task of one person is queued or running. Outdated
+// results start one, but never a second one: requests to a model cost money.
+func (s *Service) working(ctx context.Context, typ string, userID int64, outdated bool) (bool, error) {
 	open, err := s.store.OpenTasks(ctx, typ)
 	if err != nil {
 		return false, err
 	}
 	key := typ + ":" + strconv.FormatInt(userID, 10)
-	return slices.ContainsFunc(open, func(t domain.Task) bool { return t.Key == key }), nil
+	if slices.ContainsFunc(open, func(t domain.Task) bool { return t.Key == key }) {
+		return true, nil
+	}
+	if !outdated || !s.Configured() {
+		return false, nil
+	}
+	return true, s.queuePersonal(ctx, typ, userID)
 }
 
 // streams returns the offers that cost nothing per title, one for each group.

@@ -4,9 +4,11 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -297,6 +299,16 @@ func securityHeaders(next http.Handler) http.Handler {
 // (settings, including the library list) is far below this.
 const maxRequestBody = 1 << 20 // 1 MiB
 
+type restKey struct{}
+
+// discardRest reads what is left of a file that is too large. Browsers show an
+// error of their own instead of the answer while they are still sending.
+func discardRest(r *http.Request) {
+	if body, ok := r.Context().Value(restKey{}).(io.Reader); ok {
+		_, _ = io.CopyN(io.Discard, body, 8*maxUpload)
+	}
+}
+
 // limitRequestBody caps the body of state-changing requests so a malicious or
 // broken client cannot exhaust memory via ParseForm.
 func limitRequestBody(next http.Handler) http.Handler {
@@ -307,6 +319,7 @@ func limitRequestBody(next http.Handler) http.Handler {
 			limit := int64(maxRequestBody)
 			if r.URL.Path == importPath {
 				limit = maxUpload
+				r = r.WithContext(context.WithValue(r.Context(), restKey{}, r.Body))
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}

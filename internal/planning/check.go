@@ -90,6 +90,11 @@ func (s *Service) CheckSubscriptions(ctx context.Context, actor domain.Actor) (C
 		t := item.Title
 		if t.FetchedAt.IsZero() || t.Region != out.Region {
 			out.Unknown++
+			if s.Configured() {
+				if _, err := s.queue.Enqueue(ctx, followRequest(t.Kind, t.TMDBID)); err != nil {
+					return out, err
+				}
+			}
 			continue
 		}
 		if out.Oldest.IsZero() || t.FetchedAt.Before(out.Oldest) {

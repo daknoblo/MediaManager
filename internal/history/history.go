@@ -329,8 +329,15 @@ func (s *Service) Overview(ctx context.Context, actor domain.Actor) (Overview, e
 	o.Open = o.Counts.Titles[domain.MatchNew]
 	if o.Import != nil && o.Import.State == domain.ImportMatching && s.Configured() {
 		// A reset or a long outage can have removed the task.
-		if err := s.enqueue(ctx, TaskMatch, actor.UserID); err != nil {
+		open, err := s.store.OpenTasks(ctx, TaskMatch)
+		if err != nil {
 			return o, err
+		}
+		key := task(TaskMatch, actor.UserID).Key
+		if !slices.ContainsFunc(open, func(t domain.Task) bool { return t.Key == key }) {
+			if err := s.enqueue(ctx, TaskMatch, actor.UserID); err != nil {
+				return o, err
+			}
 		}
 	}
 	if _, o.Groups, err = s.store.ReviewClusters(ctx, actor.UserID, 1, 0); err != nil {

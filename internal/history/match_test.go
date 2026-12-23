@@ -328,4 +328,28 @@ func TestReviewOffersCandidates(t *testing.T) {
 			t.Errorf("%s: %+v", title, matches[1])
 		}
 	}
+	// A name that is only similar is offered; a doubtful one is not preselected.
+	for title, want := range map[string]bool{"Der Möwentum: Ein unbekannter Abend": true, "Kupferne Nächte": false} {
+		n := name{ImportTitle: store.ImportTitle{ID: 1, Name: title, First: "2024-01-01", Last: "2024-01-01"}, rows: []store.ImportRow{{ID: 1, Title: title}}}
+		matches, err := m.cluster(t.Context(), []name{n})
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := Group{Names: []store.ImportTitle{{Candidates: matches[1].Candidates}}}
+		g.complete()
+		if _, ok := g.Likely(); ok != want || len(g.Candidates) == 0 {
+			t.Errorf("%s: preselected %v, %+v", title, ok, g.Candidates)
+		}
+	}
+}
+
+// Even a single line tells the season if its part repeats the name.
+func TestSingleLineWithRepeatedName(t *testing.T) {
+	requests := 0
+	m := newMatcher([]catalog{tmdbIn{"de", &requests}})
+	title := "Nachtarchiv: Nachtarchiv 4: Kapitel eins: Glut"
+	matches, err := m.cluster(t.Context(), []name{{ImportTitle: store.ImportTitle{ID: 1, Name: title, First: "2024-01-01", Last: "2024-01-01"}, rows: []store.ImportRow{{ID: 1, Title: title}}}})
+	if err != nil || matches[1].State != domain.MatchFound || matches[1].Title.TMDBID != 5 || matches[1].Episodes[1] != (store.EpisodeRef{Season: 4, Number: 1}) {
+		t.Fatalf("%+v, %v", matches[1], err)
+	}
 }
