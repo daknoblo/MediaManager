@@ -39,11 +39,11 @@ reject_channel tag 1.0.0-rc.1
 reject_channel tag 01.0.0
 
 mkdir docs
-printf 'image: ghcr.io/daknoblo/waim:1.0.0\n' > README.md
+printf 'image: ghcr.io/daknoblo/mediamanager:1.0.0\n' > README.md
 bash "$scripts/check-docs-version.sh"
-printf 'image: ghcr.io/daknoblo/waim:1.0.1\n' > README.md
+printf 'image: ghcr.io/daknoblo/mediamanager:1.0.1\n' > README.md
 bash "$scripts/check-docs-version.sh"
-printf 'image: ghcr.io/daknoblo/waim:9.0.0\n' > README.md
+printf 'image: ghcr.io/daknoblo/mediamanager:9.0.0\n' > README.md
 if bash "$scripts/check-docs-version.sh" >/dev/null 2>&1; then
   echo "incorrectly accepted unpublished documentation version" >&2
   exit 1
@@ -54,7 +54,7 @@ git -c commit.gpgsign=false commit -q --allow-empty -m development
 git tag 2.0.0
 reject_channel tag 2.0.0
 expect_channel branch develop dev 'dev-[0-9]{8}-[0-9]{4}'
-printf 'image: ghcr.io/daknoblo/waim:2.0.0\n' > README.md
+printf 'image: ghcr.io/daknoblo/mediamanager:2.0.0\n' > README.md
 if bash "$scripts/check-docs-version.sh" >/dev/null 2>&1; then
   echo "incorrectly accepted a development tag in stable documentation" >&2
   exit 1

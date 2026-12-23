@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if grep -rnE 'ghcr\.io/daknoblo/waim:v[0-9]' README.md docs/; then
+if grep -rnE 'ghcr\.io/daknoblo/mediamanager:v[0-9]' README.md docs/; then
   echo "::error::Image versions must use plain semver, without a v prefix." >&2
   exit 1
 fi
 
-documented=$(grep -rhoE 'ghcr\.io/daknoblo/waim:[0-9]+\.[0-9]+\.[0-9]+' README.md docs/ \
+documented=$(grep -rhoE 'ghcr\.io/daknoblo/mediamanager:[0-9]+\.[0-9]+\.[0-9]+' README.md docs/ \
   | sed 's/.*://' | sort -u || true)
 
 while IFS= read -r version; do

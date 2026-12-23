@@ -1,10 +1,10 @@
-# waim — developer Makefile
+# MediaManager — developer Makefile
 #
 # Common tasks for building, generating assets and running locally.
 
-BINARY      := bin/waim
+BINARY      := bin/mediamanager
 PKG         := ./...
-TEMPL       := templ
+TEMPL       := go tool templ
 TAILWIND    := ./bin/tailwindcss
 TAILWIND_VERSION := v3.4.17
 CSS_INPUT   := internal/web/assets/input.css
@@ -28,19 +28,17 @@ SEED_FORCE_FLAG := -force
 endif
 
 LDFLAGS := -s -w \
-	-X github.com/daknoblo/waim/internal/version.Version=$(VERSION) \
-	-X github.com/daknoblo/waim/internal/version.Commit=$(COMMIT) \
-	-X github.com/daknoblo/waim/internal/version.Date=$(DATE)
+	-X github.com/daknoblo/MediaManager/internal/version.Version=$(VERSION) \
+	-X github.com/daknoblo/MediaManager/internal/version.Commit=$(COMMIT) \
+	-X github.com/daknoblo/MediaManager/internal/version.Date=$(DATE)
 
-.PHONY: all generate css build run test coverage vet tidy tools clean docker demo docs-version seed release
+.PHONY: all generate css build run test coverage vet tidy tools clean docker docs-version seed release
 
 all: generate css build
 
-## Install the local toolchain (run once): the templ CLI and the Tailwind
-## standalone binary.
-tools:
-	go install github.com/a-h/templ/cmd/templ@v0.3.1100
-	@$(MAKE) --no-print-directory $(TAILWIND)
+## Download the Tailwind standalone binary (run once). templ is a Go tool
+## dependency and needs no installation.
+tools: $(TAILWIND)
 
 # Fetch the platform-matching Tailwind standalone build. CI downloads its own
 # copy, so this only has to cover developer machines.
@@ -72,18 +70,14 @@ css: $(TAILWIND)
 
 ## Build the static binary.
 build:
-	CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o $(BINARY) ./cmd/waim
+	CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o $(BINARY) ./cmd/mediamanager
 
-## Run locally.
+## Run locally on 127.0.0.1 with a test account instead of Cloudflare Access.
 run: build
-	$(BINARY)
-
-## Render the static GitHub Pages demo into ./dist.
-demo:
-	go run ./cmd/demo -out dist
+	MM_AUTH_MODE=dev $(BINARY)
 
 ## Fill a database with a synthetic scan run so the UI can be reviewed without a
-## Jellyfin server, e.g. `make seed` or `make seed SEED_OUT=/tmp/waim`. Refuses
+## Jellyfin server, e.g. `make seed` or `make seed SEED_OUT=/tmp/mediamanager`. Refuses
 ## to clobber an existing database unless SEED_FORCE=1.
 seed:
 	go run ./cmd/seed -out "$(SEED_OUT)" $(SEED_FORCE_FLAG)
@@ -94,9 +88,9 @@ seed:
 docs-version:
 	@echo "$(VERSION)" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$$' \
 		|| (echo "usage: make docs-version VERSION=X.Y.Z (got '$(VERSION)')" && exit 1)
-	@files=$$(grep -rlE 'ghcr\.io/daknoblo/waim:v?[0-9]+\.[0-9]+\.[0-9]+' README.md docs/ || true); \
+	@files=$$(grep -rlE 'ghcr\.io/daknoblo/mediamanager:v?[0-9]+\.[0-9]+\.[0-9]+' README.md docs/ || true); \
 	test -n "$$files" || (echo "error: no pinned image version found in README.md or docs/" && exit 1); \
-	sed -i.bak -E 's|(ghcr\.io/daknoblo/waim:)v?[0-9]+\.[0-9]+\.[0-9]+|\1$(VERSION)|g' $$files
+	sed -i.bak -E 's|(ghcr\.io/daknoblo/mediamanager:)v?[0-9]+\.[0-9]+\.[0-9]+|\1$(VERSION)|g' $$files
 	@find README.md docs -name '*.bak' -delete
 	@echo "docs now pin $(VERSION)"
 
@@ -148,6 +142,7 @@ release:
 ## Run tests.
 test:
 	go test $(PKG)
+	node --test scripts/*.cjs
 	bash scripts/test-release-channels.sh
 
 ## Measure cross-package coverage, with a separate handwritten-code report.
@@ -168,7 +163,7 @@ docker:
 		--build-arg VERSION=$(VERSION) \
 		--build-arg COMMIT=$(COMMIT) \
 		--build-arg DATE=$(DATE) \
-		-t waim:$(VERSION) .
+		-t mediamanager:$(VERSION) .
 
 clean:
 	rm -rf bin out dist
