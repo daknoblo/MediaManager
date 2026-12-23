@@ -1,0 +1,101 @@
+# Runs on every push and pull request, and as a gate inside release.yml.
+name: CI
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TAILWIND_VERSION: v3.4.17
+  TAILWIND_SHA256: 7d24f7fa191d2193b78cd5f5a42a6093e14409521908529f42d80b11fde1f1d4
+
+jobs:
+  verify:
+    name: Lint, test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the documentation check looks at release tags
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Formatting
+        run: test -z "$(gofmt -l cmd internal | tee /dev/stderr)"
+      - name: Module files are tidy
+        run: go mod tidy -diff
+      - name: Generated templ code is committed
+        run: |
+          go tool templ generate
+          git diff --exit-code -- '*_templ.go' && test -z "$(git ls-files --others --exclude-standard -- '*_templ.go')" \
+            || { echo "::error::Run 'make generate' and commit the result."; exit 1; }
+      - name: Compiled CSS is committed
+        run: |
+          mkdir -p bin
+          curl -fsSL "https://github.com/tailwindlabs/tailwindcss/releases/download/$TAILWIND_VERSION/tailwindcss-linux-x64" -o bin/tailwindcss
+          echo "$TAILWIND_SHA256  bin/tailwindcss" | sha256sum --check --quiet
+          chmod +x bin/tailwindcss
+          make css
+          git diff --exit-code -- internal/web/assets/static/app.css \
+            || { echo "::error::Run 'make css' and commit the result."; exit 1; }
+
+      - name: Vet
+        run: go vet ./...
+      - name: Lint, including package boundaries
+        uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
+        with:
+          version: v2.16.0
+      - name: Tests with race detector
+        run: go test -race ./...
+      - name: Browser script tests
+        run: node --test scripts/*.cjs
+      - name: Known vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+      - name: Shell scripts
+        run: shellcheck scripts/*.sh
+      - name: Release channel guards
+        run: bash scripts/test-release-channels.sh
+      - name: Versions named in the documentation
+        run: bash scripts/check-docs-version.sh
+      - name: Compose example
+        run: bash scripts/check-compose.sh
+
+  # Pushes build, scan and test the image in release.yml.
+  container:
+    name: Container
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: mediamanager-smoke:local
+          cache-from: type=gha
+      - name: Scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: mediamanager-smoke:local
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+      - name: Smoke test
+        run: bash scripts/container-smoke.sh
