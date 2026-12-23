@@ -9,7 +9,6 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 type actionContextKey struct{}
@@ -37,7 +36,7 @@ type actionIndex struct {
 
 func WatchURL(kind string, id int64) string {
 	path := "movie"
-	if kind == media.Series || kind == store.MediaSeries || kind == "tv" {
+	if kind == media.Series || kind == media.MediaSeries || kind == "tv" {
 		path = "tv"
 	}
 	if id <= 0 {
@@ -46,7 +45,7 @@ func WatchURL(kind string, id int64) string {
 	return fmt.Sprintf("https://www.themoviedb.org/%s/%d", path, id)
 }
 
-func WithProvenance(ctx context.Context, catalog media.Catalog, run *store.ScanRun) context.Context {
+func WithProvenance(ctx context.Context, catalog media.Catalog, run *media.ScanRun) context.Context {
 	idx := actionIndex{targets: map[string]ActionTarget{}, aliases: map[string]string{}}
 	for _, item := range catalog.Items {
 		target := ActionTarget{Kind: item.Type, ID: item.TMDBID(), References: item.References, WatchOnly: item.WatchOnly}

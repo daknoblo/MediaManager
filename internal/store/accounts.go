@@ -11,19 +11,6 @@ import (
 	"github.com/daknoblo/MediaManager/internal/domain"
 )
 
-var (
-	// ErrNotFound means the account, role or token does not exist.
-	ErrNotFound = errors.New("not found")
-	// ErrDuplicate means the email address or role name is already taken.
-	ErrDuplicate = errors.New("already exists")
-	// ErrLastAdmin protects against removing the last active administrator.
-	ErrLastAdmin = errors.New("at least one active administrator must remain")
-	// ErrRoleInUse means accounts still use the role.
-	ErrRoleInUse = errors.New("the role is still assigned to accounts")
-	// ErrBuiltinRole means the role cannot be changed that way.
-	ErrBuiltinRole = errors.New("built-in roles cannot be changed this way")
-)
-
 type querier interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
@@ -47,7 +34,7 @@ func (s *Store) tx(ctx context.Context, fn func(q querier) error) error {
 
 func duplicate(err error) error {
 	if err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed") {
-		return ErrDuplicate
+		return domain.ErrDuplicate
 	}
 	return err
 }
@@ -141,13 +128,13 @@ func (s *Store) UpdateRole(ctx context.Context, id int64, name string, perms []d
 		var builtin, current string
 		err := q.QueryRowContext(ctx, `SELECT COALESCE(builtin, ''), name FROM roles WHERE id = ?`, id).Scan(&builtin, &current)
 		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
+			return domain.ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
 		if builtin == domain.BuiltinAdmin || (builtin != "" && name != current) {
-			return ErrBuiltinRole
+			return domain.ErrBuiltinRole
 		}
 		if _, err := q.ExecContext(ctx, `UPDATE roles SET name = ? WHERE id = ?`, name, id); err != nil {
 			return duplicate(err)
@@ -164,13 +151,13 @@ func (s *Store) DeleteRole(ctx context.Context, id int64) error {
 		err := q.QueryRowContext(ctx, `SELECT COALESCE(builtin, ''), (SELECT COUNT(*) FROM users WHERE role_id = roles.id) FROM roles WHERE id = ?`, id).Scan(&builtin, &users)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
-			return ErrNotFound
+			return domain.ErrNotFound
 		case err != nil:
 			return err
 		case builtin != "":
-			return ErrBuiltinRole
+			return domain.ErrBuiltinRole
 		case users > 0:
-			return ErrRoleInUse
+			return domain.ErrRoleInUse
 		}
 		_, err = q.ExecContext(ctx, `DELETE FROM roles WHERE id = ?`, id)
 		return err
@@ -226,7 +213,7 @@ func oneUser(ctx context.Context, q querier, where string, args ...any) (domain.
 		return domain.User{}, err
 	}
 	if len(users) == 0 {
-		return domain.User{}, ErrNotFound
+		return domain.User{}, domain.ErrNotFound
 	}
 	return users[0], nil
 }
@@ -257,13 +244,6 @@ func (s *Store) CreateUser(ctx context.Context, email, name string, roleID *int6
 	return res.LastInsertId()
 }
 
-// UserChange describes the administrative fields of an account.
-type UserChange struct {
-	Name     string
-	RoleID   *int64
-	Disabled bool
-}
-
 const activeAdmins = `SELECT COUNT(*) FROM users u JOIN roles r ON r.id = u.role_id WHERE r.builtin = 'admin' AND u.disabled = 0`
 
 // keepAdmin runs fn and rejects it if it removes the last active administrator.
@@ -279,13 +259,13 @@ func keepAdmin(ctx context.Context, q querier, fn func() error) error {
 		return err
 	}
 	if before > 0 && after == 0 {
-		return ErrLastAdmin
+		return domain.ErrLastAdmin
 	}
 	return nil
 }
 
 // UpdateUser applies a change atomically with the last-administrator check.
-func (s *Store) UpdateUser(ctx context.Context, id int64, change UserChange) error {
+func (s *Store) UpdateUser(ctx context.Context, id int64, change domain.UserChange) error {
 	return s.tx(ctx, func(q querier) error {
 		return keepAdmin(ctx, q, func() error {
 			res, err := q.ExecContext(ctx, `UPDATE users SET name = ?, role_id = ?, disabled = ? WHERE id = ?`,
@@ -294,7 +274,7 @@ func (s *Store) UpdateUser(ctx context.Context, id int64, change UserChange) err
 				return err
 			}
 			if n, err := res.RowsAffected(); err != nil || n != 1 {
-				return errors.Join(err, ErrNotFound)
+				return errors.Join(err, domain.ErrNotFound)
 			}
 			if change.Disabled || change.RoleID == nil {
 				for _, table := range []string{"sessions", "login_links"} {
@@ -317,7 +297,7 @@ func (s *Store) DeleteUser(ctx context.Context, id int64) error {
 				return err
 			}
 			if n, err := res.RowsAffected(); err != nil || n != 1 {
-				return errors.Join(err, ErrNotFound)
+				return errors.Join(err, domain.ErrNotFound)
 			}
 			return nil
 		})
@@ -370,7 +350,7 @@ func (s *Store) ConsumeLoginLink(ctx context.Context, hash string, now time.Time
 		}
 		err := q.QueryRowContext(ctx, `DELETE FROM login_links WHERE token_hash = ? RETURNING user_id`, hash).Scan(&userID)
 		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
+			return domain.ErrNotFound
 		}
 		return err
 	})
@@ -397,24 +377,11 @@ func (s *Store) DeleteSession(ctx context.Context, hash string) error {
 	return err
 }
 
-// AuditEntry is one line of the audit log.
-type AuditEntry struct {
-	ID         int64
-	At         time.Time
-	ActorType  string
-	ActorID    string
-	Action     string
-	ObjectType string
-	ObjectID   string
-	Outcome    string
-	Detail     string
-}
-
 // auditKept bounds the audit log; the oldest entries are dropped.
 const auditKept = 50_000
 
 // AppendAudit adds an entry to the audit log.
-func (s *Store) AppendAudit(ctx context.Context, e AuditEntry) error {
+func (s *Store) AppendAudit(ctx context.Context, e domain.AuditEntry) error {
 	res, err := s.db.ExecContext(ctx,
 		`INSERT INTO audit_log(at, actor_type, actor_id, action, object_type, object_id, outcome, detail) VALUES(?, ?, ?, ?, ?, ?, ?, ?)`,
 		e.At.UTC().Format(timeLayout), e.ActorType, e.ActorID, e.Action, e.ObjectType, e.ObjectID, e.Outcome, e.Detail)
@@ -431,7 +398,7 @@ func (s *Store) AppendAudit(ctx context.Context, e AuditEntry) error {
 
 // AuditEntries returns entries older than the one with ID before, newest first;
 // before 0 starts at the newest.
-func (s *Store) AuditEntries(ctx context.Context, before int64, limit int) ([]AuditEntry, error) {
+func (s *Store) AuditEntries(ctx context.Context, before int64, limit int) ([]domain.AuditEntry, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, at, actor_type, actor_id, action, object_type, object_id, outcome, detail FROM audit_log
          WHERE ? = 0 OR id < ? ORDER BY id DESC LIMIT ?`, before, before, limit)
@@ -439,9 +406,9 @@ func (s *Store) AuditEntries(ctx context.Context, before int64, limit int) ([]Au
 		return nil, fmt.Errorf("store: audit entries: %w", err)
 	}
 	defer rows.Close()
-	var out []AuditEntry
+	var out []domain.AuditEntry
 	for rows.Next() {
-		var e AuditEntry
+		var e domain.AuditEntry
 		var at string
 		if err := rows.Scan(&e.ID, &at, &e.ActorType, &e.ActorID, &e.Action, &e.ObjectType, &e.ObjectID, &e.Outcome, &e.Detail); err != nil {
 			return nil, fmt.Errorf("store: audit entries: %w", err)

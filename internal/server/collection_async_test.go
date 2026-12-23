@@ -17,7 +17,7 @@ import (
 func TestAsyncWatchAddReturnsSavedControlsWithoutRedirect(t *testing.T) {
 	s := featureServer(t)
 	ctx := context.Background()
-	if err := s.store.TMDBCachePut(ctx, "/tv/42?language=en-US", []byte(`{"id":42,"name":"Verified <series>","first_air_date":"2020-01-01"}`)); err != nil {
+	if err := testStore(s).TMDBCachePut(ctx, "/tv/42?language=en-US", []byte(`{"id":42,"name":"Verified <series>","first_air_date":"2020-01-01"}`)); err != nil {
 		t.Fatal(err)
 	}
 	for _, locale := range []string{"en", "de"} {
@@ -57,7 +57,7 @@ func TestAsyncWatchAddReturnsSavedControlsWithoutRedirect(t *testing.T) {
 func TestAsyncWatchAddRejectsInvalidStaleAndForeignRequests(t *testing.T) {
 	s := featureServer(t)
 	oldToken := s.cfg.Gate().Token()
-	if err := reset.New(s.cfg, s.store).Apply(context.Background(), store.ResetMetadata, oldToken, s.sched.ResetState); err != nil {
+	if err := reset.New(s.cfg, testStore(s)).Apply(context.Background(), store.ResetMetadata, oldToken, s.sched.ResetState); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -81,7 +81,7 @@ func TestAsyncWatchAddRejectsInvalidStaleAndForeignRequests(t *testing.T) {
 			t.Fatalf("expected %d, got %d", tc.status, w.Code)
 		}
 	}
-	entries, _, err := s.store.VirtualEntries(context.Background())
+	entries, _, err := testStore(s).VirtualEntries(context.Background())
 	if err != nil || len(entries) != 0 {
 		t.Fatal("rejected async request mutated collection")
 	}

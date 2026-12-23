@@ -76,8 +76,8 @@ func TestCollectionCompletenessUsesReleasedEpisodeUnion(t *testing.T) {
 			if err := s.cfg.Save(settings); err != nil {
 				t.Fatal(err)
 			}
-			entry := store.VirtualEntry{Type: media.Series, TMDBID: 42, Title: "Series"}
-			if err := s.store.MutateVirtual(ctx, entry, false); err != nil {
+			entry := media.VirtualEntry{Type: media.Series, TMDBID: 42, Title: "Series"}
+			if err := testStore(s).MutateVirtual(ctx, entry, false); err != nil {
 				t.Fatal(err)
 			}
 			item := media.Item{ID: "audit/series", Type: media.Series, Name: "Series", ProviderIDs: map[string]string{"Tmdb": "42"}, Episodes: []media.Item{auditEpisode(1, 1), auditEpisode(2, 1)}}
@@ -95,10 +95,10 @@ func TestCollectionCompletenessUsesReleasedEpisodeUnion(t *testing.T) {
 			}
 			item.ID, item.Episodes = "second/series", []media.Item{auditEpisode(1, episode)}
 			item.References = []media.Reference{{ID: second.ID, Type: media.Jellyfin, Name: second.Name, LibraryID: "second/lib", LibraryName: "Series", ItemID: item.ID}}
-			if err := s.store.SaveSourceAttempt(ctx, second.ID, second.Fingerprint(), &media.Snapshot{Items: []media.Item{item}, Libraries: []media.Library{{ID: "second/lib", Name: "Series"}}}, ""); err != nil {
+			if err := testStore(s).SaveSourceAttempt(ctx, second.ID, second.Fingerprint(), &media.Snapshot{Items: []media.Item{item}, Libraries: []media.Library{{ID: "second/lib", Name: "Series"}}}, ""); err != nil {
 				t.Fatal(err)
 			}
-			c, err := source.Catalog(ctx, s.store, s.cfg.Get(), false, nil)
+			c, err := source.Catalog(ctx, testStore(s), s.cfg.Get(), false, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -120,7 +120,7 @@ func TestCollectionCompletenessUsesReleasedEpisodeUnion(t *testing.T) {
 				}
 			}
 			// Reopen the actual persisted database rather than reusing an in-memory result.
-			reopened, err := store.Open(filepath.Clean(s.store.Path()))
+			reopened, err := store.Open(filepath.Clean(testStore(s).Path()))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -152,7 +152,7 @@ func TestCollectionCompletenessUsesReleasedEpisodeUnion(t *testing.T) {
 			if err := s.cfg.Save(changed); err != nil {
 				t.Fatal(err)
 			}
-			if err := s.store.SaveSourceAttempt(ctx, second.ID, second.Fingerprint(), nil, "offline"); err != nil {
+			if err := testStore(s).SaveSourceAttempt(ctx, second.ID, second.Fingerprint(), nil, "offline"); err != nil {
 				t.Fatal(err)
 			}
 			if html := diagRequest(s, "/collection", "en", "").Body.String(); strings.Contains(html, `data-collection-ownership="complete"`) || !strings.Contains(html, `data-collection-ownership="unverified"`) {
@@ -167,11 +167,11 @@ func TestCollectionCompletenessUsesReleasedEpisodeUnion(t *testing.T) {
 			if w.Code != http.StatusSeeOther {
 				t.Fatal("manual removal failed")
 			}
-			entries, _, err := s.store.VirtualEntries(ctx)
+			entries, _, err := testStore(s).VirtualEntries(ctx)
 			if err != nil || len(entries) != 0 {
 				t.Fatal("virtual membership retained after removal")
 			}
-			c, err = source.Catalog(ctx, s.store, s.cfg.Get(), false, nil)
+			c, err = source.Catalog(ctx, testStore(s), s.cfg.Get(), false, nil)
 			if err != nil || len(c.Items) != 1 || c.Items[0].WatchOnly || len(c.Items[0].References) != 2 || len(c.Items[0].Episodes) < 3 {
 				t.Fatal("removing virtual entry changed real-source tracking")
 			}
@@ -182,11 +182,11 @@ func TestCollectionCompletenessUsesReleasedEpisodeUnion(t *testing.T) {
 func TestCollectionOwnedMovieDoesNotRequireEpisodeCounts(t *testing.T) {
 	s := featureServer(t)
 	ctx := context.Background()
-	if err := s.store.MutateVirtual(ctx, store.VirtualEntry{Type: media.Movie, TMDBID: 42, Title: "Owned film"}, false); err != nil {
+	if err := testStore(s).MutateVirtual(ctx, media.VirtualEntry{Type: media.Movie, TMDBID: 42, Title: "Owned film"}, false); err != nil {
 		t.Fatal(err)
 	}
 	auditSource(t, s, []media.Item{{ID: "audit/movie", Type: media.Movie, Name: "Owned film", ProviderIDs: map[string]string{"Tmdb": "42"}}})
-	c, err := source.Catalog(ctx, s.store, s.cfg.Get(), false, nil)
+	c, err := source.Catalog(ctx, testStore(s), s.cfg.Get(), false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestCollectionOwnedMovieDoesNotRequireEpisodeCounts(t *testing.T) {
 func TestSuggestionAddPersistsVerifiedSeriesAndReturnsToSuggestions(t *testing.T) {
 	s := featureServer(t)
 	ctx := context.Background()
-	if err := s.store.TMDBCachePut(ctx, "/tv/42?language=en-US", []byte(`{"id":42,"name":"Verified series","first_air_date":"2020-01-01"}`)); err != nil {
+	if err := testStore(s).TMDBCachePut(ctx, "/tv/42?language=en-US", []byte(`{"id":42,"name":"Verified series","first_air_date":"2020-01-01"}`)); err != nil {
 		t.Fatal(err)
 	}
 	form := url.Values{"kind": {media.Series}, "id": {"42"}, "title": {"Forged title"}}
@@ -217,7 +217,7 @@ func TestSuggestionAddPersistsVerifiedSeriesAndReturnsToSuggestions(t *testing.T
 			t.Fatalf("suggestion add did not return to suggestions: %d %s", w.Code, w.Body.String())
 		}
 	}
-	entries, revision, err := s.store.VirtualEntries(ctx)
+	entries, revision, err := testStore(s).VirtualEntries(ctx)
 	if err != nil || len(entries) != 1 || revision != 1 || entries[0].Title != "Verified series" || entries[0].Type != media.Series {
 		t.Fatalf("add did not persist canonical, unique series: %+v %v", entries, err)
 	}

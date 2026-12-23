@@ -2,7 +2,8 @@ package server
 
 import (
 	"github.com/daknoblo/MediaManager/internal/activity"
-	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/library"
+	"github.com/daknoblo/MediaManager/internal/media"
 )
 
 type diagnosticPayload struct {
@@ -11,13 +12,13 @@ type diagnosticPayload struct {
 	truncated bool
 }
 type cachedSourceDiagnostics struct {
-	version store.DiagnosticSource
+	version library.DiagnosticSource
 	name    string
 	payload diagnosticPayload
 }
 type cachedRunDiagnostics struct {
-	version  store.DiagnosticRun
-	metadata store.RunMetadata
+	version  library.DiagnosticRun
+	metadata media.RunMetadata
 	payload  diagnosticPayload
 }
 

@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/daknoblo/MediaManager/internal/i18n"
-	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/media"
 )
 
 // Geometry of the release timeline inside its 0 0 1000 H viewBox. Positions are
@@ -133,7 +133,7 @@ func NormalizeUpcomingQuery(directionV, rangeV, typeV string) UpcomingQuery {
 	if slices.Contains(upcomingRanges, rangeV) {
 		q.Range = rangeV
 	}
-	if typeV == store.MediaSeries || typeV == store.MediaMovie {
+	if typeV == media.MediaSeries || typeV == media.MediaMovie {
 		q.Type = typeV
 	}
 	return q
@@ -153,7 +153,7 @@ func (q UpcomingQuery) days() int {
 
 // upcomingAgg accumulates the episodes of one season into a single tile.
 type upcomingAgg struct {
-	item     store.UpcomingItem
+	item     media.UpcomingItem
 	firstEp  int
 	lastEp   int
 	episodes int
@@ -167,7 +167,7 @@ type upcomingAgg struct {
 // The retrospective direction is derived from the findings instead of the
 // recorded releases: what has already aired and is still missing is exactly
 // what the scan reports as a gap, so nothing has to be carried across runs.
-func BuildUpcomingSection(t *i18n.Translator, run *store.ScanRun, findings []store.Finding, q UpcomingQuery) StatsUpcoming {
+func BuildUpcomingSection(t *i18n.Translator, run *media.ScanRun, findings []media.Finding, q UpcomingQuery) StatsUpcoming {
 	if run == nil {
 		return StatsUpcoming{}
 	}
@@ -187,8 +187,8 @@ func BuildUpcomingSection(t *i18n.Translator, run *store.ScanRun, findings []sto
 // happened. The second return value counts gaps that had to be skipped because
 // they carry no date, which happens for findings stored before this feature
 // existed.
-func pastItemsFromFindings(findings []store.Finding) ([]store.UpcomingItem, int) {
-	var out []store.UpcomingItem
+func pastItemsFromFindings(findings []media.Finding) ([]media.UpcomingItem, int) {
+	var out []media.UpcomingItem
 	undated := 0
 	for _, f := range findings {
 		var d detailPayload
@@ -196,23 +196,23 @@ func pastItemsFromFindings(findings []store.Finding) ([]store.UpcomingItem, int)
 			_ = json.Unmarshal([]byte(f.Details), &d)
 		}
 		switch f.Kind {
-		case store.KindMissingMovie:
+		case media.KindMissingMovie:
 			if d.ReleaseDate == "" {
 				undated++
 				continue
 			}
-			out = append(out, store.UpcomingItem{Provenance: f.Provenance, Kind: store.UpcomingMovie, MediaType: store.MediaMovie, Title: f.Title, SourceTitle: f.Title, TMDBID: f.TMDBID, ReleaseDate: d.ReleaseDate, PosterPath: d.PosterPath, LibraryID: f.LibraryID, LibraryName: f.LibraryName})
-		case store.KindMissingSeason, store.KindMissingEpisodes:
+			out = append(out, media.UpcomingItem{Provenance: f.Provenance, Kind: media.UpcomingMovie, MediaType: media.MediaMovie, Title: f.Title, SourceTitle: f.Title, TMDBID: f.TMDBID, ReleaseDate: d.ReleaseDate, PosterPath: d.PosterPath, LibraryID: f.LibraryID, LibraryName: f.LibraryName})
+		case media.KindMissingSeason, media.KindMissingEpisodes:
 			for _, ep := range d.MissingEpisodes {
 				date := d.AirDates[strconv.Itoa(ep)]
 				if strings.TrimSpace(date) == "" {
 					undated++
 					continue
 				}
-				out = append(out, store.UpcomingItem{
+				out = append(out, media.UpcomingItem{
 					Provenance:    f.Provenance,
-					Kind:          store.UpcomingEpisode,
-					MediaType:     store.MediaSeries,
+					Kind:          media.UpcomingEpisode,
+					MediaType:     media.MediaSeries,
 					SourceTitle:   f.Title,
 					TMDBID:        f.TMDBID,
 					SourceTMDBID:  f.TMDBID,
@@ -225,15 +225,15 @@ func pastItemsFromFindings(findings []store.Finding) ([]store.UpcomingItem, int)
 					JellyfinID:    f.JellyfinID,
 				})
 			}
-		case store.KindMissingCollection:
+		case media.KindMissingCollection:
 			for _, p := range d.MissingParts {
 				if strings.TrimSpace(p.ReleaseDate) == "" {
 					undated++
 					continue
 				}
-				out = append(out, store.UpcomingItem{
-					Kind:         store.UpcomingCollectionPart,
-					MediaType:    store.MediaMovie,
+				out = append(out, media.UpcomingItem{
+					Kind:         media.UpcomingCollectionPart,
+					MediaType:    media.MediaMovie,
 					Title:        p.Title,
 					SourceTitle:  f.Title,
 					TMDBID:       p.TMDBID,
@@ -252,7 +252,7 @@ func pastItemsFromFindings(findings []store.Finding) ([]store.UpcomingItem, int)
 
 // buildUpcoming turns releases into the section model. Depending on the query
 // direction the window either extends forward from today or back into the past.
-func buildUpcoming(t *i18n.Translator, items []store.UpcomingItem, now time.Time, q UpcomingQuery) StatsUpcoming {
+func buildUpcoming(t *i18n.Translator, items []media.UpcomingItem, now time.Time, q UpcomingQuery) StatsUpcoming {
 	su := StatsUpcoming{HasAny: len(items) > 0, Past: q.IsPast()}
 	if !su.HasAny {
 		return su
@@ -294,9 +294,9 @@ func buildUpcoming(t *i18n.Translator, items []store.UpcomingItem, now time.Time
 			}
 		}
 		switch it.MediaType {
-		case store.MediaSeries:
+		case media.MediaSeries:
 			su.Episodes++
-		case store.MediaMovie:
+		case media.MediaMovie:
 			su.Movies++
 		}
 		key := upcomingKey(it)
@@ -386,8 +386,8 @@ func upcomingRangeOptions(t *i18n.Translator, selected string, past bool) []Upco
 func upcomingTypeOptions(t *i18n.Translator, selected string) []UpcomingFilter {
 	return []UpcomingFilter{
 		{Value: upcomingTypeAll, Label: t.T("stats.upcomingFilterAll"), Selected: selected == upcomingTypeAll},
-		{Value: store.MediaSeries, Label: t.T("stats.upcomingFilterSeries"), Selected: selected == store.MediaSeries},
-		{Value: store.MediaMovie, Label: t.T("stats.upcomingFilterMovies"), Selected: selected == store.MediaMovie},
+		{Value: media.MediaSeries, Label: t.T("stats.upcomingFilterSeries"), Selected: selected == media.MediaSeries},
+		{Value: media.MediaMovie, Label: t.T("stats.upcomingFilterMovies"), Selected: selected == media.MediaMovie},
 	}
 }
 
@@ -444,7 +444,7 @@ func upcomingEntry(t *i18n.Translator, a *upcomingAgg, today time.Time, past boo
 		Icon:      mediaIcon(a.item.MediaType),
 		DateLabel: t.T("stats.upcomingTba"),
 	}
-	if a.item.MediaType == store.MediaSeries {
+	if a.item.MediaType == media.MediaSeries {
 		e.Link = tmdbLink("tv", a.item.TMDBID)
 	} else {
 		e.Link = tmdbLink("movie", a.item.TMDBID)
@@ -465,17 +465,17 @@ func upcomingEntry(t *i18n.Translator, a *upcomingAgg, today time.Time, past boo
 }
 
 func upcomingTitle(a *upcomingAgg) string {
-	if a.item.MediaType == store.MediaSeries {
+	if a.item.MediaType == media.MediaSeries {
 		return a.item.SourceTitle
 	}
 	return a.item.Title
 }
 
 func upcomingSub(t *i18n.Translator, a *upcomingAgg) string {
-	if a.item.Kind == store.UpcomingMovie {
+	if a.item.Kind == media.UpcomingMovie {
 		return t.T("sources.movie")
 	}
-	if a.item.MediaType != store.MediaSeries {
+	if a.item.MediaType != media.MediaSeries {
 		return t.T("stats.upcomingPartOf", a.item.SourceTitle)
 	}
 	if a.episodes > 1 && a.lastEp > a.firstEp {
@@ -587,7 +587,7 @@ func buildUpcomingTimeline(t *i18n.Translator, aggs []*upcomingAgg, today time.T
 }
 
 func upcomingFill(mediaType string) string {
-	if mediaType == store.MediaMovie {
+	if mediaType == media.MediaMovie {
 		return "fill-sky-400"
 	}
 	return "fill-indigo-400"
@@ -595,8 +595,8 @@ func upcomingFill(mediaType string) string {
 
 // upcomingKey collapses all episodes of one season of one series into a single
 // tile; collection parts stay individual.
-func upcomingKey(it store.UpcomingItem) string {
-	if it.Kind == store.UpcomingEpisode {
+func upcomingKey(it media.UpcomingItem) string {
+	if it.Kind == media.UpcomingEpisode {
 		return "s:" + strconv.FormatInt(it.SourceTMDBID, 10) + ":" + strconv.Itoa(it.SeasonNumber)
 	}
 	return "m:" + strconv.FormatInt(it.TMDBID, 10)

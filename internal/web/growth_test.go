@@ -5,15 +5,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/media"
 )
 
 func TestGrowthOnlyShowsChangedDailyClosingTotals(t *testing.T) {
 	first := time.Date(2026, 11, 1, 10, 0, 0, 0, time.Local)
-	var history []store.RunTotals
+	var history []media.RunTotals
 	for day, counts := range [][]int{{98, 100}, {101, 100}, {103, 105}, {}, {101}} {
 		for i, count := range counts {
-			history = append(history, store.RunTotals{FinishedAt: first.AddDate(0, 0, day).Add(time.Duration(i) * time.Hour), ItemsScanned: count})
+			history = append(history, media.RunTotals{FinishedAt: first.AddDate(0, 0, day).Add(time.Duration(i) * time.Hour), ItemsScanned: count})
 		}
 	}
 	got := buildGrowth(history)

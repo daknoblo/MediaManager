@@ -8,7 +8,6 @@ import (
 	"github.com/a-h/templ"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 func TestVirtualLabelsReplaceRedundantWatchOnlyHint(t *testing.T) {
@@ -19,7 +18,7 @@ func TestVirtualLabelsReplaceRedundantWatchOnlyHint(t *testing.T) {
 	for _, locale := range []string{"en", "de"} {
 		tr := catalog.For(locale)
 		for _, kind := range []string{media.Movie, media.Series} {
-			item := (store.VirtualEntry{Type: kind, TMDBID: 42, Title: "Virtual title"}).Item()
+			item := (media.VirtualEntry{Type: kind, TMDBID: 42, Title: "Virtual title"}).Item()
 			ctx := WithProvenance(testContext(), media.Catalog{Items: []media.Item{item}}, nil)
 			link := WatchURL(kind, 42)
 			row := FindingRow{Title: item.Name, FindingMetadata: FindingMetadata{TMDBLink: link}, LibraryID: media.VirtualID, LibraryReferences: item.References}

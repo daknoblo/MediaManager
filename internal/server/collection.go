@@ -3,28 +3,21 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/daknoblo/MediaManager/internal/auth"
-	"github.com/daknoblo/MediaManager/internal/connectors/tmdb"
 	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
-	"github.com/daknoblo/MediaManager/internal/tmdbcache"
 	"github.com/daknoblo/MediaManager/internal/web"
 )
 
-func (s *Server) tmdbClient() *tmdb.Client {
-	cfg := s.cfg.Get()
-	return tmdb.New(cfg.TMDB.APIKey, cfg.TMDB.Language, cfg.TMDB.Region, cfg.Scan.TMDBRateLimitRPS).WithCache(tmdbcache.New(s.store))
-}
-
 func (s *Server) handleCollection(w http.ResponseWriter, r *http.Request) {
 	t := s.translator(r)
-	entries, revision, err := s.store.VirtualEntries(r.Context())
+	entries, revision, err := s.library.Tracked(r.Context())
 	if err != nil {
 		http.Error(w, t.T("sources.storeError"), 500)
 		return
@@ -38,7 +31,7 @@ func (s *Server) handleCollection(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, t.T("sources.storeError"), 500)
 		return
 	}
-	latest, err := s.store.LatestRun(r.Context())
+	latest, err := s.library.LatestRun(r.Context())
 	if err != nil {
 		http.Error(w, t.T("sources.storeError"), 500)
 		return
@@ -46,20 +39,18 @@ func (s *Server) handleCollection(w http.ResponseWriter, r *http.Request) {
 	d.Updating = run == nil || run.Metadata.Pending || run.Metadata.Revision != revision || s.sched.Running()
 	actor := auth.ActorFrom(r.Context())
 	if actor.Can(domain.LibraryView) {
-		d.Ownership = collectionOwnership(entries, run, latest, s.cfg.Get().Scan.IncludeSpecials, d.Updating, time.Now())
+		d.Ownership = s.library.Ownership(entries, run, latest, d.Updating)
 	}
 	// Searching only serves adding titles and spends the shared TMDB budget.
 	if d.Query != "" && d.Configured && actor.Can(domain.Download) {
 		if len(d.Query) > 200 {
 			d.Message = t.T("sources.searchError")
 		} else {
-			results, err := s.tmdbClient().SearchTitles(r.Context(), d.Kind, d.Query)
+			results, err := s.library.Search(r.Context(), actor, d.Kind, d.Query)
 			if err != nil {
 				d.Message = t.T("sources.searchError")
 			} else {
-				for _, item := range results {
-					d.Results = append(d.Results, store.VirtualEntry{Type: d.Kind, TMDBID: item.ID, Title: item.DisplayTitle(), Year: yearNumber(item.Year()), Poster: item.PosterPath})
-				}
+				d.Results = results
 				d.Searched = true
 			}
 		}
@@ -67,23 +58,15 @@ func (s *Server) handleCollection(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, web.Collection(d))
 }
 
-func yearNumber(s string) int {
-	if len(s) >= 4 {
-		n, _ := strconv.Atoi(s[:4])
-		return n
-	}
-	return 0
-}
-
-func watchIdentity(r *http.Request) (store.VirtualEntry, error) {
+func watchIdentity(r *http.Request) (media.VirtualEntry, error) {
 	if err := r.ParseForm(); err != nil {
-		return store.VirtualEntry{}, err
+		return media.VirtualEntry{}, err
 	}
 	id, err := strconv.ParseInt(r.FormValue("id"), 10, 64)
 	if id <= 0 || (r.FormValue("kind") != media.Movie && r.FormValue("kind") != media.Series) {
-		return store.VirtualEntry{}, strconv.ErrSyntax
+		return media.VirtualEntry{}, strconv.ErrSyntax
 	}
-	return store.VirtualEntry{Type: r.FormValue("kind"), TMDBID: id}, err
+	return media.VirtualEntry{Type: r.FormValue("kind"), TMDBID: id}, err
 }
 
 func (s *Server) handleWatchAdd(w http.ResponseWriter, r *http.Request) {
@@ -92,28 +75,9 @@ func (s *Server) handleWatchAdd(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid media identity", 400)
 		return
 	}
-	td := s.tmdbClient()
-	if entry.Type == media.Movie {
-		m, e := td.Movie(r.Context(), entry.TMDBID)
-		err = e
-		if err == nil && m.ID != entry.TMDBID {
-			err = strconv.ErrSyntax
-		}
-		entry.Title, entry.Year, entry.Poster = m.Title, yearNumber(m.ReleaseDate), m.PosterPath
-	} else {
-		tv, e := td.TV(r.Context(), entry.TMDBID)
-		err = e
-		if err == nil && tv.ID != entry.TMDBID {
-			err = strconv.ErrSyntax
-		}
-		entry.Title, entry.Year, entry.Poster = tv.Name, yearNumber(tv.FirstAirDate), tv.PosterPath
-	}
+	entry, err = s.library.Track(r.Context(), auth.ActorFrom(r.Context()), entry.Type, entry.TMDBID)
 	if err != nil {
-		http.Error(w, s.translator(r).T("sources.searchError"), http.StatusBadGateway)
-		return
-	}
-	if err := s.store.MutateVirtual(r.Context(), entry, false); err != nil {
-		http.Error(w, s.translator(r).T("sources.storeError"), 500)
+		s.collectionError(w, r, err)
 		return
 	}
 	s.changedCatalog()
@@ -124,8 +88,20 @@ func (s *Server) handleWatchAdd(w http.ResponseWriter, r *http.Request) {
 	redirectBack(w, r)
 }
 
-func (s *Server) respondWatchAdded(w http.ResponseWriter, r *http.Request, entry store.VirtualEntry) {
-	entries, revision, err := s.store.VirtualEntries(r.Context())
+func (s *Server) collectionError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, library.ErrForbidden):
+		http.Error(w, "forbidden", http.StatusForbidden)
+	case errors.Is(err, library.ErrLookup):
+		http.Error(w, s.translator(r).T("sources.searchError"), http.StatusBadGateway)
+	default:
+		s.log.Error("collection change failed", "err", err)
+		http.Error(w, s.translator(r).T("sources.storeError"), http.StatusInternalServerError)
+	}
+}
+
+func (s *Server) respondWatchAdded(w http.ResponseWriter, r *http.Request, entry media.VirtualEntry) {
+	entries, revision, err := s.library.Tracked(r.Context())
 	if err != nil {
 		s.log.Error("collection add response could not load saved entries", "err", err)
 		http.Error(w, s.translator(r).T("sources.storeError"), http.StatusInternalServerError)
@@ -164,8 +140,8 @@ func (s *Server) handleWatchRemove(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid media identity", 400)
 		return
 	}
-	if err := s.store.MutateVirtual(r.Context(), entry, true); err != nil {
-		http.Error(w, s.translator(r).T("sources.storeError"), 500)
+	if err := s.library.Untrack(r.Context(), auth.ActorFrom(r.Context()), entry.Type, entry.TMDBID); err != nil {
+		s.collectionError(w, r, err)
 		return
 	}
 	s.changedCatalog()

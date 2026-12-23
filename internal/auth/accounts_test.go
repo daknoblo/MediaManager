@@ -102,17 +102,17 @@ func TestLastAdministratorCannotBeRemoved(t *testing.T) {
 	first := f.user(t, "admin@example.com")
 	userRole, adminRole := f.role(t, "User"), f.role(t, "Admin")
 	attempts := map[string]func(id int64) error{
-		"demote":      func(id int64) error { return f.UpdateUser(ctx, f.admin, id, store.UserChange{RoleID: userRole}) },
-		"remove role": func(id int64) error { return f.UpdateUser(ctx, f.admin, id, store.UserChange{}) },
+		"demote":      func(id int64) error { return f.UpdateUser(ctx, f.admin, id, domain.UserChange{RoleID: userRole}) },
+		"remove role": func(id int64) error { return f.UpdateUser(ctx, f.admin, id, domain.UserChange{}) },
 		"disable": func(id int64) error {
-			return f.UpdateUser(ctx, f.admin, id, store.UserChange{RoleID: adminRole, Disabled: true})
+			return f.UpdateUser(ctx, f.admin, id, domain.UserChange{RoleID: adminRole, Disabled: true})
 		},
 		"delete":          func(id int64) error { return f.DeleteUser(ctx, f.admin, id) },
 		"command line":    func(int64) error { return f.SetRole(ctx, "admin@example.com", "User") },
 		"command line -r": func(int64) error { return f.SetRole(ctx, "admin@example.com", "none") },
 	}
 	for name, try := range attempts {
-		if err := try(first.ID); !errors.Is(err, store.ErrLastAdmin) {
+		if err := try(first.ID); !errors.Is(err, domain.ErrLastAdmin) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -122,7 +122,7 @@ func TestLastAdministratorCannotBeRemoved(t *testing.T) {
 	if err := attempts["disable"](second.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := attempts["demote"](first.ID); !errors.Is(err, store.ErrLastAdmin) {
+	if err := attempts["demote"](first.ID); !errors.Is(err, domain.ErrLastAdmin) {
 		t.Fatalf("demoted while the other administrator is disabled: %v", err)
 	}
 	if err := f.SetRole(ctx, "second@example.com", "admin"); err != nil {
@@ -160,11 +160,11 @@ func TestRoleRules(t *testing.T) {
 		got  error
 		want error
 	}{
-		"change administrator role": {f.UpdateRole(ctx, f.admin, *f.role(t, "Admin"), "Admin", nil), store.ErrBuiltinRole},
-		"rename built-in role":      {f.UpdateRole(ctx, f.admin, *f.role(t, "User"), "Guest", nil), store.ErrBuiltinRole},
-		"delete built-in role":      {f.DeleteRole(ctx, f.admin, *f.role(t, "User")), store.ErrBuiltinRole},
-		"delete assigned role":      {f.DeleteRole(ctx, f.admin, *id), store.ErrRoleInUse},
-		"duplicate name":            {f.CreateRole(ctx, f.admin, "sorter", nil), store.ErrDuplicate},
+		"change administrator role": {f.UpdateRole(ctx, f.admin, *f.role(t, "Admin"), "Admin", nil), domain.ErrBuiltinRole},
+		"rename built-in role":      {f.UpdateRole(ctx, f.admin, *f.role(t, "User"), "Guest", nil), domain.ErrBuiltinRole},
+		"delete built-in role":      {f.DeleteRole(ctx, f.admin, *f.role(t, "User")), domain.ErrBuiltinRole},
+		"delete assigned role":      {f.DeleteRole(ctx, f.admin, *id), domain.ErrRoleInUse},
+		"duplicate name":            {f.CreateRole(ctx, f.admin, "sorter", nil), domain.ErrDuplicate},
 		"reserved name":             {f.CreateRole(ctx, f.admin, "None", nil), ErrInvalidInput},
 		"unknown permission":        {f.CreateRole(ctx, f.admin, "Odd", []domain.Permission{"root"}), ErrInvalidInput},
 		"change built-in rights":    {f.UpdateRole(ctx, f.admin, *f.role(t, "User"), "User", []domain.Permission{domain.Wish}), nil},
@@ -193,12 +193,12 @@ func TestAccountManagersCannotExceedTheirOwnRights(t *testing.T) {
 	operator := f.member(t, "operator@example.com", settingsRole)
 
 	for name, err := range map[string]error{
-		"make self administrator":  f.UpdateUser(ctx, manager, manager.UserID, store.UserChange{RoleID: f.role(t, "Admin")}),
+		"make self administrator":  f.UpdateUser(ctx, manager, manager.UserID, domain.UserChange{RoleID: f.role(t, "Admin")}),
 		"create administrator":     f.AddUser(ctx, manager, "x@example.com", "", f.role(t, "Admin")),
 		"extend own role":          f.UpdateRole(ctx, manager, *managerRole, "Manager", []domain.Permission{domain.Users, domain.Settings}),
 		"create stronger role":     f.CreateRole(ctx, manager, "Strong", []domain.Permission{domain.Settings}),
 		"weaken stronger role":     f.UpdateRole(ctx, manager, *settingsRole, "Operator", nil),
-		"disable stronger account": f.UpdateUser(ctx, manager, operator.UserID, store.UserChange{RoleID: settingsRole, Disabled: true}),
+		"disable stronger account": f.UpdateUser(ctx, manager, operator.UserID, domain.UserChange{RoleID: settingsRole, Disabled: true}),
 		"delete administrator":     f.DeleteUser(ctx, manager, f.admin.UserID),
 		"delete stronger role":     f.DeleteRole(ctx, manager, *f.addRole(t, "Unused", domain.Settings)),
 	} {
@@ -209,15 +209,15 @@ func TestAccountManagersCannotExceedTheirOwnRights(t *testing.T) {
 	// Even a role with every permission is not the administrator role.
 	deputy := f.member(t, "deputy@example.com", f.addRole(t, "Deputy", domain.Permissions...))
 	for name, err := range map[string]error{
-		"deputy becomes administrator":  f.UpdateUser(ctx, deputy, deputy.UserID, store.UserChange{RoleID: f.role(t, "Admin")}),
+		"deputy becomes administrator":  f.UpdateUser(ctx, deputy, deputy.UserID, domain.UserChange{RoleID: f.role(t, "Admin")}),
 		"deputy deletes administrator":  f.DeleteUser(ctx, deputy, f.admin.UserID),
-		"deputy disables administrator": f.UpdateUser(ctx, deputy, f.admin.UserID, store.UserChange{RoleID: f.role(t, "Admin"), Disabled: true}),
+		"deputy disables administrator": f.UpdateUser(ctx, deputy, f.admin.UserID, domain.UserChange{RoleID: f.role(t, "Admin"), Disabled: true}),
 	} {
 		if !errors.Is(err, ErrEscalation) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if err := f.UpdateUser(ctx, manager, guest.UserID, store.UserChange{RoleID: viewerRole}); err != nil {
+	if err := f.UpdateUser(ctx, manager, guest.UserID, domain.UserChange{RoleID: viewerRole}); err != nil {
 		t.Fatalf("approve with an own permission: %v", err)
 	}
 }
@@ -236,7 +236,7 @@ func TestLoginLinkWorksOnceAndExpires(t *testing.T) {
 	redeem := func(token string) (string, bool) {
 		t.Helper()
 		session, err := f.RedeemLoginLink(ctx, token, client)
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
+		if err != nil && !errors.Is(err, domain.ErrNotFound) {
 			t.Fatal(err)
 		}
 		return session, err == nil
@@ -262,15 +262,15 @@ func TestLoginLinkWorksOnceAndExpires(t *testing.T) {
 	if u, err := f.SessionUser(ctx, session, client); err != nil || u.Email != "admin@example.com" {
 		t.Fatalf("session: %+v, %v", u, err)
 	}
-	if _, err := f.SessionUser(ctx, token, client); !errors.Is(err, store.ErrNotFound) {
+	if _, err := f.SessionUser(ctx, token, client); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("the link token opened a session: %v", err)
 	}
 	f.clock = f.clock.Add(SessionTTL)
-	if _, err := f.SessionUser(ctx, session, client); !errors.Is(err, store.ErrNotFound) {
+	if _, err := f.SessionUser(ctx, session, client); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("expired session: %v", err)
 	}
 
-	if _, err := f.CreateLoginLink(ctx, "nobody@example.com"); !errors.Is(err, store.ErrNotFound) {
+	if _, err := f.CreateLoginLink(ctx, "nobody@example.com"); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("link for an unknown account: %v", err)
 	}
 	f.member(t, "guest@example.com", nil)
@@ -298,19 +298,19 @@ func TestLosingAccessEndsSessionsAndLinks(t *testing.T) {
 		}
 		return session, link
 	}
-	for name, change := range map[string]store.UserChange{"disabled": {RoleID: role, Disabled: true}, "without role": {}} {
+	for name, change := range map[string]domain.UserChange{"disabled": {RoleID: role, Disabled: true}, "without role": {}} {
 		session, link := open()
 		if err := f.UpdateUser(ctx, f.admin, guest.UserID, change); err != nil {
 			t.Fatal(err)
 		}
 		// Restoring the account must not revive what was issued before.
-		if err := f.UpdateUser(ctx, f.admin, guest.UserID, store.UserChange{RoleID: role}); err != nil {
+		if err := f.UpdateUser(ctx, f.admin, guest.UserID, domain.UserChange{RoleID: role}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.SessionUser(ctx, session, client); !errors.Is(err, store.ErrNotFound) {
+		if _, err := f.SessionUser(ctx, session, client); !errors.Is(err, domain.ErrNotFound) {
 			t.Errorf("%s: session survived: %v", name, err)
 		}
-		if _, err := f.RedeemLoginLink(ctx, link, client); !errors.Is(err, store.ErrNotFound) {
+		if _, err := f.RedeemLoginLink(ctx, link, client); !errors.Is(err, domain.ErrNotFound) {
 			t.Errorf("%s: link survived: %v", name, err)
 		}
 	}

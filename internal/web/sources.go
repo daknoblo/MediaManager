@@ -1,12 +1,12 @@
 package web
 
 import (
+	"net/url"
+	"strconv"
+
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
-	"net/url"
-	"strconv"
 )
 
 func emptyGaps(t *i18n.Translator, unconfirmed bool) string {
@@ -107,8 +107,8 @@ func (d SourcesData) IntervalValue(src config.Source) string {
 type CollectionData struct {
 	Revision   int64
 	Layout     Layout
-	Entries    []store.VirtualEntry
-	Results    []store.VirtualEntry
+	Entries    []media.VirtualEntry
+	Results    []media.VirtualEntry
 	Query      string
 	Kind       string
 	Message    string
@@ -117,9 +117,3 @@ type CollectionData struct {
 	Updating   bool
 	Ownership  map[string]string
 }
-
-const (
-	CollectionComplete   = "complete"
-	CollectionPartial    = "partial"
-	CollectionUnverified = "unverified"
-)

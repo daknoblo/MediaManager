@@ -66,7 +66,7 @@ func TestJellyfinSnapshotsAndPartialFailures(t *testing.T) {
 		t.Fatalf("partial failure destroyed ownership: %+v %v", c, err)
 	}
 	before := calls.Load()
-	v := store.VirtualEntry{Type: media.Series, TMDBID: 42, Title: "Show"}
+	v := media.VirtualEntry{Type: media.Series, TMDBID: 42, Title: "Show"}
 	if err := st.MutateVirtual(ctx, v, false); err != nil {
 		t.Fatal(err)
 	}

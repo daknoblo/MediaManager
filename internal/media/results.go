@@ -1,16 +1,18 @@
-package store
+// Results of a comparison, shared by the services and the user interface.
+package media
 
 import (
-	"github.com/daknoblo/MediaManager/internal/media"
+	"fmt"
+	"strconv"
 	"time"
 )
 
 type Provenance struct {
-	CatalogID         string            `json:"catalogId,omitempty"`
-	ContextReferences []media.Reference `json:"contextSources,omitempty"`
-	References        []media.Reference `json:"sources,omitempty"`
-	WatchOnly         bool              `json:"watchOnly,omitempty"`
-	Unconfirmed       bool              `json:"unconfirmed,omitempty"`
+	CatalogID         string      `json:"catalogId,omitempty"`
+	ContextReferences []Reference `json:"contextSources,omitempty"`
+	References        []Reference `json:"sources,omitempty"`
+	WatchOnly         bool        `json:"watchOnly,omitempty"`
+	Unconfirmed       bool        `json:"unconfirmed,omitempty"`
 }
 
 // LibrarySummary captures per-library scan counts.
@@ -128,6 +130,13 @@ const (
 	StatusError   = "error"
 )
 
+// How completely a tracked title is owned.
+const (
+	OwnershipComplete   = "complete"
+	OwnershipPartial    = "partial"
+	OwnershipUnverified = "unverified"
+)
+
 // ScanRun records the lifecycle and summary of a single scan.
 type ScanRun struct {
 	Metadata         RunMetadata      `json:"metadata"`
@@ -172,10 +181,49 @@ type Finding struct {
 
 // SyncState is the exportable snapshot of the most recent completed scan.
 type SyncState struct {
-	Catalog         *media.Catalog `json:"catalog,omitempty"`
+	Catalog         *Catalog       `json:"catalog,omitempty"`
 	WatchCollection []VirtualEntry `json:"watchCollection"`
 	VirtualRevision int64          `json:"virtualRevision"`
 	GeneratedAt     time.Time      `json:"generatedAt"`
 	Run             *ScanRun       `json:"run"`
 	Findings        []Finding      `json:"findings"`
+}
+
+// VirtualEntry is a title the household keeps an eye on without owning it.
+type VirtualEntry struct {
+	Type    string    `json:"type"`
+	TMDBID  int64     `json:"tmdbId"`
+	Title   string    `json:"title"`
+	Year    int       `json:"year"`
+	Poster  string    `json:"poster"`
+	AddedAt time.Time `json:"addedAt"`
+}
+
+func (v VirtualEntry) Item() Item {
+	kind := "movie"
+	if v.Type == Series {
+		kind = "tv"
+	}
+	return Item{ID: Qualify(VirtualID, Key(v.Type, v.TMDBID)), Name: v.Title, Type: v.Type, ProductionYear: v.Year, ProviderIDs: map[string]string{"Tmdb": strconv.FormatInt(v.TMDBID, 10)}, WatchOnly: true, References: []Reference{{ID: VirtualID, Type: Virtual, Name: VirtualName, LibraryID: VirtualID, LibraryName: VirtualName, URL: fmt.Sprintf("https://www.themoviedb.org/%s/%d", kind, v.TMDBID)}}}
+}
+
+// RunMetadata describes the basis of a comparison.
+type RunMetadata struct {
+	Pending      bool     `json:"pending,omitempty"`
+	SourcesToken string   `json:"sourcesToken,omitempty"`
+	Basis        string   `json:"basis"`
+	Mode         string   `json:"mode"`
+	Revision     int64    `json:"revision"`
+	Warnings     []string `json:"warnings,omitempty"`
+	// InventoryIncomplete marks a comparison in which a source inventory was
+	// unknown or stale, so its title count is no measure of the library.
+	InventoryIncomplete bool `json:"inventoryIncomplete,omitempty"`
+}
+
+// RunTotals is a lightweight scan-run row for trend charts, without the media
+// payload of a full run.
+type RunTotals struct {
+	FinishedAt   time.Time
+	ItemsScanned int
+	MissingCount int
 }

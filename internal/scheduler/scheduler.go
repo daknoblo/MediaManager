@@ -90,7 +90,7 @@ func New(cfg *config.Manager, st *store.Store, log *slog.Logger, activities ...*
 type Progress struct {
 	Current   string                 `json:"current"`
 	StartedAt time.Time              `json:"startedAt"`
-	Libraries []store.LibrarySummary `json:"libraries"`
+	Libraries []media.LibrarySummary `json:"libraries"`
 }
 
 // progressState tracks live scan progress and implements scanner.Reporter.
@@ -99,7 +99,7 @@ type progressState struct {
 	current   string
 	startedAt time.Time
 	order     []string
-	libs      map[string]*store.LibrarySummary
+	libs      map[string]*media.LibrarySummary
 }
 
 func (p *progressState) reset(started time.Time) {
@@ -108,7 +108,7 @@ func (p *progressState) reset(started time.Time) {
 	p.current = ""
 	p.startedAt = started
 	p.order = nil
-	p.libs = map[string]*store.LibrarySummary{}
+	p.libs = map[string]*media.LibrarySummary{}
 }
 
 // SetCurrent implements scanner.Reporter.
@@ -125,7 +125,7 @@ func (p *progressState) LibraryStart(id, name string, total int) {
 	if _, ok := p.libs[id]; !ok {
 		p.order = append(p.order, id)
 	}
-	p.libs[id] = &store.LibrarySummary{ID: id, Name: name, Total: total}
+	p.libs[id] = &media.LibrarySummary{ID: id, Name: name, Total: total}
 }
 
 // ItemDone implements scanner.Reporter.
@@ -416,7 +416,7 @@ func (s *Scheduler) runSources(ctx context.Context, fullRefresh bool, refreshIDs
 	if scanErr == nil {
 		run.Phase(activity.Persistence, -1)
 		scanErr = s.cfg.WithSourcesToken(settings.SourcesToken(), func() error {
-			return s.store.PublishScan(ctx, runID, result.Findings, result.Libraries, result.Media, result.Upcoming, store.RunMetadata{SourcesToken: settings.SourcesToken(), Basis: "owned-v1", Mode: mode, Revision: catalog.Revision, Warnings: result.Warnings,
+			return s.store.PublishScan(ctx, runID, result.Findings, result.Libraries, result.Media, result.Upcoming, media.RunMetadata{SourcesToken: settings.SourcesToken(), Basis: "owned-v1", Mode: mode, Revision: catalog.Revision, Warnings: result.Warnings,
 				InventoryIncomplete: catalog.UnknownInventory || catalog.StaleInventory})
 		})
 	}
@@ -428,7 +428,7 @@ func (s *Scheduler) runSources(ctx context.Context, fullRefresh bool, refreshIDs
 
 	if scanErr != nil {
 		finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
-		finishErr := s.store.FinishScanRun(finishCtx, runID, store.StatusError, scanErr.Error(),
+		finishErr := s.store.FinishScanRun(finishCtx, runID, media.StatusError, scanErr.Error(),
 			result.LibrariesScanned, result.ItemsScanned, 0, result.Libraries, result.Media, result.Upcoming)
 		cancel()
 		if finishErr != nil {

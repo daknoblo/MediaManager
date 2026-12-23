@@ -6,7 +6,6 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 func TestDashboardVirtualLibraryLocalization(t *testing.T) {
@@ -19,15 +18,15 @@ func TestDashboardVirtualLibraryLocalization(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	id, err := s.store.StartScanRun(ctx)
+	id, err := testStore(s).StartScanRun(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	libs := []store.LibrarySummary{
+	libs := []media.LibrarySummary{
 		{ID: media.VirtualID, Name: "Watch collection"},
 		{ID: "real/library", Name: "Watch collection"},
 	}
-	if err := s.store.FinishScanRun(ctx, id, store.StatusSuccess, "", 2, 0, 0, libs, nil, nil); err != nil {
+	if err := testStore(s).FinishScanRun(ctx, id, media.StatusSuccess, "", 2, 0, 0, libs, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, locale := range []string{"en", "de"} {
@@ -55,7 +54,7 @@ func TestDashboardVirtualLibraryLocalization(t *testing.T) {
 			}
 		})
 	}
-	run, err := s.store.LatestSuccessfulRun(ctx)
+	run, err := testStore(s).LatestSuccessfulRun(ctx)
 	if err != nil || run.Libraries[0].Name != "Watch collection" {
 		t.Fatal("rendering modified persisted library name")
 	}

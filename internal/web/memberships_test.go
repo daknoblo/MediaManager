@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 func TestSharedSeriesGapsAndRatingsUseEveryLibraryMembership(t *testing.T) {
@@ -13,25 +12,25 @@ func TestSharedSeriesGapsAndRatingsUseEveryLibraryMembership(t *testing.T) {
 		{ID: "b", LibraryID: "b/tv", LibraryName: "B"},
 		{ID: "b", LibraryID: "b/tv", LibraryName: "B", ItemID: "duplicate edition"},
 	}
-	stat := store.MediaStat{
-		Type: store.MediaSeries, Title: "TMDB Show", TMDBID: 42, Rating: 8,
+	stat := media.MediaStat{
+		Type: media.MediaSeries, Title: "TMDB Show", TMDBID: 42, Rating: 8,
 		LibraryID: "a/tv", LibraryName: "A", Episodes: 2, TotalEpisodes: 3,
-		Provenance: store.Provenance{References: refs},
+		Provenance: media.Provenance{References: refs},
 	}
-	run := &store.ScanRun{
-		Metadata: store.RunMetadata{Basis: "owned-v1"}, ItemsScanned: 1,
-		Libraries: []store.LibrarySummary{
+	run := &media.ScanRun{
+		Metadata: media.RunMetadata{Basis: "owned-v1"}, ItemsScanned: 1,
+		Libraries: []media.LibrarySummary{
 			{ID: "a/tv", Name: "A", Total: 1, Scanned: 1, Missing: 1},
 			{ID: "b/tv", Name: "B", Total: 1, Scanned: 1, Missing: 1},
 		},
-		Media: []store.MediaStat{stat, stat},
+		Media: []media.MediaStat{stat, stat},
 	}
-	finding := store.Finding{
-		Kind: store.KindMissingEpisodes, MediaType: store.MediaSeries, Title: "Server Show", TMDBID: 42,
-		LibraryID: "a/tv", LibraryName: "A", Provenance: store.Provenance{References: refs},
+	finding := media.Finding{
+		Kind: media.KindMissingEpisodes, MediaType: media.MediaSeries, Title: "Server Show", TMDBID: 42,
+		LibraryID: "a/tv", LibraryName: "A", Provenance: media.Provenance{References: refs},
 		Details: `{"seasonNumber":1,"episodeCount":3,"missingEpisodes":[3]}`,
 	}
-	stats := BuildStats(testTranslator(t), StatsInput{Run: run, Findings: []store.Finding{finding}})
+	stats := BuildStats(testTranslator(t), StatsInput{Run: run, Findings: []media.Finding{finding}})
 	if len(stats.Libraries) != 2 {
 		t.Fatal("shared library membership missing")
 	}
@@ -56,15 +55,15 @@ func TestSharedSeriesGapsAndRatingsUseEveryLibraryMembership(t *testing.T) {
 }
 
 func TestMissingCollectionRatingsDeduplicateWithinEachMembership(t *testing.T) {
-	f := store.Finding{
-		Kind: store.KindMissingCollection, TMDBID: 100, LibraryID: "a/movies", LibraryName: "A",
-		Provenance: store.Provenance{ContextReferences: []media.Reference{
+	f := media.Finding{
+		Kind: media.KindMissingCollection, TMDBID: 100, LibraryID: "a/movies", LibraryName: "A",
+		Provenance: media.Provenance{ContextReferences: []media.Reference{
 			{ID: "a", LibraryID: "a/movies", LibraryName: "A"},
 			{ID: "b", LibraryID: "b/movies", LibraryName: "B"},
 		}},
 		Details: `{"missingParts":[{"tmdbId":99,"title":"Part","year":"2020","rating":7}]}`,
 	}
-	expanded := membershipFindings([]store.Finding{f, f}, nil)
+	expanded := membershipFindings([]media.Finding{f, f}, nil)
 	ratings := buildFindingRatings(expanded)
 	if len(ratings) != 2 {
 		t.Fatalf("missing collection omitted a membership: %+v", ratings)

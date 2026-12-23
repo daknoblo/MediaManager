@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/daknoblo/MediaManager/internal/i18n"
-	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/media"
 )
 
 // chartColor pairs the SVG fill utility of a series colour with the matching
@@ -199,8 +199,8 @@ const (
 
 // buildSeriesFlowData returns the dropdown options for every series with season
 // data plus the charts of the selected series (the first one by default).
-func buildSeriesFlowData(t *i18n.Translator, series []store.MediaStat, selected, jellyfinURL string) ([]SeriesOption, SeriesDetail) {
-	withSeasons := make([]store.MediaStat, 0, len(series))
+func buildSeriesFlowData(t *i18n.Translator, series []media.MediaStat, selected, jellyfinURL string) ([]SeriesOption, SeriesDetail) {
+	withSeasons := make([]media.MediaStat, 0, len(series))
 	for _, s := range series {
 		if s.Episodes > 0 || len(s.Seasons) > 0 {
 			withSeasons = append(withSeasons, s)
@@ -237,11 +237,11 @@ func buildSeriesFlowData(t *i18n.Translator, series []store.MediaStat, selected,
 // buildSeriesRatings lays out the episode rating heatmap of one series: one row
 // per season, one square per episode, plus the trend from the first to the last
 // rated season.
-func buildSeriesRatings(t *i18n.Translator, s store.MediaStat, jellyfinURL string) SeriesRatings {
+func buildSeriesRatings(t *i18n.Translator, s media.MediaStat, jellyfinURL string) SeriesRatings {
 	out := SeriesRatings{Title: s.Title, Link: mediaLink(s, jellyfinURL)}
 	sum, rated, maxEpisodes := 0.0, 0, 0
 	var first, last float64
-	best, worst := store.EpisodeRating{}, store.EpisodeRating{}
+	best, worst := media.EpisodeRating{}, media.EpisodeRating{}
 	bestSeason, worstSeason := 0, 0
 
 	for _, sn := range s.Seasons {
@@ -304,7 +304,7 @@ func buildSeriesRatings(t *i18n.Translator, s store.MediaStat, jellyfinURL strin
 
 // seasonRatingRows builds the compact overview: one row per series, one square
 // per season coloured by that season's average rating.
-func seasonRatingRows(t *i18n.Translator, series []store.MediaStat, jellyfinURL string) []StatsSeasonRatings {
+func seasonRatingRows(t *i18n.Translator, series []media.MediaStat, jellyfinURL string) []StatsSeasonRatings {
 	var out []StatsSeasonRatings
 	for _, s := range series {
 		row := StatsSeasonRatings{Title: s.Title, Link: mediaLink(s, jellyfinURL)}
@@ -347,7 +347,7 @@ func seasonFlowLabel(t *i18n.Translator, number, episodes int) string {
 	return t.T("stats.seasonEpisodes", number, episodes)
 }
 
-func episodeHint(t *i18n.Translator, season int, ep store.EpisodeRating) string {
+func episodeHint(t *i18n.Translator, season int, ep media.EpisodeRating) string {
 	hint := t.T("stats.episodeRef", season, ep.Number, ep.Title, formatRating(ep.Rating))
 	if !ep.Owned {
 		hint += " \u00b7 " + t.T("stats.episodeMissing")
@@ -387,8 +387,8 @@ func ratingFill(rating float64) string {
 
 // buildSeriesFlow lays out the sankey: season bars on the left, sized by their
 // episode count, and one full-height node for the whole series on the right.
-func buildSeriesFlow(t *i18n.Translator, s store.MediaStat) SeriesFlow {
-	var seasons []store.SeasonStat
+func buildSeriesFlow(t *i18n.Translator, s media.MediaStat) SeriesFlow {
+	var seasons []media.SeasonStat
 	total := 0
 	for _, sn := range s.Seasons {
 		if sn.Episodes == 0 {
@@ -470,13 +470,13 @@ func ribbon(ay0, ay1, by0, by1 float64) string {
 
 // BuildSeriesDetail builds the charts of a single series from a scan run, used
 // by the dropdown-driven partial.
-func BuildSeriesDetail(t *i18n.Translator, run *store.ScanRun, title, jellyfinURL string) SeriesDetail {
+func BuildSeriesDetail(t *i18n.Translator, run *media.ScanRun, title, jellyfinURL string) SeriesDetail {
 	if run == nil {
 		return SeriesDetail{}
 	}
-	var series []store.MediaStat
+	var series []media.MediaStat
 	for _, m := range run.Media {
-		if m.Type == store.MediaSeries {
+		if m.Type == media.MediaSeries {
 			series = append(series, m)
 		}
 	}

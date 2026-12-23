@@ -16,7 +16,6 @@ import (
 	"github.com/daknoblo/MediaManager/internal/logbuf"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/planning/suggest"
-	"github.com/daknoblo/MediaManager/internal/scheduler"
 	"github.com/daknoblo/MediaManager/internal/source"
 	"github.com/daknoblo/MediaManager/internal/store"
 )
@@ -33,7 +32,7 @@ func TestNewCleanScanRetiresOldSuggestionIdentityWarnings(t *testing.T) {
 	s.activities = activity.New()
 	s.logs = logbuf.New(10)
 	s.suggest.Close()
-	s.suggest = suggest.New(s.cfg, s.store, s.log, s.activities)
+	s.suggest = suggest.New(s.cfg, testStore(s), s.log, s.activities)
 	var calls atomic.Int64
 	old := http.DefaultTransport
 	http.DefaultTransport = suggestionCacheTransport(func(r *http.Request) (*http.Response, error) {
@@ -51,16 +50,16 @@ func TestNewCleanScanRetiresOldSuggestionIdentityWarnings(t *testing.T) {
 	if html := diagRequest(s, "/partials/diagnostics", "de", "").Body.String(); !strings.Contains(html, "Last Boy Scout") {
 		t.Fatal("initial unresolved-title warning missing")
 	}
-	snapshot, err := s.store.SourceSnapshot(ctx, src.ID, src.Fingerprint())
+	snapshot, err := testStore(s).SourceSnapshot(ctx, src.ID, src.Fingerprint())
 	if err != nil {
 		t.Fatal(err)
 	}
 	snapshot.Snapshot.Items[0].Name = "Corrected title"
 	snapshot.Snapshot.Items[0].ProviderIDs = map[string]string{"Tmdb": "42"}
-	if err := s.store.SaveSourceAttempt(ctx, src.ID, src.Fingerprint(), snapshot.Snapshot, ""); err != nil {
+	if err := testStore(s).SaveSourceAttempt(ctx, src.ID, src.Fingerprint(), snapshot.Snapshot, ""); err != nil {
 		t.Fatal(err)
 	}
-	catalog, err := source.Catalog(ctx, s.store, s.cfg.Get(), false, nil)
+	catalog, err := source.Catalog(ctx, testStore(s), s.cfg.Get(), false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,21 +79,21 @@ func TestNewCleanScanRetiresOldSuggestionIdentityWarnings(t *testing.T) {
 	// Persisted suggestion diagnostics must use their original attempt time,
 	// not startup time, when compared with the newer scan after a real reopen.
 	s.suggest.Close()
-	if err := s.store.Close(); err != nil {
+	if err := testStore(s).Close(); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := config.Load(filepath.Dir(s.cfg.Path()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(s.store.Path())
+	st, err := store.Open(testStore(s).Path())
 	if err != nil {
 		t.Fatal(err)
 	}
 	tracker := activity.New()
 	service := suggest.New(cfg, st, s.log, tracker)
 	defer func() { service.Close(); _ = st.Close() }()
-	restarted := New(cfg, st, scheduler.New(cfg, st, s.log, tracker), service, logbuf.New(10), s.catalog, s.log, nil, tracker)
+	restarted := restartedServer(s, cfg, st, service, tracker)
 	testHandler(t, restarted)
 	assertResolvedSuggestion(t, restarted)
 	if got, _ := service.Result(); got == nil || !got.GeneratedAt.Equal(before.GeneratedAt) || calls.Load() != beforeCalls {
@@ -104,7 +103,7 @@ func TestNewCleanScanRetiresOldSuggestionIdentityWarnings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.FinishScanRun(ctx, failedID, store.StatusError, "later unrelated outage", 0, 0, 0, nil, nil, nil); err != nil {
+	if err := st.FinishScanRun(ctx, failedID, media.StatusError, "later unrelated outage", 0, 0, 0, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	service.Close()
@@ -215,7 +214,7 @@ func TestUnconfirmedScanCannotRetireSuggestionWarning(t *testing.T) {
 			r.Advance(false, true)
 			r.Finish(context.Background(), activity.Completed, 1)
 			src := auditSource(t, s, []media.Item{})
-			catalog, err := source.Catalog(context.Background(), s.store, s.cfg.Get(), false, nil)
+			catalog, err := source.Catalog(context.Background(), testStore(s), s.cfg.Get(), false, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -226,19 +225,19 @@ func TestUnconfirmedScanCannotRetireSuggestionWarning(t *testing.T) {
 			auditPublish(t, s, catalog, result)
 			switch problem {
 			case "pending":
-				if err := s.store.MutateVirtual(context.Background(), store.VirtualEntry{Type: media.Movie, TMDBID: 99, Title: "New"}, false); err != nil {
+				if err := testStore(s).MutateVirtual(context.Background(), media.VirtualEntry{Type: media.Movie, TMDBID: 99, Title: "New"}, false); err != nil {
 					t.Fatal(err)
 				}
 			case "failed":
-				id, err := s.store.StartScanRun(context.Background())
+				id, err := testStore(s).StartScanRun(context.Background())
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := s.store.FinishScanRun(context.Background(), id, store.StatusError, "failed", 0, 0, 0, nil, nil, nil); err != nil {
+				if err := testStore(s).FinishScanRun(context.Background(), id, media.StatusError, "failed", 0, 0, 0, nil, nil, nil); err != nil {
 					t.Fatal(err)
 				}
 			case "stale":
-				if err := s.store.SaveSourceAttempt(context.Background(), src.ID, src.Fingerprint(), nil, "offline"); err != nil {
+				if err := testStore(s).SaveSourceAttempt(context.Background(), src.ID, src.Fingerprint(), nil, "offline"); err != nil {
 					t.Fatal(err)
 				}
 			case "unknown":
@@ -246,11 +245,11 @@ func TestUnconfirmedScanCannotRetireSuggestionWarning(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "legacy":
-				id, err := s.store.StartScanRun(context.Background())
+				id, err := testStore(s).StartScanRun(context.Background())
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := s.store.PublishScan(context.Background(), id, nil, nil, nil, nil, store.RunMetadata{Revision: catalog.Revision, SourcesToken: s.cfg.Get().SourcesToken()}); err != nil {
+				if err := testStore(s).PublishScan(context.Background(), id, nil, nil, nil, nil, media.RunMetadata{Revision: catalog.Revision, SourcesToken: s.cfg.Get().SourcesToken()}); err != nil {
 					t.Fatal(err)
 				}
 			}

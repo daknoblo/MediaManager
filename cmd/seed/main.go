@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/daknoblo/MediaManager/internal/config"
+	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/store"
 )
 
@@ -79,15 +80,15 @@ func seed(ctx context.Context, st *store.Store, path string) error {
 	now := time.Now()
 
 	var (
-		media    []store.MediaStat
-		findings []store.Finding
-		upcoming []store.UpcomingItem
+		titles   []media.MediaStat
+		findings []media.Finding
+		upcoming []media.UpcomingItem
 	)
 
 	for i, title := range seriesTitles {
 		id := int64(400 + i)
-		stat := store.MediaStat{
-			Type: store.MediaSeries, Title: title, Year: 2010 + i%14,
+		stat := media.MediaStat{
+			Type: media.MediaSeries, Title: title, Year: 2010 + i%14,
 			Rating: 6.2 + float64(i%38)/10, Runtime: 42 + i%20,
 			Genres:    []string{genreNames[i%len(genreNames)], genreNames[(i+3)%len(genreNames)]},
 			LibraryID: libSeries, LibraryName: "Series", TMDBID: id,
@@ -100,11 +101,11 @@ func seed(ctx context.Context, st *store.Store, path string) error {
 			if s == seasons && i%3 == 0 {
 				owned = total / 2
 			}
-			season := store.SeasonStat{
+			season := media.SeasonStat{
 				Number: s, Episodes: owned, Total: total, Rating: 6.5 + float64((i+s)%30)/10,
 			}
 			for e := 1; e <= total; e++ {
-				season.Ratings = append(season.Ratings, store.EpisodeRating{
+				season.Ratings = append(season.Ratings, media.EpisodeRating{
 					Number: e, Title: fmt.Sprintf("Episode %d", e),
 					Rating: 6.0 + float64((i+s+e)%40)/10, Minutes: stat.Runtime, Owned: e <= owned,
 				})
@@ -125,8 +126,8 @@ func seed(ctx context.Context, st *store.Store, path string) error {
 						strconv.Itoa(owned + 2): now.AddDate(0, 0, -(1 + rng.Intn(6))).Format("2006-01-02"),
 					},
 				})
-				findings = append(findings, store.Finding{
-					Kind: store.KindMissingEpisodes, MediaType: store.MediaSeries,
+				findings = append(findings, media.Finding{
+					Kind: media.KindMissingEpisodes, MediaType: media.MediaSeries,
 					LibraryID: libSeries, LibraryName: "Series", Title: title, TMDBID: id,
 					JellyfinID: stat.JellyfinID, SeasonNumber: &sn,
 					Summary:   fmt.Sprintf("season %d is missing %d episodes", s, total-owned),
@@ -135,14 +136,14 @@ func seed(ctx context.Context, st *store.Store, path string) error {
 				})
 			}
 		}
-		media = append(media, stat)
+		titles = append(titles, stat)
 
 		// Roughly every other series has an announced season.
 		if i%2 == 0 {
 			start := now.AddDate(0, 0, 3+rng.Intn(320))
 			for e := 1; e <= 4+rng.Intn(6); e++ {
-				upcoming = append(upcoming, store.UpcomingItem{
-					Kind: store.UpcomingEpisode, MediaType: store.MediaSeries,
+				upcoming = append(upcoming, media.UpcomingItem{
+					Kind: media.UpcomingEpisode, MediaType: media.MediaSeries,
 					Title: fmt.Sprintf("Episode %d", e), SourceTitle: title,
 					SourceTMDBID: id, TMDBID: id, SeasonNumber: seasons + 1, EpisodeNumber: e,
 					ReleaseDate: start.AddDate(0, 0, (e-1)*7).Format("2006-01-02"),
@@ -154,8 +155,8 @@ func seed(ctx context.Context, st *store.Store, path string) error {
 
 	for i, title := range movieTitles {
 		id := int64(300 + i)
-		m := store.MediaStat{
-			Type: store.MediaMovie, Title: title, Year: 1998 + i%28,
+		m := media.MediaStat{
+			Type: media.MediaMovie, Title: title, Year: 1998 + i%28,
 			Rating: 5.9 + float64(i%40)/10, Runtime: 92 + i%60,
 			Genres:    []string{genreNames[(i+2)%len(genreNames)]},
 			LibraryID: libMovies, LibraryName: "Movies", TMDBID: id,
@@ -165,7 +166,7 @@ func seed(ctx context.Context, st *store.Store, path string) error {
 			m.CollectionID = 900 + int64(i%3)
 			m.CollectionName = movieTitles[i%3] + " Collection"
 		}
-		media = append(media, m)
+		titles = append(titles, m)
 	}
 
 	for c := 0; c < 5; c++ {
@@ -173,8 +174,8 @@ func seed(ctx context.Context, st *store.Store, path string) error {
 		if c < 4 { // the last one stays undated, to cover the "date to be announced" bucket
 			date = now.AddDate(0, 0, 20+c*70).Format("2006-01-02")
 		}
-		upcoming = append(upcoming, store.UpcomingItem{
-			Kind: store.UpcomingCollectionPart, MediaType: store.MediaMovie,
+		upcoming = append(upcoming, media.UpcomingItem{
+			Kind: media.UpcomingCollectionPart, MediaType: media.MediaMovie,
 			Title:        movieTitles[c] + " II",
 			SourceTitle:  movieTitles[c] + " Collection",
 			SourceTMDBID: 900 + int64(c), TMDBID: 320 + int64(c),
@@ -191,8 +192,8 @@ func seed(ctx context.Context, st *store.Store, path string) error {
 			},
 		},
 	})
-	findings = append(findings, store.Finding{
-		Kind: store.KindMissingCollection, MediaType: store.MediaMovie,
+	findings = append(findings, media.Finding{
+		Kind: media.KindMissingCollection, MediaType: media.MediaMovie,
 		LibraryID: libMovies, LibraryName: "Movies", Title: "The Cartographer Collection",
 		TMDBID: 900, JellyfinID: "m-300", Summary: "collection is missing 1 entry",
 		Details: string(collectionDetail), CreatedAt: now,
@@ -204,8 +205,8 @@ func seed(ctx context.Context, st *store.Store, path string) error {
 		if err != nil {
 			return err
 		}
-		if err := st.FinishScanRun(ctx, id, store.StatusSuccess, "", 2,
-			len(media)-i, len(findings)+i, nil, nil, nil); err != nil {
+		if err := st.FinishScanRun(ctx, id, media.StatusSuccess, "", 2,
+			len(titles)-i, len(findings)+i, nil, nil, nil); err != nil {
 			return err
 		}
 	}
@@ -214,11 +215,11 @@ func seed(ctx context.Context, st *store.Store, path string) error {
 	if err != nil {
 		return err
 	}
-	media, findings, upcoming, libs, metadata, err := sourceFixtures(ctx, st, path, media, findings, upcoming)
+	titles, findings, upcoming, libs, metadata, err := sourceFixtures(ctx, st, path, titles, findings, upcoming)
 	if err != nil {
 		return err
 	}
-	if err := st.PublishScan(ctx, runID, findings, libs, media, upcoming, metadata); err != nil {
+	if err := st.PublishScan(ctx, runID, findings, libs, titles, upcoming, metadata); err != nil {
 		return err
 	}
 
@@ -227,6 +228,6 @@ func seed(ctx context.Context, st *store.Store, path string) error {
 	}
 
 	fmt.Printf("seed: wrote %s (%d titles, %d findings, %d announced releases)\n",
-		path, len(media), len(findings), len(upcoming))
+		path, len(titles), len(findings), len(upcoming))
 	return nil
 }

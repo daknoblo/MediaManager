@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/daknoblo/MediaManager/internal/i18n"
-	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/media"
 )
 
 func testTranslator(t *testing.T) *i18n.Translator {
@@ -46,11 +46,11 @@ func TestPieSlicesSingleValueStaysVisible(t *testing.T) {
 
 func TestBuildSeriesFlow(t *testing.T) {
 	tr := testTranslator(t)
-	series := []store.MediaStat{{
-		Type:     store.MediaSeries,
+	series := []media.MediaStat{{
+		Type:     media.MediaSeries,
 		Title:    "Example Show",
 		Episodes: 30,
-		Seasons: []store.SeasonStat{
+		Seasons: []media.SeasonStat{
 			{Number: 1, Episodes: 10, Total: 10},
 			{Number: 2, Episodes: 20, Total: 20},
 		},
@@ -90,16 +90,16 @@ func TestFormatWatchTime(t *testing.T) {
 
 func TestBuildSeriesRatings(t *testing.T) {
 	tr := testTranslator(t)
-	s := store.MediaStat{
-		Type:     store.MediaSeries,
+	s := media.MediaStat{
+		Type:     media.MediaSeries,
 		Title:    "Rated Show",
 		Episodes: 4,
-		Seasons: []store.SeasonStat{
-			{Number: 1, Episodes: 2, Total: 2, Rating: 7.0, Ratings: []store.EpisodeRating{
+		Seasons: []media.SeasonStat{
+			{Number: 1, Episodes: 2, Total: 2, Rating: 7.0, Ratings: []media.EpisodeRating{
 				{Number: 1, Title: "Pilot", Rating: 6.8, Owned: true},
 				{Number: 2, Title: "Second", Rating: 7.2, Owned: true},
 			}},
-			{Number: 2, Episodes: 2, Total: 3, Rating: 8.5, Ratings: []store.EpisodeRating{
+			{Number: 2, Episodes: 2, Total: 3, Rating: 8.5, Ratings: []media.EpisodeRating{
 				{Number: 1, Title: "Return", Rating: 8.4, Owned: true},
 				{Number: 2, Title: "Peak", Rating: 9.1, Owned: true},
 				{Number: 3, Title: "Gone", Rating: 8.0},

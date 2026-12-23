@@ -13,6 +13,7 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/i18n"
+	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/scheduler"
 	"github.com/daknoblo/MediaManager/internal/store"
 	"github.com/daknoblo/MediaManager/internal/web"
@@ -275,7 +276,9 @@ func TestDataState(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = st.Close() })
 		log := slog.New(slog.NewTextHandler(io.Discard, nil))
-		return &Server{cfg: mgr, store: st, sched: scheduler.New(mgr, st, log)}, mgr
+		s := &Server{cfg: mgr, log: log, sched: scheduler.New(mgr, st, log)}
+		useStore(s, st)
+		return s, mgr
 	}
 	configure := func(t *testing.T, mgr *config.Manager) {
 		t.Helper()
@@ -306,11 +309,11 @@ func TestDataState(t *testing.T) {
 		s, mgr := newServer(t)
 		configure(t, mgr)
 		ctx := context.Background()
-		id, err := s.store.StartScanRun(ctx)
+		id, err := testStore(s).StartScanRun(ctx)
 		if err != nil {
 			t.Fatalf("StartScanRun: %v", err)
 		}
-		if err := s.store.FinishScanRun(ctx, id, store.StatusSuccess, "", 1, 10, 0, nil, nil, nil); err != nil {
+		if err := testStore(s).FinishScanRun(ctx, id, media.StatusSuccess, "", 1, 10, 0, nil, nil, nil); err != nil {
 			t.Fatalf("FinishScanRun: %v", err)
 		}
 		if got := s.dataState(ctx); got != web.DataLegacy {

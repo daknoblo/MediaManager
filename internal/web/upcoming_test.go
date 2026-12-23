@@ -7,28 +7,28 @@ import (
 	"testing"
 	"time"
 
-	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/media"
 )
 
-func upcomingFixture() []store.UpcomingItem {
-	ep := func(season, number int, date string) store.UpcomingItem {
-		return store.UpcomingItem{
-			Kind: store.UpcomingEpisode, MediaType: store.MediaSeries,
+func upcomingFixture() []media.UpcomingItem {
+	ep := func(season, number int, date string) media.UpcomingItem {
+		return media.UpcomingItem{
+			Kind: media.UpcomingEpisode, MediaType: media.MediaSeries,
 			Title: "Episode", SourceTitle: "Show A", SourceTMDBID: 100, TMDBID: 100,
 			SeasonNumber: season, EpisodeNumber: number, ReleaseDate: date,
 		}
 	}
-	return []store.UpcomingItem{
+	return []media.UpcomingItem{
 		ep(3, 1, "2026-01-03"),
 		ep(3, 2, "2026-01-10"),
 		ep(3, 3, "2026-01-17"),
 		{
-			Kind: store.UpcomingCollectionPart, MediaType: store.MediaMovie,
+			Kind: media.UpcomingCollectionPart, MediaType: media.MediaMovie,
 			Title: "Movie X 3", SourceTitle: "X Collection", SourceTMDBID: 500, TMDBID: 202,
 			ReleaseDate: "2026-04-01",
 		},
 		{
-			Kind: store.UpcomingCollectionPart, MediaType: store.MediaMovie,
+			Kind: media.UpcomingCollectionPart, MediaType: media.MediaMovie,
 			Title: "Movie X 4", SourceTitle: "X Collection", SourceTMDBID: 500, TMDBID: 203,
 		},
 	}
@@ -192,7 +192,7 @@ func TestUpcomingOptionsMarkSelection(t *testing.T) {
 
 // pastFindings builds gaps whose releases sit at fixed offsets before now, so
 // the window boundaries can be asserted precisely.
-func pastFindings(now time.Time) []store.Finding {
+func pastFindings(now time.Time) []media.Finding {
 	day := func(offset int) string {
 		return now.AddDate(0, 0, offset).Format("2006-01-02")
 	}
@@ -216,9 +216,9 @@ func pastFindings(now time.Time) []store.Finding {
 			{"tmdbId": 203, "title": "Movie X 4"}, // undated, must be skipped
 		},
 	})
-	return []store.Finding{
+	return []media.Finding{
 		{
-			Kind: store.KindMissingEpisodes, MediaType: store.MediaSeries, Title: "Show A", TMDBID: 100,
+			Kind: media.KindMissingEpisodes, MediaType: media.MediaSeries, Title: "Show A", TMDBID: 100,
 			Details: epDetail(2, []int{1, 2, 3}, map[string]string{
 				"1": day(0),   // today counts as released
 				"2": day(-3),  // inside every window
@@ -226,12 +226,12 @@ func pastFindings(now time.Time) []store.Finding {
 			}),
 		},
 		{
-			Kind: store.KindMissingCollection, MediaType: store.MediaMovie, Title: "X Collection", TMDBID: 500,
+			Kind: media.KindMissingCollection, MediaType: media.MediaMovie, Title: "X Collection", TMDBID: 500,
 			Details: string(collDetail),
 		},
 		{
 			// Predates the feature: no airDates at all.
-			Kind: store.KindMissingSeason, MediaType: store.MediaSeries, Title: "Show B", TMDBID: 101,
+			Kind: media.KindMissingSeason, MediaType: media.MediaSeries, Title: "Show B", TMDBID: 101,
 			Details: epDetail(1, []int{1, 2}, nil),
 		},
 	}
@@ -276,7 +276,7 @@ func TestBuildPastWindowAndOrder(t *testing.T) {
 	}
 
 	// The type filter applies to the retrospective too.
-	u = buildUpcoming(tr, items, now, NormalizeUpcomingQuery(UpcomingPast, "all", store.MediaSeries))
+	u = buildUpcoming(tr, items, now, NormalizeUpcomingQuery(UpcomingPast, "all", media.MediaSeries))
 	if u.Movies != 0 {
 		t.Errorf("series filter kept %d movies", u.Movies)
 	}
@@ -284,9 +284,9 @@ func TestBuildPastWindowAndOrder(t *testing.T) {
 
 func TestBuildPastSortsNewestFirst(t *testing.T) {
 	now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
-	items := []store.UpcomingItem{
-		{Kind: store.UpcomingCollectionPart, MediaType: store.MediaMovie, Title: "older", SourceTitle: "C", TMDBID: 1, ReleaseDate: now.AddDate(0, 0, -30).Format("2006-01-02")},
-		{Kind: store.UpcomingCollectionPart, MediaType: store.MediaMovie, Title: "newer", SourceTitle: "C", TMDBID: 2, ReleaseDate: now.AddDate(0, 0, -2).Format("2006-01-02")},
+	items := []media.UpcomingItem{
+		{Kind: media.UpcomingCollectionPart, MediaType: media.MediaMovie, Title: "older", SourceTitle: "C", TMDBID: 1, ReleaseDate: now.AddDate(0, 0, -30).Format("2006-01-02")},
+		{Kind: media.UpcomingCollectionPart, MediaType: media.MediaMovie, Title: "newer", SourceTitle: "C", TMDBID: 2, ReleaseDate: now.AddDate(0, 0, -2).Format("2006-01-02")},
 	}
 	u := buildUpcoming(testTranslator(t), items, now, NormalizeUpcomingQuery(UpcomingPast, "all", ""))
 	if len(u.Groups) == 0 || len(u.Groups[0].Items) == 0 {
@@ -299,8 +299,8 @@ func TestBuildPastSortsNewestFirst(t *testing.T) {
 
 func TestBuildPastExcludesTheFuture(t *testing.T) {
 	now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
-	items := []store.UpcomingItem{
-		{Kind: store.UpcomingCollectionPart, MediaType: store.MediaMovie, Title: "future", SourceTitle: "C", TMDBID: 1, ReleaseDate: now.AddDate(0, 0, 5).Format("2006-01-02")},
+	items := []media.UpcomingItem{
+		{Kind: media.UpcomingCollectionPart, MediaType: media.MediaMovie, Title: "future", SourceTitle: "C", TMDBID: 1, ReleaseDate: now.AddDate(0, 0, 5).Format("2006-01-02")},
 	}
 	u := buildUpcoming(testTranslator(t), items, now, NormalizeUpcomingQuery(UpcomingPast, "all", ""))
 	if u.Available || u.Total != 0 {
@@ -310,13 +310,13 @@ func TestBuildPastExcludesTheFuture(t *testing.T) {
 
 func TestBuildUpcomingSectionNeedsRescan(t *testing.T) {
 	now := time.Now()
-	run := &store.ScanRun{ID: 1}
+	run := &media.ScanRun{ID: 1}
 	tr := testTranslator(t)
 
 	// Gaps exist but none carry a date: that is a missing-data state, not
 	// "nothing missed".
-	undatedOnly := []store.Finding{{
-		Kind: store.KindMissingEpisodes, MediaType: store.MediaSeries, Title: "Show B",
+	undatedOnly := []media.Finding{{
+		Kind: media.KindMissingEpisodes, MediaType: media.MediaSeries, Title: "Show B",
 		Details: `{"seasonNumber":1,"episodeCount":10,"missingEpisodes":[1,2]}`,
 	}}
 	u := BuildUpcomingSection(tr, run, undatedOnly, NormalizeUpcomingQuery(UpcomingPast, "all", ""))
@@ -342,7 +342,7 @@ func TestBuildUpcomingSectionNeedsRescan(t *testing.T) {
 
 // The forward direction must keep working exactly as before.
 func TestBuildUpcomingSectionForwardUnaffected(t *testing.T) {
-	run := &store.ScanRun{ID: 1, Upcoming: upcomingFixture()}
+	run := &media.ScanRun{ID: 1, Upcoming: upcomingFixture()}
 	u := BuildUpcomingSection(testTranslator(t), run, pastFindings(time.Now()), NormalizeUpcomingQuery("", "all", ""))
 	if u.Past || u.NeedsRescan {
 		t.Fatalf("forward direction must ignore findings: %+v", u)
@@ -357,13 +357,13 @@ func TestBuildUpcomingSectionForwardUnaffected(t *testing.T) {
 func TestUpcomingLabelsFollowDirection(t *testing.T) {
 	tr := testTranslator(t)
 	now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
-	items := []store.UpcomingItem{{
-		Kind: store.UpcomingCollectionPart, MediaType: store.MediaMovie,
+	items := []media.UpcomingItem{{
+		Kind: media.UpcomingCollectionPart, MediaType: media.MediaMovie,
 		Title: "M", SourceTitle: "C", TMDBID: 1,
 		ReleaseDate: now.AddDate(0, 0, -3).Format("2006-01-02"),
 	}}
-	future := []store.UpcomingItem{{
-		Kind: store.UpcomingCollectionPart, MediaType: store.MediaMovie,
+	future := []media.UpcomingItem{{
+		Kind: media.UpcomingCollectionPart, MediaType: media.MediaMovie,
 		Title: "M", SourceTitle: "C", TMDBID: 1,
 		ReleaseDate: now.AddDate(0, 0, 3).Format("2006-01-02"),
 	}}

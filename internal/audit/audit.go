@@ -119,7 +119,7 @@ func (l *Log) Record(ctx context.Context, actor domain.Actor, e Event) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	err := l.store.AppendAudit(ctx, store.AuditEntry{
+	err := l.store.AppendAudit(ctx, domain.AuditEntry{
 		At: l.now(), ActorType: actor.Type, ActorID: actor.Label,
 		Action: e.Action, ObjectType: e.ObjectType, ObjectID: e.ObjectID, Outcome: e.Outcome, Detail: e.Detail,
 	})
@@ -130,6 +130,6 @@ func (l *Log) Record(ctx context.Context, actor domain.Actor, e Event) {
 
 // Entries returns up to limit entries older than the one with ID before, newest
 // first; before 0 starts at the newest.
-func (l *Log) Entries(ctx context.Context, before int64, limit int) ([]store.AuditEntry, error) {
+func (l *Log) Entries(ctx context.Context, before int64, limit int) ([]domain.AuditEntry, error) {
 	return l.store.AuditEntries(ctx, before, limit)
 }

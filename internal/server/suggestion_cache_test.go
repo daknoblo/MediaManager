@@ -14,7 +14,6 @@ import (
 	"github.com/daknoblo/MediaManager/internal/activity"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/planning/suggest"
-	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 type suggestionCacheTransport func(*http.Request) (*http.Response, error)
@@ -50,7 +49,7 @@ func TestSuggestionPageVisitsAndWatchEditsUseWarmCache(t *testing.T) {
 	s.suggest.Generate()
 	waitSuggestionRefresh(t, s.suggest)
 	before := calls.Load()
-	if err := s.store.MutateVirtual(context.Background(), store.VirtualEntry{Type: media.Series, TMDBID: 900, Title: "Cached recommendation"}, false); err != nil {
+	if err := testStore(s).MutateVirtual(context.Background(), media.VirtualEntry{Type: media.Series, TMDBID: 900, Title: "Cached recommendation"}, false); err != nil {
 		t.Fatal(err)
 	}
 	s.suggest.Invalidate()
@@ -74,7 +73,7 @@ func TestNativeRefreshRedirectsAndPersistedErrorsReachDiagnostics(t *testing.T) 
 	s := featureServer(t)
 	s.activities = activity.New()
 	s.suggest.Close()
-	s.suggest = suggest.New(s.cfg, s.store, s.log, s.activities)
+	s.suggest = suggest.New(s.cfg, testStore(s), s.log, s.activities)
 	settings := s.cfg.Get()
 	settings.Scan.TMDBRateLimitRPS = 50
 	if err := s.cfg.Save(settings); err != nil {
@@ -95,7 +94,7 @@ func TestNativeRefreshRedirectsAndPersistedErrorsReachDiagnostics(t *testing.T) 
 	waitSuggestionRefresh(t, s.suggest)
 	s.suggest.Close()
 	s.activities = activity.New()
-	s.suggest = suggest.New(s.cfg, s.store, s.log, s.activities)
+	s.suggest = suggest.New(s.cfg, testStore(s), s.log, s.activities)
 	for _, locale := range []string{"en", "de"} {
 		html := diagRequest(s, "/partials/health-indicator", locale, "").Body.String()
 		if !strings.Contains(html, `data-health="error"`) {

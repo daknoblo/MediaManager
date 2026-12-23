@@ -10,7 +10,6 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
 	"github.com/daknoblo/MediaManager/internal/web"
 )
 
@@ -21,11 +20,11 @@ func TestRequestReusesScanUntilNextPoll(t *testing.T) {
 		if s.dataState(r.Context()) != web.DataNeverScanned {
 			t.Fatal("expected initially empty store")
 		}
-		id, err := s.store.StartScanRun(r.Context())
+		id, err := testStore(s).StartScanRun(r.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := s.store.FinishScanRun(r.Context(), id, store.StatusSuccess, "", 0, 0, 0, nil, nil, nil); err != nil {
+		if err := testStore(s).FinishScanRun(r.Context(), id, media.StatusSuccess, "", 0, 0, 0, nil, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		if d := s.statsData(r); d.HasData || d.DataState != web.DataNeverScanned {
@@ -41,18 +40,18 @@ func TestStatsReadErrorsAreNotEmptyResults(t *testing.T) {
 	s := featureServer(t)
 	setTestLocale(t, s, "en")
 	ctx := t.Context()
-	db, err := sql.Open("sqlite", s.store.Path())
+	db, err := sql.Open("sqlite", testStore(s).Path())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	// Older malformed metadata breaks the SQL history query but not the current scan.
 	for range 2 {
-		id, err := s.store.StartScanRun(ctx)
+		id, err := testStore(s).StartScanRun(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := s.store.FinishScanRun(ctx, id, store.StatusSuccess, "", 0, 0, 0, nil, nil, nil); err != nil {
+		if err := testStore(s).FinishScanRun(ctx, id, media.StatusSuccess, "", 0, 0, 0, nil, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -74,7 +73,7 @@ func TestStatsReadErrorsAreNotEmptyResults(t *testing.T) {
 	if body := render(); !strings.Contains(body, tr.T("common.stateUnavailable")) || strings.Contains(body, tr.T("stats.growthHint")) {
 		t.Fatal("findings error rendered misleading statistics")
 	}
-	if err := s.store.Close(); err != nil {
+	if err := testStore(s).Close(); err != nil {
 		t.Fatal(err)
 	}
 	if s.dataState(ctx) != web.DataUnavailable {
@@ -91,18 +90,18 @@ func TestCurrentOwnershipDropsDisabledSourceBeforeRecompute(t *testing.T) {
 	}
 	src, _ = s.cfg.Get().Source("a")
 	item := media.Item{ID: "a/title", Type: media.Movie, Name: "Title", ProviderIDs: map[string]string{"Tmdb": "42"}, References: []media.Reference{{ID: "a", Type: media.Jellyfin, LibraryID: "a/lib", URL: "https://a.invalid/web/#/details?id=title"}}}
-	if err := s.store.SaveSourceAttempt(ctx, "a", src.Fingerprint(), &media.Snapshot{Items: []media.Item{item}}, ""); err != nil {
+	if err := testStore(s).SaveSourceAttempt(ctx, "a", src.Fingerprint(), &media.Snapshot{Items: []media.Item{item}}, ""); err != nil {
 		t.Fatal(err)
 	}
-	v := store.VirtualEntry{Type: media.Movie, TMDBID: 42, Title: "Title"}
-	if err := s.store.MutateVirtual(ctx, v, false); err != nil {
+	v := media.VirtualEntry{Type: media.Movie, TMDBID: 42, Title: "Title"}
+	if err := testStore(s).MutateVirtual(ctx, v, false); err != nil {
 		t.Fatal(err)
 	}
-	id, err := s.store.StartScanRun(ctx)
+	id, err := testStore(s).StartScanRun(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.store.PublishScan(ctx, id, nil, nil, []store.MediaStat{{Type: store.MediaMovie, Title: "Title", TMDBID: 42, Provenance: store.Provenance{CatalogID: item.ID, References: item.References}}}, nil, store.RunMetadata{Basis: "owned-v1", Mode: "refresh", Revision: 1, SourcesToken: s.cfg.Get().SourcesToken()}); err != nil {
+	if err := testStore(s).PublishScan(ctx, id, nil, nil, []media.MediaStat{{Type: media.MediaMovie, Title: "Title", TMDBID: 42, Provenance: media.Provenance{CatalogID: item.ID, References: item.References}}}, nil, media.RunMetadata{Basis: "owned-v1", Mode: "refresh", Revision: 1, SourcesToken: s.cfg.Get().SourcesToken()}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.cfg.UpdateSource("a", src.Revision, func(src *config.Source) error { src.Enabled = false; return nil }); err != nil {
@@ -112,7 +111,7 @@ func TestCurrentOwnershipDropsDisabledSourceBeforeRecompute(t *testing.T) {
 	if err != nil || len(run.Media) != 1 || !run.Media[0].WatchOnly || run.ItemsScanned != 0 || !run.Metadata.Pending || len(run.Media[0].References) != 1 || run.Media[0].References[0].ID != media.VirtualID {
 		t.Fatalf("disabled source leaked current ownership: %+v %v", run, err)
 	}
-	if err := s.store.MutateVirtual(ctx, v, true); err != nil {
+	if err := testStore(s).MutateVirtual(ctx, v, true); err != nil {
 		t.Fatal(err)
 	}
 	run, err = s.currentRun(ctx)

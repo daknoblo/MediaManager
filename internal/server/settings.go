@@ -13,7 +13,6 @@ import (
 	"github.com/daknoblo/MediaManager/internal/ai"
 	"github.com/daknoblo/MediaManager/internal/audit"
 	"github.com/daknoblo/MediaManager/internal/config"
-	"github.com/daknoblo/MediaManager/internal/connectors/tmdb"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/web"
 )
@@ -43,7 +42,7 @@ func (s *Server) renderSettingsDraft(w http.ResponseWriter, r *http.Request, mes
 		noteOutcome(r, audit.Rejected, "")
 	}
 	cur := s.cfg.Get()
-	cacheEntries, err := s.store.TMDBCacheCount(r.Context())
+	cacheEntries, err := s.library.CachedResponses(r.Context())
 	if err != nil {
 		s.log.Error("settings cache count failed", "err", err)
 		message, isErr = s.translator(r).T("sources.storeError"), true
@@ -55,7 +54,7 @@ func (s *Server) renderSettingsDraft(w http.ResponseWriter, r *http.Request, mes
 	if strings.HasPrefix(r.URL.Path, "/sources") {
 		tab = "media"
 	}
-	dbPath := s.store.Path()
+	dbPath := s.cfg.Path()
 	d := web.SettingsData{
 		Tab:          tab,
 		MetadataOpen: tab == "metadata" && r.URL.Query().Get("provider") == "tmdb",
@@ -382,7 +381,7 @@ func (s *Server) testConnections(ctx context.Context, t *i18n.Translator, ns con
 			c = web.ConnCheck{Checked: true, State: web.ConnIncomplete, Message: t.T("settings.connIncomplete")}
 		} else {
 			c.Checked = true
-			if err := tmdb.New(ns.TMDB.APIKey, ns.TMDB.Language, ns.TMDB.Region, ns.Scan.TMDBRateLimitRPS).Ping(ctx); err != nil {
+			if err := s.library.CheckTMDB(ctx, ns); err != nil {
 				c.State = web.ConnError
 				c.Message = t.T("settings.connTmdbFail", err.Error())
 			} else {

@@ -48,7 +48,7 @@ func TestMutationDuringComputationIsRequeuedNotOverwritten(t *testing.T) {
 	}
 	defer func() { _ = st.Close() }()
 	ctx := context.Background()
-	if err := st.MutateVirtual(ctx, store.VirtualEntry{Type: media.Movie, TMDBID: 1, Title: "First"}, false); err != nil {
+	if err := st.MutateVirtual(ctx, media.VirtualEntry{Type: media.Movie, TMDBID: 1, Title: "First"}, false); err != nil {
 		t.Fatal(err)
 	}
 	td := &blockingTMDB{entered: make(chan struct{}), release: make(chan struct{})}
@@ -57,7 +57,7 @@ func TestMutationDuringComputationIsRequeuedNotOverwritten(t *testing.T) {
 	done := make(chan struct{})
 	go func() { defer close(done); s.runScan(ctx, false) }()
 	<-td.entered
-	if err := st.MutateVirtual(ctx, store.VirtualEntry{Type: media.Movie, TMDBID: 2, Title: "Second"}, false); err != nil {
+	if err := st.MutateVirtual(ctx, media.VirtualEntry{Type: media.Movie, TMDBID: 2, Title: "Second"}, false); err != nil {
 		t.Fatal(err)
 	}
 	close(td.release)

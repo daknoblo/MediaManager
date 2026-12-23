@@ -7,7 +7,6 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 func TestVirtualLibraryDisplayNamesAreLocalizedWithoutMutatingData(t *testing.T) {
@@ -16,21 +15,21 @@ func TestVirtualLibraryDisplayNamesAreLocalizedWithoutMutatingData(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := &store.ScanRun{
-		Libraries: []store.LibrarySummary{
+	run := &media.ScanRun{
+		Libraries: []media.LibrarySummary{
 			{ID: media.VirtualID, Name: "Watch collection"},
 			{ID: "real/library", Name: "Watch collection"},
 		},
-		Media: []store.MediaStat{
-			{Type: store.MediaSeries, Title: "Tracked show", LibraryID: media.VirtualID, LibraryName: "Watch collection"},
-			{Type: store.MediaMovie, Title: "Owned film", LibraryID: "real/library", LibraryName: "Watch collection"},
+		Media: []media.MediaStat{
+			{Type: media.MediaSeries, Title: "Tracked show", LibraryID: media.VirtualID, LibraryName: "Watch collection"},
+			{Type: media.MediaMovie, Title: "Owned film", LibraryID: "real/library", LibraryName: "Watch collection"},
 		},
 	}
-	findings := []store.Finding{
-		{Kind: store.KindMissingMovie, Title: "Tracked film", LibraryID: media.VirtualID, LibraryName: "Watch collection"},
-		{Kind: store.KindMissingSeason, Title: "Tracked show", LibraryID: media.VirtualID, LibraryName: "Watch collection"},
-		{Kind: store.KindMissingCollection, Title: "Tracked collection", LibraryID: media.VirtualID, LibraryName: "Watch collection"},
-		{Kind: store.KindMissingMovie, Title: "Owned film", LibraryID: "real/library", LibraryName: "Watch collection"},
+	findings := []media.Finding{
+		{Kind: media.KindMissingMovie, Title: "Tracked film", LibraryID: media.VirtualID, LibraryName: "Watch collection"},
+		{Kind: media.KindMissingSeason, Title: "Tracked show", LibraryID: media.VirtualID, LibraryName: "Watch collection"},
+		{Kind: media.KindMissingCollection, Title: "Tracked collection", LibraryID: media.VirtualID, LibraryName: "Watch collection"},
+		{Kind: media.KindMissingMovie, Title: "Owned film", LibraryID: "real/library", LibraryName: "Watch collection"},
 	}
 	for _, locale := range []string{"en", "de"} {
 		t.Run(locale, func(t *testing.T) {
@@ -52,9 +51,9 @@ func TestVirtualLibraryDisplayNamesAreLocalizedWithoutMutatingData(t *testing.T)
 					t.Fatalf("unlocalized finding row: %+v", row)
 				}
 			}
-			flow := buildSeriesFlow(tr, store.MediaStat{
+			flow := buildSeriesFlow(tr, media.MediaStat{
 				Title: "Show", LibraryID: media.VirtualID, LibraryName: "Watch collection",
-				Episodes: 1, Seasons: []store.SeasonStat{{Number: 1, Episodes: 1, Total: 2}},
+				Episodes: 1, Seasons: []media.SeasonStat{{Number: 1, Episodes: 1, Total: 2}},
 			})
 			if flow.Library != want {
 				t.Fatalf("series flow library = %q, want %q", flow.Library, want)
@@ -72,9 +71,9 @@ func TestUpcomingMovieContextAndTrackedDescription(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	items := []store.UpcomingItem{
-		{Kind: store.UpcomingMovie, MediaType: store.MediaMovie, Title: "Future Film", SourceTitle: "Future Film", TMDBID: 1, ReleaseDate: "2026-01-03"},
-		{Kind: store.UpcomingCollectionPart, MediaType: store.MediaMovie, Title: "Collection Film", SourceTitle: "Film Collection", TMDBID: 2, ReleaseDate: "2026-01-03"},
+	items := []media.UpcomingItem{
+		{Kind: media.UpcomingMovie, MediaType: media.MediaMovie, Title: "Future Film", SourceTitle: "Future Film", TMDBID: 1, ReleaseDate: "2026-01-03"},
+		{Kind: media.UpcomingCollectionPart, MediaType: media.MediaMovie, Title: "Collection Film", SourceTitle: "Film Collection", TMDBID: 2, ReleaseDate: "2026-01-03"},
 	}
 	for _, locale := range []string{"en", "de"} {
 		t.Run(locale, func(t *testing.T) {

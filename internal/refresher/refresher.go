@@ -15,6 +15,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/connectors/tmdb"
 	"github.com/daknoblo/MediaManager/internal/maintenance"
+	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/store"
 	"github.com/daknoblo/MediaManager/internal/tmdbcache"
 )
@@ -232,7 +233,7 @@ func (r *Refresher) refresh(ctx context.Context, manual bool) {
 			}
 			path, query, _ := strings.Cut(key, "?")
 			title := ""
-			if parent, _ := tmdb.TitlePaths(path); parent != "" {
+			if parent, _ := media.TMDBTitlePaths(path); parent != "" {
 				params, _ := url.ParseQuery(query)
 				if lang := params.Get("language"); lang != "" {
 					parent += "?" + url.Values{"language": {lang}}.Encode()

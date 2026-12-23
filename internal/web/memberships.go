@@ -2,10 +2,9 @@ package web
 
 import (
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
 )
 
-func libraryMemberships(p store.Provenance, primaryID, primaryName string) []media.Library {
+func libraryMemberships(p media.Provenance, primaryID, primaryName string) []media.Library {
 	out := []media.Library{}
 	seen := map[string]bool{}
 	add := func(refs []media.Reference) {
@@ -42,9 +41,9 @@ func titleIdentity(kind string, id int64, catalogID, legacyID, title string) str
 	return kind + ":title:" + title
 }
 
-func findingTitleIdentity(f store.Finding) string {
+func findingTitleIdentity(f media.Finding) string {
 	kind := f.MediaType
-	if f.Kind == store.KindMissingCollection {
+	if f.Kind == media.KindMissingCollection {
 		kind = "collection"
 	}
 	return titleIdentity(kind, f.TMDBID, f.CatalogID, f.JellyfinID, f.Title)
@@ -52,8 +51,8 @@ func findingTitleIdentity(f store.Finding) string {
 
 // A normalized scan has one stat per canonical title. Defensive de-duplication
 // also handles repeated membership rows, without merging unidentified names.
-func distinctMediaStats(stats []store.MediaStat) []store.MediaStat {
-	out := []store.MediaStat{}
+func distinctMediaStats(stats []media.MediaStat) []media.MediaStat {
+	out := []media.MediaStat{}
 	index := map[string]int{}
 	for _, m := range stats {
 		key := titleIdentity(m.Type, m.TMDBID, m.CatalogID, m.JellyfinID, m.Title)
@@ -78,12 +77,12 @@ func distinctMediaStats(stats []store.MediaStat) []store.MediaStat {
 }
 
 // Expand only the per-library rating input, never the global finding counters.
-func membershipFindings(findings []store.Finding, libraries []store.LibrarySummary) []store.Finding {
+func membershipFindings(findings []media.Finding, libraries []media.LibrarySummary) []media.Finding {
 	names := map[string]string{}
 	for _, lib := range libraries {
 		names[lib.ID] = lib.Name
 	}
-	out := []store.Finding{}
+	out := []media.Finding{}
 	for _, f := range findings {
 		for _, lib := range libraryMemberships(f.Provenance, f.LibraryID, f.LibraryName) {
 			if lib.ID == media.VirtualID && !f.WatchOnly {

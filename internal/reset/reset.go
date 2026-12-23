@@ -12,6 +12,15 @@ import (
 	"github.com/daknoblo/MediaManager/internal/store"
 )
 
+// Scope selects what a reset deletes.
+type Scope = store.ResetScope
+
+const (
+	Metadata = store.ResetMetadata
+	Media    = store.ResetMedia
+	Factory  = store.ResetFactory
+)
+
 type Service struct {
 	cfg   *config.Manager
 	store *store.Store

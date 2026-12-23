@@ -96,7 +96,7 @@ func TestSuggestionCacheSurvivesVisitsCatalogEditsAndRestart(t *testing.T) {
 		t.Fatal("generation failed")
 	}
 	ctx := context.Background()
-	if err := s.store.MutateVirtual(ctx, store.VirtualEntry{Type: media.Movie, TMDBID: 7, Title: "Watched"}, false); err != nil {
+	if err := s.store.MutateVirtual(ctx, media.VirtualEntry{Type: media.Movie, TMDBID: 7, Title: "Watched"}, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.cfg.AddSource(config.Source{ID: "disabled", Type: media.Jellyfin, Name: "Disabled"}); err != nil {
@@ -107,7 +107,7 @@ func TestSuggestionCacheSurvivesVisitsCatalogEditsAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.store.PublishScan(ctx, id, nil, nil, nil, nil, store.RunMetadata{Basis: "owned-v1", Revision: 1, SourcesToken: s.cfg.Get().SourcesToken()}); err != nil {
+	if err := s.store.PublishScan(ctx, id, nil, nil, nil, nil, media.RunMetadata{Basis: "owned-v1", Revision: 1, SourcesToken: s.cfg.Get().SourcesToken()}); err != nil {
 		t.Fatal(err)
 	}
 	for range 20 {

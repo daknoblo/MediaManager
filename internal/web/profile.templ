@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/daknoblo/MediaManager/internal/domain"
-	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 // ProfileData is the model of the personal page.
@@ -17,7 +16,7 @@ type ProfileData struct {
 // AuditData is the model of the audit log page.
 type AuditData struct {
 	Layout  Layout
-	Entries []store.AuditEntry
+	Entries []domain.AuditEntry
 	More    bool
 }
 
@@ -33,7 +32,7 @@ func grantedPermissions(r *domain.Role) []domain.Permission {
 
 // auditObject describes what an entry is about. Account and role entries carry
 // readable details, so their numeric ID adds nothing.
-func auditObject(e store.AuditEntry) string {
+func auditObject(e domain.AuditEntry) string {
 	object := strings.TrimSpace(e.ObjectType + " " + e.ObjectID)
 	switch {
 	case e.Detail == "" && object == "":

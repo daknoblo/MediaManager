@@ -11,7 +11,6 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 // StatsData is the model for the statistics page.
@@ -222,10 +221,10 @@ type StatsBar struct {
 
 // StatsInput bundles the persisted data the statistics page is computed from.
 type StatsInput struct {
-	Run         *store.ScanRun
-	Findings    []store.Finding
+	Run         *media.ScanRun
+	Findings    []media.Finding
 	LibTypes    map[string]string // library ID -> Jellyfin collection type
-	History     []store.RunTotals
+	History     []media.RunTotals
 	JellyfinURL string
 	Now         time.Time // zero value falls back to the current time
 }
@@ -252,7 +251,7 @@ func BuildStats(t *i18n.Translator, in StatsInput) StatsData {
 	ownedRun := *run
 	ownedRun.Media = nil
 	ownedRun.Libraries = nil
-	var tracking []store.MediaStat
+	var tracking []media.MediaStat
 	for _, m := range run.Media {
 		if m.TMDBID <= 0 || m.MetadataUnavailable {
 			sd.Unresolved = append(sd.Unresolved, StatsRated{Title: m.Title, Year: m.Year, Link: mediaLink(m, in.JellyfinURL)})
@@ -269,7 +268,7 @@ func BuildStats(t *i18n.Translator, in StatsInput) StatsData {
 			ownedRun.Libraries = append(ownedRun.Libraries, lib)
 		}
 	}
-	ownedFindings := []store.Finding{}
+	ownedFindings := []media.Finding{}
 	for _, f := range findings {
 		if f.WatchOnly {
 			_, n, _ := findingMissing(f)
@@ -344,15 +343,15 @@ func BuildStats(t *i18n.Translator, in StatsInput) StatsData {
 	for _, f := range findings {
 		kind, count, title := findingMissing(f)
 		switch kind {
-		case store.KindMissingSeason:
+		case media.KindMissingSeason:
 			sd.ByKind.MissingSeasons++
-		case store.KindMissingEpisodes:
+		case media.KindMissingEpisodes:
 			sd.ByKind.MissingEpisodes++
-		case store.KindMissingCollection:
+		case media.KindMissingCollection:
 			sd.ByKind.MissingCollections++
 		}
 		switch kind {
-		case store.KindMissingSeason, store.KindMissingEpisodes:
+		case media.KindMissingSeason, media.KindMissingEpisodes:
 			key := f.LibraryID + "\x00" + title
 			if seriesMissing[key] == nil {
 				seriesMissing[key] = &StatsTop{
@@ -363,7 +362,7 @@ func BuildStats(t *i18n.Translator, in StatsInput) StatsData {
 				}
 			}
 			seriesMissing[key].Missing += count
-		case store.KindMissingCollection:
+		case media.KindMissingCollection:
 			collections = append(collections, StatsTop{
 				Title:   title,
 				Library: f.LibraryName,
@@ -389,23 +388,23 @@ func BuildStats(t *i18n.Translator, in StatsInput) StatsData {
 			_, n, _ := findingMissing(f)
 			sd.MissingUnits += n
 			for _, m := range run.Media {
-				if (f.MediaType == m.Type && f.Kind != store.KindMissingCollection && f.TMDBID == m.TMDBID) || (f.Kind == store.KindMissingCollection && m.Type == store.MediaMovie && m.CollectionID == f.TMDBID) {
+				if (f.MediaType == m.Type && f.Kind != media.KindMissingCollection && f.TMDBID == m.TMDBID) || (f.Kind == media.KindMissingCollection && m.Type == media.MediaMovie && m.CollectionID == f.TMDBID) {
 					gaps[media.Key(m.Type, m.TMDBID)] = true
 				}
 			}
 		}
 		applyCompleteness(&sd, run, gaps)
 		for _, m := range run.Media {
-			if m.Type == store.MediaMovie {
+			if m.Type == media.MediaMovie {
 				sd.MoviesScanned++
 			} else {
 				sd.SeriesScanned++
 			}
 		}
 	}
-	allSeries := []store.MediaStat{}
+	allSeries := []media.MediaStat{}
 	for _, m := range originalRun.Media {
-		if m.Type == store.MediaSeries {
+		if m.Type == media.MediaSeries {
 			allSeries = append(allSeries, m)
 		}
 	}
@@ -427,8 +426,8 @@ func BuildStats(t *i18n.Translator, in StatsInput) StatsData {
 // applyCompleteness measures completeness over confirmed titles only; a title
 // that could not be checked neither counts as complete nor as missing.
 // sd.Libraries follows the order of run.Libraries.
-func applyCompleteness(sd *StatsData, run *store.ScanRun, gaps map[string]bool) {
-	measure := func(keep func(store.MediaStat) bool) (pct, confirmed, open int) {
+func applyCompleteness(sd *StatsData, run *media.ScanRun, gaps map[string]bool) {
+	measure := func(keep func(media.MediaStat) bool) (pct, confirmed, open int) {
 		withGaps := 0
 		for _, m := range run.Media {
 			if !keep(m) {
@@ -448,7 +447,7 @@ func applyCompleteness(sd *StatsData, run *store.ScanRun, gaps map[string]bool) 
 		}
 		return (confirmed - withGaps) * 100 / confirmed, confirmed, open
 	}
-	pct, confirmed, open := measure(func(store.MediaStat) bool { return true })
+	pct, confirmed, open := measure(func(media.MediaStat) bool { return true })
 	if confirmed > 0 {
 		sd.Completeness = pct
 	} else if open > 0 {
@@ -459,7 +458,7 @@ func applyCompleteness(sd *StatsData, run *store.ScanRun, gaps map[string]bool) 
 		if i >= len(sd.Libraries) {
 			break
 		}
-		pct, _, open := measure(func(m store.MediaStat) bool {
+		pct, _, open := measure(func(m media.MediaStat) bool {
 			for _, member := range libraryMemberships(m.Provenance, m.LibraryID, m.LibraryName) {
 				if member.ID == lib.ID {
 					return true
@@ -475,28 +474,28 @@ func applyCompleteness(sd *StatsData, run *store.ScanRun, gaps map[string]bool) 
 
 // mediaLink points at the item in Jellyfin when the server URL is known, and at
 // TMDB otherwise.
-func mediaLink(m store.MediaStat, jellyfinURL string) string {
+func mediaLink(m media.MediaStat, jellyfinURL string) string {
 	if link := media.Link(m.References); link != "" {
 		return link
 	}
 	if link := jellyfinItemURL(jellyfinURL, m.JellyfinID); link != "" {
 		return link
 	}
-	if m.Type == store.MediaSeries {
+	if m.Type == media.MediaSeries {
 		return tmdbLink("tv", m.TMDBID)
 	}
 	return tmdbLink("movie", m.TMDBID)
 }
 
 // findingLink points at the owned item a finding belongs to.
-func findingLink(f store.Finding, jellyfinURL string) string {
+func findingLink(f media.Finding, jellyfinURL string) string {
 	if link := media.Link(f.References); link != "" {
 		return link
 	}
 	if link := jellyfinItemURL(jellyfinURL, f.JellyfinID); link != "" {
 		return link
 	}
-	if f.MediaType == store.MediaSeries {
+	if f.MediaType == media.MediaSeries {
 		return tmdbLink("tv", f.TMDBID)
 	}
 	return tmdbLink("movie", f.TMDBID)
@@ -504,7 +503,7 @@ func findingLink(f store.Finding, jellyfinURL string) string {
 
 // buildGrowth turns the totals of the recent scans into a trend of how many
 // titles the library gained (or lost) per scan.
-func buildGrowth(history []store.RunTotals) []StatsGrowth {
+func buildGrowth(history []media.RunTotals) []StatsGrowth {
 	if len(history) < 2 {
 		return nil
 	}
@@ -541,20 +540,20 @@ func buildGrowth(history []store.RunTotals) []StatsGrowth {
 	return out
 }
 
-func computeMediaStats(sd *StatsData, run *store.ScanRun, t *i18n.Translator, jellyfinURL string) {
-	media := run.Media
-	var movies, series []store.MediaStat
+func computeMediaStats(sd *StatsData, run *media.ScanRun, t *i18n.Translator, jellyfinURL string) {
+	titles := run.Media
+	var movies, series []media.MediaStat
 	genreCounts := map[string]int{}
 	decadeCounts := map[int]int{}
 	langCounts := map[string]int{}
 	countryCounts := map[string]int{}
-	byLib := map[string][]store.MediaStat{}
+	byLib := map[string][]media.MediaStat{}
 
-	for _, m := range media {
+	for _, m := range titles {
 		switch m.Type {
-		case store.MediaMovie:
+		case media.MediaMovie:
 			movies = append(movies, m)
-		case store.MediaSeries:
+		case media.MediaSeries:
 			series = append(series, m)
 			sd.SeriesEpisodes += m.Episodes
 		}
@@ -577,15 +576,15 @@ func computeMediaStats(sd *StatsData, run *store.ScanRun, t *i18n.Translator, je
 
 	// Top / lowest rated per library (movies and series alike).
 	for _, l := range run.Libraries {
-		rated := make([]store.MediaStat, 0, len(byLib[l.ID]))
+		rated := make([]media.MediaStat, 0, len(byLib[l.ID]))
 		for _, m := range byLib[l.ID] {
 			if m.Rating > 0 {
 				rated = append(rated, m)
 			}
 		}
-		top := append([]store.MediaStat(nil), rated...)
+		top := append([]media.MediaStat(nil), rated...)
 		sort.SliceStable(top, func(i, j int) bool { return top[i].Rating > top[j].Rating })
-		low := append([]store.MediaStat(nil), rated...)
+		low := append([]media.MediaStat(nil), rated...)
 		sort.SliceStable(low, func(i, j int) bool { return low[i].Rating < low[j].Rating })
 		sd.LibraryRatings = append(sd.LibraryRatings, StatsLibraryRatings{
 			Name:   l.Name,
@@ -596,16 +595,16 @@ func computeMediaStats(sd *StatsData, run *store.ScanRun, t *i18n.Translator, je
 	}
 
 	// Longest / shortest movies by runtime.
-	withRuntime := make([]store.MediaStat, 0, len(movies))
+	withRuntime := make([]media.MediaStat, 0, len(movies))
 	for _, m := range movies {
 		if m.Runtime > 0 {
 			withRuntime = append(withRuntime, m)
 		}
 	}
-	long := append([]store.MediaStat(nil), withRuntime...)
+	long := append([]media.MediaStat(nil), withRuntime...)
 	sort.SliceStable(long, func(i, j int) bool { return long[i].Runtime > long[j].Runtime })
 	sd.LongestMovies = toRuntime(long, 10, jellyfinURL)
-	short := append([]store.MediaStat(nil), withRuntime...)
+	short := append([]media.MediaStat(nil), withRuntime...)
 	sort.SliceStable(short, func(i, j int) bool { return short[i].Runtime < short[j].Runtime })
 	sd.ShortestMovies = toRuntime(short, 10, jellyfinURL)
 
@@ -659,8 +658,8 @@ func computeMediaStats(sd *StatsData, run *store.ScanRun, t *i18n.Translator, je
 	sd.Languages = topBars(langCounts, 10, sortByCountDesc)
 	sd.LanguagePie = pieSlices(sd.Languages)
 	sd.Countries = topBars(countryCounts, 12, sortByCountDesc)
-	sd.RatingSpread = ratingSpread(media)
-	sd.GenreRatings = genreRatings(media)
+	sd.RatingSpread = ratingSpread(titles)
+	sd.GenreRatings = genreRatings(titles)
 	sd.SeasonRatings = seasonRatingRows(t, series, jellyfinURL)
 	sd.Completion, sd.EpisodePct = seriesCompletion(t, series, jellyfinURL)
 	sd.Facts = buildFacts(t, movies, series, sd.Genres, sd.EpisodePct)
@@ -668,7 +667,7 @@ func computeMediaStats(sd *StatsData, run *store.ScanRun, t *i18n.Translator, je
 
 // seriesCompletion builds the season heatmap per series plus the overall share
 // of episodes owned across all series.
-func seriesCompletion(t *i18n.Translator, series []store.MediaStat, jellyfinURL string) ([]StatsCompletion, int) {
+func seriesCompletion(t *i18n.Translator, series []media.MediaStat, jellyfinURL string) ([]StatsCompletion, int) {
 	ownedAll, totalAll, open := 0, 0, 0
 	var rows []StatsCompletion
 	for _, s := range series {
@@ -740,10 +739,10 @@ func percent(part, total int) int {
 
 // genreRatings averages the ratings of every genre with enough titles to be
 // meaningful, the "which genre do you actually collect well" view.
-func genreRatings(media []store.MediaStat) []StatsRatedGroup {
+func genreRatings(titles []media.MediaStat) []StatsRatedGroup {
 	sums := map[string]float64{}
 	counts := map[string]int{}
-	for _, m := range media {
+	for _, m := range titles {
 		if m.Rating <= 0 {
 			continue
 		}
@@ -782,9 +781,9 @@ func genreRatings(media []store.MediaStat) []StatsRatedGroup {
 
 // seriesByBingeTime ranks series by the time needed to watch every owned
 // episode (episode runtime times owned episodes).
-func seriesByBingeTime(t *i18n.Translator, series []store.MediaStat, jellyfinURL string) (longest, shortest []StatsRuntime) {
+func seriesByBingeTime(t *i18n.Translator, series []media.MediaStat, jellyfinURL string) (longest, shortest []StatsRuntime) {
 	type binge struct {
-		stat    store.MediaStat
+		stat    media.MediaStat
 		minutes int
 	}
 	var all []binge
@@ -823,7 +822,7 @@ func seriesByBingeTime(t *i18n.Translator, series []store.MediaStat, jellyfinURL
 
 // sagasByRuntime groups owned movies by their TMDB collection and ranks the
 // resulting sagas by the total runtime of the parts on the shelf.
-func sagasByRuntime(t *i18n.Translator, movies []store.MediaStat) []StatsRuntime {
+func sagasByRuntime(t *i18n.Translator, movies []media.MediaStat) []StatsRuntime {
 	type saga struct {
 		name    string
 		id      int64
@@ -874,9 +873,9 @@ func sagasByRuntime(t *i18n.Translator, movies []store.MediaStat) []StatsRuntime
 
 // ratingSpread buckets every rated title into whole-point rating bands, the
 // distribution IMDb and TMDB show next to a rating.
-func ratingSpread(media []store.MediaStat) []StatsBar {
+func ratingSpread(titles []media.MediaStat) []StatsBar {
 	buckets := map[string]int{}
-	for _, m := range media {
+	for _, m := range titles {
 		if m.Rating <= 0 {
 			continue
 		}
@@ -892,7 +891,7 @@ func ratingSpread(media []store.MediaStat) []StatsBar {
 // bingeMinutes is the time needed to watch every owned episode of a series. The
 // scanner records the real per-episode runtimes; older scans only knew the
 // average episode length.
-func bingeMinutes(m store.MediaStat) int {
+func bingeMinutes(m media.MediaStat) int {
 	if m.Minutes > 0 {
 		return m.Minutes
 	}
@@ -901,7 +900,7 @@ func bingeMinutes(m store.MediaStat) int {
 
 // ownedSeasonCount counts regular seasons (specials excluded) that have at
 // least one episode on the shelf.
-func ownedSeasonCount(m store.MediaStat) int {
+func ownedSeasonCount(m media.MediaStat) int {
 	n := 0
 	for _, sn := range m.Seasons {
 		if sn.Number > 0 && sn.Episodes > 0 {
@@ -912,7 +911,7 @@ func ownedSeasonCount(m store.MediaStat) int {
 }
 
 // specialEpisodes returns the owned episodes of season 0.
-func specialEpisodes(m store.MediaStat) int {
+func specialEpisodes(m media.MediaStat) int {
 	for _, sn := range m.Seasons {
 		if sn.Number == 0 {
 			return sn.Episodes
@@ -922,7 +921,7 @@ func specialEpisodes(m store.MediaStat) int {
 }
 
 // buildFacts assembles the headline numbers of the library.
-func buildFacts(t *i18n.Translator, movies, series []store.MediaStat, genres []StatsBar, episodePct int) []StatsFact {
+func buildFacts(t *i18n.Translator, movies, series []media.MediaStat, genres []StatsBar, episodePct int) []StatsFact {
 	movieMinutes := 0
 	for _, m := range movies {
 		movieMinutes += m.Runtime
@@ -936,8 +935,8 @@ func buildFacts(t *i18n.Translator, movies, series []store.MediaStat, genres []S
 	}
 
 	ratingSum, ratingCount := 0.0, 0
-	oldest, newest := store.MediaStat{}, store.MediaStat{}
-	for _, m := range append(append([]store.MediaStat(nil), movies...), series...) {
+	oldest, newest := media.MediaStat{}, media.MediaStat{}
+	for _, m := range append(append([]media.MediaStat(nil), movies...), series...) {
 		if m.Rating > 0 {
 			ratingSum += m.Rating
 			ratingCount++
@@ -950,7 +949,7 @@ func buildFacts(t *i18n.Translator, movies, series []store.MediaStat, genres []S
 		}
 	}
 
-	var longestSeries store.MediaStat
+	var longestSeries media.MediaStat
 	for _, s := range series {
 		if ownedSeasonCount(s) > ownedSeasonCount(longestSeries) {
 			longestSeries = s
@@ -1031,7 +1030,7 @@ func buildFacts(t *i18n.Translator, movies, series []store.MediaStat, genres []S
 	return facts
 }
 
-func toRated(ms []store.MediaStat, n int, jellyfinURL string) []StatsRated {
+func toRated(ms []media.MediaStat, n int, jellyfinURL string) []StatsRated {
 	if len(ms) > n {
 		ms = ms[:n]
 	}
@@ -1046,7 +1045,7 @@ func toRated(ms []store.MediaStat, n int, jellyfinURL string) []StatsRated {
 // movies, which carry a TMDB rating) by rating per library, so the user can see
 // which missing titles are worth getting. Missing seasons/episodes have no
 // standalone rating and are not included.
-func buildFindingRatings(findings []store.Finding) []StatsLibraryRatings {
+func buildFindingRatings(findings []media.Finding) []StatsLibraryRatings {
 	type ratedPart struct {
 		title  string
 		year   int
@@ -1058,7 +1057,7 @@ func buildFindingRatings(findings []store.Finding) []StatsLibraryRatings {
 	names := map[string]string{}
 	var order []string
 	for _, f := range findings {
-		if f.Kind != store.KindMissingCollection {
+		if f.Kind != media.KindMissingCollection {
 			continue
 		}
 		var d detailPayload
@@ -1069,7 +1068,7 @@ func buildFindingRatings(findings []store.Finding) []StatsLibraryRatings {
 			if p.Rating <= 0 {
 				continue
 			}
-			key := f.LibraryID + "\x00" + titleIdentity(store.MediaMovie, p.TMDBID, "", "", p.Title+" "+p.Year)
+			key := f.LibraryID + "\x00" + titleIdentity(media.MediaMovie, p.TMDBID, "", "", p.Title+" "+p.Year)
 			if seen[key] {
 				continue
 			}
@@ -1113,7 +1112,7 @@ func buildFindingRatings(findings []store.Finding) []StatsLibraryRatings {
 // buildSeriesFindingRatings ranks the series that have gaps by their own TMDB
 // rating per library. Seasons and episodes carry no standalone rating, so the
 // rating of the owned series is taken from the scan's media stats.
-func buildSeriesFindingRatings(findings []store.Finding, media []store.MediaStat, jellyfinURL string) []StatsLibraryRatings {
+func buildSeriesFindingRatings(findings []media.Finding, titles []media.MediaStat, jellyfinURL string) []StatsLibraryRatings {
 	type ratedSeries struct {
 		title   string
 		year    int
@@ -1121,9 +1120,9 @@ func buildSeriesFindingRatings(findings []store.Finding, media []store.MediaStat
 		missing int
 		link    string
 	}
-	stats := map[string]store.MediaStat{}
-	for _, m := range media {
-		if m.Type == store.MediaSeries {
+	stats := map[string]media.MediaStat{}
+	for _, m := range titles {
+		if m.Type == media.MediaSeries {
 			key := titleIdentity(m.Type, m.TMDBID, m.CatalogID, m.JellyfinID, m.Title)
 			for _, lib := range libraryMemberships(m.Provenance, m.LibraryID, m.LibraryName) {
 				stats[lib.ID+"\x00"+key] = m
@@ -1135,7 +1134,7 @@ func buildSeriesFindingRatings(findings []store.Finding, media []store.MediaStat
 	names := map[string]string{}
 	var order []string
 	for _, f := range findings {
-		if f.Kind != store.KindMissingSeason && f.Kind != store.KindMissingEpisodes {
+		if f.Kind != media.KindMissingSeason && f.Kind != media.KindMissingEpisodes {
 			continue
 		}
 		key := findingTitleIdentity(f)
@@ -1197,7 +1196,7 @@ func yearInt(y string) int {
 	return 0
 }
 
-func toRuntime(ms []store.MediaStat, n int, jellyfinURL string) []StatsRuntime {
+func toRuntime(ms []media.MediaStat, n int, jellyfinURL string) []StatsRuntime {
 	if len(ms) > n {
 		ms = ms[:n]
 	}
@@ -1268,15 +1267,15 @@ func formatWatchTime(min int) string {
 	return fmt.Sprintf("%dd %dh", d, h)
 }
 
-func findingMissing(f store.Finding) (kind string, count int, title string) {
+func findingMissing(f media.Finding) (kind string, count int, title string) {
 	var d detailPayload
 	if f.Details != "" {
 		_ = json.Unmarshal([]byte(f.Details), &d)
 	}
 	switch f.Kind {
-	case store.KindMissingMovie:
+	case media.KindMissingMovie:
 		return f.Kind, 1, f.Title
-	case store.KindMissingCollection:
+	case media.KindMissingCollection:
 		return f.Kind, len(d.MissingParts), f.Title
 	default:
 		return f.Kind, len(d.MissingEpisodes), f.Title

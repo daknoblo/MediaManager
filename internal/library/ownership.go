@@ -1,14 +1,12 @@
-package server
+package library
 
 import (
 	"time"
 
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
-	"github.com/daknoblo/MediaManager/internal/web"
 )
 
-func collectionOwnership(entries []store.VirtualEntry, run, latest *store.ScanRun, includeSpecials, updating bool, now time.Time) map[string]string {
+func collectionOwnership(entries []media.VirtualEntry, run, latest *media.ScanRun, includeSpecials, updating bool, now time.Time) map[string]string {
 	out := map[string]string{}
 	if run == nil {
 		return out
@@ -17,12 +15,12 @@ func collectionOwnership(entries []store.VirtualEntry, run, latest *store.ScanRu
 	for _, entry := range entries {
 		tracked[media.Key(entry.Type, entry.TMDBID)] = true
 	}
-	unverified := updating || run.Metadata.Basis == "" || run.Metadata.Pending || run.Status != store.StatusSuccess ||
+	unverified := updating || run.Metadata.Basis == "" || run.Metadata.Pending || run.Status != media.StatusSuccess ||
 		run.Error != "" || run.FinishedAt == nil ||
-		latest == nil || latest.ID != run.ID || latest.Status != store.StatusSuccess || latest.Error != ""
+		latest == nil || latest.ID != run.ID || latest.Status != media.StatusSuccess || latest.Error != ""
 	due := map[string]bool{}
 	for _, item := range run.Upcoming {
-		if item.Kind != store.UpcomingEpisode {
+		if item.Kind != media.UpcomingEpisode {
 			continue
 		}
 		date, err := time.Parse("2006-01-02", item.ReleaseDate)
@@ -32,7 +30,7 @@ func collectionOwnership(entries []store.VirtualEntry, run, latest *store.ScanRu
 	}
 	for _, stat := range run.Media {
 		kind := media.Movie
-		if stat.Type == store.MediaSeries {
+		if stat.Type == media.MediaSeries {
 			kind = media.Series
 		}
 		key := media.Key(kind, stat.TMDBID)
@@ -52,13 +50,13 @@ func collectionOwnership(entries []store.VirtualEntry, run, latest *store.ScanRu
 		availability := stat.LibraryAvailability
 		switch {
 		case unverified || stale || stat.Unconfirmed || stat.MetadataUnavailable || availability == nil || due[key]:
-			out[key] = web.CollectionUnverified
+			out[key] = media.OwnershipUnverified
 		case kind == media.Series && (availability.IncludeSpecials != includeSpecials || availability.ReleasedEpisodes == 0):
-			out[key] = web.CollectionUnverified
+			out[key] = media.OwnershipUnverified
 		case availability.Complete:
-			out[key] = web.CollectionComplete
+			out[key] = media.OwnershipComplete
 		default:
-			out[key] = web.CollectionPartial
+			out[key] = media.OwnershipPartial
 		}
 	}
 	return out

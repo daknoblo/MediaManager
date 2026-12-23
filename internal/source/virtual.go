@@ -4,16 +4,15 @@ import (
 	"context"
 
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 // Virtual adapts saved observations without connection credentials or invented
 // files/episodes. Its only permanent library is the reserved virtual collection.
-func Virtual(entries []store.VirtualEntry) Adapter {
+func Virtual(entries []media.VirtualEntry) Adapter {
 	return virtualAdapter{entries: entries}
 }
 
-type virtualAdapter struct{ entries []store.VirtualEntry }
+type virtualAdapter struct{ entries []media.VirtualEntry }
 
 func (v virtualAdapter) Libraries(ctx context.Context) ([]media.Library, error) {
 	return []media.Library{{ID: media.VirtualID, Name: media.VirtualName, Type: media.Virtual}}, ctx.Err()

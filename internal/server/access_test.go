@@ -25,7 +25,6 @@ import (
 	"github.com/daknoblo/MediaManager/internal/logbuf"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/source"
-	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 // headerIdentity signs a request in as the address in X-Test-User.
@@ -55,7 +54,7 @@ func newAccessFixture(t *testing.T) *accessFixture {
 	s := featureServer(t)
 	s.logs = logbuf.New(10)
 	s.WithAccess(testAccess(t, s, headerIdentity{}))
-	u, err := s.store.UserByEmail(t.Context(), testAdmin)
+	u, err := testStore(s).UserByEmail(t.Context(), testAdmin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +63,7 @@ func newAccessFixture(t *testing.T) *accessFixture {
 
 func (f *accessFixture) roleID(t *testing.T, name string) *int64 {
 	t.Helper()
-	roles, err := f.store.Roles(t.Context())
+	roles, err := testStore(f.Server).Roles(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +81,7 @@ func (f *accessFixture) account(t *testing.T, email string, role *int64) domain.
 	if err := f.access.Gate.Accounts.AddUser(t.Context(), f.admin, email, "", role); err != nil {
 		t.Fatal(err)
 	}
-	u, err := f.store.UserByEmail(t.Context(), email)
+	u, err := testStore(f.Server).UserByEmail(t.Context(), email)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +111,7 @@ func (f *accessFixture) send(method, target, user string, form url.Values, chang
 	return w
 }
 
-func (f *accessFixture) audited(t *testing.T) []store.AuditEntry {
+func (f *accessFixture) audited(t *testing.T) []domain.AuditEntry {
 	t.Helper()
 	entries, err := f.access.Audit.Entries(t.Context(), 0, 100)
 	if err != nil {
@@ -181,7 +180,7 @@ func TestRightsMatrix(t *testing.T) {
 		{"unknown@example.com", func(domain.Permission) bool { return false }},
 	}
 	disabled := f.account(t, "disabled@example.com", f.roleID(t, "User"))
-	if err := accounts.UpdateUser(t.Context(), f.admin, disabled.ID, store.UserChange{RoleID: f.roleID(t, "Admin"), Disabled: true}); err != nil {
+	if err := accounts.UpdateUser(t.Context(), f.admin, disabled.ID, domain.UserChange{RoleID: f.roleID(t, "Admin"), Disabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	subjects = append(subjects, subject{disabled.Email, func(domain.Permission) bool { return false }})
@@ -292,7 +291,7 @@ func TestServiceTokenGetsNoAccount(t *testing.T) {
 	if w := f.send("GET", "/", "service", nil); w.Code != http.StatusForbidden {
 		t.Fatalf("status %d", w.Code)
 	}
-	users, err := f.store.Users(t.Context())
+	users, err := testStore(f.Server).Users(t.Context())
 	if err != nil || len(users) != 1 {
 		t.Fatalf("accounts after a service token: %d, %v", len(users), err)
 	}
@@ -365,7 +364,7 @@ func TestCrossSiteFormsAreRefused(t *testing.T) {
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("status %d", w.Code)
 	}
-	if _, err := f.store.UserByEmail(t.Context(), "new@example.com"); !errors.Is(err, store.ErrNotFound) {
+	if _, err := testStore(f.Server).UserByEmail(t.Context(), "new@example.com"); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("the account was created: %v", err)
 	}
 }
@@ -390,7 +389,7 @@ func TestAuditRecordsWhoDidWhat(t *testing.T) {
 		}
 		got = append(got, line{e.ActorID, e.Action, e.ObjectType + " " + e.ObjectID, e.Outcome})
 	}
-	created, err := f.store.UserByEmail(t.Context(), "new@example.com")
+	created, err := testStore(f.Server).UserByEmail(t.Context(), "new@example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -430,11 +429,11 @@ func TestStartingScansDoesNotRevealConnections(t *testing.T) {
 
 func TestCollectionHidesOwnershipWithoutLibraryRight(t *testing.T) {
 	f := newAccessFixture(t)
-	if err := f.store.MutateVirtual(t.Context(), store.VirtualEntry{Type: media.Movie, TMDBID: 42, Title: "Tracked"}, false); err != nil {
+	if err := testStore(f.Server).MutateVirtual(t.Context(), media.VirtualEntry{Type: media.Movie, TMDBID: 42, Title: "Tracked"}, false); err != nil {
 		t.Fatal(err)
 	}
 	auditSource(t, f.Server, []media.Item{{ID: "audit/movie", Type: media.Movie, Name: "Tracked", ProviderIDs: map[string]string{"Tmdb": "42"}}})
-	c, err := source.Catalog(t.Context(), f.store, f.cfg.Get(), false, nil)
+	c, err := source.Catalog(t.Context(), testStore(f.Server), f.cfg.Get(), false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

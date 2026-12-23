@@ -47,7 +47,7 @@ func fixture(t *testing.T) (*config.Manager, *store.Store) {
 	if err := st.SaveSourceAttempt(ctx, src.ID, src.Fingerprint(), &media.Snapshot{Items: []media.Item{item, native}}, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.MutateVirtual(ctx, store.VirtualEntry{Type: media.Movie, TMDBID: 9, Title: "Membership title", Poster: "/poster.jpg"}, false); err != nil {
+	if err := st.MutateVirtual(ctx, media.VirtualEntry{Type: media.Movie, TMDBID: 9, Title: "Membership title", Poster: "/poster.jpg"}, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.TMDBCachePut(ctx, "/movie/7?language=en-US", []byte(`{"title":"Downloaded"}`)); err != nil {
@@ -61,7 +61,7 @@ func fixture(t *testing.T) (*config.Manager, *store.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.PublishScan(ctx, id, []store.Finding{{Kind: store.KindMissingMovie, MediaType: store.MediaMovie, Title: "Derived title", Summary: "Missing"}}, nil, []store.MediaStat{{Title: "Derived metadata"}}, nil, store.RunMetadata{Revision: revision, Basis: "owned-v1"}); err != nil {
+	if err := st.PublishScan(ctx, id, []media.Finding{{Kind: media.KindMissingMovie, MediaType: media.MediaMovie, Title: "Derived title", Summary: "Missing"}}, nil, []media.MediaStat{{Title: "Derived metadata"}}, nil, media.RunMetadata{Revision: revision, Basis: "owned-v1"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.SetKV(ctx, "derived", "result"); err != nil {

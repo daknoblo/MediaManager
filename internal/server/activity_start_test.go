@@ -23,10 +23,10 @@ func activityServer(t *testing.T) *Server {
 	s := featureServer(t)
 	s.activities = activity.New()
 	s.logs = logbuf.New(10)
-	s.sched = scheduler.New(s.cfg, s.store, s.log, s.activities)
+	s.sched = scheduler.New(s.cfg, testStore(s), s.log, s.activities)
 	s.suggest.Close()
-	s.suggest = suggest.New(s.cfg, s.store, s.log, s.activities)
-	s.WithRefresher(refresher.New(s.cfg, s.store, s.log, s.activities))
+	s.suggest = suggest.New(s.cfg, testStore(s), s.log, s.activities)
+	s.WithRefresher(refresher.New(s.cfg, testStore(s), s.log, s.activities))
 	testHandler(t, s)
 	return s
 }
@@ -78,7 +78,7 @@ func TestActivityStartSetupCSRFAndResetProtection(t *testing.T) {
 		t.Fatal("unknown manual task accepted")
 	}
 	old := s.cfg.Gate().Token()
-	if err := reset.New(s.cfg, s.store).Apply(context.Background(), store.ResetMetadata, old, s.sched.ResetState); err != nil {
+	if err := reset.New(s.cfg, testStore(s)).Apply(context.Background(), store.ResetMetadata, old, s.sched.ResetState); err != nil {
 		t.Fatal(err)
 	}
 	for _, job := range []string{"scan", "cache", "suggestions"} {

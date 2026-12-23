@@ -8,7 +8,6 @@ import (
 	"github.com/daknoblo/MediaManager/internal/activity"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 func TestCollectionFindingCountWording(t *testing.T) {
@@ -21,7 +20,7 @@ func TestCollectionFindingCountWording(t *testing.T) {
 		{`{"missingParts":[{},{}]}`, "2 Einträge der Sammlung fehlen", "Missing 2 collection entries"},
 	} {
 		for locale, want := range map[string]string{"de": tc.de, "en": tc.en} {
-			rows := BuildFindingRows(cat.For(locale), []store.Finding{{Kind: store.KindMissingCollection, Details: tc.details}}, FindingSources{}, nil)
+			rows := BuildFindingRows(cat.For(locale), []media.Finding{{Kind: media.KindMissingCollection, Details: tc.details}}, FindingSources{}, nil)
 			if got := rows[0].Detail; got != want {
 				t.Errorf("%s: got %q, want %q", locale, got, want)
 			}
@@ -89,9 +88,9 @@ func TestFindingLibraryLabelsIgnoreServerAndLegacyURLs(t *testing.T) {
 func TestCollectionFindingsShowReferencesOnlyInLibraryColumn(t *testing.T) {
 	tr := testTranslator(t)
 	ref := media.Reference{ID: "a", Type: media.Jellyfin, Name: "Living room", LibraryID: "a/movies", LibraryName: "Films", ServerURL: "https://jf.example", URL: "https://jf.example/web/#/details?id=one"}
-	findings := []store.Finding{{
-		Kind: store.KindMissingCollection, MediaType: store.MediaMovie, TMDBID: 100, Title: "Saga",
-		LibraryID: "a/movies", LibraryName: "Films", Provenance: store.Provenance{ContextReferences: []media.Reference{ref, ref}},
+	findings := []media.Finding{{
+		Kind: media.KindMissingCollection, MediaType: media.MediaMovie, TMDBID: 100, Title: "Saga",
+		LibraryID: "a/movies", LibraryName: "Films", Provenance: media.Provenance{ContextReferences: []media.Reference{ref, ref}},
 		Details: `{"missingParts":[{"tmdbId":2,"title":"Missing movie","year":"2025","rating":7.5,"imdbId":"tt1234567"}]}`,
 	}}
 	rows := BuildFindingRows(tr, findings, FindingSources{TMDB: true, IMDb: true}, nil)
@@ -167,11 +166,11 @@ func TestGroupedSeriesAndVirtualFindingsKeepAllLibraryLabels(t *testing.T) {
 	tr := testTranslator(t)
 	a := media.Reference{ID: "a", Type: media.Jellyfin, LibraryID: "a/tv", LibraryName: "TV", ServerURL: "https://a.example"}
 	b := media.Reference{ID: "b", Type: media.Jellyfin, LibraryID: "b/tv", LibraryName: "TV", ServerURL: "https://b.example"}
-	base := store.Finding{Kind: store.KindMissingEpisodes, MediaType: store.MediaSeries, TMDBID: 1, Title: "Show", LibraryID: "a/tv", Details: `{"seasonNumber":1,"missingEpisodes":[1]}`, Provenance: store.Provenance{References: []media.Reference{a}}}
+	base := media.Finding{Kind: media.KindMissingEpisodes, MediaType: media.MediaSeries, TMDBID: 1, Title: "Show", LibraryID: "a/tv", Details: `{"seasonNumber":1,"missingEpisodes":[1]}`, Provenance: media.Provenance{References: []media.Reference{a}}}
 	second := base
 	second.References = []media.Reference{b}
-	v := store.VirtualEntry{Type: media.Movie, TMDBID: 2, Title: "Watched"}.Item()
-	rows := BuildFindingRows(tr, []store.Finding{base, second, {Kind: store.KindMissingMovie, MediaType: store.MediaMovie, TMDBID: 2, Title: "Watched", LibraryID: media.VirtualID, Provenance: store.Provenance{References: v.References}}}, FindingSources{TMDB: true}, nil)
+	v := media.VirtualEntry{Type: media.Movie, TMDBID: 2, Title: "Watched"}.Item()
+	rows := BuildFindingRows(tr, []media.Finding{base, second, {Kind: media.KindMissingMovie, MediaType: media.MediaMovie, TMDBID: 2, Title: "Watched", LibraryID: media.VirtualID, Provenance: media.Provenance{References: v.References}}}, FindingSources{TMDB: true}, nil)
 	if len(rows) != 2 {
 		t.Fatalf("unexpected row count: %d", len(rows))
 	}

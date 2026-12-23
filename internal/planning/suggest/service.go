@@ -450,7 +450,7 @@ func (s *Service) libraryGenres(ctx context.Context) (tv, movie []string) {
 	movieCounts := map[string]int{}
 	for _, m := range run.Media {
 		counts := movieCounts
-		if m.Type == store.MediaSeries {
+		if m.Type == media.MediaSeries {
 			counts = tvCounts
 		}
 		for _, g := range m.Genres {

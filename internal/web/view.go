@@ -14,7 +14,6 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 // Finding sort keys and directions.
@@ -61,7 +60,7 @@ func (s FindingSources) metadata(tmdbURL, imdbURL string, tmdbRating, imdbRating
 	return m
 }
 
-// FindingRow is a display-ready representation of a store.Finding.
+// FindingRow is a display-ready representation of a media.Finding.
 type FindingRow struct {
 	FindingMetadata
 	LibraryReferences []media.Reference
@@ -103,9 +102,9 @@ type detailPayload struct {
 
 // BuildFindingRows converts findings into localised rows for the UI. Series
 // findings are grouped so each series appears once with its season gaps listed.
-func BuildFindingRows(t *i18n.Translator, findings []store.Finding, sources FindingSources, stats []store.MediaStat) []FindingRow {
+func BuildFindingRows(t *i18n.Translator, findings []media.Finding, sources FindingSources, stats []media.MediaStat) []FindingRow {
 	var rows []FindingRow
-	titles := map[string]*store.MediaStat{}
+	titles := map[string]*media.MediaStat{}
 	for i := range stats {
 		if stats[i].TMDBID > 0 {
 			titles[media.Key(stats[i].Type, stats[i].TMDBID)] = &stats[i]
@@ -130,9 +129,9 @@ func BuildFindingRows(t *i18n.Translator, findings []store.Finding, sources Find
 			collection = tmdbLink("collection", stat.CollectionID)
 		}
 		switch f.Kind {
-		case store.KindMissingMovie:
-			rows = append(rows, FindingRow{LibraryReferences: findingReferences(f), LibraryIDs: findingLibraries(f), KindLabel: t.T("finding.kind.missing_movie"), MediaIcon: mediaIcon(store.MediaMovie), Title: f.Title, Library: f.LibraryName, LibraryID: f.LibraryID, LibraryColor: LibraryColor(f.LibraryID), Detail: t.T("finding.missingMovie"), MissingCount: 1, PosterURL: posterURL(d.PosterPath), FindingMetadata: sources.metadata(tmdbLink("movie", f.TMDBID), imdbURL(d.IMDbID), d.Rating, d.IMDbRating), CollectionLink: collection, JellyfinLink: findingLink(f, "")})
-		case store.KindMissingCollection:
+		case media.KindMissingMovie:
+			rows = append(rows, FindingRow{LibraryReferences: findingReferences(f), LibraryIDs: findingLibraries(f), KindLabel: t.T("finding.kind.missing_movie"), MediaIcon: mediaIcon(media.MediaMovie), Title: f.Title, Library: f.LibraryName, LibraryID: f.LibraryID, LibraryColor: LibraryColor(f.LibraryID), Detail: t.T("finding.missingMovie"), MissingCount: 1, PosterURL: posterURL(d.PosterPath), FindingMetadata: sources.metadata(tmdbLink("movie", f.TMDBID), imdbURL(d.IMDbID), d.Rating, d.IMDbRating), CollectionLink: collection, JellyfinLink: findingLink(f, "")})
+		case media.KindMissingCollection:
 			row := FindingRow{
 				LibraryReferences: findingReferences(f),
 				LibraryIDs:        findingLibraries(f),
@@ -164,14 +163,14 @@ func BuildFindingRows(t *i18n.Translator, findings []store.Finding, sources Find
 			}
 			rows = append(rows, row)
 
-		case store.KindMissingSeason, store.KindMissingEpisodes:
+		case media.KindMissingSeason, media.KindMissingEpisodes:
 			key := seriesKey(f)
 			g := groups[key]
 			if g == nil {
 				g = &FindingRow{
 					LibraryIDs:      findingLibraries(f),
 					KindLabel:       t.T("finding.kind.series"),
-					MediaIcon:       mediaIcon(store.MediaSeries),
+					MediaIcon:       mediaIcon(media.MediaSeries),
 					Title:           f.Title,
 					Library:         f.LibraryName,
 					LibraryID:       f.LibraryID,
@@ -191,7 +190,7 @@ func BuildFindingRows(t *i18n.Translator, findings []store.Finding, sources Find
 			var text string
 			if n := len(d.MissingEpisodes); n > 0 && d.EpisodeCount >= n {
 				text = t.T("finding.missingOfTotal", d.SeasonNumber, n, d.EpisodeCount)
-			} else if f.Kind == store.KindMissingSeason {
+			} else if f.Kind == media.KindMissingSeason {
 				text = t.T("finding.missingSeason", d.SeasonNumber, len(d.MissingEpisodes))
 			} else {
 				text = t.T("finding.missingEpisodes", d.SeasonNumber, len(d.MissingEpisodes))
@@ -233,7 +232,7 @@ func BuildFindingRows(t *i18n.Translator, findings []store.Finding, sources Find
 	return rows
 }
 
-func findingLibraries(f store.Finding) []string {
+func findingLibraries(f media.Finding) []string {
 	out := []string{f.LibraryID}
 	for _, ref := range findingReferences(f) {
 		out = append(out, ref.LibraryID, ref.ID)
@@ -242,12 +241,12 @@ func findingLibraries(f store.Finding) []string {
 	return out
 }
 
-func findingReferences(f store.Finding) []media.Reference {
+func findingReferences(f media.Finding) []media.Reference {
 	refs := append([]media.Reference(nil), f.References...)
 	return append(refs, f.ContextReferences...)
 }
 
-func seriesKey(f store.Finding) string {
+func seriesKey(f media.Finding) string {
 	if f.JellyfinID != "" {
 		return "j:" + f.JellyfinID
 	}
@@ -310,9 +309,9 @@ func yearValue(y string) int {
 
 func mediaIcon(mediaType string) string {
 	switch mediaType {
-	case store.MediaSeries:
+	case media.MediaSeries:
 		return "\U0001F4FA" // television
-	case store.MediaMovie:
+	case media.MediaMovie:
 		return "\U0001F3AC" // clapper board
 	default:
 		return ""

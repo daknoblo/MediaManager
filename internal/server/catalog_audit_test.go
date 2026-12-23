@@ -13,7 +13,6 @@ import (
 	"github.com/daknoblo/MediaManager/internal/gaps"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/source"
-	"github.com/daknoblo/MediaManager/internal/store"
 	"github.com/daknoblo/MediaManager/internal/web"
 )
 
@@ -44,7 +43,7 @@ func auditSource(t *testing.T, s *Server, items []media.Item) config.Source {
 	for i := range items {
 		items[i].References = []media.Reference{{ID: src.ID, Type: media.Jellyfin, Name: src.Name, LibraryID: "audit/lib", LibraryName: "Series", ItemID: items[i].ID}}
 	}
-	if err := s.store.SaveSourceAttempt(context.Background(), src.ID, src.Fingerprint(), &media.Snapshot{Libraries: []media.Library{{ID: "audit/lib", Name: "Series"}}, Items: items}, ""); err != nil {
+	if err := testStore(s).SaveSourceAttempt(context.Background(), src.ID, src.Fingerprint(), &media.Snapshot{Libraries: []media.Library{{ID: "audit/lib", Name: "Series"}}, Items: items}, ""); err != nil {
 		t.Fatal(err)
 	}
 	return src
@@ -53,11 +52,11 @@ func auditSource(t *testing.T, s *Server, items []media.Item) config.Source {
 func auditPublish(t *testing.T, s *Server, c media.Catalog, result gaps.Result) {
 	t.Helper()
 	ctx := context.Background()
-	id, err := s.store.StartScanRun(ctx)
+	id, err := testStore(s).StartScanRun(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.store.PublishScan(ctx, id, result.Findings, result.Libraries, result.Media, result.Upcoming, store.RunMetadata{Basis: "owned-v1", Mode: "refresh", Revision: c.Revision, SourcesToken: s.cfg.Get().SourcesToken(), Warnings: result.Warnings}); err != nil {
+	if err := testStore(s).PublishScan(ctx, id, result.Findings, result.Libraries, result.Media, result.Upcoming, media.RunMetadata{Basis: "owned-v1", Mode: "refresh", Revision: c.Revision, SourcesToken: s.cfg.Get().SourcesToken(), Warnings: result.Warnings}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -72,7 +71,7 @@ func TestUnchangedSeriesOverlayStaysReadyAfterAllSeasons(t *testing.T) {
 			}
 			src := auditSource(t, s, []media.Item{item})
 			ctx := context.Background()
-			c, err := source.Catalog(ctx, s.store, s.cfg.Get(), false, nil)
+			c, err := source.Catalog(ctx, testStore(s), s.cfg.Get(), false, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -94,12 +93,12 @@ func TestUnchangedSeriesOverlayStaysReadyAfterAllSeasons(t *testing.T) {
 			if !strings.Contains(rendered.Body.String(), `data-pct="50"`) || !strings.Contains(rendered.Body.String(), "50%") {
 				t.Fatal("ready series percentage was not rendered")
 			}
-			saved, err := s.store.SourceSnapshot(ctx, src.ID, src.Fingerprint())
+			saved, err := testStore(s).SourceSnapshot(ctx, src.ID, src.Fingerprint())
 			if err != nil {
 				t.Fatal(err)
 			}
 			saved.Snapshot.Items[0].Episodes = saved.Snapshot.Items[0].Episodes[1:]
-			if err := s.store.SaveSourceAttempt(ctx, src.ID, src.Fingerprint(), saved.Snapshot, ""); err != nil {
+			if err := testStore(s).SaveSourceAttempt(ctx, src.ID, src.Fingerprint(), saved.Snapshot, ""); err != nil {
 				t.Fatal(err)
 			}
 			current, err = s.currentRun(ctx)
@@ -125,7 +124,7 @@ func TestUnresolvedSeriesPublicationAndOverlayRetainRawOwnership(t *testing.T) {
 			}
 			auditSource(t, s, []media.Item{{ID: "audit/unresolved", Type: media.Series, Name: "Unresolved series", Episodes: []media.Item{auditEpisode(0, 1), auditEpisode(1, 1), auditEpisode(1, 2), auditEpisode(1, 2)}}})
 			ctx := context.Background()
-			c, err := source.Catalog(ctx, s.store, s.cfg.Get(), false, nil)
+			c, err := source.Catalog(ctx, testStore(s), s.cfg.Get(), false, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -161,26 +160,26 @@ func TestUpcomingCollectionUsesOnlyCurrentProvenance(t *testing.T) {
 				s := featureServer(t)
 				ctx := context.Background()
 				src := auditSource(t, s, []media.Item{{ID: "audit/movie", Type: media.Movie, Name: "Owned member", ProviderIDs: map[string]string{"Tmdb": "7"}}})
-				if err := s.store.MutateVirtual(ctx, store.VirtualEntry{Type: media.Movie, TMDBID: 8, Title: "Virtual member"}, false); err != nil {
+				if err := testStore(s).MutateVirtual(ctx, media.VirtualEntry{Type: media.Movie, TMDBID: 8, Title: "Virtual member"}, false); err != nil {
 					t.Fatal(err)
 				}
 				if direct {
-					if err := s.store.MutateVirtual(ctx, store.VirtualEntry{Type: media.Movie, TMDBID: 9, Title: "Directly watched part"}, false); err != nil {
+					if err := testStore(s).MutateVirtual(ctx, media.VirtualEntry{Type: media.Movie, TMDBID: 9, Title: "Directly watched part"}, false); err != nil {
 						t.Fatal(err)
 					}
 				}
-				c, err := source.Catalog(ctx, s.store, s.cfg.Get(), false, nil)
+				c, err := source.Catalog(ctx, testStore(s), s.cfg.Get(), false, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
-				var stats []store.MediaStat
+				var stats []media.MediaStat
 				var oldRefs []media.Reference
 				for _, item := range c.Items {
-					stats = append(stats, store.MediaStat{Type: store.MediaMovie, TMDBID: item.TMDBID(), CollectionID: 99, Provenance: store.Provenance{CatalogID: item.ID, References: item.References, WatchOnly: item.WatchOnly}})
+					stats = append(stats, media.MediaStat{Type: media.MediaMovie, TMDBID: item.TMDBID(), CollectionID: 99, Provenance: media.Provenance{CatalogID: item.ID, References: item.References, WatchOnly: item.WatchOnly}})
 					oldRefs = append(oldRefs, item.References...)
 				}
-				up := store.UpcomingItem{Kind: store.UpcomingCollectionPart, MediaType: store.MediaMovie, Title: "Future part", TMDBID: 9, SourceTMDBID: 99, LibraryID: "audit/lib", LibraryName: "Old source library", Provenance: store.Provenance{ContextReferences: oldRefs}}
-				auditPublish(t, s, c, gaps.Result{Media: stats, Upcoming: []store.UpcomingItem{up}})
+				up := media.UpcomingItem{Kind: media.UpcomingCollectionPart, MediaType: media.MediaMovie, Title: "Future part", TMDBID: 9, SourceTMDBID: 99, LibraryID: "audit/lib", LibraryName: "Old source library", Provenance: media.Provenance{ContextReferences: oldRefs}}
+				auditPublish(t, s, c, gaps.Result{Media: stats, Upcoming: []media.UpcomingItem{up}})
 				if remove {
 					err = s.cfg.RemoveSource(src.ID, src.Revision)
 				} else {
@@ -189,7 +188,7 @@ func TestUpcomingCollectionUsesOnlyCurrentProvenance(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				check := func(run *store.ScanRun) {
+				check := func(run *media.ScanRun) {
 					t.Helper()
 					if len(run.Upcoming) != 1 {
 						t.Fatalf("lost current collection context: %+v", run)
@@ -218,7 +217,7 @@ func TestUpcomingCollectionUsesOnlyCurrentProvenance(t *testing.T) {
 				check(current)
 				w := httptest.NewRecorder()
 				testHandler(t, s).ServeHTTP(w, httptest.NewRequest("GET", "/export/sync", nil))
-				var exported store.SyncState
+				var exported media.SyncState
 				if err := json.Unmarshal(w.Body.Bytes(), &exported); err != nil {
 					t.Fatal(err)
 				}

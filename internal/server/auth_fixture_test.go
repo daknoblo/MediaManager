@@ -2,12 +2,37 @@ package server
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
+	"sync"
 	"testing"
 
 	"github.com/daknoblo/MediaManager/internal/audit"
 	"github.com/daknoblo/MediaManager/internal/auth"
+	"github.com/daknoblo/MediaManager/internal/config"
+	"github.com/daknoblo/MediaManager/internal/library"
+	"github.com/daknoblo/MediaManager/internal/reset"
+	"github.com/daknoblo/MediaManager/internal/store"
 )
+
+// Handlers reach storage only through services, so tests keep their own handle.
+var testStores sync.Map
+
+func testStore(s *Server) *store.Store {
+	st, _ := testStores.Load(s)
+	return st.(*store.Store)
+}
+
+// useStore connects the services of s to st.
+func useStore(s *Server, st *store.Store) {
+	testStores.Store(s, st)
+	services := testServices(s.cfg, st, s.log)
+	s.library, s.resets = services.Library, services.Resets
+}
+
+func testServices(cfg *config.Manager, st *store.Store, log *slog.Logger) Services {
+	return Services{Library: library.New(cfg, st, log), Resets: reset.New(cfg, st)}
+}
 
 const testAdmin = "admin@example.com"
 
@@ -20,8 +45,8 @@ func (f fixedIdentity) Authenticate(*http.Request) (auth.Identity, error) {
 
 func testAccess(t *testing.T, s *Server, authenticator auth.Authenticator) *Access {
 	t.Helper()
-	log := audit.New(s.store, s.log)
-	accounts := auth.NewAccounts(s.store, log)
+	log := audit.New(testStore(s), s.log)
+	accounts := auth.NewAccounts(testStore(s), log)
 	if err := accounts.EnsureAdmin(context.Background(), testAdmin); err != nil {
 		t.Fatal(err)
 	}

@@ -5,9 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
-	"strconv"
 	"time"
 
 	"github.com/daknoblo/MediaManager/internal/media"
@@ -15,24 +13,7 @@ import (
 
 var ErrCatalogChanged = errors.New("catalog changed during computation")
 
-type VirtualEntry struct {
-	Type    string    `json:"type"`
-	TMDBID  int64     `json:"tmdbId"`
-	Title   string    `json:"title"`
-	Year    int       `json:"year"`
-	Poster  string    `json:"poster"`
-	AddedAt time.Time `json:"addedAt"`
-}
-
-func (v VirtualEntry) Item() media.Item {
-	kind := "movie"
-	if v.Type == media.Series {
-		kind = "tv"
-	}
-	return media.Item{ID: media.Qualify(media.VirtualID, media.Key(v.Type, v.TMDBID)), Name: v.Title, Type: v.Type, ProductionYear: v.Year, ProviderIDs: map[string]string{"Tmdb": strconv.FormatInt(v.TMDBID, 10)}, WatchOnly: true, References: []media.Reference{{ID: media.VirtualID, Type: media.Virtual, Name: media.VirtualName, LibraryID: media.VirtualID, LibraryName: media.VirtualName, URL: fmt.Sprintf("https://www.themoviedb.org/%s/%d", kind, v.TMDBID)}}}
-}
-
-func (s *Store) VirtualEntries(ctx context.Context) ([]VirtualEntry, int64, error) {
+func (s *Store) VirtualEntries(ctx context.Context) ([]media.VirtualEntry, int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, 0, err
@@ -46,9 +27,9 @@ func (s *Store) VirtualEntries(ctx context.Context) ([]VirtualEntry, int64, erro
 	if err != nil {
 		return nil, 0, err
 	}
-	out := []VirtualEntry{}
+	out := []media.VirtualEntry{}
 	for rows.Next() {
-		var v VirtualEntry
+		var v media.VirtualEntry
 		var added string
 		if err := rows.Scan(&v.Type, &v.TMDBID, &v.Title, &v.Year, &v.Poster, &added); err != nil {
 			_ = rows.Close()
@@ -65,7 +46,7 @@ func (s *Store) VirtualEntries(ctx context.Context) ([]VirtualEntry, int64, erro
 	return out, revision, tx.Commit()
 }
 
-func (s *Store) MutateVirtual(ctx context.Context, v VirtualEntry, remove bool) error {
+func (s *Store) MutateVirtual(ctx context.Context, v media.VirtualEntry, remove bool) error {
 	if (v.Type != media.Movie && v.Type != media.Series) || v.TMDBID <= 0 {
 		return errors.New("invalid media identity")
 	}
@@ -175,21 +156,9 @@ func (s *Store) SaveSourceAttempt(ctx context.Context, id, fingerprint string, s
 	return tx.Commit()
 }
 
-type RunMetadata struct {
-	Pending      bool     `json:"pending,omitempty"`
-	SourcesToken string   `json:"sourcesToken,omitempty"`
-	Basis        string   `json:"basis"`
-	Mode         string   `json:"mode"`
-	Revision     int64    `json:"revision"`
-	Warnings     []string `json:"warnings,omitempty"`
-	// InventoryIncomplete marks a comparison in which a source inventory was
-	// unknown or stale, so its title count is no measure of the library.
-	InventoryIncomplete bool `json:"inventoryIncomplete,omitempty"`
-}
-
 // PublishScan commits findings, summaries and success together, conditional on
 // the virtual revision still being current.
-func (s *Store) PublishScan(ctx context.Context, id int64, fs []Finding, libraries []LibrarySummary, stats []MediaStat, upcoming []UpcomingItem, metadata RunMetadata) error {
+func (s *Store) PublishScan(ctx context.Context, id int64, fs []media.Finding, libraries []media.LibrarySummary, stats []media.MediaStat, upcoming []media.UpcomingItem, metadata media.RunMetadata) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

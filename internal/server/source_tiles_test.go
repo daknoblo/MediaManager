@@ -112,7 +112,7 @@ func TestSourceIntervalUpdateStaysIndependentAndPreservesSnapshot(t *testing.T) 
 	if updated.ScanInterval(60) != 0 || other.ScanInterval(60) != 90 || updated.Fingerprint() != before {
 		t.Fatal("interval edit changed ownership identity or another source")
 	}
-	snapshot, err := s.store.SourceSnapshot(context.Background(), src.ID, updated.Fingerprint())
+	snapshot, err := testStore(s).SourceSnapshot(context.Background(), src.ID, updated.Fingerprint())
 	if err != nil || snapshot.Snapshot == nil {
 		t.Fatal("changing the schedule discarded the saved inventory")
 	}

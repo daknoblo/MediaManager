@@ -5,7 +5,6 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 // LibraryDisplayName translates only the reserved virtual library, never a
@@ -17,8 +16,8 @@ func LibraryDisplayName(t *i18n.Translator, id, name string) string {
 	return name
 }
 
-func localizedLibraryData(t *i18n.Translator, run *store.ScanRun, findings []store.Finding) (*store.ScanRun, []store.Finding) {
-	localizedFindings := append([]store.Finding(nil), findings...)
+func localizedLibraryData(t *i18n.Translator, run *media.ScanRun, findings []media.Finding) (*media.ScanRun, []media.Finding) {
+	localizedFindings := append([]media.Finding(nil), findings...)
 	for i := range localizedFindings {
 		f := &localizedFindings[i]
 		f.LibraryName = LibraryDisplayName(t, f.LibraryID, f.LibraryName)
@@ -27,8 +26,8 @@ func localizedLibraryData(t *i18n.Translator, run *store.ScanRun, findings []sto
 		return nil, localizedFindings
 	}
 	localizedRun := *run
-	localizedRun.Libraries = append([]store.LibrarySummary(nil), run.Libraries...)
-	localizedRun.Media = append([]store.MediaStat(nil), run.Media...)
+	localizedRun.Libraries = append([]media.LibrarySummary(nil), run.Libraries...)
+	localizedRun.Media = append([]media.MediaStat(nil), run.Media...)
 	for i := range localizedRun.Libraries {
 		lib := &localizedRun.Libraries[i]
 		lib.Name = LibraryDisplayName(t, lib.ID, lib.Name)

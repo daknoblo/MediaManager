@@ -45,7 +45,7 @@ func TestRecomputationPersistsProviderlessOccurrenceResolution(t *testing.T) {
 	if err := st.SaveSourceAttempt(ctx, "a", src.Fingerprint(), &media.Snapshot{Items: []media.Item{item}}, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.MutateVirtual(ctx, store.VirtualEntry{Type: media.Movie, TMDBID: 7, Title: "Movie"}, false); err != nil {
+	if err := st.MutateVirtual(ctx, media.VirtualEntry{Type: media.Movie, TMDBID: 7, Title: "Movie"}, false); err != nil {
 		t.Fatal(err)
 	}
 	s := New(cfg, st, nil)

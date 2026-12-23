@@ -55,6 +55,7 @@ bash scripts/container-smoke.sh
 | `internal/auth`, `audit` | sign-in, accounts, emergency access; audit log |
 | `internal/connectors/jellyfin`, `connectors/tmdb`, `ai`, `httpx` | clients for other services |
 | `internal/source`, `media`, `tmdbcache` | inventory snapshots, combined catalog, cache |
+| `internal/library` | inventory, gaps and virtual collection as the interface sees them |
 | `internal/gaps` | comparison of catalog and TMDB |
 | `internal/planning/suggest` | suggestions |
 | `internal/scheduler`, `refresher`, `activity` | background work and its progress |
@@ -62,9 +63,9 @@ bash scripts/container-smoke.sh
 | `internal/server`, `web`, `i18n`, `logbuf` | HTTP, templates, translations, log view |
 
 `.golangci.yml` enforces the boundaries: connectors know neither storage nor
-interface, `domain` imports nothing, and only the packages that own application
-data may write files. `server` and `web` still read `store` and connectors
-directly.
+interface, `domain` imports nothing, `server` and `web` reach storage and
+connectors only through services, and only the packages that own application data
+may write files.
 
 ### Requests and permissions
 

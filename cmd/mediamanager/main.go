@@ -26,6 +26,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/i18n"
+	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/logbuf"
 	"github.com/daknoblo/MediaManager/internal/planning/suggest"
 	"github.com/daknoblo/MediaManager/internal/refresher"
@@ -158,7 +159,13 @@ func run() error {
 	go func() { defer workers.Done(); suggestSvc.Run(ctx) }()
 	defer func() { stop(); workers.Wait() }()
 
-	srv := server.New(cfg, st, sched, suggestSvc, logBuf, catalog, logger, levelVar, activities).WithRefresher(ref).WithAccess(access)
+	services := server.Services{
+		Library:   library.New(cfg, st, logger),
+		Resets:    reset.New(cfg, st),
+		Scheduler: sched,
+		Suggest:   suggestSvc,
+	}
+	srv := server.New(cfg, services, logBuf, catalog, logger, levelVar, activities).WithRefresher(ref).WithAccess(access)
 	httpServer := &http.Server{
 		Addr:              listenAddr,
 		Handler:           srv.Handler(),

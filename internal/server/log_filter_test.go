@@ -10,7 +10,7 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/activity"
 	"github.com/daknoblo/MediaManager/internal/logbuf"
-	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/web"
 )
 
@@ -73,16 +73,16 @@ func TestDiagnosticDatesAreStableForLiveAndPersistedWarnings(t *testing.T) {
 	run := s.activities.Start(activity.Cache)
 	run.Report(activity.Diagnostic{Reason: activity.CacheUnavailable, Severity: activity.Error, OccurredAt: exact, Query: "/movie/42"})
 	run.Finish(context.Background(), activity.Completed, 0)
-	id, err := s.store.StartScanRun(context.Background())
+	id, err := testStore(s).StartScanRun(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.store.PublishScan(context.Background(), id, nil, nil, nil, nil, store.RunMetadata{
+	if err := testStore(s).PublishScan(context.Background(), id, nil, nil, nil, nil, media.RunMetadata{
 		Basis: "owned-v1", SourcesToken: s.cfg.Get().SourcesToken(), Warnings: []string{"Unresolved title: Legacy title"},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	persisted, err := s.store.LatestSuccessfulRun(context.Background())
+	persisted, err := testStore(s).LatestSuccessfulRun(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,7 +16,7 @@ func TestVirtualRevisionAndAtomicPublication(t *testing.T) {
 	}
 	defer func() { _ = st.Close() }()
 	ctx := context.Background()
-	v := VirtualEntry{Type: media.Movie, TMDBID: 42, Title: "Movie"}
+	v := media.VirtualEntry{Type: media.Movie, TMDBID: 42, Title: "Movie"}
 	if err := st.MutateVirtual(ctx, v, false); err != nil {
 		t.Fatal(err)
 	}
@@ -34,8 +34,8 @@ func TestVirtualRevisionAndAtomicPublication(t *testing.T) {
 	if err := st.MutateVirtual(ctx, v, true); err != nil {
 		t.Fatal(err)
 	}
-	f := Finding{Kind: KindMissingMovie, MediaType: MediaMovie, Title: "Movie", LibraryID: "virtual", LibraryName: "Watch", Summary: "not owned", TMDBID: 42, Provenance: Provenance{WatchOnly: true, References: v.Item().References}}
-	err = st.PublishScan(ctx, id, []Finding{f}, nil, nil, nil, RunMetadata{Basis: "owned-v1", Mode: "recompute", Revision: revision})
+	f := media.Finding{Kind: media.KindMissingMovie, MediaType: media.MediaMovie, Title: "Movie", LibraryID: "virtual", LibraryName: "Watch", Summary: "not owned", TMDBID: 42, Provenance: media.Provenance{WatchOnly: true, References: v.Item().References}}
+	err = st.PublishScan(ctx, id, []media.Finding{f}, nil, nil, nil, media.RunMetadata{Basis: "owned-v1", Mode: "recompute", Revision: revision})
 	if !errors.Is(err, ErrCatalogChanged) {
 		t.Fatalf("want revision conflict: %v", err)
 	}
@@ -46,7 +46,7 @@ func TestVirtualRevisionAndAtomicPublication(t *testing.T) {
 	if run, err := st.LatestSuccessfulRun(ctx); err != nil || run != nil {
 		t.Fatal("false successful run")
 	}
-	err = st.PublishScan(ctx, id, []Finding{f}, nil, []MediaStat{{Type: MediaMovie, Provenance: Provenance{WatchOnly: true}}}, nil, RunMetadata{Basis: "owned-v1", Mode: "recompute", Revision: 2})
+	err = st.PublishScan(ctx, id, []media.Finding{f}, nil, []media.MediaStat{{Type: media.MediaMovie, Provenance: media.Provenance{WatchOnly: true}}}, nil, media.RunMetadata{Basis: "owned-v1", Mode: "recompute", Revision: 2})
 	if err != nil {
 		t.Fatal(err)
 	}

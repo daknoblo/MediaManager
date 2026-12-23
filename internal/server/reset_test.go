@@ -31,7 +31,7 @@ func resetForm(s *Server, scope string) url.Values {
 func TestResetValidationCSRFAndBusyDoNotMutate(t *testing.T) {
 	s := featureServer(t)
 	ctx := context.Background()
-	if err := s.store.TMDBCachePut(ctx, "/movie/7", []byte(`{}`)); err != nil {
+	if err := testStore(s).TMDBCachePut(ctx, "/movie/7", []byte(`{}`)); err != nil {
 		t.Fatal(err)
 	}
 	for _, field := range []string{"scope", "confirm", "confirmation", "_epoch"} {
@@ -59,10 +59,10 @@ func TestResetValidationCSRFAndBusyDoNotMutate(t *testing.T) {
 	if w.Code != 409 {
 		t.Fatal("reset during active work allowed")
 	}
-	if count, err := s.store.TMDBCacheCount(ctx); err != nil || count != 1 {
+	if count, err := testStore(s).TMDBCacheCount(ctx); err != nil || count != 1 {
 		t.Fatal("rejected reset mutated cache")
 	}
-	if state, err := s.store.ResetState(ctx); err != nil || state.Epoch != 0 {
+	if state, err := testStore(s).ResetState(ctx); err != nil || state.Epoch != 0 {
 		t.Fatal("rejected reset advanced epoch")
 	}
 }
@@ -138,7 +138,7 @@ func TestSourceDiscoveryAndSettingsSaveHoldAdmission(t *testing.T) {
 	if w.Code != 409 || result.Code != 303 {
 		t.Fatalf("source/reset admission broken: reset=%d source=%d", w.Code, result.Code)
 	}
-	state, err := s.store.ResetState(context.Background())
+	state, err := testStore(s).ResetState(context.Background())
 	if err != nil || state.Epoch != 0 || len(s.cfg.Get().Sources) != 2 {
 		t.Fatal("busy reset mutated source config")
 	}

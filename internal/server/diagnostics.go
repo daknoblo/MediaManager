@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/daknoblo/MediaManager/internal/activity"
+	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
 	"github.com/daknoblo/MediaManager/internal/web"
 )
 
@@ -42,13 +42,13 @@ func (s *Server) diagnostics(ctx context.Context) web.DiagnosticsData {
 }
 
 func (s *Server) diagnosticSnapshot(ctx context.Context) (web.DiagnosticsData, []activity.State) {
-	basis, err := s.store.DiagnosticBasis(ctx)
+	basis, err := s.library.DiagnosticBasis(ctx)
 	if err != nil {
-		return s.combineDiagnostics(storageDiagnostics(), store.DiagnosticBasis{}, time.Time{})
+		return s.combineDiagnostics(storageDiagnostics(), library.DiagnosticBasis{}, time.Time{})
 	}
 	settings := s.cfg.Get()
 	keyBytes, _ := json.Marshal(struct {
-		Basis      store.DiagnosticBasis
+		Basis      library.DiagnosticBasis
 		Token      string
 		Configured bool
 	}{basis, settings.SourcesToken(), settings.TMDB.APIKey != ""})
@@ -95,15 +95,15 @@ func (s *Server) diagnosticSnapshot(ctx context.Context) (web.DiagnosticsData, [
 			persistedSeen[event] = true
 			data.Items = append(data.Items, web.DiagnosticView{Diagnostic: d, Persisted: true, Job: activity.Scan})
 		}
-		if basis.Finished.HasError || basis.Finished.Status == store.StatusError {
+		if basis.Finished.HasError || basis.Finished.Status == media.StatusError {
 			add((activity.Diagnostic{Reason: activity.ScanFailed, Severity: activity.Error}).WithFallbackTime(diagnosticTime(basis.Finished.Finished)))
 		}
 		if basis.Successful.ID > 0 {
 			cached := s.diagnosticCache.run
 			var e error
 			if cached == nil || cached.version != basis.Successful {
-				var meta store.RunMetadata
-				meta, e = s.store.DiagnosticRunMetadata(ctx, basis.Successful.ID)
+				var meta media.RunMetadata
+				meta, e = s.library.DiagnosticRunMetadata(ctx, basis.Successful.ID)
 				if e == nil {
 					payload := parseDiagnosticPayload(meta.Warnings, "")
 					meta.Warnings = nil
@@ -133,7 +133,7 @@ func (s *Server) diagnosticSnapshot(ctx context.Context) (web.DiagnosticsData, [
 			if !src.Enabled || src.Type == media.Virtual {
 				continue
 			}
-			var saved store.DiagnosticSource
+			var saved library.DiagnosticSource
 			for _, candidate := range basis.Sources {
 				if candidate.ID == src.ID {
 					saved = candidate
@@ -155,7 +155,7 @@ func (s *Server) diagnosticSnapshot(ctx context.Context) (web.DiagnosticsData, [
 			var e error
 			if !ok || cached.version != saved || cached.name != name {
 				var warnings []string
-				warnings, e = s.store.DiagnosticSourceWarnings(ctx, src.ID, src.Fingerprint())
+				warnings, e = s.library.DiagnosticSourceWarnings(ctx, src.ID, src.Fingerprint())
 				if e == nil {
 					cached = cachedSourceDiagnostics{version: saved, name: name, payload: parseDiagnosticPayload(warnings, name)}
 					s.diagnosticCache.sources[src.ID] = cached
@@ -191,7 +191,7 @@ func (s *Server) diagnosticSnapshot(ctx context.Context) (web.DiagnosticsData, [
 	// Only a newer, fully confirmed catalog can retire old identity warnings.
 	// The cached summary includes revision, source freshness and metadata warnings.
 	if persisted.Severity == "" && basis.Successful.ID > 0 && basis.Latest.ID == basis.Successful.ID &&
-		basis.Latest.Status == store.StatusSuccess && !basis.Latest.HasError {
+		basis.Latest.Status == media.StatusSuccess && !basis.Latest.HasError {
 		resolvedAt, _ = time.Parse(time.RFC3339Nano, basis.Successful.Started)
 	}
 	if s.suggest != nil {
@@ -208,8 +208,8 @@ func (s *Server) diagnosticSnapshot(ctx context.Context) (web.DiagnosticsData, [
 	return s.combineDiagnostics(persisted, basis, resolvedAt)
 }
 
-func (s *Server) combineDiagnostics(persisted web.DiagnosticsData, basis store.DiagnosticBasis, resolvedAt time.Time) (web.DiagnosticsData, []activity.State) {
-	out := web.DiagnosticsData{Truncated: persisted.Truncated, Retrying: basis.Latest.Status == store.StatusRunning && persisted.Severity != ""}
+func (s *Server) combineDiagnostics(persisted web.DiagnosticsData, basis library.DiagnosticBasis, resolvedAt time.Time) (web.DiagnosticsData, []activity.State) {
+	out := web.DiagnosticsData{Truncated: persisted.Truncated, Retrying: basis.Latest.Status == media.StatusRunning && persisted.Severity != ""}
 	seen := map[string]bool{}
 	add := func(d web.DiagnosticView) {
 		if d.Persisted {
@@ -260,8 +260,8 @@ func (s *Server) combineDiagnostics(persisted web.DiagnosticsData, basis store.D
 			add(web.DiagnosticView{Diagnostic: d, Job: activity.Suggestions, Persisted: true})
 		}
 	}
-	unfinishedRetry := basis.Latest.Status == store.StatusRunning && basis.Unfinished.ID > basis.Finished.ID
-	if basis.Latest.Status == store.StatusRunning && (!scanRunning || unfinishedRetry) {
+	unfinishedRetry := basis.Latest.Status == media.StatusRunning && basis.Unfinished.ID > basis.Finished.ID
+	if basis.Latest.Status == media.StatusRunning && (!scanRunning || unfinishedRetry) {
 		started := basis.Latest.Started
 		if unfinishedRetry {
 			started = basis.Unfinished.Started

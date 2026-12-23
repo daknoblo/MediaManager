@@ -8,17 +8,16 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/connectors/tmdb"
-	jellyfin "github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/media"
 )
 
 type fakeJF struct {
-	items    map[string][]jellyfin.Item
-	episodes map[string][]jellyfin.Item
+	items    map[string][]media.Item
+	episodes map[string][]media.Item
 }
 
-func (f *fakeJF) catalog(settings config.Settings) jellyfin.Catalog {
-	var c jellyfin.Catalog
+func (f *fakeJF) catalog(settings config.Settings) media.Catalog {
+	var c media.Catalog
 	var libraries []config.Library
 	for _, src := range settings.Sources {
 		libraries = append(libraries, src.Libraries...)
@@ -27,10 +26,10 @@ func (f *fakeJF) catalog(settings config.Settings) jellyfin.Catalog {
 		if !lib.Enabled {
 			continue
 		}
-		c.Libraries = append(c.Libraries, jellyfin.Library{ID: lib.ID, Name: lib.Name})
+		c.Libraries = append(c.Libraries, media.Library{ID: lib.ID, Name: lib.Name})
 		for _, item := range f.items[lib.ID] {
 			item.Episodes = f.episodes[item.ID]
-			item.References = []jellyfin.Reference{{ID: "test", Type: "jellyfin", LibraryID: lib.ID, LibraryName: lib.Name}}
+			item.References = []media.Reference{{ID: "test", Type: "jellyfin", LibraryID: lib.ID, LibraryName: lib.Name}}
 			c.Items = append(c.Items, item)
 		}
 	}
@@ -83,13 +82,13 @@ func intptr(i int) *int { return &i }
 
 func TestScanFindsGaps(t *testing.T) {
 	jf := &fakeJF{
-		items: map[string][]jellyfin.Item{
+		items: map[string][]media.Item{
 			"lib1": {
 				{ID: "m1", Name: "Movie X", Type: "Movie", ProviderIDs: map[string]string{"Tmdb": "200"}},
 				{ID: "s1", Name: "Show A", Type: "Series", ProviderIDs: map[string]string{"Tmdb": "100"}},
 			},
 		},
-		episodes: map[string][]jellyfin.Item{
+		episodes: map[string][]media.Item{
 			"s1": {
 				{Type: "Episode", ParentIndexNumber: intptr(1), IndexNumber: intptr(1)},
 				{Type: "Episode", ParentIndexNumber: intptr(1), IndexNumber: intptr(2)},
@@ -147,17 +146,17 @@ func TestScanFindsGaps(t *testing.T) {
 	var gotSeason, gotEpisodes, gotCollection int
 	for _, f := range res.Findings {
 		switch f.Kind {
-		case store.KindMissingSeason:
+		case media.KindMissingSeason:
 			gotSeason++
 			if f.SeasonNumber == nil || *f.SeasonNumber != 2 {
 				t.Errorf("missing season: unexpected season %v", f.SeasonNumber)
 			}
-		case store.KindMissingEpisodes:
+		case media.KindMissingEpisodes:
 			gotEpisodes++
 			if f.SeasonNumber == nil || *f.SeasonNumber != 1 {
 				t.Errorf("missing episodes: unexpected season %v", f.SeasonNumber)
 			}
-		case store.KindMissingCollection:
+		case media.KindMissingCollection:
 			gotCollection++
 			if f.TMDBID != 500 {
 				t.Errorf("missing collection: tmdb id %d, want 500", f.TMDBID)
@@ -177,13 +176,13 @@ func TestScanFindsGaps(t *testing.T) {
 
 func TestScanCollectsUpcoming(t *testing.T) {
 	jf := &fakeJF{
-		items: map[string][]jellyfin.Item{
+		items: map[string][]media.Item{
 			"lib1": {
 				{ID: "m1", Name: "Movie X", Type: "Movie", ProviderIDs: map[string]string{"Tmdb": "200"}},
 				{ID: "s1", Name: "Show A", Type: "Series", ProviderIDs: map[string]string{"Tmdb": "100"}},
 			},
 		},
-		episodes: map[string][]jellyfin.Item{
+		episodes: map[string][]media.Item{
 			"s1": {{Type: "Episode", ParentIndexNumber: intptr(1), IndexNumber: intptr(1)}},
 		},
 	}
@@ -238,15 +237,15 @@ func TestScanCollectsUpcoming(t *testing.T) {
 			t.Errorf("Upcoming[%d].ReleaseDate = %q, want %q", i, got, want)
 		}
 	}
-	if got := res.Upcoming[0]; got.Kind != store.UpcomingEpisode || got.SeasonNumber != 2 ||
+	if got := res.Upcoming[0]; got.Kind != media.UpcomingEpisode || got.SeasonNumber != 2 ||
 		got.EpisodeNumber != 1 || got.SourceTitle != "Show A" || got.PosterPath != "/show.jpg" {
 		t.Errorf("first upcoming episode = %+v", got)
 	}
 	if got := res.Upcoming[3]; got.SeasonNumber != 3 || got.Title != "Return" {
 		t.Errorf("next_episode_to_air entry = %+v", got)
 	}
-	if got := res.Upcoming[2]; got.Kind != store.UpcomingCollectionPart ||
-		got.MediaType != store.MediaMovie || got.SourceTitle != "X Collection" || got.PosterPath != "/x3.jpg" {
+	if got := res.Upcoming[2]; got.Kind != media.UpcomingCollectionPart ||
+		got.MediaType != media.MediaMovie || got.SourceTitle != "X Collection" || got.PosterPath != "/x3.jpg" {
 		t.Errorf("upcoming collection part = %+v", got)
 	}
 	if got := res.Upcoming[4].PosterPath; got != "/col.jpg" {
@@ -254,7 +253,7 @@ func TestScanCollectsUpcoming(t *testing.T) {
 	}
 	// Unreleased parts must not show up as gaps.
 	for _, f := range res.Findings {
-		if f.Kind == store.KindMissingCollection {
+		if f.Kind == media.KindMissingCollection {
 			t.Errorf("unreleased parts produced a missing-collection finding: %+v", f)
 		}
 	}

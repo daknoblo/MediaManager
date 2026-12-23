@@ -10,7 +10,6 @@ import (
 	"github.com/daknoblo/MediaManager/internal/gaps"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/source"
-	"github.com/daknoblo/MediaManager/internal/store"
 	"github.com/daknoblo/MediaManager/internal/web"
 )
 
@@ -66,25 +65,25 @@ func TestResolvedOccurrencesStayOwnedInLiveViewsAndBadges(t *testing.T) {
 	bShow.Episodes = []media.Item{episode(2)}
 	for id, items := range map[string][]media.Item{"a": {movie, aShow}, "b": {bShow}} {
 		src, _ := s.cfg.Get().Source(id)
-		if err := s.store.SaveSourceAttempt(ctx, id, src.Fingerprint(), &media.Snapshot{Items: items}, ""); err != nil {
+		if err := testStore(s).SaveSourceAttempt(ctx, id, src.Fingerprint(), &media.Snapshot{Items: items}, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, entry := range []store.VirtualEntry{
+	for _, entry := range []media.VirtualEntry{
 		{Type: media.Movie, TMDBID: 7, Title: movie.Name},
 		{Type: media.Series, TMDBID: 42, Title: aShow.Name},
 	} {
-		if err := s.store.MutateVirtual(ctx, entry, false); err != nil {
+		if err := testStore(s).MutateVirtual(ctx, entry, false); err != nil {
 			t.Fatal(err)
 		}
 	}
 	settings := s.cfg.Get()
-	catalog, err := source.Catalog(ctx, s.store, settings, false, nil)
+	catalog, err := source.Catalog(ctx, testStore(s), settings, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	td := resolvedCatalogTMDB{}
-	catalog, err = source.ResolveSavedCatalog(ctx, s.store, settings, catalog, td)
+	catalog, err = source.ResolveSavedCatalog(ctx, testStore(s), settings, catalog, td)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,12 +91,12 @@ func TestResolvedOccurrencesStayOwnedInLiveViewsAndBadges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := s.store.StartScanRun(ctx)
+	id, err := testStore(s).StartScanRun(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.store.PublishScan(ctx, id, result.Findings, result.Libraries, result.Media, result.Upcoming,
-		store.RunMetadata{Basis: "owned-v1", Mode: "recompute", Revision: catalog.Revision, SourcesToken: settings.SourcesToken()}); err != nil {
+	if err := testStore(s).PublishScan(ctx, id, result.Findings, result.Libraries, result.Media, result.Upcoming,
+		media.RunMetadata{Basis: "owned-v1", Mode: "recompute", Revision: catalog.Revision, SourcesToken: settings.SourcesToken()}); err != nil {
 		t.Fatal(err)
 	}
 	run, err := s.currentRun(ctx)
@@ -108,7 +107,7 @@ func TestResolvedOccurrencesStayOwnedInLiveViewsAndBadges(t *testing.T) {
 		if stat.WatchOnly {
 			t.Fatalf("resolved real occurrence became watch-only: %+v", stat)
 		}
-		if stat.Type == store.MediaSeries && (stat.Episodes != 2 || len(stat.References) != 3) {
+		if stat.Type == media.MediaSeries && (stat.Episodes != 2 || len(stat.References) != 3) {
 			t.Fatalf("live series lost a resolved source's episodes: %+v", stat)
 		}
 	}
@@ -124,7 +123,7 @@ func TestResolvedOccurrencesStayOwnedInLiveViewsAndBadges(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	changed, err := source.Catalog(ctx, s.store, s.cfg.Get(), false, nil)
+	changed, err := source.Catalog(ctx, testStore(s), s.cfg.Get(), false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

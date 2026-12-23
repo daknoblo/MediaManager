@@ -8,7 +8,6 @@ import (
 	"github.com/a-h/templ"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 func TestStatsControlsPrecedeResults(t *testing.T) {
@@ -38,7 +37,7 @@ func TestStatsTitlesAndUpcomingTilesDoNotRepeatSourceBadges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	virtual := (store.VirtualEntry{Type: media.Series, TMDBID: 42, Title: "Example series"}).Item()
+	virtual := (media.VirtualEntry{Type: media.Series, TMDBID: 42, Title: "Example series"}).Item()
 	real := virtual
 	real.WatchOnly = false
 	realURL := "https://media.example/web/#/details?id=series"

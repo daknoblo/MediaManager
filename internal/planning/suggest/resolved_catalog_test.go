@@ -70,7 +70,7 @@ func TestRecommendationsFilterResolvedRealOwnershipButNotWatchOnly(t *testing.T)
 		}
 	}
 	for _, id := range []int64{7, 8} {
-		if err := st.MutateVirtual(ctx, store.VirtualEntry{Type: media.Movie, TMDBID: id, Title: "Watched"}, false); err != nil {
+		if err := st.MutateVirtual(ctx, media.VirtualEntry{Type: media.Movie, TMDBID: id, Title: "Watched"}, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -82,10 +82,10 @@ func TestRecommendationsFilterResolvedRealOwnershipButNotWatchOnly(t *testing.T)
 	}
 	foundWatchOnly := false
 	for _, item := range result.Trending {
-		if (item.MediaType == store.MediaMovie && item.TMDBID == 7) || (item.MediaType == store.MediaSeries && item.TMDBID == 42) {
+		if (item.MediaType == media.MediaMovie && item.TMDBID == 7) || (item.MediaType == media.MediaSeries && item.TMDBID == 42) {
 			t.Fatalf("resolved real-owned title was recommended: %+v", item)
 		}
-		foundWatchOnly = foundWatchOnly || item.MediaType == store.MediaMovie && item.TMDBID == 8
+		foundWatchOnly = foundWatchOnly || item.MediaType == media.MediaMovie && item.TMDBID == 8
 	}
 	if !foundWatchOnly {
 		t.Fatal("watch-only title was incorrectly filtered as owned")

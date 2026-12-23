@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/daknoblo/MediaManager/internal/i18n"
-	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/media"
 )
 
 func TestRetrospectiveMovieContextAfterFindingConversion(t *testing.T) {
@@ -24,20 +24,20 @@ func TestRetrospectiveMovieContextAfterFindingConversion(t *testing.T) {
 		}
 		return string(data)
 	}
-	past := store.Finding{
-		Kind: store.KindMissingMovie, MediaType: store.MediaMovie,
+	past := media.Finding{
+		Kind: media.KindMissingMovie, MediaType: media.MediaMovie,
 		Title: "Past Film", TMDBID: 1,
 		Details: marshal(map[string]string{"releaseDate": now.AddDate(0, 0, -7).Format("2006-01-02")}),
 	}
-	collection := store.Finding{
-		Kind: store.KindMissingCollection, MediaType: store.MediaMovie,
+	collection := media.Finding{
+		Kind: media.KindMissingCollection, MediaType: media.MediaMovie,
 		Title: "Original Collection", TMDBID: 10,
 		Details: marshal(map[string]any{"missingParts": []map[string]any{
 			{"tmdbId": 2, "title": "Collection Film", "releaseDate": now.AddDate(0, 0, -14).Format("2006-01-02")},
 		}}),
 	}
-	run := &store.ScanRun{Upcoming: []store.UpcomingItem{{
-		Kind: store.UpcomingMovie, MediaType: store.MediaMovie,
+	run := &media.ScanRun{Upcoming: []media.UpcomingItem{{
+		Kind: media.UpcomingMovie, MediaType: media.MediaMovie,
 		Title: "Future Film", SourceTitle: "Future Film", TMDBID: 3,
 		ReleaseDate: now.AddDate(0, 0, 7).Format("2006-01-02"),
 	}}}
@@ -49,14 +49,14 @@ func TestRetrospectiveMovieContextAfterFindingConversion(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				tr := catalog.For(locale)
-				findings := []store.Finding{past}
+				findings := []media.Finding{past}
 				expected := 1
 				if withCollection {
 					findings = append(findings, collection)
 					expected++
 				}
 				converted, undated := pastItemsFromFindings(findings)
-				if undated != 0 || len(converted) != expected || converted[0].Kind != store.UpcomingMovie {
+				if undated != 0 || len(converted) != expected || converted[0].Kind != media.UpcomingMovie {
 					t.Fatalf("incorrect retrospective conversion: %+v, undated=%d", converted, undated)
 				}
 				u := BuildUpcomingSection(tr, run, findings, NormalizeUpcomingQuery(UpcomingPast, "all", ""))

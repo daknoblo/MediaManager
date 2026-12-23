@@ -10,7 +10,6 @@ import (
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/connectors/tmdb"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 func TestMixedSeasonOwnershipAndVirtualMembership(t *testing.T) {
@@ -23,7 +22,7 @@ func TestMixedSeasonOwnershipAndVirtualMembership(t *testing.T) {
 	}
 	a := item("a", media.Item{ParentIndexNumber: intptr(1), IndexNumber: intptr(1)})
 	b := item("b", media.Item{ParentIndexNumber: intptr(1), IndexNumber: intptr(1)}, media.Item{ParentIndexNumber: intptr(1), IndexNumber: intptr(2)}, media.Item{ParentIndexNumber: intptr(2), IndexNumber: intptr(1)})
-	v := store.VirtualEntry{Type: media.Series, TMDBID: 42, Title: "Show"}.Item()
+	v := media.VirtualEntry{Type: media.Series, TMDBID: 42, Title: "Show"}.Item()
 	c := media.Catalog{Items: []media.Item{v, a, b}, Libraries: []media.Library{{ID: "a"}, {ID: "b"}, {ID: media.VirtualID}}}
 	res, err := New(c, td, config.Defaults(), nil).Run(context.Background())
 	if err != nil || len(res.Findings) != 0 || len(res.Media) != 1 || res.Media[0].Episodes != 3 || len(res.Media[0].References) != 3 || res.Media[0].WatchOnly {
@@ -87,7 +86,7 @@ func TestWatchedMoviesStandaloneAndCollectionDedup(t *testing.T) {
 		2: {ID: 2, Title: "Future", ReleaseDate: "2030-01-01", Runtime: 100, VoteAverage: 7},
 		3: {ID: 3, Title: "Owned", ReleaseDate: "2020-01-01", BelongsToCollection: &tmdb.CollectionRef{ID: 100, Name: "Saga"}},
 	}, collections: map[int64]tmdb.Collection{100: {ID: 100, Name: "Saga", Parts: []tmdb.CollectionPart{{ID: 1, Title: "Past", ReleaseDate: "2020-01-01"}, {ID: 2, Title: "Future", ReleaseDate: "2030-01-01"}, {ID: 3, Title: "Owned", ReleaseDate: "2020-01-01"}}}}}
-	c := media.Catalog{Items: []media.Item{store.VirtualEntry{Type: media.Movie, TMDBID: 1, Title: "Past"}.Item(), store.VirtualEntry{Type: media.Movie, TMDBID: 2, Title: "Future"}.Item()}, Libraries: []media.Library{{ID: media.VirtualID}}}
+	c := media.Catalog{Items: []media.Item{media.VirtualEntry{Type: media.Movie, TMDBID: 1, Title: "Past"}.Item(), media.VirtualEntry{Type: media.Movie, TMDBID: 2, Title: "Future"}.Item()}, Libraries: []media.Library{{ID: media.VirtualID}}}
 	scan := func() Result {
 		s := New(c, td, config.Defaults(), nil)
 		s.now = func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) }
@@ -98,12 +97,12 @@ func TestWatchedMoviesStandaloneAndCollectionDedup(t *testing.T) {
 		return res
 	}
 	res := scan()
-	if len(res.Findings) != 1 || res.Findings[0].Kind != store.KindMissingMovie || len(res.Upcoming) != 1 || res.Upcoming[0].Kind != store.UpcomingMovie || len(res.Media) != 2 || !res.Media[0].WatchOnly {
+	if len(res.Findings) != 1 || res.Findings[0].Kind != media.KindMissingMovie || len(res.Upcoming) != 1 || res.Upcoming[0].Kind != media.UpcomingMovie || len(res.Media) != 2 || !res.Media[0].WatchOnly {
 		t.Fatalf("standalone watch failed: %+v", res)
 	}
 	c.Items = append(c.Items, media.Item{ID: "real", Name: "Owned", Type: media.Movie, ProviderIDs: map[string]string{"Tmdb": "3"}})
 	res = scan()
-	if len(res.Findings) != 1 || res.Findings[0].Kind != store.KindMissingCollection || len(res.Upcoming) != 1 || len(res.Upcoming[0].References) != 1 {
+	if len(res.Findings) != 1 || res.Findings[0].Kind != media.KindMissingCollection || len(res.Upcoming) != 1 || len(res.Upcoming[0].References) != 1 {
 		t.Fatalf("duplicate collection/watch units: %+v", res)
 	}
 	c.Items = append(c.Items, media.Item{ID: "acquired", Name: "Past", Type: media.Movie, ProviderIDs: map[string]string{"Tmdb": "1"}, References: []media.Reference{{ID: "a", Type: media.Jellyfin}}})

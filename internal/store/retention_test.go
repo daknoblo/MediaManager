@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/daknoblo/MediaManager/internal/media"
 )
 
 func TestPruneRunsPreservesRefreshGrowthAcrossRecomputations(t *testing.T) {
@@ -20,8 +22,8 @@ func TestPruneRunsPreservesRefreshGrowthAcrossRecomputations(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		stats := make([]MediaStat, count)
-		if err := st.PublishScan(ctx, id, nil, nil, stats, nil, RunMetadata{Basis: "owned-v1", Mode: mode}); err != nil {
+		stats := make([]media.MediaStat, count)
+		if err := st.PublishScan(ctx, id, nil, nil, stats, nil, media.RunMetadata{Basis: "owned-v1", Mode: mode}); err != nil {
 			t.Fatal(err)
 		}
 		if err := st.PruneRuns(ctx, 20); err != nil {

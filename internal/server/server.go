@@ -19,12 +19,12 @@ import (
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/i18n"
+	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/logbuf"
 	"github.com/daknoblo/MediaManager/internal/planning/suggest"
 	"github.com/daknoblo/MediaManager/internal/refresher"
+	"github.com/daknoblo/MediaManager/internal/reset"
 	"github.com/daknoblo/MediaManager/internal/scheduler"
-	"github.com/daknoblo/MediaManager/internal/source"
-	"github.com/daknoblo/MediaManager/internal/store"
 	"github.com/daknoblo/MediaManager/internal/version"
 	"github.com/daknoblo/MediaManager/internal/web"
 )
@@ -37,7 +37,8 @@ const (
 // Server holds the dependencies shared by all HTTP handlers.
 type Server struct {
 	cfg             *config.Manager
-	store           *store.Store
+	library         *library.Service
+	resets          *reset.Service
 	sched           *scheduler.Scheduler
 	suggest         *suggest.Service
 	refresher       *refresher.Refresher
@@ -53,14 +54,23 @@ type Server struct {
 	refusals        *refusalLog
 }
 
+// Services are the parts of the application the HTTP layer talks to.
+type Services struct {
+	Library   *library.Service
+	Resets    *reset.Service
+	Scheduler *scheduler.Scheduler
+	Suggest   *suggest.Service
+}
+
 // New constructs a Server.
-func New(cfg *config.Manager, st *store.Store, sched *scheduler.Scheduler, sug *suggest.Service, logs *logbuf.Buffer, catalog *i18n.Catalog, log *slog.Logger, logLevel *slog.LevelVar, activities ...*activity.Tracker) *Server {
+func New(cfg *config.Manager, services Services, logs *logbuf.Buffer, catalog *i18n.Catalog, log *slog.Logger, logLevel *slog.LevelVar, activities ...*activity.Tracker) *Server {
 	info := version.Get()
 	s := &Server{
 		cfg:      cfg,
-		store:    st,
-		sched:    sched,
-		suggest:  sug,
+		library:  services.Library,
+		resets:   services.Resets,
+		sched:    services.Scheduler,
+		suggest:  services.Suggest,
 		logs:     logs,
 		catalog:  catalog,
 		log:      log,
@@ -109,7 +119,7 @@ func (s *Server) translator(r *http.Request) *i18n.Translator {
 func (s *Server) layout(r *http.Request, active string) web.Layout {
 	t := s.translator(r)
 	settings := s.cfg.Get()
-	entries, _, err := s.store.VirtualEntries(r.Context())
+	entries, _, err := s.library.Tracked(r.Context())
 	count := len(entries)
 	if err != nil {
 		s.log.Error("setup collection lookup failed", "err", err)
@@ -179,21 +189,16 @@ func (s *Server) renderPartialPlain(w http.ResponseWriter, r *http.Request, comp
 func (s *Server) provenanceRequest(r *http.Request) *http.Request {
 	ctx := web.WithActionTranslator(r.Context(), s.translator(r))
 	ctx = web.WithMutationEpoch(ctx, s.cfg.Gate().Token())
-	if v, ok := ctx.Value(scanViewKey{}).(*scanView); ok {
-		if v.err != nil {
-			s.log.Error("scan presentation failed", "err", v.err)
+	if v, ok := ctx.Value(scanViewKey{}).(*library.View); ok {
+		if v.Err != nil {
+			s.log.Error("inventory presentation failed", "err", v.Err)
 			return r.WithContext(ctx)
 		}
-		return r.WithContext(web.WithProvenance(ctx, v.catalog, v.saved))
+		return r.WithContext(web.WithProvenance(ctx, v.Catalog, v.Saved))
 	}
-	catalog, err := source.Catalog(ctx, s.store, s.cfg.Get(), false, nil)
+	catalog, run, err := s.library.Presentation(ctx)
 	if err != nil {
-		s.log.Error("catalog presentation failed", "err", err)
-		return r.WithContext(ctx)
-	}
-	run, err := s.store.LatestSuccessfulRun(ctx)
-	if err != nil {
-		s.log.Error("scan presentation failed", "err", err)
+		s.log.Error("inventory presentation failed", "err", err)
 		return r.WithContext(ctx)
 	}
 	return r.WithContext(web.WithProvenance(ctx, catalog, run))

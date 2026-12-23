@@ -6,19 +6,18 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/connectors/tmdb"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
 )
 
-func provenance(item media.Item) store.Provenance {
-	return store.Provenance{CatalogID: item.ID, References: item.References, WatchOnly: item.WatchOnly}
+func provenance(item media.Item) media.Provenance {
+	return media.Provenance{CatalogID: item.ID, References: item.References, WatchOnly: item.WatchOnly}
 }
 
-func (s *Scanner) basicStat(item media.Item, libID, libName string) store.MediaStat {
-	kind := store.MediaMovie
+func (s *Scanner) basicStat(item media.Item, libID, libName string) media.MediaStat {
+	kind := media.MediaMovie
 	if item.Type == media.Series {
-		kind = store.MediaSeries
+		kind = media.MediaSeries
 	}
-	stat := store.MediaStat{Provenance: provenance(item), MetadataUnavailable: true, Type: kind, Title: item.Name, Year: item.ProductionYear, TMDBID: item.TMDBID(), LibraryID: libID, LibraryName: libName}
+	stat := media.MediaStat{Provenance: provenance(item), MetadataUnavailable: true, Type: kind, Title: item.Name, Year: item.ProductionYear, TMDBID: item.TMDBID(), LibraryID: libID, LibraryName: libName}
 	counts := map[int]int{}
 	for _, ep := range item.Episodes {
 		if ep.IndexNumber == nil || ep.ParentIndexNumber == nil || (*ep.ParentIndexNumber == 0 && !s.settings.Scan.IncludeSpecials) {
@@ -28,7 +27,7 @@ func (s *Scanner) basicStat(item media.Item, libID, libName string) store.MediaS
 		counts[*ep.ParentIndexNumber]++
 	}
 	for sn, count := range counts {
-		stat.Seasons = append(stat.Seasons, store.SeasonStat{Number: sn, Episodes: count})
+		stat.Seasons = append(stat.Seasons, media.SeasonStat{Number: sn, Episodes: count})
 	}
 	sort.Slice(stat.Seasons, func(i, j int) bool { return stat.Seasons[i].Number < stat.Seasons[j].Number })
 	return stat
@@ -36,17 +35,17 @@ func (s *Scanner) basicStat(item media.Item, libID, libName string) store.MediaS
 
 func (s *Scanner) watchMovie(movie tmdb.Movie, item media.Item, libID, libName string, res *Result) {
 	if !s.released(movie.ReleaseDate) {
-		res.Upcoming = append(res.Upcoming, store.UpcomingItem{Provenance: provenance(item), Kind: store.UpcomingMovie, MediaType: store.MediaMovie, Title: movie.Title, SourceTitle: movie.Title, TMDBID: movie.ID, ReleaseDate: movie.ReleaseDate, PosterPath: movie.PosterPath, Rating: movie.VoteAverage, LibraryID: libID, LibraryName: libName})
+		res.Upcoming = append(res.Upcoming, media.UpcomingItem{Provenance: provenance(item), Kind: media.UpcomingMovie, MediaType: media.MediaMovie, Title: movie.Title, SourceTitle: movie.Title, TMDBID: movie.ID, ReleaseDate: movie.ReleaseDate, PosterPath: movie.PosterPath, Rating: movie.VoteAverage, LibraryID: libID, LibraryName: libName})
 		return
 	}
 	d, _ := json.Marshal(map[string]any{"posterPath": movie.PosterPath, "releaseDate": movie.ReleaseDate, "imdbId": movie.IMDbID, "rating": movie.VoteAverage})
-	res.Findings = append(res.Findings, store.Finding{Provenance: provenance(item), Kind: store.KindMissingMovie, MediaType: store.MediaMovie, Title: movie.Title, TMDBID: movie.ID, LibraryID: libID, LibraryName: libName, Summary: "Watched movie is not owned", Details: string(d)})
+	res.Findings = append(res.Findings, media.Finding{Provenance: provenance(item), Kind: media.KindMissingMovie, MediaType: media.MediaMovie, Title: movie.Title, TMDBID: movie.ID, LibraryID: libID, LibraryName: libName, Summary: "Watched movie is not owned", Details: string(d)})
 }
 
 // Collection context and explicit tracking share movie units. Prefer collection
 // grouping for findings; the individual release keeps its actual provenance.
 func dedupeMovies(res *Result) {
-	contexts := map[int64]store.Provenance{}
+	contexts := map[int64]media.Provenance{}
 	for _, m := range res.Media {
 		if m.CollectionID <= 0 {
 			continue
@@ -61,7 +60,7 @@ func dedupeMovies(res *Result) {
 	}
 	for i := range res.Findings {
 		f := &res.Findings[i]
-		if f.Kind != store.KindMissingCollection {
+		if f.Kind != media.KindMissingCollection {
 			continue
 		}
 		if p, ok := contexts[f.TMDBID]; ok {
@@ -76,7 +75,7 @@ func dedupeMovies(res *Result) {
 	}
 	for i := range res.Upcoming {
 		u := &res.Upcoming[i]
-		if u.Kind == store.UpcomingCollectionPart {
+		if u.Kind == media.UpcomingCollectionPart {
 			if p, ok := contexts[u.SourceTMDBID]; ok {
 				u.Provenance = p
 			}
@@ -84,7 +83,7 @@ func dedupeMovies(res *Result) {
 	}
 	parts := map[int64]bool{}
 	for _, f := range res.Findings {
-		if f.Kind == store.KindMissingCollection {
+		if f.Kind == media.KindMissingCollection {
 			var d missingCollectionDetail
 			_ = json.Unmarshal([]byte(f.Details), &d)
 			for _, p := range d.MissingParts {
@@ -94,21 +93,21 @@ func dedupeMovies(res *Result) {
 	}
 	fs := res.Findings[:0]
 	for _, f := range res.Findings {
-		if f.Kind != store.KindMissingMovie || !parts[f.TMDBID] {
+		if f.Kind != media.KindMissingMovie || !parts[f.TMDBID] {
 			fs = append(fs, f)
 		}
 	}
 	res.Findings = fs
-	refs := map[int64]store.Provenance{}
+	refs := map[int64]media.Provenance{}
 	for _, m := range res.Media {
-		if m.Type == store.MediaMovie {
+		if m.Type == media.MediaMovie {
 			refs[m.TMDBID] = m.Provenance
 		}
 	}
 	seen := map[int64]bool{}
 	up := res.Upcoming[:0]
 	for _, u := range res.Upcoming {
-		if u.MediaType == store.MediaMovie {
+		if u.MediaType == media.MediaMovie {
 			if seen[u.TMDBID] {
 				continue
 			}
@@ -144,9 +143,9 @@ func dedupeMovies(res *Result) {
 			var episodes missingEpisodesDetail
 			var collection missingCollectionDetail
 			switch f.Kind {
-			case store.KindMissingMovie:
+			case media.KindMissingMovie:
 				lib.Missing++
-			case store.KindMissingCollection:
+			case media.KindMissingCollection:
 				_ = json.Unmarshal([]byte(f.Details), &collection)
 				lib.Missing += len(collection.MissingParts)
 			default:

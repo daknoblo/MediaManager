@@ -7,7 +7,6 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 func TestSuggestionActionsAddOnlyAndReflectMembership(t *testing.T) {
@@ -18,7 +17,7 @@ func TestSuggestionActionsAddOnlyAndReflectMembership(t *testing.T) {
 	for _, locale := range []string{"en", "de"} {
 		tr := catalog.For(locale)
 		for _, kind := range []string{media.Movie, media.Series} {
-			entry := store.VirtualEntry{Type: kind, TMDBID: 42, Title: "Suggestion"}
+			entry := media.VirtualEntry{Type: kind, TMDBID: 42, Title: "Suggestion"}
 			for _, tracked := range []bool{false, true} {
 				ctx := testContext()
 				if tracked {
@@ -54,9 +53,9 @@ func TestCollectionCompleteStatusOffersRemovalOnlyThere(t *testing.T) {
 	}
 	for _, locale := range []string{"en", "de"} {
 		tr := catalog.For(locale)
-		for _, status := range []string{CollectionComplete, CollectionPartial, CollectionUnverified} {
+		for _, status := range []string{media.OwnershipComplete, media.OwnershipPartial, media.OwnershipUnverified} {
 			var b bytes.Buffer
-			entry := store.VirtualEntry{Type: media.Series, TMDBID: 42, Title: "Owned series"}
+			entry := media.VirtualEntry{Type: media.Series, TMDBID: 42, Title: "Owned series"}
 			if err := collectionEntry(tr, entry, true, status).Render(testContext(), &b); err != nil {
 				t.Fatal(err)
 			}
@@ -64,7 +63,7 @@ func TestCollectionCompleteStatusOffersRemovalOnlyThere(t *testing.T) {
 			if !strings.Contains(html, `data-collection-ownership="`+status+`"`) || !strings.Contains(html, `action="/collection/remove"`) {
 				t.Fatal("collection status or manual removal missing")
 			}
-			if strings.Contains(html, tr.T("sources.fullyOwned")) != (status == CollectionComplete) {
+			if strings.Contains(html, tr.T("sources.fullyOwned")) != (status == media.OwnershipComplete) {
 				t.Fatal("unverified/partial inventory shown as complete")
 			}
 		}

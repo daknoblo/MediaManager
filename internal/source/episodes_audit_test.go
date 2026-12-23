@@ -197,7 +197,7 @@ func TestOldEpisodeInventoriesAreUnknownUntilFreshNormalization(t *testing.T) {
 	}}}, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.MutateVirtual(ctx, store.VirtualEntry{Type: media.Movie, TMDBID: 9, Title: "Retained virtual entry"}, false); err != nil {
+	if err := st.MutateVirtual(ctx, media.VirtualEntry{Type: media.Movie, TMDBID: 9, Title: "Retained virtual entry"}, false); err != nil {
 		t.Fatal(err)
 	}
 	settings := config.Defaults()

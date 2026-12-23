@@ -12,10 +12,9 @@ import (
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/i18n"
+	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/scheduler"
-	"github.com/daknoblo/MediaManager/internal/source"
-	"github.com/daknoblo/MediaManager/internal/store"
 	"github.com/daknoblo/MediaManager/internal/web"
 )
 
@@ -47,28 +46,28 @@ func (s *Server) statsData(r *http.Request) web.StatsData {
 	t := s.translator(r)
 	ctx := r.Context()
 	v := s.scanView(ctx)
-	run := v.run
+	run := v.Run
 	state := s.viewDataState(v)
 	layout := s.layout(r, web.NavStats)
-	if v.err != nil {
+	if v.Err != nil {
 		return web.StatsData{Layout: layout, DataState: web.DataUnavailable}
 	}
-	var findings []store.Finding
+	var findings []media.Finding
 	if run != nil {
 		var err error
-		findings, err = s.currentFindings(ctx, run)
+		findings, err = s.library.Findings(ctx, run)
 		if err != nil {
 			s.log.Error("statistics findings unavailable", "err", err)
 			return web.StatsData{Layout: layout, DataState: web.DataUnavailable}
 		}
 	}
 	libTypes := map[string]string{}
-	for _, src := range v.settings.Sources {
+	for _, src := range v.Settings.Sources {
 		for _, l := range src.Libraries {
 			libTypes[media.Qualify(src.ID, l.ID)] = l.Type
 		}
 	}
-	history, historyErr := s.store.SuccessfulRunTotals(ctx, 20)
+	history, historyErr := s.library.History(ctx, 20)
 	if historyErr != nil {
 		s.log.Error("statistics history unavailable", "err", historyErr)
 	}
@@ -83,7 +82,7 @@ func (s *Server) statsData(r *http.Request) web.StatsData {
 	d.HistoryUnavailable = historyErr != nil
 	d.DataState = state
 	d.Unconfirmed = d.Unconfirmed || (d.DataState != web.DataReady && d.DataState != web.DataIncomplete) ||
-		v.catalog.UnknownInventory || v.catalog.StaleInventory
+		v.Catalog.UnknownInventory || v.Catalog.StaleInventory
 	if d.Unconfirmed {
 		d.EpisodePct = -1
 		for i := range d.Libraries {
@@ -148,18 +147,18 @@ func (s *Server) dataState(ctx context.Context) string {
 	return s.viewDataState(s.scanView(ctx))
 }
 
-func (s *Server) viewDataState(v *scanView) string {
-	if v.err != nil {
+func (s *Server) viewDataState(v *library.View) string {
+	if v.Err != nil {
 		return web.DataUnavailable
 	}
-	if !scanConfigured(v.settings) {
+	if !scanConfigured(v.Settings) {
 		return web.DataUnconfigured
 	}
-	if run := v.run; run != nil {
+	if run := v.Run; run != nil {
 		if run.Metadata.Basis == "" {
 			return web.DataLegacy
 		}
-		if run.Metadata.Pending || len(v.catalog.Warnings) > 0 || len(run.Metadata.Warnings) > 0 {
+		if run.Metadata.Pending || len(v.Catalog.Warnings) > 0 || len(run.Metadata.Warnings) > 0 {
 			return web.DataIncomplete
 		}
 		return web.DataReady
@@ -181,7 +180,7 @@ func (s *Server) suggestionsData(r *http.Request) web.SuggestionsData {
 }
 
 func (s *Server) handleAbout(w http.ResponseWriter, r *http.Request) {
-	dbPath := s.store.Path()
+	dbPath := s.cfg.Path()
 	dbSize := fileSize(dbPath) + fileSize(dbPath+"-wal") + fileSize(dbPath+"-shm")
 	d := web.AboutData{
 		Layout:    s.layout(r, web.NavAbout),
@@ -274,9 +273,9 @@ func (s *Server) handlePartialUpcoming(w http.ResponseWriter, r *http.Request) {
 	)
 	// The retrospective is derived from the gaps, so they are only loaded when
 	// that direction is actually requested.
-	var findings []store.Finding
+	var findings []media.Finding
 	if q.IsPast() && run != nil {
-		findings, _ = s.currentFindings(ctx, run)
+		findings, _ = s.library.Findings(ctx, run)
 	}
 	s.render(w, r, web.UpcomingContent(t, web.BuildUpcomingSection(t, run, findings, q)))
 }
@@ -321,15 +320,15 @@ func (s *Server) libraryFilters(t *i18n.Translator) []web.LibraryFilter {
 func (s *Server) findingRows(ctx context.Context, t *i18n.Translator, sortKey, dir string) ([]web.FindingRow, string) {
 	v := s.scanView(ctx)
 	state := s.viewDataState(v)
-	if v.err != nil || v.run == nil {
+	if v.Err != nil || v.Run == nil {
 		return nil, state
 	}
-	fs, err := s.currentFindings(ctx, v.run)
+	fs, err := s.library.Findings(ctx, v.Run)
 	if err != nil {
 		s.log.Error("dashboard findings unavailable", "err", err)
 		return nil, web.DataUnavailable
 	}
-	rows := web.BuildFindingRows(t, fs, web.FindingSources{TMDB: v.settings.TMDB.APIKey != ""}, v.run.Media)
+	rows := web.BuildFindingRows(t, fs, web.FindingSources{TMDB: v.Settings.TMDB.APIKey != ""}, v.Run.Media)
 	web.SortFindingRows(rows, sortKey, dir)
 	return rows, state
 }
@@ -398,28 +397,11 @@ func (s *Server) handleExportSettings(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleExportSync(w http.ResponseWriter, r *http.Request) {
-	state, err := s.store.ExportSyncState(r.Context())
+	state, err := s.library.Export(r.Context())
 	if err != nil {
+		s.log.Error("export failed", "err", err)
 		http.Error(w, "export failed", http.StatusInternalServerError)
 		return
-	}
-	catalog, err := source.Catalog(r.Context(), s.store, s.cfg.Get(), false, nil)
-	if err != nil {
-		http.Error(w, "catalog export failed", 500)
-		return
-	}
-	state.Catalog = &catalog
-	state.Run, err = s.currentRun(r.Context())
-	if err != nil {
-		http.Error(w, "scan export failed", 500)
-		return
-	}
-	if state.Run != nil {
-		state.Findings, err = s.currentFindings(r.Context(), state.Run)
-		if err != nil {
-			http.Error(w, "findings export failed", 500)
-			return
-		}
 	}
 	data, err := json.MarshalIndent(state, "", "  ")
 	if err != nil {

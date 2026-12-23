@@ -7,7 +7,6 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/maintenance"
 	"github.com/daknoblo/MediaManager/internal/reset"
-	"github.com/daknoblo/MediaManager/internal/store"
 	"github.com/daknoblo/MediaManager/internal/web"
 )
 
@@ -52,12 +51,12 @@ func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", 400)
 		return
 	}
-	scope := store.ResetScope(r.PostForm.Get("scope"))
+	scope := reset.Scope(r.PostForm.Get("scope"))
 	if !scope.Valid() || r.PostForm.Get("confirm") != "yes" || r.PostForm.Get("confirmation") != "RESET" || r.PostForm.Get("_epoch") == "" {
 		http.Error(w, s.translator(r).T("settings.reset.confirmError"), http.StatusBadRequest)
 		return
 	}
-	err := reset.New(s.cfg, s.store).Apply(r.Context(), scope, r.FormValue("_epoch"), func() {
+	err := s.resets.Apply(r.Context(), scope, r.FormValue("_epoch"), func() {
 		s.suggest.Clear()
 		s.sched.ResetState()
 		s.activities.Clear()
@@ -67,7 +66,7 @@ func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
 		s.diagnosticCache.run = nil
 		s.diagnosticCache.valid = false
 		s.diagnosticCache.mu.Unlock()
-		if scope == store.ResetFactory {
+		if scope == reset.Factory {
 			s.logs.Clear()
 			s.applyLogLevel(s.cfg.Get().LogLevel)
 		}
@@ -84,7 +83,7 @@ func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, message, code)
 		return
 	}
-	if scope == store.ResetFactory {
+	if scope == reset.Factory {
 		for _, name := range []string{localeCookie, localeGenerationCookie} {
 			http.SetCookie(w, &http.Cookie{Name: name, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: isSecureRequest(r), SameSite: http.SameSiteLaxMode})
 		}

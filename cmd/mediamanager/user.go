@@ -15,6 +15,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/audit"
 	"github.com/daknoblo/MediaManager/internal/auth"
 	"github.com/daknoblo/MediaManager/internal/config"
+	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/store"
 )
 
@@ -59,7 +60,7 @@ func userCommand(ctx context.Context, dataDir string, args []string, out io.Writ
 		return err
 	default:
 		token, err := accounts.CreateLoginLink(ctx, args[1])
-		if errors.Is(err, store.ErrNotFound) {
+		if errors.Is(err, domain.ErrNotFound) {
 			return fmt.Errorf("no account for %s; create it with: user set-role %s admin", args[1], args[1])
 		}
 		if err != nil {

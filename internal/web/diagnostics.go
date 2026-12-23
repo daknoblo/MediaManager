@@ -2,7 +2,7 @@ package web
 
 import (
 	"github.com/daknoblo/MediaManager/internal/activity"
-	"github.com/daknoblo/MediaManager/internal/connectors/tmdb"
+	"github.com/daknoblo/MediaManager/internal/media"
 )
 
 type DiagnosticView struct {
@@ -18,7 +18,7 @@ type DiagnosticsData struct {
 
 func (d DiagnosticView) ReasonKey() string { return "diagnostics.reason." + string(d.Reason) }
 func (d DiagnosticView) TitleURL() string {
-	if _, page := tmdb.TitlePaths(d.Query); page != "" {
+	if _, page := media.TMDBTitlePaths(d.Query); page != "" {
 		return "https://www.themoviedb.org" + page
 	}
 	return ""

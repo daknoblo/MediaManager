@@ -9,7 +9,6 @@ import (
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/connectors/tmdb"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 type membershipReporter struct {
@@ -75,7 +74,7 @@ func TestLiveLibraryCountersCountMembershipsButGlobalWorkIsUnique(t *testing.T) 
 		}
 	}
 	for _, m := range result.Media {
-		if m.WatchOnly || m.Type != store.MediaMovie {
+		if m.WatchOnly || m.Type != media.MediaMovie {
 			t.Fatal("real ownership lost to virtual membership")
 		}
 	}

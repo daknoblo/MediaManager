@@ -6,15 +6,14 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 func TestVirtualCollectionUsesConsistentNameAndIdentity(t *testing.T) {
 	if config.VirtualSource().Name != media.VirtualName {
 		t.Fatal("configuration name differs from the virtual source")
 	}
-	entry := store.VirtualEntry{Type: media.Movie, TMDBID: 42, Title: "Tracked film"}
-	snapshot, err := Virtual([]store.VirtualEntry{entry}).Snapshot(context.Background())
+	entry := media.VirtualEntry{Type: media.Movie, TMDBID: 42, Title: "Tracked film"}
+	snapshot, err := Virtual([]media.VirtualEntry{entry}).Snapshot(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

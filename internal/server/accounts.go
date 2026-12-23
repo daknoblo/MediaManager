@@ -8,7 +8,6 @@ import (
 	"github.com/daknoblo/MediaManager/internal/audit"
 	"github.com/daknoblo/MediaManager/internal/auth"
 	"github.com/daknoblo/MediaManager/internal/domain"
-	"github.com/daknoblo/MediaManager/internal/store"
 	"github.com/daknoblo/MediaManager/internal/web"
 )
 
@@ -43,7 +42,7 @@ func (s *Server) handleLoginLink(w http.ResponseWriter, r *http.Request) {
 	}
 	session, err := s.access.Gate.Accounts.RedeemLoginLink(r.Context(), r.URL.Query().Get("token"), auth.ClientAddr(r))
 	if err != nil {
-		if !errors.Is(err, store.ErrNotFound) {
+		if !errors.Is(err, domain.ErrNotFound) {
 			s.logFailure(r, "sign-in link failed", err)
 		}
 		d.Message = t.T("notice.link.message")
@@ -106,11 +105,11 @@ var userErrors = []struct {
 	err  error
 	code string
 }{
-	{store.ErrLastAdmin, "lastAdmin"},
-	{store.ErrDuplicate, "duplicate"},
-	{store.ErrRoleInUse, "inUse"},
-	{store.ErrBuiltinRole, "builtin"},
-	{store.ErrNotFound, "notFound"},
+	{domain.ErrLastAdmin, "lastAdmin"},
+	{domain.ErrDuplicate, "duplicate"},
+	{domain.ErrRoleInUse, "inUse"},
+	{domain.ErrBuiltinRole, "builtin"},
+	{domain.ErrNotFound, "notFound"},
 	{auth.ErrInvalidInput, "invalid"},
 	{auth.ErrEscalation, "escalation"},
 }
@@ -187,7 +186,7 @@ func formRole(r *http.Request) (*int64, error) {
 func pathID(r *http.Request) (int64, error) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		return 0, store.ErrNotFound
+		return 0, domain.ErrNotFound
 	}
 	return id, nil
 }
@@ -216,7 +215,7 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil {
 		err = s.access.Gate.Accounts.UpdateUser(r.Context(), auth.ActorFrom(r.Context()), id,
-			store.UserChange{Name: r.FormValue("name"), RoleID: role, Disabled: r.FormValue("disabled") == "yes"})
+			domain.UserChange{Name: r.FormValue("name"), RoleID: role, Disabled: r.FormValue("disabled") == "yes"})
 	}
 	s.finishUserChange(w, r, err)
 }

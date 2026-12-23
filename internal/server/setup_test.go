@@ -10,7 +10,6 @@ import (
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/logbuf"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
 	"github.com/daknoblo/MediaManager/internal/web"
 )
 
@@ -122,7 +121,7 @@ func TestSetupNoticeReadinessAndVirtualAlternative(t *testing.T) {
 
 func TestVirtualCollectionDoesNotRequireMediaServer(t *testing.T) {
 	s := featureServer(t)
-	if err := s.store.MutateVirtual(context.Background(), store.VirtualEntry{Type: media.Movie, TMDBID: 42, Title: "Virtual film"}, false); err != nil {
+	if err := testStore(s).MutateVirtual(context.Background(), media.VirtualEntry{Type: media.Movie, TMDBID: 42, Title: "Virtual film"}, false); err != nil {
 		t.Fatal(err)
 	}
 	req := httptest.NewRequest("GET", "/collection", nil)

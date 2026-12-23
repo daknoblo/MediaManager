@@ -16,7 +16,6 @@ import (
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/connectors/tmdb"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 // TMDBAPI is the subset of the TMDB client used by the scanner.
@@ -32,12 +31,12 @@ type TMDBAPI interface {
 // Result summarises a scan.
 type Result struct {
 	Warnings         []string
-	Findings         []store.Finding
+	Findings         []media.Finding
 	LibrariesScanned int
 	ItemsScanned     int
-	Libraries        []store.LibrarySummary
-	Media            []store.MediaStat
-	Upcoming         []store.UpcomingItem
+	Libraries        []media.LibrarySummary
+	Media            []media.MediaStat
+	Upcoming         []media.UpcomingItem
 }
 
 // Reporter receives live progress updates during a scan.
@@ -135,13 +134,13 @@ func (s *Scanner) Run(ctx context.Context) (Result, error) {
 		item  media.Item
 	}
 	var movies, series []libItem
-	summaries := map[string]*store.LibrarySummary{}
+	summaries := map[string]*media.LibrarySummary{}
 	var order []string
 
 	for _, lib := range s.catalog.Libraries {
 		libID := lib.ID
 		res.LibrariesScanned++
-		sum := &store.LibrarySummary{ID: libID, Name: libNames[libID]}
+		sum := &media.LibrarySummary{ID: libID, Name: libNames[libID]}
 		summaries[libID] = sum
 		order = append(order, libID)
 	}
@@ -297,7 +296,7 @@ func (s *Scanner) markUnconfirmed(res *Result, keys map[string]bool) {
 	for i := range res.Findings {
 		f := &res.Findings[i]
 		key := media.Key(f.MediaType, f.TMDBID)
-		if f.Kind == store.KindMissingCollection {
+		if f.Kind == media.KindMissingCollection {
 			key = "collection:" + strconv.FormatInt(f.TMDBID, 10)
 		}
 		f.Unconfirmed = all || keys[key]
@@ -309,7 +308,7 @@ func (s *Scanner) markUnconfirmed(res *Result, keys map[string]bool) {
 	for i := range res.Upcoming {
 		u := &res.Upcoming[i]
 		u.Unconfirmed = all || keys[media.Key(u.MediaType, u.TMDBID)] ||
-			(u.Kind == store.UpcomingCollectionPart && keys["collection:"+strconv.FormatInt(u.SourceTMDBID, 10)])
+			(u.Kind == media.UpcomingCollectionPart && keys["collection:"+strconv.FormatInt(u.SourceTMDBID, 10)])
 	}
 }
 
@@ -345,10 +344,10 @@ func (s *Scanner) evalCollection(ctx context.Context, libID, libName string, ite
 			if poster == "" {
 				poster = col.PosterPath
 			}
-			res.Upcoming = append(res.Upcoming, store.UpcomingItem{
-				Provenance:   store.Provenance{ContextReferences: item.References, WatchOnly: item.WatchOnly},
-				Kind:         store.UpcomingCollectionPart,
-				MediaType:    store.MediaMovie,
+			res.Upcoming = append(res.Upcoming, media.UpcomingItem{
+				Provenance:   media.Provenance{ContextReferences: item.References, WatchOnly: item.WatchOnly},
+				Kind:         media.UpcomingCollectionPart,
+				MediaType:    media.MediaMovie,
 				Title:        p.Title,
 				SourceTitle:  col.Name,
 				SourceTMDBID: col.ID,
@@ -384,10 +383,10 @@ func (s *Scanner) evalCollection(ctx context.Context, libID, libName string, ite
 		PosterPath:     col.PosterPath,
 		MissingParts:   missing,
 	})
-	res.Findings = append(res.Findings, store.Finding{
-		Provenance:  store.Provenance{WatchOnly: item.WatchOnly, ContextReferences: item.References},
-		Kind:        store.KindMissingCollection,
-		MediaType:   store.MediaMovie,
+	res.Findings = append(res.Findings, media.Finding{
+		Provenance:  media.Provenance{WatchOnly: item.WatchOnly, ContextReferences: item.References},
+		Kind:        media.KindMissingCollection,
+		MediaType:   media.MediaMovie,
 		LibraryID:   libID,
 		LibraryName: libName,
 		Title:       col.Name,
@@ -411,9 +410,9 @@ func (s *Scanner) scanSeries(ctx context.Context, libID, libName string, item me
 		s.log.Warn("tmdb tv lookup failed", "title", item.Name, "tmdbId", id, "err", err)
 		return 0
 	}
-	stat := store.MediaStat{
+	stat := media.MediaStat{
 		Provenance:  provenance(item),
-		Type:        store.MediaSeries,
+		Type:        media.MediaSeries,
 		Title:       item.Name,
 		Year:        yearInt(tv.FirstAirDate),
 		Rating:      tv.VoteAverage,
@@ -473,10 +472,10 @@ func (s *Scanner) scanSeries(ctx context.Context, libID, libName string, item me
 				AirDates:        airDatesOf(airedEps, aired),
 			})
 			sn := season.SeasonNumber
-			res.Findings = append(res.Findings, store.Finding{
+			res.Findings = append(res.Findings, media.Finding{
 				Provenance:   provenance(item),
-				Kind:         store.KindMissingSeason,
-				MediaType:    store.MediaSeries,
+				Kind:         media.KindMissingSeason,
+				MediaType:    media.MediaSeries,
 				LibraryID:    libID,
 				LibraryName:  libName,
 				Title:        item.Name,
@@ -509,10 +508,10 @@ func (s *Scanner) scanSeries(ctx context.Context, libID, libName string, item me
 			AirDates:        airDatesOf(airedEps, missing),
 		})
 		sn := season.SeasonNumber
-		res.Findings = append(res.Findings, store.Finding{
+		res.Findings = append(res.Findings, media.Finding{
 			Provenance:   provenance(item),
-			Kind:         store.KindMissingEpisodes,
-			MediaType:    store.MediaSeries,
+			Kind:         media.KindMissingEpisodes,
+			MediaType:    media.MediaSeries,
 			LibraryID:    libID,
 			LibraryName:  libName,
 			Title:        item.Name,
@@ -531,7 +530,7 @@ func (s *Scanner) scanSeries(ctx context.Context, libID, libName string, item me
 		for _, episodes := range seasons.airedByNo {
 			released += len(episodes)
 		}
-		stat.LibraryAvailability = &store.LibraryAvailability{
+		stat.LibraryAvailability = &media.LibraryAvailability{
 			Complete:         !item.WatchOnly && released > 0 && missingTotal == 0,
 			ReleasedEpisodes: released, IncludeSpecials: s.settings.Scan.IncludeSpecials,
 		}
@@ -552,10 +551,10 @@ func (s *Scanner) collectUpcomingEpisodes(tv tmdb.TVShow, item media.Item, libID
 			return
 		}
 		seen[key] = true
-		res.Upcoming = append(res.Upcoming, store.UpcomingItem{
+		res.Upcoming = append(res.Upcoming, media.UpcomingItem{
 			Provenance:    provenance(item),
-			Kind:          store.UpcomingEpisode,
-			MediaType:     store.MediaSeries,
+			Kind:          media.UpcomingEpisode,
+			MediaType:     media.MediaSeries,
 			Title:         ep.Name,
 			SourceTitle:   item.Name,
 			SourceTMDBID:  tv.ID,
@@ -580,7 +579,7 @@ func (s *Scanner) collectUpcomingEpisodes(tv tmdb.TVShow, item media.Item, libID
 }
 
 // sortUpcoming orders releases chronologically, with undated entries last.
-func sortUpcoming(items []store.UpcomingItem) {
+func sortUpcoming(items []media.UpcomingItem) {
 	sort.SliceStable(items, func(i, j int) bool {
 		a, b := items[i], items[j]
 		if (a.ReleaseDate == "") != (b.ReleaseDate == "") {
@@ -728,11 +727,11 @@ func yearOf(date string) string {
 	return ""
 }
 
-func movieStat(m tmdb.Movie, item media.Item, libID, libName string) store.MediaStat {
-	st := store.MediaStat{
+func movieStat(m tmdb.Movie, item media.Item, libID, libName string) media.MediaStat {
+	st := media.MediaStat{
 		Provenance:          provenance(item),
-		LibraryAvailability: &store.LibraryAvailability{Complete: !item.WatchOnly},
-		Type:                store.MediaMovie,
+		LibraryAvailability: &media.LibraryAvailability{Complete: !item.WatchOnly},
+		Type:                media.MediaMovie,
 		Title:               m.Title,
 		Year:                yearInt(m.ReleaseDate),
 		Rating:              m.VoteAverage,
@@ -798,8 +797,8 @@ func firstString(xs []string) string {
 // knows about, so seasons that are entirely missing still show up in the
 // statistics. With ratings enabled every season is fetched from TMDB to record
 // the per-episode votes and runtimes. Seasons unknown to TMDB are appended.
-func ownedSeasons(ctx context.Context, tv tmdb.TVShow, present map[int]map[int]bool, seasons *seasonCache, withRatings, includeSpecials bool) []store.SeasonStat {
-	var out []store.SeasonStat
+func ownedSeasons(ctx context.Context, tv tmdb.TVShow, present map[int]map[int]bool, seasons *seasonCache, withRatings, includeSpecials bool) []media.SeasonStat {
+	var out []media.SeasonStat
 	known := map[int]bool{}
 	for _, season := range tv.Seasons {
 		if season.EpisodeCount == 0 {
@@ -809,7 +808,7 @@ func ownedSeasons(ctx context.Context, tv tmdb.TVShow, present map[int]map[int]b
 			continue
 		}
 		known[season.SeasonNumber] = true
-		st := store.SeasonStat{
+		st := media.SeasonStat{
 			Number:   season.SeasonNumber,
 			Episodes: len(present[season.SeasonNumber]),
 			Total:    season.EpisodeCount,
@@ -828,14 +827,14 @@ func ownedSeasons(ctx context.Context, tv tmdb.TVShow, present map[int]map[int]b
 	}
 	sort.Ints(extra)
 	for _, sn := range extra {
-		out = append(out, store.SeasonStat{Number: sn, Episodes: len(present[sn]), Total: len(present[sn])})
+		out = append(out, media.SeasonStat{Number: sn, Episodes: len(present[sn]), Total: len(present[sn])})
 	}
 	return out
 }
 
 // episodeRuntime returns the runtime of a single episode: TMDB's per-show value
 // when it has one, otherwise the average of the episodes actually seen.
-func episodeRuntime(tv tmdb.TVShow, seasons []store.SeasonStat) int {
+func episodeRuntime(tv tmdb.TVShow, seasons []media.SeasonStat) int {
 	if avg := avgInt(tv.EpisodeRunTime); avg > 0 {
 		return avg
 	}
@@ -856,7 +855,7 @@ func episodeRuntime(tv tmdb.TVShow, seasons []store.SeasonStat) int {
 
 // seriesMinutes totals the runtime of the owned episodes, falling back to the
 // average episode runtime wherever TMDB has no per-episode value.
-func seriesMinutes(seasons []store.SeasonStat, fallback int) int {
+func seriesMinutes(seasons []media.SeasonStat, fallback int) int {
 	total := 0
 	for _, sn := range seasons {
 		if len(sn.Ratings) == 0 {
@@ -879,14 +878,14 @@ func seriesMinutes(seasons []store.SeasonStat, fallback int) int {
 
 // seasonRatings converts TMDB episodes into rating cells plus the season
 // average over the episodes that carry a vote.
-func seasonRatings(eps []tmdb.Episode, present map[int]bool) ([]store.EpisodeRating, float64) {
+func seasonRatings(eps []tmdb.Episode, present map[int]bool) ([]media.EpisodeRating, float64) {
 	if len(eps) == 0 {
 		return nil, 0
 	}
-	out := make([]store.EpisodeRating, 0, len(eps))
+	out := make([]media.EpisodeRating, 0, len(eps))
 	sum, rated := 0.0, 0
 	for _, ep := range eps {
-		out = append(out, store.EpisodeRating{
+		out = append(out, media.EpisodeRating{
 			Number:  ep.EpisodeNumber,
 			Title:   ep.Name,
 			Rating:  ep.VoteAverage,

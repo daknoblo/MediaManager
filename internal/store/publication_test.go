@@ -4,6 +4,8 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+
+	"github.com/daknoblo/MediaManager/internal/media"
 )
 
 func TestPublicationFailureRollsBackAndPartialRefreshIsNotGrowth(t *testing.T) {
@@ -20,9 +22,9 @@ func TestPublicationFailureRollsBackAndPartialRefreshIsNotGrowth(t *testing.T) {
 	if _, err := st.db.ExecContext(ctx, `CREATE TRIGGER reject_findings BEFORE INSERT ON findings BEGIN SELECT RAISE(ABORT,'fixture failure'); END`); err != nil {
 		t.Fatal(err)
 	}
-	f := Finding{Kind: KindMissingMovie, MediaType: MediaMovie, Title: "Fixture", Summary: "missing"}
-	meta := RunMetadata{Basis: "owned-v1", Mode: "refresh"}
-	if err := st.PublishScan(ctx, id, []Finding{f}, nil, nil, nil, meta); err == nil {
+	f := media.Finding{Kind: media.KindMissingMovie, MediaType: media.MediaMovie, Title: "Fixture", Summary: "missing"}
+	meta := media.RunMetadata{Basis: "owned-v1", Mode: "refresh"}
+	if err := st.PublishScan(ctx, id, []media.Finding{f}, nil, nil, nil, meta); err == nil {
 		t.Fatal("database error was hidden")
 	}
 	if run, err := st.LatestSuccessfulRun(ctx); err != nil || run != nil {

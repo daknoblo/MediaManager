@@ -24,7 +24,7 @@ func TestAboutReleaseLinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.store = st
+	useStore(s, st)
 	s.catalog = catalog
 	s.log = slog.New(slog.NewTextHandler(io.Discard, nil))
 

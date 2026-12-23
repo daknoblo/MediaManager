@@ -57,7 +57,7 @@ func (a *Accounts) roleByName(ctx context.Context, name string) (domain.Role, er
 			return r, nil
 		}
 	}
-	return domain.Role{}, fmt.Errorf("role %q: %w", name, store.ErrNotFound)
+	return domain.Role{}, fmt.Errorf("role %q: %w", name, domain.ErrNotFound)
 }
 
 func (a *Accounts) adminRole(ctx context.Context) (int64, error) {
@@ -104,7 +104,7 @@ func (a *Accounts) ensure(ctx context.Context, actor domain.Actor, email string,
 		return fmt.Errorf("%w: %v", ErrInvalidInput, err)
 	}
 	user, err := a.store.UserByEmail(ctx, email)
-	if errors.Is(err, store.ErrNotFound) {
+	if errors.Is(err, domain.ErrNotFound) {
 		id, err := a.store.CreateUser(ctx, email, "", roleID)
 		if err != nil {
 			return err
@@ -118,7 +118,7 @@ func (a *Accounts) ensure(ctx context.Context, actor domain.Actor, email string,
 	if !user.Disabled && sameRole(user.Role, roleID) {
 		return nil
 	}
-	if err := a.store.UpdateUser(ctx, user.ID, store.UserChange{Name: user.Name, RoleID: roleID}); err != nil {
+	if err := a.store.UpdateUser(ctx, user.ID, domain.UserChange{Name: user.Name, RoleID: roleID}); err != nil {
 		return err
 	}
 	a.record(ctx, actor, "user.update", user.ID, email+" → "+a.roleName(ctx, roleID))
@@ -160,9 +160,9 @@ func (a *Accounts) record(ctx context.Context, actor domain.Actor, action string
 // approves it.
 func (a *Accounts) SignIn(ctx context.Context, id Identity) (domain.User, error) {
 	user, err := a.store.UserByEmail(ctx, id.Email)
-	if errors.Is(err, store.ErrNotFound) {
+	if errors.Is(err, domain.ErrNotFound) {
 		newID, createErr := a.store.CreateUser(ctx, id.Email, "", nil)
-		if createErr != nil && !errors.Is(createErr, store.ErrDuplicate) {
+		if createErr != nil && !errors.Is(createErr, domain.ErrDuplicate) {
 			return domain.User{}, createErr
 		}
 		if createErr == nil {
@@ -218,7 +218,7 @@ func (a *Accounts) mayAssign(ctx context.Context, actor domain.Actor, roleID *in
 			return mayManageRole(actor, r)
 		}
 	}
-	return store.ErrNotFound
+	return domain.ErrNotFound
 }
 
 func mayManageUser(actor domain.Actor, u domain.User) error {
@@ -283,7 +283,7 @@ func (a *Accounts) AddUser(ctx context.Context, actor domain.Actor, email, name 
 }
 
 // UpdateUser changes name, role and whether the account is disabled.
-func (a *Accounts) UpdateUser(ctx context.Context, actor domain.Actor, id int64, change store.UserChange) error {
+func (a *Accounts) UpdateUser(ctx context.Context, actor domain.Actor, id int64, change domain.UserChange) error {
 	if err := require(actor); err != nil {
 		return err
 	}

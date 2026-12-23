@@ -12,13 +12,13 @@ func TestSourceDiagnosticDatesUseSnapshotAndFailedAttemptTimes(t *testing.T) {
 	s := featureServer(t)
 	ctx := context.Background()
 	src := auditSource(t, s, nil)
-	if err := s.store.SaveSourceAttempt(ctx, src.ID, src.Fingerprint(), &media.Snapshot{Warnings: []string{"Invalid episode range (only the start episode counted): Example series"}}, ""); err != nil {
+	if err := testStore(s).SaveSourceAttempt(ctx, src.ID, src.Fingerprint(), &media.Snapshot{Warnings: []string{"Invalid episode range (only the start episode counted): Example series"}}, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.store.SaveSourceAttempt(ctx, src.ID, src.Fingerprint(), nil, "offline"); err != nil {
+	if err := testStore(s).SaveSourceAttempt(ctx, src.ID, src.Fingerprint(), nil, "offline"); err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := s.store.SourceSnapshot(ctx, src.ID, src.Fingerprint())
+	snapshot, err := testStore(s).SourceSnapshot(ctx, src.ID, src.Fingerprint())
 	if err != nil {
 		t.Fatal(err)
 	}

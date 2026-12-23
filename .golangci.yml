@@ -41,6 +41,17 @@ linters:
               desc: only the program wires the HTTP layer
             - pkg: github.com/daknoblo/MediaManager/internal/web
               desc: services do not depend on the user interface
+        interface:
+          files: ["**/internal/server/**", "**/internal/web/**", "!$test"]
+          deny:
+            - pkg: github.com/daknoblo/MediaManager/internal/store
+              desc: the user interface calls services, never storage
+            - pkg: github.com/daknoblo/MediaManager/internal/source
+              desc: the user interface calls services, never media servers
+            - pkg: github.com/daknoblo/MediaManager/internal/tmdbcache
+              desc: the user interface calls services, never storage
+            - pkg: github.com/daknoblo/MediaManager/internal/connectors
+              desc: the user interface calls services, never connectors
     forbidigo:
       analyze-types: true
       forbid:

@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+
+	"github.com/daknoblo/MediaManager/internal/media"
 )
 
 // DiagnosticBasis avoids loading scan media/results or source inventory JSON.
@@ -65,12 +67,12 @@ func (s *Store) DiagnosticBasis(ctx context.Context) (DiagnosticBasis, error) {
 	return out, tx.Commit()
 }
 
-func (s *Store) DiagnosticRunMetadata(ctx context.Context, id int64) (RunMetadata, error) {
+func (s *Store) DiagnosticRunMetadata(ctx context.Context, id int64) (media.RunMetadata, error) {
 	var raw sql.NullString
 	if err := s.db.QueryRowContext(ctx, `SELECT metadata_json FROM scan_runs WHERE id=?`, id).Scan(&raw); err != nil {
-		return RunMetadata{}, err
+		return media.RunMetadata{}, err
 	}
-	var out RunMetadata
+	var out media.RunMetadata
 	if raw.Valid && raw.String != "" {
 		if err := json.Unmarshal([]byte(raw.String), &out); err != nil {
 			return out, err

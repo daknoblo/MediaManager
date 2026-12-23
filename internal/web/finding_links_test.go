@@ -7,7 +7,6 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 func TestFindingRatingsRespectProviderAndMissingEpisodes(t *testing.T) {
@@ -16,10 +15,10 @@ func TestFindingRatingsRespectProviderAndMissingEpisodes(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr := catalog.For("de")
-	findings := []store.Finding{{Kind: store.KindMissingEpisodes, MediaType: store.MediaSeries, TMDBID: 42, Title: "Serie",
+	findings := []media.Finding{{Kind: media.KindMissingEpisodes, MediaType: media.MediaSeries, TMDBID: 42, Title: "Serie",
 		Details: `{"seasonNumber":1,"episodeCount":8,"missingEpisodes":[1,2,3,4,5,6],"imdbId":"tt1234567"}`}}
-	stats := []store.MediaStat{{Type: store.MediaSeries, TMDBID: 42, Rating: 8.1, IMDbRating: 9.0,
-		Seasons: []store.SeasonStat{{Number: 1, Rating: 7.3, Ratings: []store.EpisodeRating{
+	stats := []media.MediaStat{{Type: media.MediaSeries, TMDBID: 42, Rating: 8.1, IMDbRating: 9.0,
+		Seasons: []media.SeasonStat{{Number: 1, Rating: 7.3, Ratings: []media.EpisodeRating{
 			{Number: 1, Title: "Pilot", Rating: 8.2}, {Number: 8, Title: "Finale", Rating: 6.1},
 		}}}}}
 	for _, sources := range []FindingSources{{}, {TMDB: true}, {TMDB: true, IMDb: true}} {
@@ -47,10 +46,10 @@ func TestFindingRatingsRespectProviderAndMissingEpisodes(t *testing.T) {
 }
 
 func TestStandaloneMovieLinkDoesNotRequireCollection(t *testing.T) {
-	f := store.Finding{Kind: store.KindMissingMovie, MediaType: store.MediaMovie, TMDBID: 42, Title: "Film"}
+	f := media.Finding{Kind: media.KindMissingMovie, MediaType: media.MediaMovie, TMDBID: 42, Title: "Film"}
 	for _, id := range []int64{0, 77} {
-		stats := []store.MediaStat{{Type: store.MediaMovie, TMDBID: 42, CollectionID: id}}
-		rows := BuildFindingRows(testTranslator(t), []store.Finding{f}, FindingSources{TMDB: true}, stats)
+		stats := []media.MediaStat{{Type: media.MediaMovie, TMDBID: 42, CollectionID: id}}
+		rows := BuildFindingRows(testTranslator(t), []media.Finding{f}, FindingSources{TMDB: true}, stats)
 		var b bytes.Buffer
 		if err := FindingsTable(testTranslator(t), rows, SortTitle, DirAsc, DataReady).Render(testContext(), &b); err != nil {
 			t.Fatal(err)
@@ -67,14 +66,14 @@ func TestFindingLinksAvoidDuplicateDestinations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	virtual := (store.VirtualEntry{Type: media.Series, TMDBID: 42, Title: "Virtual series"}).Item()
+	virtual := (media.VirtualEntry{Type: media.Series, TMDBID: 42, Title: "Virtual series"}).Item()
 	real := virtual
 	real.WatchOnly = false
 	realURL := "https://jellyfin.example/web/#/details?id=one"
 	real.References = []media.Reference{{ID: "real", Type: media.Jellyfin, Name: "Jellyfin", LibraryID: "series", LibraryName: "Series", URL: realURL}}
 	tmdbURL := WatchURL(media.Series, 42)
-	previous := &store.ScanRun{Media: []store.MediaStat{{
-		Type: store.MediaSeries, TMDBID: 42, Provenance: store.Provenance{References: real.References},
+	previous := &media.ScanRun{Media: []media.MediaStat{{
+		Type: media.MediaSeries, TMDBID: 42, Provenance: media.Provenance{References: real.References},
 	}}}
 	for _, locale := range []string{"en", "de"} {
 		tr := catalog.For(locale)

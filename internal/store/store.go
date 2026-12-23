@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/daknoblo/MediaManager/internal/media"
 	_ "modernc.org/sqlite" // pure-Go SQLite driver (registered as "sqlite")
 )
 
@@ -196,7 +197,7 @@ func (s *Store) TMDBCachePruneUnusedBefore(ctx context.Context, cutoff time.Time
 func (s *Store) StartScanRun(ctx context.Context) (int64, error) {
 	res, err := s.db.ExecContext(ctx,
 		`INSERT INTO scan_runs(started_at, status) VALUES(?, ?)`,
-		time.Now().UTC().Format(timeLayout), StatusRunning)
+		time.Now().UTC().Format(timeLayout), media.StatusRunning)
 	if err != nil {
 		return 0, fmt.Errorf("store: start scan run: %w", err)
 	}
@@ -204,15 +205,15 @@ func (s *Store) StartScanRun(ctx context.Context) (int64, error) {
 }
 
 // FinishScanRun marks a run as completed (success or error) with summary counts.
-func (s *Store) FinishScanRun(ctx context.Context, id int64, status, errMsg string, libs, items, missing int, summaries []LibrarySummary, media []MediaStat, upcoming []UpcomingItem) error {
+func (s *Store) FinishScanRun(ctx context.Context, id int64, status, errMsg string, libs, items, missing int, summaries []media.LibrarySummary, titles []media.MediaStat, upcoming []media.UpcomingItem) error {
 	var libsJSON, mediaJSON, upcomingJSON any
 	if len(summaries) > 0 {
 		if b, err := json.Marshal(summaries); err == nil {
 			libsJSON = string(b)
 		}
 	}
-	if len(media) > 0 {
-		if b, err := json.Marshal(media); err == nil {
+	if len(titles) > 0 {
+		if b, err := json.Marshal(titles); err == nil {
 			mediaJSON = string(b)
 		}
 	}
@@ -233,7 +234,7 @@ func (s *Store) FinishScanRun(ctx context.Context, id int64, status, errMsg stri
 }
 
 // AddFindings bulk-inserts findings for a scan run within a transaction.
-func (s *Store) AddFindings(ctx context.Context, runID int64, fs []Finding) error {
+func (s *Store) AddFindings(ctx context.Context, runID int64, fs []media.Finding) error {
 	if len(fs) == 0 {
 		return nil
 	}
@@ -266,20 +267,20 @@ func (s *Store) AddFindings(ctx context.Context, runID int64, fs []Finding) erro
 }
 
 // LatestRun returns the most recent scan run regardless of status.
-func (s *Store) LatestRun(ctx context.Context) (*ScanRun, error) {
+func (s *Store) LatestRun(ctx context.Context) (*media.ScanRun, error) {
 	return s.queryRun(ctx, `SELECT id, started_at, finished_at, status, error,
         libraries_scanned, items_scanned, missing_count, libraries_json, media_json, upcoming_json, metadata_json
         FROM scan_runs ORDER BY id DESC LIMIT 1`)
 }
 
 // LatestSuccessfulRun returns the most recent successfully completed run.
-func (s *Store) LatestSuccessfulRun(ctx context.Context) (*ScanRun, error) {
+func (s *Store) LatestSuccessfulRun(ctx context.Context) (*media.ScanRun, error) {
 	return s.queryRun(ctx, `SELECT id, started_at, finished_at, status, error,
         libraries_scanned, items_scanned, missing_count, libraries_json, media_json, upcoming_json, metadata_json
         FROM scan_runs WHERE status = 'success' ORDER BY id DESC LIMIT 1`)
 }
 
-func (s *Store) queryRun(ctx context.Context, query string, args ...any) (*ScanRun, error) {
+func (s *Store) queryRun(ctx context.Context, query string, args ...any) (*media.ScanRun, error) {
 	row := s.db.QueryRowContext(ctx, query, args...)
 	run, err := scanRunRow(row)
 	if err == sql.ErrNoRows {
@@ -292,7 +293,7 @@ func (s *Store) queryRun(ctx context.Context, query string, args ...any) (*ScanR
 }
 
 // FindingsForRun returns all findings for a given run, ordered by title.
-func (s *Store) FindingsForRun(ctx context.Context, runID int64) ([]Finding, error) {
+func (s *Store) FindingsForRun(ctx context.Context, runID int64) ([]media.Finding, error) {
 	rows, err := s.db.QueryContext(ctx, `
         SELECT id, scan_run_id, kind, media_type, library_id, library_name, title,
             tmdb_id, jellyfin_id, season_number, summary, details, created_at, provenance_json
@@ -303,10 +304,10 @@ func (s *Store) FindingsForRun(ctx context.Context, runID int64) ([]Finding, err
 	}
 	defer rows.Close()
 
-	var out []Finding
+	var out []media.Finding
 	for rows.Next() {
 		var (
-			f          Finding
+			f          media.Finding
 			tmdbID     sql.NullInt64
 			jellyfin   sql.NullString
 			details    sql.NullString
@@ -345,14 +346,6 @@ func (s *Store) FindingsForRun(ctx context.Context, runID int64) ([]Finding, err
 	return out, rows.Err()
 }
 
-// RunTotals is a lightweight scan-run row for trend charts, without the media
-// payload of a full run.
-type RunTotals struct {
-	FinishedAt   time.Time
-	ItemsScanned int
-	MissingCount int
-}
-
 // growthRuns selects the newest qualifying refresh of each day, so frequent
 // scheduled scans neither crowd out older days nor grow without bound.
 const growthRuns = `
@@ -366,7 +359,7 @@ const growthRuns = `
 
 // SuccessfulRunTotals returns the daily totals of up to limit days, oldest
 // first.
-func (s *Store) SuccessfulRunTotals(ctx context.Context, limit int) ([]RunTotals, error) {
+func (s *Store) SuccessfulRunTotals(ctx context.Context, limit int) ([]media.RunTotals, error) {
 	rows, err := s.db.QueryContext(ctx, `
         SELECT finished_at, items_scanned, missing_count
         FROM scan_runs WHERE id IN (`+growthRuns+`) ORDER BY id DESC`, limit)
@@ -374,11 +367,11 @@ func (s *Store) SuccessfulRunTotals(ctx context.Context, limit int) ([]RunTotals
 		return nil, fmt.Errorf("store: run totals: %w", err)
 	}
 	defer rows.Close()
-	var out []RunTotals
+	var out []media.RunTotals
 	for rows.Next() {
 		var (
 			finished string
-			rt       RunTotals
+			rt       media.RunTotals
 		)
 		if err := rows.Scan(&finished, &rt.ItemsScanned, &rt.MissingCount); err != nil {
 			return nil, fmt.Errorf("store: run totals row: %w", err)
@@ -396,7 +389,7 @@ func (s *Store) SuccessfulRunTotals(ctx context.Context, limit int) ([]RunTotals
 }
 
 // RecentRuns returns up to limit recent runs, newest first.
-func (s *Store) RecentRuns(ctx context.Context, limit int) ([]ScanRun, error) {
+func (s *Store) RecentRuns(ctx context.Context, limit int) ([]media.ScanRun, error) {
 	rows, err := s.db.QueryContext(ctx, `
         SELECT id, started_at, finished_at, status, error,
             libraries_scanned, items_scanned, missing_count, libraries_json, media_json, upcoming_json, metadata_json
@@ -405,7 +398,7 @@ func (s *Store) RecentRuns(ctx context.Context, limit int) ([]ScanRun, error) {
 		return nil, fmt.Errorf("store: recent runs: %w", err)
 	}
 	defer rows.Close()
-	var out []ScanRun
+	var out []media.ScanRun
 	for rows.Next() {
 		run, err := scanRunRow(rows)
 		if err != nil {
@@ -417,8 +410,8 @@ func (s *Store) RecentRuns(ctx context.Context, limit int) ([]ScanRun, error) {
 }
 
 // ExportSyncState builds an exportable snapshot of the latest successful run.
-func (s *Store) ExportSyncState(ctx context.Context) (SyncState, error) {
-	state := SyncState{GeneratedAt: time.Now().UTC()}
+func (s *Store) ExportSyncState(ctx context.Context) (media.SyncState, error) {
+	state := media.SyncState{GeneratedAt: time.Now().UTC()}
 	entries, revision, err := s.VirtualEntries(ctx)
 	if err != nil {
 		return state, err
@@ -460,9 +453,9 @@ type rowScanner interface {
 	Scan(dest ...any) error
 }
 
-func scanRunRow(row rowScanner) (*ScanRun, error) {
+func scanRunRow(row rowScanner) (*media.ScanRun, error) {
 	var (
-		run           ScanRun
+		run           media.ScanRun
 		startedAt     string
 		finishedAt    sql.NullString
 		errMsg        sql.NullString

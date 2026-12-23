@@ -3,7 +3,6 @@ package web
 import "strconv"
 import "github.com/daknoblo/MediaManager/internal/media"
 import "github.com/daknoblo/MediaManager/internal/i18n"
-import "github.com/daknoblo/MediaManager/internal/store"
 import "github.com/daknoblo/MediaManager/internal/config"
 import "github.com/daknoblo/MediaManager/internal/domain"
 
@@ -201,7 +200,7 @@ templ collectionBody(d CollectionData) {
 	</div>
 }
 
-templ collectionEntry(t *i18n.Translator, v store.VirtualEntry, remove bool, ownership string) {
+templ collectionEntry(t *i18n.Translator, v media.VirtualEntry, remove bool, ownership string) {
 	<article class="card flex gap-3" data-collection-entry={ media.Key(v.Type,v.TMDBID) }>
 		if v.Poster != "" {
 			<img class="h-24 w-16 rounded object-cover" src={ posterURL(v.Poster) } alt="" loading="lazy"/>
@@ -219,7 +218,7 @@ templ collectionEntry(t *i18n.Translator, v store.VirtualEntry, remove bool, own
 				}
 			</p>
 			@MediaSources(t, WatchURL(v.Type,v.TMDBID))
-			if ownership == CollectionComplete {
+			if ownership == media.OwnershipComplete {
 				<div class="rounded-lg bg-emerald-500/10 p-3 text-sm text-emerald-200" data-collection-ownership="complete">
 					<p class="font-semibold">{ t.T("sources.fullyOwned") }</p>
 					if v.Type == media.Series {
@@ -227,9 +226,9 @@ templ collectionEntry(t *i18n.Translator, v store.VirtualEntry, remove bool, own
 					}
 					<p class="mt-1">{ t.T("sources.removeVirtualHint") }</p>
 				</div>
-			} else if ownership == CollectionPartial {
+			} else if ownership == media.OwnershipPartial {
 				<p class="text-sm text-slate-400" data-collection-ownership="partial">{ t.T("sources.partiallyOwned") }</p>
-			} else if ownership == CollectionUnverified {
+			} else if ownership == media.OwnershipUnverified {
 				<p class="text-sm text-amber-200" data-collection-ownership="unverified">{ t.T("sources.ownershipUnverified") }</p>
 			}
 			if v.TMDBID > 0 {
@@ -276,7 +275,7 @@ templ watchForm(t *i18n.Translator,kind string,id int64,watching,suggestion bool
 	</div>
 }
 
-templ CollectionAddedEntry(t *i18n.Translator,v store.VirtualEntry) {
+templ CollectionAddedEntry(t *i18n.Translator,v media.VirtualEntry) {
 	@collectionEntry(t,v,true,"")
 }
 

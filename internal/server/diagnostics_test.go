@@ -15,7 +15,6 @@ import (
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/logbuf"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 func diagRequest(s *Server, path, locale, tag string) *httptest.ResponseRecorder {
@@ -113,12 +112,12 @@ func TestPersistedWarningsAndFailuresSurviveRestartWithoutGlobalBanners(t *testi
 	s := featureServer(t)
 	s.logs = logbuf.New(10)
 	ctx := context.Background()
-	id, err := s.store.StartScanRun(ctx)
+	id, err := testStore(s).StartScanRun(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	meta := store.RunMetadata{Basis: "owned-v1", SourcesToken: s.cfg.Get().SourcesToken(), Warnings: []string{"Unresolved title: Saved title", "older arbitrary upstream body secret-token"}}
-	if err := s.store.PublishScan(ctx, id, nil, nil, nil, nil, meta); err != nil {
+	meta := media.RunMetadata{Basis: "owned-v1", SourcesToken: s.cfg.Get().SourcesToken(), Warnings: []string{"Unresolved title: Saved title", "older arbitrary upstream body secret-token"}}
+	if err := testStore(s).PublishScan(ctx, id, nil, nil, nil, nil, meta); err != nil {
 		t.Fatal(err)
 	}
 	s.activities = activity.New()
@@ -153,11 +152,11 @@ func TestPersistedWarningsAndFailuresSurviveRestartWithoutGlobalBanners(t *testi
 			}
 		}
 	}
-	failed, err := s.store.StartScanRun(ctx)
+	failed, err := testStore(s).StartScanRun(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.store.FinishScanRun(ctx, failed, store.StatusError, "private-error https://host/?key=secret", 0, 0, 0, nil, nil, nil); err != nil {
+	if err := testStore(s).FinishScanRun(ctx, failed, media.StatusError, "private-error https://host/?key=secret", 0, 0, 0, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if html := diagRequest(s, "/partials/health-indicator", "en", "").Body.String(); !strings.Contains(html, `data-health="error"`) {
@@ -166,12 +165,12 @@ func TestPersistedWarningsAndFailuresSurviveRestartWithoutGlobalBanners(t *testi
 	if html := diagRequest(s, "/partials/diagnostics", "en", "").Body.String(); strings.Contains(html, "private-error") || strings.Contains(html, "key=secret") {
 		t.Fatal("raw persisted error exposed")
 	}
-	next, err := s.store.StartScanRun(ctx)
+	next, err := testStore(s).StartScanRun(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	meta.Warnings = nil
-	if err := s.store.PublishScan(ctx, next, nil, nil, nil, nil, meta); err != nil {
+	if err := testStore(s).PublishScan(ctx, next, nil, nil, nil, nil, meta); err != nil {
 		t.Fatal(err)
 	}
 	if html := diagRequest(s, "/partials/health-indicator", "en", "").Body.String(); html != "" {
@@ -187,14 +186,14 @@ func TestHealthPollingUsesCachedWarningsNotCatalogOrInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	src, _ = s.cfg.Get().Source(src.ID)
-	if err := s.store.SaveSourceAttempt(ctx, src.ID, src.Fingerprint(), &media.Snapshot{Warnings: []string{"Invalid episode range (only the start episode counted): Stored series"}}, ""); err != nil {
+	if err := testStore(s).SaveSourceAttempt(ctx, src.ID, src.Fingerprint(), &media.Snapshot{Warnings: []string{"Invalid episode range (only the start episode counted): Stored series"}}, ""); err != nil {
 		t.Fatal(err)
 	}
 	first := diagRequest(s, "/partials/health-indicator", "en", "")
 	if !strings.Contains(first.Body.String(), `data-health="warning"`) {
 		t.Fatal("snapshot normalization warning not visible")
 	}
-	db, err := sql.Open("sqlite", s.store.Path())
+	db, err := sql.Open("sqlite", testStore(s).Path())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +205,7 @@ func TestHealthPollingUsesCachedWarningsNotCatalogOrInventory(t *testing.T) {
 	}
 	// A different run changes the aggregate version but must not force an
 	// unchanged source's potentially large warning payload to be read again.
-	if _, err := s.store.StartScanRun(ctx); err != nil {
+	if _, err := testStore(s).StartScanRun(ctx); err != nil {
 		t.Fatal(err)
 	}
 	var logs bytes.Buffer

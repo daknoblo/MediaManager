@@ -22,8 +22,7 @@ import (
 func featureServer(t *testing.T) *Server {
 	t.Helper()
 	s := newTestServer(t)
-	var err error
-	s.store, err = store.Open(filepath.Join(t.TempDir(), "db"))
+	st, err := store.Open(filepath.Join(t.TempDir(), "db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,9 +31,10 @@ func featureServer(t *testing.T) *Server {
 		t.Fatal(err)
 	}
 	s.log = slog.New(slog.NewTextHandler(io.Discard, nil))
-	s.sched = scheduler.New(s.cfg, s.store, s.log)
-	s.suggest = suggest.New(s.cfg, s.store, s.log)
-	t.Cleanup(func() { s.suggest.Close(); _ = s.store.Close() })
+	useStore(s, st)
+	s.sched = scheduler.New(s.cfg, testStore(s), s.log)
+	s.suggest = suggest.New(s.cfg, testStore(s), s.log)
+	t.Cleanup(func() { s.suggest.Close(); _ = testStore(s).Close() })
 	settings := s.cfg.Get()
 	settings.TMDB.APIKey = "local-fake"
 	if err := s.cfg.Save(settings); err != nil {
@@ -56,10 +56,10 @@ func setTestLocale(t *testing.T, s *Server, locale string) {
 func TestCollectionEndpointsUseVerifiedMetadataAndProtectMutations(t *testing.T) {
 	s := featureServer(t)
 	ctx := context.Background()
-	if err := s.store.TMDBCachePut(ctx, "/movie/42?language=en-US", []byte(`{"id":42,"title":"Verified title","release_date":"2020-01-01","vote_average":8}`)); err != nil {
+	if err := testStore(s).TMDBCachePut(ctx, "/movie/42?language=en-US", []byte(`{"id":42,"title":"Verified title","release_date":"2020-01-01","vote_average":8}`)); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.store.TMDBCachePut(ctx, "/search/movie?include_adult=false&language=en-US&page=1&query=Verified", []byte(`{"results":[{"id":42,"title":"Verified title","release_date":"2020-01-01"}]}`)); err != nil {
+	if err := testStore(s).TMDBCachePut(ctx, "/search/movie?include_adult=false&language=en-US&page=1&query=Verified", []byte(`{"results":[{"id":42,"title":"Verified title","release_date":"2020-01-01"}]}`)); err != nil {
 		t.Fatal(err)
 	}
 	post := func(path string, form url.Values, foreign bool) *httptest.ResponseRecorder {
@@ -82,7 +82,7 @@ func TestCollectionEndpointsUseVerifiedMetadataAndProtectMutations(t *testing.T)
 			t.Fatalf("add failed: %d %s", w.Code, w.Body.String())
 		}
 	}
-	entries, revision, err := s.store.VirtualEntries(ctx)
+	entries, revision, err := testStore(s).VirtualEntries(ctx)
 	if err != nil || len(entries) != 1 || revision != 1 || entries[0].Title != "Verified title" {
 		t.Fatalf("browser metadata trusted or duplicate: %+v", entries)
 	}
@@ -102,7 +102,7 @@ func TestCollectionEndpointsUseVerifiedMetadataAndProtectMutations(t *testing.T)
 	if w := post("/collection/remove", form, false); w.Code != 303 {
 		t.Fatal("remove failed")
 	}
-	entries, _, err = s.store.VirtualEntries(ctx)
+	entries, _, err = testStore(s).VirtualEntries(ctx)
 	if err != nil || len(entries) != 0 {
 		t.Fatal("remove did not persist")
 	}

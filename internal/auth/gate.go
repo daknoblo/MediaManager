@@ -7,7 +7,6 @@ import (
 	"net/http"
 
 	"github.com/daknoblo/MediaManager/internal/domain"
-	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 // SessionCookie holds an emergency session.
@@ -60,7 +59,7 @@ func (g *Gate) Identify(r *http.Request) (Session, error) {
 		if err == nil {
 			return Session{User: user, Emergency: true}, nil
 		}
-		if !errors.Is(err, store.ErrNotFound) {
+		if !errors.Is(err, domain.ErrNotFound) {
 			return Session{}, err
 		}
 	}

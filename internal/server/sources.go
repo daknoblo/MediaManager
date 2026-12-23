@@ -16,7 +16,6 @@ import (
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/source"
 	"github.com/daknoblo/MediaManager/internal/web"
 )
 
@@ -337,11 +336,7 @@ func (s *Server) refreshSourceLibraries(ctx context.Context, src config.Source) 
 		}
 		run.Finish(ctx, status, 0)
 	}()
-	adapter, err := source.New(src)
-	var libs []media.Library
-	if err == nil {
-		libs, err = adapter.Libraries(ctx)
-	}
+	libs, err := s.library.SourceLibraries(ctx, src)
 	if err != nil {
 		return err
 	}
@@ -377,11 +372,7 @@ func (s *Server) handleTestSource(w http.ResponseWriter, r *http.Request) {
 		}
 		run.Finish(r.Context(), status, 0)
 	}()
-	adapter, err := source.New(src)
-	if err == nil {
-		err = adapter.(source.Tester).Test(r.Context())
-	}
-	if err != nil {
+	if err := s.library.CheckSource(r.Context(), src); err != nil {
 		noteOutcome(r, audit.Failed, "")
 		s.renderSources(w, r, s.translator(r).T("sources.connectionError"), true)
 		return

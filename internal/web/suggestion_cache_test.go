@@ -9,7 +9,6 @@ import (
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/planning/suggest"
-	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 func TestCachedSuggestionsStayVisibleAndRefreshButtonRecovers(t *testing.T) {
@@ -48,7 +47,7 @@ func TestCachedSuggestionsStayVisibleAndRefreshButtonRecovers(t *testing.T) {
 }
 
 func TestCachedSuggestionsFilterLiveOwnershipWithoutMutation(t *testing.T) {
-	virtual := (store.VirtualEntry{Type: media.Series, TMDBID: 42, Title: "Tracked"}).Item()
+	virtual := (media.VirtualEntry{Type: media.Series, TMDBID: 42, Title: "Tracked"}).Item()
 	real := virtual
 	real.WatchOnly = false
 	real.References = []media.Reference{{ID: "server", Type: media.Jellyfin}}

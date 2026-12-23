@@ -7,12 +7,11 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 func TestCollectionEntryWithoutIdentityDoesNotOfferMutation(t *testing.T) {
 	var b bytes.Buffer
-	if err := collectionEntry(testTranslator(t), store.VirtualEntry{Type: media.Movie, Title: "Unidentified"}, false, "").Render(testContext(), &b); err != nil {
+	if err := collectionEntry(testTranslator(t), media.VirtualEntry{Type: media.Movie, Title: "Unidentified"}, false, "").Render(testContext(), &b); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(b.String(), "/collection/add") || strings.Contains(b.String(), "/collection/remove") {
@@ -28,7 +27,7 @@ func TestCollectionEntriesKeepExplicitAddAndRemoveActions(t *testing.T) {
 	for _, locale := range []string{"en", "de"} {
 		tr := catalog.For(locale)
 		for _, kind := range []string{media.Movie, media.Series} {
-			entry := store.VirtualEntry{Type: kind, TMDBID: 42, Title: "Collection title"}
+			entry := media.VirtualEntry{Type: kind, TMDBID: 42, Title: "Collection title"}
 			for _, tc := range []struct {
 				name          string
 				saved, member bool
