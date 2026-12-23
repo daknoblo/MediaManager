@@ -465,6 +465,11 @@ func TestStrangersCannotFloodTheLog(t *testing.T) {
 		}
 		f.send("GET", "/", "invalid", nil)
 	}
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	for range 50 {
+		f.send("GET", "/auth/link?token=x", "", nil, func(r *http.Request) { *r = *r.WithContext(gone) })
+	}
 	size := 0
 	for _, e := range logs.Entries() {
 		size += len(e.Message)
@@ -482,8 +487,13 @@ func TestAuditLogCannotBeFlushedByMembers(t *testing.T) {
 		f.send("POST", "/profile", "user@example.com", url.Values{"locale": {[]string{"de", "en", "de"}[i%3]}})
 		f.send("POST", "/collection/remove", "user@example.com", url.Values{"kind": {"movie"}, "id": {strconv.Itoa(i)}})
 	}
-	if added := len(f.audited(t)) - before; added != 20 {
+	// One profile change, five refusals and the note that more were left out.
+	if added := len(f.audited(t)) - before; added != 7 {
 		t.Fatalf("one member added %d entries", added)
+	}
+	f.send("POST", "/settings/reset", "user@example.com", url.Values{"scope": {"factory"}})
+	if e := f.audited(t)[0]; e.Action != "data.reset" || e.Outcome != audit.Rejected {
+		t.Fatalf("a refused reset is hidden behind other refusals: %+v", e)
 	}
 
 	for i := range auditPageSize {
@@ -521,15 +531,14 @@ func TestMembersCannotSpendSharedRequestBudgets(t *testing.T) {
 	}
 	f.suggest.Generate()
 	waitSuggestionRefresh(t, f.suggest)
-	first, _ := f.suggest.Result()
+	first := f.suggest.LastAttempt()
 	for _, step := range []struct {
 		user  string
 		fresh bool
 	}{{"user@example.com", false}, {testAdmin, true}} {
 		f.send("POST", "/suggestions/generate", step.user, url.Values{})
 		waitSuggestionRefresh(t, f.suggest)
-		now, _ := f.suggest.Result()
-		if renewed := !now.GeneratedAt.Equal(first.GeneratedAt); renewed != step.fresh {
+		if renewed := !f.suggest.LastAttempt().Equal(first); renewed != step.fresh {
 			t.Errorf("%s renewed recent suggestions: %v", step.user, renewed)
 		}
 	}

@@ -42,7 +42,7 @@ func TestRepeatedRejectionsAreCollapsed(t *testing.T) {
 		t.Fatalf("%d entries, want one per actor and window", n)
 	}
 	for range 2 {
-		l.Record(t.Context(), domain.SystemActor(), Event{Action: "scan.start"})
+		l.Record(t.Context(), domain.SystemActor(), Event{Action: "settings.save"})
 	}
 	if n := count(); n != 5 {
 		t.Fatalf("%d entries; successful operations must always be recorded", n)

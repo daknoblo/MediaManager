@@ -72,5 +72,8 @@ an account and enables a disabled one; the role `none` sets it back to waiting.
 
 **Settings > Audit log** shows who changed what: accounts, roles, settings,
 sources, scans, exports, resets, sign-in links, and refused attempts. It contains
-no API keys. Repeated refusals and routine actions within ten minutes appear once. The newest 50,000
-entries are kept, also after a reset.
+no API keys.
+
+Within ten minutes, repeating the same action, such as starting a scan, is listed
+once. Of different refusals of one kind, the first five are listed, followed by a
+note. The newest 50,000 entries are kept, also after a reset.

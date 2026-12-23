@@ -3,6 +3,7 @@ package auth
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -72,13 +73,19 @@ func newAccess(issuer, audience string, refetch time.Duration) Authenticator {
 	})}
 }
 
-// throttle repeats the last successful answer until interval has passed. It
-// serves the single certificate URL.
+// keyRetryInterval is the pause after a failed key request.
+const keyRetryInterval = 3 * time.Second
+
+var errKeysUnavailable = errors.New("auth: signing keys are temporarily unavailable")
+
+// throttle repeats the last usable answer until interval has passed and pauses
+// after failures. It serves the single certificate URL.
 type throttle struct {
 	interval time.Duration
 
 	mu      sync.Mutex
 	fetched time.Time
+	failed  time.Time
 	header  http.Header
 	body    []byte
 }
@@ -87,21 +94,39 @@ func (t *throttle) RoundTrip(r *http.Request) (*http.Response, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.body == nil || time.Since(t.fetched) >= t.interval {
-		resp, err := http.DefaultTransport.RoundTrip(r)
-		if err != nil || resp.StatusCode != http.StatusOK {
-			return resp, err
+		if time.Since(t.failed) < keyRetryInterval {
+			return nil, errKeysUnavailable
 		}
-		body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		_ = resp.Body.Close()
+		header, body, err := fetchKeys(r)
 		if err != nil {
+			t.failed = time.Now()
 			return nil, err
 		}
-		t.fetched, t.header, t.body = time.Now(), resp.Header, body
+		t.fetched, t.header, t.body = time.Now(), header, body
 	}
 	return &http.Response{
 		Status: "200 OK", StatusCode: http.StatusOK, Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
 		Header: t.header.Clone(), Body: io.NopCloser(bytes.NewReader(t.body)), ContentLength: int64(len(t.body)), Request: r,
 	}, nil
+}
+
+func fetchKeys(r *http.Request) (http.Header, []byte, error) {
+	resp, err := http.DefaultTransport.RoundTrip(r)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, nil, err
+	}
+	var set struct {
+		Keys []json.RawMessage `json:"keys"`
+	}
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &set) != nil || len(set.Keys) == 0 {
+		return nil, nil, fmt.Errorf("auth: no signing keys at %s (status %d)", r.URL.Host, resp.StatusCode)
+	}
+	return resp.Header, body, nil
 }
 
 func (a *accessAuthenticator) Authenticate(r *http.Request) (Identity, error) {

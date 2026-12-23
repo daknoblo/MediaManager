@@ -155,6 +155,13 @@ func (s *Service) Result() (*Result, bool) {
 	return s.result, s.now().Sub(s.result.GeneratedAt) < RefreshInterval
 }
 
+// LastAttempt returns when suggestions were last requested, successful or not.
+func (s *Service) LastAttempt() time.Time {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.lastAttempt
+}
+
 // NeedsRefresh uses the last attempt, so failures do not retry on every visit.
 // New scans and virtual-collection edits do not expire this independent cache.
 func (s *Service) NeedsRefresh(_ context.Context) bool {

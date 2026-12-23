@@ -44,7 +44,7 @@ func (s *Server) handleLoginLink(w http.ResponseWriter, r *http.Request) {
 	session, err := s.access.Gate.Accounts.RedeemLoginLink(r.Context(), r.URL.Query().Get("token"), auth.ClientAddr(r))
 	if err != nil {
 		if !errors.Is(err, store.ErrNotFound) {
-			s.log.Error("sign-in link failed", "err", err)
+			s.logFailure(r, "sign-in link failed", err)
 		}
 		d.Message = t.T("notice.link.message")
 		s.notice(w, r, http.StatusForbidden, d)

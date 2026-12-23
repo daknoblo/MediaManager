@@ -23,6 +23,7 @@ const testAudience = "0123456789abcdef"
 type team struct {
 	*httptest.Server
 	mu      sync.Mutex
+	broken  bool
 	keys    map[string]*rsa.PrivateKey
 	fetches int
 }
@@ -38,6 +39,10 @@ func newTeam(t *testing.T) *team {
 		tm.mu.Lock()
 		defer tm.mu.Unlock()
 		tm.fetches++
+		if tm.broken {
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
 		var set struct {
 			Keys []map[string]string `json:"keys"`
 		}
@@ -200,6 +205,19 @@ func TestForgedKeyIDsDoNotFloodCloudflare(t *testing.T) {
 	}
 	if tm.fetches != 1 {
 		t.Fatalf("20 forged tokens caused %d key requests", tm.fetches)
+	}
+
+	// An unusable answer is neither kept nor asked for again at once.
+	tm.broken = true
+	tm.fetches = 0
+	access = NewAccess(tm.URL, testAudience)
+	for range 20 {
+		if _, err := access.Authenticate(requestWith(sign(t, key, "k1", tm.claims(nil)))); !errors.Is(err, ErrInvalidToken) {
+			t.Fatal(err)
+		}
+	}
+	if tm.fetches != 1 {
+		t.Fatalf("an unusable answer was requested %d times", tm.fetches)
 	}
 }
 

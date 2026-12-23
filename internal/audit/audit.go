@@ -5,6 +5,7 @@ package audit
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -35,51 +36,64 @@ type Log struct {
 	now   func() time.Time
 
 	mu     sync.Mutex
-	recent map[string]map[Event]time.Time // per actor
+	recent map[string]map[Event]time.Time // per actor, action and outcome
 }
 
-// Rejections and routine operations need no special right, so within
-// repeatWindow each is recorded once and only distinctPerActor different ones
-// per actor. Nobody can push meaningful entries out of the log with them.
+// Within repeatWindow, identical rejections and routine operations are recorded
+// once, and only the first few different rejections of one action per actor. That
+// keeps anyone from pushing meaningful entries out of the log.
 const (
 	repeatWindow     = 10 * time.Minute
-	distinctPerActor = 20
+	rejectionsPerWay = 5
+	suppressedDetail = "further refusals are not recorded for a while"
 )
 
-// routine lists successful operations open to every approved account.
-var routine = map[string]bool{"profile.update": true, "suggestions.generate": true, "auth.logout": true}
+// routine lists operations that can be repeated at will without changing much.
+var routine = map[string]bool{
+	"profile.update": true, "suggestions.generate": true, "auth.logout": true,
+	"scan.start": true, "source.scan": true, "activity.start": true,
+	"collection.add": true, "collection.remove": true,
+}
 
-func (l *Log) suppressed(actor domain.Actor, e Event) bool {
+// admit decides whether e is recorded and may replace it with a note that
+// further rejections are left out.
+func (l *Log) admit(actor domain.Actor, e Event) (Event, bool) {
 	if e.Outcome != Rejected && !routine[e.Action] {
-		return false
+		return e, true
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
-	for who, events := range l.recent {
+	for way, events := range l.recent {
 		for event, at := range events {
 			if now.Sub(at) >= repeatWindow {
 				delete(events, event)
 			}
 		}
 		if len(events) == 0 {
-			delete(l.recent, who)
+			delete(l.recent, way)
 		}
 	}
-	who := actor.Type + " " + actor.Label
-	events := l.recent[who]
-	if _, found := events[e]; found || len(events) >= distinctPerActor {
-		return true
+	way := strings.Join([]string{actor.Type, actor.Label, e.Action, e.Outcome}, " ")
+	events := l.recent[way]
+	if _, found := events[e]; found {
+		return e, false
+	}
+	if e.Outcome == Rejected && len(events) >= rejectionsPerWay {
+		if len(events) > rejectionsPerWay {
+			return e, false
+		}
+		e = Event{Action: e.Action, Outcome: Rejected, Detail: suppressedDetail}
 	}
 	if events == nil {
 		if l.recent == nil {
 			l.recent = map[string]map[Event]time.Time{}
 		}
 		events = map[Event]time.Time{}
-		l.recent[who] = events
+		l.recent[way] = events
 	}
 	events[e] = now
-	return false
+	return e, true
 }
 
 // New builds an audit log on top of the store.
@@ -99,7 +113,8 @@ func (l *Log) Record(ctx context.Context, actor domain.Actor, e Event) {
 	if e.Outcome == "" {
 		e.Outcome = OK
 	}
-	if l.suppressed(actor, e) {
+	e, ok := l.admit(actor, e)
+	if !ok {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

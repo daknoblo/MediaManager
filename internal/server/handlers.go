@@ -117,8 +117,7 @@ func (s *Server) handleSuggestions(w http.ResponseWriter, r *http.Request) {
 const suggestionCooldown = 10 * time.Minute
 
 func (s *Server) handleGenerateSuggestions(w http.ResponseWriter, r *http.Request) {
-	last, _ := s.suggest.Result()
-	recent := last != nil && time.Since(last.GeneratedAt) < suggestionCooldown
+	recent := time.Since(s.suggest.LastAttempt()) < suggestionCooldown
 	if s.suggestionsConfigured() && (!recent || auth.ActorFrom(r.Context()).Can(domain.Settings)) {
 		s.suggest.Generate()
 	}

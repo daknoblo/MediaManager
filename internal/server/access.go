@@ -30,11 +30,11 @@ func (s *Server) WithAccess(a *Access) *Server {
 }
 
 // refusalLog keeps senders that are not signed in from flooding the log.
-type refusalLog struct{ host, token, service rate.Sometimes }
+type refusalLog struct{ host, token, service, failed rate.Sometimes }
 
 func newRefusalLog() *refusalLog {
 	every := func() rate.Sometimes { return rate.Sometimes{First: 1, Interval: 10 * time.Second} }
-	return &refusalLog{host: every(), token: every(), service: every()}
+	return &refusalLog{host: every(), token: every(), service: every(), failed: every()}
 }
 
 const accessSignOutURL = "/cdn-cgi/access/logout"
@@ -194,9 +194,18 @@ func (s *Server) refuse(w http.ResponseWriter, r *http.Request, err error) {
 	default:
 		status = http.StatusInternalServerError
 		d.Title, d.Message = t.T("notice.error.title"), t.T("notice.error.message")
-		s.log.Error("sign-in failed", "err", err)
+		s.logFailure(r, "sign-in failed", err)
 	}
 	s.notice(w, r, status, d)
+}
+
+// logFailure reports a problem while answering someone who is not signed in.
+// Clients that hang up are no problem worth reporting.
+func (s *Server) logFailure(r *http.Request, message string, err error) {
+	if r.Context().Err() != nil {
+		return
+	}
+	s.refusals.failed.Do(func() { s.log.Error(message, "err", err) })
 }
 
 // deny answers signed-in accounts that may not use a route.
@@ -222,7 +231,7 @@ func (s *Server) notice(w http.ResponseWriter, r *http.Request, status int, d we
 		return
 	}
 	if err := web.Notice(d).Render(r.Context(), w); err != nil {
-		s.log.Error("render failed", "path", r.URL.Path, "err", err)
+		s.logFailure(r, "notice not delivered", err)
 	}
 }
 
