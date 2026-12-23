@@ -6,6 +6,7 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/i18n"
+	"github.com/daknoblo/MediaManager/internal/history"
 )
 
 // UsersData is the model of the users and roles page.
@@ -15,6 +16,9 @@ type UsersData struct {
 	Roles   []domain.Role
 	Message string
 	IsError bool
+	// Links to accounts of media servers, by user, only for administrators.
+	Administrator bool
+	Links         map[int64][]history.ServerLink
 }
 
 func userName(u domain.User) string {
@@ -152,6 +156,14 @@ templ accountRow(d UsersData, u domain.User) {
 				</label>
 				<button class="btn-primary" type="submit">{ t.T("users.save") }</button>
 			</form>
+			if d.Administrator {
+				<p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+					<a class="text-indigo-300 hover:underline" href={ templ.SafeURL("/users/" + strconv.FormatInt(u.ID, 10) + "/media-server") }>{ t.T("serverLink.open") }</a>
+					for _, l := range d.Links[u.ID] {
+						<span class="badge">{ l.Name }</span>
+					}
+				</p>
+			}
 			<details class="text-sm">
 				<summary class="cursor-pointer text-rose-300">{ t.T("users.delete") }</summary>
 				<form method="post" action={ "/users/" + strconv.FormatInt(u.ID, 10) + "/delete" } class="mt-2 grid justify-items-start gap-2">

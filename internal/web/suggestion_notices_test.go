@@ -30,6 +30,7 @@ func TestSuggestionNoticesDoNotReturnInPageOrPartial(t *testing.T) {
 			d := SuggestionsData{
 				Layout:     Layout{T: tr, Active: NavSuggestions, HealthSeverity: tc.severity},
 				Configured: true,
+				ForYou:     ForYouData{T: tr},
 				Result: &suggest.Result{
 					Errors:  []string{tc.message},
 					Similar: []suggest.Item{{Title: "Available recommendation", TMDBLink: WatchURL(media.Series, 42)}},

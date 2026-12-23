@@ -57,6 +57,11 @@ templ StatusCard(t *i18n.Translator, s StatusView) {
 				</form>
 			}
 		</div>
+		if s.Running {
+			<div class="mt-3">
+				@scanProgress(t, s)
+			</div>
+		}
 		if s.Running && s.CurrentItem != "" {
 			<div class="mt-3 flex items-center gap-2 rounded-lg bg-slate-900/60 px-3 py-2 text-sm">
 				<span class="shrink-0 text-slate-500">{ t.T("dashboard.current") }:</span>
@@ -97,6 +102,32 @@ templ StatusCard(t *i18n.Translator, s StatusView) {
 			<div class="mt-3 rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
 				<span class="font-medium">{ t.T("dashboard.lastError") }:</span> { s.LastError }
 			</div>
+		}
+	</div>
+}
+
+// scanProgress shows how far a scan is. The first one loads details of every
+// title and can take a while.
+templ scanProgress(t *i18n.Translator, s StatusView) {
+	<div class="grid gap-1 text-sm" data-scan-progress>
+		if s.ItemsTotal > 0 {
+			<progress class="progress" max={ strconv.Itoa(s.ItemsTotal) } value={ strconv.Itoa(s.ItemsScanned) } aria-label={ t.T("scan.progress") }></progress>
+			<p class="text-slate-300">
+				{ t.T("scan.items", s.ItemsScanned, s.ItemsTotal) }
+				if s.Remaining != "" {
+					· { t.T("scan.remaining", s.Remaining) }
+				}
+			</p>
+			if s.Slow {
+				<p class="text-xs text-slate-400">
+					{ t.T("scan.slow") }
+					if Can(ctx, domain.Settings) {
+						<a class="underline" href="/settings?tab=metadata&amp;provider=tmdb">{ t.T("scan.faster") }</a>
+					}
+				</p>
+			}
+		} else {
+			<p class="text-slate-300">{ t.T("scan.reading") }</p>
 		}
 	</div>
 }

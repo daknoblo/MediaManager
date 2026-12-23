@@ -1,0 +1,578 @@
+package web
+
+import (
+	"strconv"
+
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/i18n"
+	"github.com/daknoblo/MediaManager/internal/media"
+	"github.com/daknoblo/MediaManager/internal/planning"
+	"github.com/daknoblo/MediaManager/internal/wishes"
+)
+
+templ regionHint(t *i18n.Translator, h RegionHint) {
+	<section role="status" data-region-hint class="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4">
+		if h.Region == "" {
+			<h2 class="font-semibold text-amber-200">{ t.T("region.missing") }</h2>
+		} else {
+			<h2 class="font-semibold text-amber-200">{ t.T("region.title", h.Region) }</h2>
+		}
+		<p class="mt-2 text-sm text-slate-300">{ t.T("region.text") }</p>
+		if h.SuggestedRate > 0 {
+			<p class="mt-1 text-sm text-slate-300">{ t.T("region.rate", strconv.FormatFloat(h.Rate, 'f', -1, 64)) }</p>
+		}
+		<form method="post" action="/settings/region" class="mt-3 flex flex-wrap items-center gap-2">
+			@MutationEpoch()
+			<button class="btn-primary" type="submit" name="choice" value="apply">
+				if h.SuggestedRate > 0 {
+					{ t.T("region.applyBoth", h.Suggested, strconv.FormatFloat(h.SuggestedRate, 'f', -1, 64)) }
+				} else {
+					{ t.T("region.apply", h.Suggested) }
+				}
+			</button>
+			<a class="btn-ghost" href={ templ.SafeURL(SettingsURL("interface")) }>{ t.T("region.choose") }</a>
+			if h.Region != "" {
+				<button class="btn-ghost" type="submit" name="choice" value="keep">{ t.T("region.keep", h.Region) }</button>
+			}
+		</form>
+	</section>
+}
+
+// ForYou shows the personal suggestions and, with consent, those of a model.
+templ ForYou(d ForYouData) {
+	{{ t := d.T }}
+	{{ q := d.List.Query }}
+	<section id="for-you" class="grid gap-4" aria-busy={ boolAttr(d.List.Building || d.List.BusyAI) }
+		if d.List.Building || d.List.BusyAI {
+			hx-get={ d.partial() } hx-trigger="every 3s" hx-swap="outerHTML"
+		}
+	>
+		<div class="card grid gap-3">
+			<div class="flex flex-wrap items-center justify-between gap-3">
+				<h2 class="text-lg font-semibold">{ t.T("foryou.title") }</h2>
+				if d.List.Basis && d.Configured {
+					<form method="post" action="/suggestions/generate">
+						@MutationEpoch()
+						<input type="hidden" name="what" value="mine"/>
+						<button class="btn-ghost" type="submit" disabled?={ d.List.Building }>{ t.T("suggestions.generate") }</button>
+					</form>
+				}
+			</div>
+			if !d.List.Basis {
+				<p class="text-sm text-slate-300">{ t.T("foryou.noBasis") }</p>
+				<div class="flex flex-wrap gap-2">
+					<a class="btn-primary" href="/history">{ t.T("foryou.import") }</a>
+					<a class="btn-ghost" href="/discover">{ t.T("watchlist.find") }</a>
+				</div>
+			} else {
+				<div class="flex flex-wrap gap-x-6 gap-y-2">
+					<nav aria-label={ t.T("nav.providers") } class="flex flex-wrap gap-2">
+						<a class={ "chip", templ.KV("chip-active", q.Scope == planning.ScopeAll) } href={ templ.SafeURL(d.url(q.Kind, planning.ScopeAll)) }>{ t.T("foryou.everywhere") }</a>
+						if d.List.Chosen {
+							<a class={ "chip", templ.KV("chip-active", q.Scope == planning.ScopeSubscribed) } href={ templ.SafeURL(d.url(q.Kind, planning.ScopeSubscribed)) }>{ t.T("discover.mySubscriptions") }</a>
+							<a class={ "chip", templ.KV("chip-active", q.Scope == planning.ScopeChosen) } href={ templ.SafeURL(d.url(q.Kind, planning.ScopeChosen)) }>{ t.T("foryou.chosen") }</a>
+						} else {
+							<a class="chip" href="/providers">{ t.T("discover.chooseProviders") }</a>
+						}
+					</nav>
+					@kindChips(t, q.Kind, func(kind string) string { return d.url(kind, q.Scope) })
+				</div>
+				if d.List.Building {
+					<p role="status" class="flex items-center gap-3 text-sm text-slate-300"><span class="status-dot status-dot-running"></span>{ t.T("foryou.building") }</p>
+				}
+				if d.Dismissed != "" {
+					@undoDismissal(t, d.Dismissed)
+				}
+				if len(d.List.Rules) == 0 {
+					if d.List.Hidden > 0 {
+						<p class="text-sm text-slate-300">{ t.T("foryou.allHidden") }</p>
+					} else if !d.List.Building {
+						<p class="text-sm text-slate-300">{ t.T("foryou.none") }</p>
+					}
+				} else {
+					<div class="poster-grid">
+						for _, s := range d.List.Rules {
+							@suggestionCard(t, s)
+						}
+					</div>
+				}
+				<div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
+					if !d.List.Built.IsZero() {
+						<span>{ t.T("foryou.built", FormatTimeValue(d.List.Built)) }</span>
+					}
+					if d.List.Hidden > 0 {
+						<span>{ t.T("discover.hidden", d.List.Hidden) }</span>
+					}
+					if d.List.Rejected > 0 {
+						<form method="post" action="/suggestions/dismiss">
+							@MutationEpoch()
+							<input type="hidden" name="all" value="1"/>
+							<button class="underline hover:text-slate-300" type="submit">{ plural(t, "foryou.allowAgain", d.List.Rejected) }</button>
+						</form>
+					}
+				</div>
+			}
+			@justWatch(t)
+		</div>
+		if d.List.Service != "" && d.List.Basis {
+			@aiSuggestions(d)
+		}
+	</section>
+}
+
+templ undoDismissal(t *i18n.Translator, choice string) {
+	{{ kind, id := splitChoice(choice) }}
+	<form method="post" action="/suggestions/dismiss" class="flex flex-wrap items-center gap-3 text-sm text-slate-300" role="status">
+		@MutationEpoch()
+		<input type="hidden" name="kind" value={ kind }/>
+		<input type="hidden" name="id" value={ id }/>
+		<input type="hidden" name="undo" value="1"/>
+		<span>{ t.T("foryou.dismissed") }</span>
+		<button class="underline hover:text-white" type="submit">{ t.T("foryou.undo") }</button>
+	</form>
+}
+
+// DismissedCard takes the place of a suggestion somebody does not want.
+templ DismissedCard(t *i18n.Translator, kind string, id int64) {
+	<article class="grid min-w-0 content-start gap-2 rounded-xl bg-slate-900/60 p-3">
+		@undoDismissal(t, TitleChoice(kind, id))
+	</article>
+}
+
+templ suggestionCard(t *i18n.Translator, s planning.Suggested) {
+	<article class="grid min-w-0 content-start gap-2 rounded-xl bg-slate-900/60 p-2" data-title={ media.Key(s.Kind, s.TMDBID) }>
+		<a href={ templ.SafeURL(media.TitlePath(s.Kind, s.TMDBID)) } class="group grid gap-2">
+			@titleCardBody(t, suggestedCard(s))
+		</a>
+		<ul class="grid gap-0.5 text-xs text-indigo-300" data-reasons>
+			if s.Text != "" {
+				<li>{ s.Text }</li>
+			}
+			for _, r := range s.Reasons {
+				<li>{ reasonText(t, r) }</li>
+			}
+		</ul>
+		if len(s.Providers) > 0 {
+			<ul class="flex flex-wrap gap-1">
+				for i, o := range s.Providers {
+					if i < 4 {
+						<li>
+							@providerLogo(o.Provider.Logo, o.Provider.Name, "h-6 w-6")
+							<span class="sr-only">{ o.Provider.Name }</span>
+						</li>
+					}
+				}
+			</ul>
+		}
+		<div class="mt-auto grid gap-1">
+			@QuickStatus(t, s.Kind, s.TMDBID, "")
+			<form method="post" action="/suggestions/dismiss" hx-post="/suggestions/dismiss" hx-target="closest article" hx-swap="outerHTML">
+				@MutationEpoch()
+				<input type="hidden" name="kind" value={ kindParam(s.Kind) }/>
+				<input type="hidden" name="id" value={ strconv.FormatInt(s.TMDBID, 10) }/>
+				<button class="w-full rounded-lg px-2 py-1.5 text-xs text-slate-400 hover:text-slate-100" type="submit">{ t.T("foryou.dismiss") }</button>
+			</form>
+		</div>
+	</article>
+}
+
+templ aiConsentForm(t *i18n.Translator, allow bool, label, class string) {
+	<form method="post" action="/suggestions/ai">
+		@MutationEpoch()
+		if allow {
+			<input type="hidden" name="allow" value="1"/>
+		}
+		<button class={ class } type="submit">{ label }</button>
+	</form>
+}
+
+templ aiSuggestions(d ForYouData) {
+	{{ t := d.T }}
+	<div id="ai" class="card grid scroll-mt-24 gap-3 border-indigo-500/30">
+		<div class="flex flex-wrap items-center justify-between gap-3">
+			<h2 class="text-lg font-semibold text-indigo-300">{ t.T("suggestions.ai") }</h2>
+			if d.List.Consent {
+				<form method="post" action="/suggestions/generate">
+					@MutationEpoch()
+					<input type="hidden" name="what" value="ai"/>
+					<button class="btn-ghost" type="submit" disabled?={ d.List.BusyAI }>{ t.T("suggestions.generate") }</button>
+				</form>
+			}
+		</div>
+		if !d.List.Consent {
+			<p class="text-sm text-slate-300">{ t.T("ai.consent", d.List.Service) }</p>
+			<p class="text-xs text-slate-500">{ t.T("ai.consentHint") }</p>
+			@aiConsentForm(t, true, t.T("ai.agree"), "btn-primary")
+		} else {
+			if d.List.BusyAI {
+				<p role="status" class="flex items-center gap-3 text-sm text-slate-300"><span class="status-dot status-dot-running"></span>{ t.T("ai.asking") }</p>
+			} else if d.List.ProblemAI != "" {
+				<p role="alert" class="text-sm text-amber-200">
+					{ t.T("ai.failed") }
+					if Can(ctx, domain.Settings) {
+						{ AIProblem(t, d.List.ProblemAI, d.List.Service == "Azure AI Foundry") }
+					}
+				</p>
+			} else if len(d.List.AI) == 0 {
+				<p class="text-sm text-slate-300">{ t.T("foryou.none") }</p>
+			}
+			if len(d.List.AI) > 0 {
+				<div class="poster-grid">
+					for _, s := range d.List.AI {
+						@suggestionCard(t, s)
+					}
+				</div>
+			}
+			<div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
+				<span>{ t.T("ai.checked", d.List.Service) }</span>
+				@aiConsentForm(t, false, t.T("ai.withdraw"), "underline hover:text-slate-300")
+			</div>
+		}
+	</div>
+}
+
+// RatingButtons record what the person thinks of a title.
+templ RatingButtons(t *i18n.Translator, kind string, id int64, rating domain.Rating) {
+	<form method="post" action="/ratings" hx-post="/ratings" hx-target="this" hx-swap="outerHTML" class="flex flex-wrap gap-2" data-rating-buttons>
+		@MutationEpoch()
+		<input type="hidden" name="kind" value={ kindParam(kind) }/>
+		<input type="hidden" name="id" value={ strconv.FormatInt(id, 10) }/>
+		for _, r := range ratings {
+			<button type="submit" name="rating" value={ strconv.Itoa(int(r)) } class={ "chip", templ.KV("chip-active", r == rating) } aria-pressed={ boolAttr(r == rating) }>
+				<span aria-hidden="true">{ ratingIcon(r) }</span>
+				{ t.T(ratingKey(r)) }
+			</button>
+		}
+		if rating != domain.RatingNone {
+			<button type="submit" name="rating" value="0" class="chip text-rose-300">{ t.T("rating.remove") }</button>
+		}
+	</form>
+}
+
+templ Check(d CheckData) {
+	@Page(d.Layout, checkBody(d))
+}
+
+templ checkBody(d CheckData) {
+	{{ t := d.Layout.T }}
+	{{ c := d.Check }}
+	<div class="grid gap-4">
+		<div>
+			<h1 class="text-2xl font-semibold">{ t.T("nav.check") }</h1>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("check.hint") }</p>
+		</div>
+		if !d.Configured {
+			@needsTMDB(t)
+		} else if len(c.Services) == 0 {
+			<div class="card grid justify-items-start gap-3 text-sm text-slate-300">
+				if c.Loading {
+					<p>{ t.T("providers.loading") }</p>
+				} else {
+					<p>{ t.T("check.noSubscriptions") }</p>
+				}
+				<a class="btn-primary" href="/providers">{ t.T("discover.chooseProviders") }</a>
+			</div>
+		} else if c.Titles == 0 {
+			<div class="card grid justify-items-start gap-3 text-sm text-slate-300">
+				<p>{ t.T("check.noTitles") }</p>
+				<div class="flex flex-wrap gap-2">
+					<a class="btn-primary" href="/history">{ t.T("foryou.import") }</a>
+					<a class="btn-ghost" href="/discover">{ t.T("watchlist.find") }</a>
+				</div>
+			</div>
+		} else {
+			for _, s := range c.Services {
+				@serviceCheck(t, s, d.Open == s.Service.Key || len(c.Services) == 1)
+			}
+		}
+		<div class="grid gap-1 rounded-lg bg-slate-900/60 px-4 py-3 text-xs text-slate-400">
+			if !c.Oldest.IsZero() {
+				<p>{ t.T("check.asOf", c.Region, FormatTimeValue(c.Oldest), FormatTimeValue(c.Newest)) }</p>
+			}
+			if c.Unknown > 0 {
+				<p class="text-amber-200">{ plural(t, "check.unknown", c.Unknown) }</p>
+			}
+			if c.Nowhere > 0 {
+				<p>{ plural(t, "check.nowhere", c.Nowhere) }</p>
+			}
+			<p>{ t.T("check.uncertain") }</p>
+			@justWatch(t)
+		</div>
+	</div>
+}
+
+templ serviceCheck(t *i18n.Translator, s planning.ServiceCheck, open bool) {
+	{{ missed := planning.Relevant(s.Only) }}
+	<section class="card grid gap-3" data-service={ s.Service.Key } aria-label={ s.Service.Name }>
+		<div class="flex items-center gap-3">
+			@providerLogo(s.Service.Logo, s.Service.Name, "h-10 w-10")
+			<div class="min-w-0">
+				<h2 class="text-lg font-semibold">{ s.Service.Name }</h2>
+				<p class={ "text-sm", templ.KV("text-amber-200", missed > 0), templ.KV("text-emerald-200", missed == 0) }>
+					if missed > 0 {
+						{ plural(t, "check.wouldMiss", missed) }
+					} else {
+						{ t.T("check.nothingMissed") }
+					}
+				</p>
+			</div>
+		</div>
+		@checkList(t, t.T("check.only"), t.T("check.onlyHint"), s.Only, open)
+		@checkList(t, t.T("check.also"), t.T("check.alsoHint"), s.Also, false)
+		@checkList(t, t.T("check.owned"), t.T("check.ownedHint"), s.Owned, false)
+	</section>
+}
+
+templ checkList(t *i18n.Translator, title, hint string, items []planning.CheckItem, open bool) {
+	<details class="rounded-lg border border-slate-800 p-3" open?={ open && len(items) > 0 }>
+		<summary class="cursor-pointer text-sm">
+			<span class="font-medium">{ title }</span>
+			<span class="text-slate-400">· { strconv.Itoa(len(items)) }</span>
+			if n := planning.Relevant(items); n > 0 && n < len(items) {
+				<span class="text-xs text-slate-500">({ t.T("check.ofWhichOpen", n) })</span>
+			}
+		</summary>
+		<p class="mt-2 text-xs text-slate-500">{ hint }</p>
+		if len(items) == 0 {
+			<p class="mt-2 text-sm text-slate-400">{ t.T("check.none") }</p>
+		} else {
+			<ul class="mt-2 grid gap-1.5 sm:grid-cols-2">
+				for _, i := range shown(items) {
+					<li class="flex min-w-0 items-center gap-3">
+						<div class="w-8 shrink-0">
+							@poster(i.Title.Poster, i.Title.Kind, "rounded text-sm")
+						</div>
+						<div class="min-w-0">
+							<a class="block truncate text-sm font-medium text-slate-100 hover:underline" href={ templ.SafeURL(media.TitlePath(i.Title.Kind, i.Title.TMDBID)) }>{ i.Title.Name }</a>
+							<p class="text-xs text-slate-400">{ checkNote(t, i) }</p>
+						</div>
+					</li>
+				}
+			</ul>
+			if len(items) > checkShown {
+				<p class="mt-2 text-xs text-slate-500">{ t.T("check.more", len(items)-checkShown) }</p>
+			}
+		}
+	</details>
+}
+
+templ wishMessage(t *i18n.Translator, n WishNotice) {
+	if n.Done != "" {
+		<div role="status" class="alert-ok rounded-lg px-4 py-3 text-sm">{ t.T("wish.done." + n.Done) }</div>
+	}
+	if n.Error != "" {
+		<div role="alert" class="alert-error rounded-lg px-4 py-3 text-sm">{ t.T("wish.error." + n.Error) }</div>
+	}
+}
+
+templ Wishes(d WishesData) {
+	@Page(d.Layout, wishesBody(d))
+}
+
+templ wishesBody(d WishesData) {
+	{{ t := d.Layout.T }}
+	<div class="grid gap-4">
+		<div>
+			<h1 class="text-2xl font-semibold">{ t.T("nav.wishes") }</h1>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("wish.hint") }</p>
+		</div>
+		@wishMessage(t, d.Notice)
+		if Can(ctx, domain.WishApprove) {
+			@wishRequests(d)
+		}
+		if Can(ctx, domain.Wish) || len(d.Mine) > 0 {
+			<section class="grid gap-3" aria-labelledby="my-wishes">
+				<h2 id="my-wishes" class="text-lg font-semibold">{ t.T("wish.mine") }</h2>
+				if len(d.Mine) == 0 {
+					<div class="card grid justify-items-start gap-3 text-sm text-slate-300">
+						<p>{ t.T("wish.none") }</p>
+						<a class="btn-primary" href="/discover">{ t.T("watchlist.find") }</a>
+					</div>
+				} else {
+					<ul class="grid gap-2 md:grid-cols-2">
+						for _, w := range d.Mine {
+							@myWish(t, w)
+						}
+					</ul>
+				}
+			</section>
+		} else if !Can(ctx, domain.WishApprove) {
+			<p class="card text-sm text-slate-300">{ t.T("wish.notAllowed") }</p>
+		}
+	</div>
+}
+
+templ wishHead(t *i18n.Translator, w wishes.Stored) {
+	<div class="w-12 shrink-0">
+		@poster(w.Title.Poster, w.Title.Kind, "rounded text-lg")
+	</div>
+	<div class="min-w-0 flex-1">
+		<a class="break-words font-medium text-slate-100 hover:underline" href={ templ.SafeURL(media.TitlePath(w.Title.Kind, w.Title.TMDBID)) }>{ w.Title.Name }</a>
+		<p class="text-xs text-slate-400">
+			{ wishScope(t, w) }
+			if year := yearText(w.Title.ReleaseDate, w.Title.Year); year != "" {
+				· { year }
+			}
+		</p>
+	</div>
+}
+
+templ presenceBadge(t *i18n.Translator, presence string) {
+	switch presence {
+		case wishes.Complete:
+			<span class="badge bg-emerald-500/20 text-emerald-200">{ t.T("wish.there") }</span>
+		case wishes.Partial:
+			<span class="badge bg-amber-500/20 text-amber-200">{ t.T("wish.partlyThere") }</span>
+	}
+}
+
+templ myWish(t *i18n.Translator, w wishes.Wish) {
+	<li class="card grid content-start gap-2 p-3" data-wish={ strconv.FormatInt(w.ID, 10) }>
+		<div class="flex items-start gap-3">
+			@wishHead(t, w.Wish)
+			<div class="grid shrink-0 justify-items-end gap-1">
+				<span class={ "badge", wishColor(w.State) }>{ t.T("wish.state." + string(w.State)) }</span>
+				@presenceBadge(t, w.Presence)
+			</div>
+		</div>
+		if w.Note != "" {
+			<p class="break-words text-sm text-slate-400">{ t.T("wish.myNote", w.Note) }</p>
+		}
+		if w.Answer != "" {
+			<p class="break-words rounded-md bg-slate-900/60 px-3 py-2 text-sm">{ t.T("wish.answer", w.Answer) }</p>
+		}
+		<div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+			<span>
+				{ t.T("wish.made", FormatTimeValue(w.CreatedAt)) }
+				if !w.DecidedAt.IsZero() && w.State != domain.WishWithdrawn {
+					· { t.T("wish.decidedAt", FormatTimeValue(w.DecidedAt)) }
+				}
+			</span>
+			if w.State == domain.WishOpen {
+				@withdrawWish(t, w.ID)
+			}
+		</div>
+	</li>
+}
+
+templ withdrawWish(t *i18n.Translator, id int64) {
+	<form method="post" action={ templ.SafeURL("/wishes/" + strconv.FormatInt(id, 10) + "/withdraw") }>
+		@MutationEpoch()
+		<button class="btn-ghost text-xs" type="submit">{ t.T("wish.withdraw") }</button>
+	</form>
+}
+
+templ wishRequests(d WishesData) {
+	{{ t := d.Layout.T }}
+	<section class="grid gap-3" aria-labelledby="wish-requests">
+		<h2 id="wish-requests" class="text-lg font-semibold">{ t.T("wish.requests") }</h2>
+		<nav class="flex flex-wrap gap-2" aria-label={ t.T("wish.requests") }>
+			for _, state := range []domain.WishState{domain.WishOpen, domain.WishApproved, domain.WishRejected} {
+				<a class={ "chip", templ.KV("chip-active", d.State == state) } href={ templ.SafeURL(link("/wishes", "state", string(state))) }>{ t.T("wish.state." + string(state)) }</a>
+			}
+		</nav>
+		if len(d.Requests) == 0 {
+			<p class="card text-sm text-slate-300">{ t.T("wish.noRequests") }</p>
+		}
+		<ul class="grid gap-2">
+			for _, r := range d.Requests {
+				<li class="card grid gap-3 p-3" data-request={ strconv.FormatInt(r.First().ID, 10) }>
+					<div class="flex items-start gap-3">
+						@wishHead(t, r.First())
+						<div class="grid shrink-0 justify-items-end gap-1">
+							@presenceBadge(t, r.Presence)
+							if r.Tracked {
+								<span class="badge">{ t.T("sources.alreadyTracked") }</span>
+							}
+						</div>
+					</div>
+					<p class="text-sm text-slate-400">{ t.T("wish.by", wishers(r), FormatTimeValue(r.First().CreatedAt)) }</p>
+					for _, w := range r.Wishes {
+						if w.Note != "" {
+							<p class="break-words rounded-md bg-slate-900/60 px-3 py-2 text-sm">{ w.User }: { w.Note }</p>
+						}
+					}
+					if r.First().Answer != "" {
+						<p class="break-words text-sm text-slate-300">{ t.T("wish.answer", r.First().Answer) }</p>
+					}
+					@decideWish(t, r, d.State)
+				</li>
+			}
+		</ul>
+	</section>
+}
+
+templ decideWish(t *i18n.Translator, r wishes.Request, state domain.WishState) {
+	<form method="post" action={ templ.SafeURL("/wishes/" + strconv.FormatInt(r.First().ID, 10) + "/decide") } class="grid gap-2">
+		@MutationEpoch()
+		<input type="hidden" name="state" value={ string(state) }/>
+		<label class="grid gap-1 text-sm">
+			<span class="text-slate-400">{ t.T("wish.answerLabel") }</span>
+			<input class="input" type="text" name="answer" maxlength="500" value={ r.First().Answer } autocomplete="off"/>
+		</label>
+		if Can(ctx, domain.Download) && !r.Tracked && state != domain.WishApproved {
+			<label class="flex items-start gap-2 text-sm">
+				<input type="checkbox" class="checkbox mt-0.5" name="collect" value="1" checked/>
+				<span>{ t.T("wish.collect") }<span class="block text-xs text-slate-500">{ t.T("wish.collectHint") }</span></span>
+			</label>
+		}
+		<div class="flex flex-wrap gap-2">
+			if state != domain.WishApproved {
+				<button class="btn-primary" type="submit" name="decision" value="approve">{ t.T("wish.approve") }</button>
+			}
+			if state != domain.WishRejected {
+				<button class="btn-ghost" type="submit" name="decision" value="reject">{ t.T("wish.reject") }</button>
+			}
+		</div>
+	</form>
+}
+
+// titleWish offers a wish on the page of a title.
+templ titleWish(d TitleData) {
+	{{ t := d.Layout.T }}
+	{{ v := d.Detail.Title }}
+	<section id="wish" class="card grid scroll-mt-24 gap-3" aria-labelledby="wish-heading">
+		<h2 id="wish-heading" class="font-semibold">{ t.T("wish.title") }</h2>
+		@wishMessage(t, d.WishNotice)
+		for _, w := range d.Wishes {
+			<div class="flex flex-wrap items-center gap-2 text-sm">
+				<span class={ "badge", wishColor(w.State) }>{ t.T("wish.state." + string(w.State)) }</span>
+				<span>{ wishScope(t, w) }</span>
+				if w.Answer != "" {
+					<span class="text-slate-400">{ t.T("wish.answer", w.Answer) }</span>
+				}
+				if w.State == domain.WishOpen {
+					@withdrawWish(t, w.ID)
+				}
+			</div>
+		}
+		if v.Kind == media.MediaMovie && d.Detail.Owned {
+			<p class="text-sm text-slate-400">{ t.T("wish.error.owned") }</p>
+		} else if v.Kind == media.MediaMovie && len(d.Wishes) > 0 {
+			<p class="text-sm text-slate-400">{ t.T("wish.hint") }</p>
+		} else {
+			<p class="text-sm text-slate-400">{ t.T("wish.hint") }</p>
+			<form method="post" action="/wishes" class="grid gap-3 sm:flex sm:flex-wrap sm:items-end">
+				@MutationEpoch()
+				<input type="hidden" name="kind" value={ kindParam(v.Kind) }/>
+				<input type="hidden" name="id" value={ strconv.FormatInt(v.TMDBID, 10) }/>
+				if seasons := wishSeasons(v); len(seasons) > 0 {
+					<label class="grid gap-1 text-sm">
+						<span class="text-slate-300">{ t.T("wish.what") }</span>
+						<select class="input sm:h-[2.625rem]" name="season">
+							<option value="0">{ t.T("wish.wholeSeries") }</option>
+							for _, sn := range seasons {
+								<option value={ strconv.Itoa(sn.Number) }>{ t.T("title.season", sn.Number) }</option>
+							}
+						</select>
+					</label>
+				}
+				<label class="grid gap-1 text-sm sm:flex-1">
+					<span class="text-slate-300">{ t.T("wish.note") }</span>
+					<input class="input" type="text" name="note" maxlength="500" autocomplete="off"/>
+				</label>
+				<button class="btn-primary" type="submit">{ t.T("wish.make") }</button>
+			</form>
+		}
+	</section>
+}

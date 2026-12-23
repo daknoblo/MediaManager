@@ -16,6 +16,9 @@ type Viewer struct {
 	SignOutURL string
 	// Waiting counts accounts that need approval, for user managers.
 	Waiting int
+	// Wishes counts what is new about wishes: requests to decide about and
+	// decisions about own ones.
+	Wishes int
 }
 
 type viewerKey struct{}
@@ -44,7 +47,7 @@ func PermissionKey(p domain.Permission) string { return "perm." + string(p) }
 // PermissionPlanned marks permissions whose features do not exist yet.
 func PermissionPlanned(p domain.Permission) bool {
 	switch p {
-	case domain.Wish, domain.WishApprove, domain.Delete:
+	case domain.Delete:
 		return true
 	default:
 		return false

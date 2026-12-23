@@ -11,6 +11,7 @@ import (
 type navItem struct {
 	id, href, label string
 	need            domain.Permission
+	or              domain.Permission // opens the page as well
 }
 
 // navArea groups pages. The header shows the areas; the pages of the open area
@@ -29,7 +30,10 @@ var navAreas = []navArea{
 		{id: NavCalendar, href: "/calendar", label: "nav.calendar"},
 		{id: NavDiscover, href: "/discover", label: "nav.discover"},
 		{id: NavSuggestions, href: "/suggestions", label: "nav.suggestions"},
+		{id: NavHistory, href: "/history", label: "nav.history"},
 		{id: NavProviders, href: "/providers", label: "nav.providers"},
+		{id: NavCheck, href: "/providers/check", label: "nav.check"},
+		{id: NavWishes, href: "/wishes", label: "nav.wishes", need: domain.Wish, or: domain.WishApprove},
 	}},
 	{"library", "nav.library", []navItem{
 		{id: NavTitles, href: "/library", label: "nav.titles"},
@@ -54,7 +58,7 @@ var accountArea = navArea{"account", "nav.account", []navItem{
 func (a navArea) visible(ctx context.Context) []navItem {
 	var out []navItem
 	for _, item := range a.items {
-		if item.need == "" || Can(ctx, item.need) {
+		if item.need == "" || Can(ctx, item.need) || (item.or != "" && Can(ctx, item.or)) {
 			out = append(out, item)
 		}
 	}

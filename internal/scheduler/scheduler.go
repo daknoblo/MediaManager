@@ -88,9 +88,11 @@ func New(cfg *config.Manager, st *store.Store, log *slog.Logger, activities ...*
 
 // Progress is a live snapshot of an in-flight scan.
 type Progress struct {
-	Current   string                 `json:"current"`
-	StartedAt time.Time              `json:"startedAt"`
-	Libraries []media.LibrarySummary `json:"libraries"`
+	Current   string    `json:"current"`
+	StartedAt time.Time `json:"startedAt"`
+	// CountingSince is when the comparison began, after reading the inventory.
+	CountingSince time.Time              `json:"countingSince"`
+	Libraries     []media.LibrarySummary `json:"libraries"`
 }
 
 // progressState tracks live scan progress and implements scanner.Reporter.
@@ -98,6 +100,7 @@ type progressState struct {
 	mu        sync.Mutex
 	current   string
 	startedAt time.Time
+	counting  time.Time
 	order     []string
 	libs      map[string]*media.LibrarySummary
 }
@@ -106,7 +109,7 @@ func (p *progressState) reset(started time.Time) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.current = ""
-	p.startedAt = started
+	p.startedAt, p.counting = started, time.Time{}
 	p.order = nil
 	p.libs = map[string]*media.LibrarySummary{}
 }
@@ -122,6 +125,9 @@ func (p *progressState) SetCurrent(name string) {
 func (p *progressState) LibraryStart(id, name string, total int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.counting.IsZero() {
+		p.counting = time.Now()
+	}
 	if _, ok := p.libs[id]; !ok {
 		p.order = append(p.order, id)
 	}
@@ -141,7 +147,7 @@ func (p *progressState) ItemDone(libID string, missing int) {
 func (p *progressState) snapshot() Progress {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	out := Progress{Current: p.current, StartedAt: p.startedAt}
+	out := Progress{Current: p.current, StartedAt: p.startedAt, CountingSince: p.counting}
 	for _, id := range p.order {
 		if l := p.libs[id]; l != nil {
 			out.Libraries = append(out.Libraries, *l)

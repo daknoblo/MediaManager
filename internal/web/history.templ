@@ -1,0 +1,529 @@
+package web
+
+import (
+	"strconv"
+
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/history"
+	"github.com/daknoblo/MediaManager/internal/i18n"
+	"github.com/daknoblo/MediaManager/internal/media"
+)
+
+templ History(d HistoryData) {
+	@Page(d.Layout, historyBody(d))
+}
+
+templ historyBody(d HistoryData) {
+	{{ t := d.Layout.T }}
+	{{ o := d.Overview }}
+	<div class="grid gap-4">
+		<div>
+			<h1 class="text-2xl font-semibold">{ t.T("nav.history") }</h1>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("history.hint") }</p>
+		</div>
+		if text := d.message(); text != "" {
+			<div role="status" class="alert-ok rounded-lg px-4 py-3 text-sm">{ text }</div>
+		}
+		if d.Error != "" {
+			<div role="alert" class="alert-error rounded-lg px-4 py-3 text-sm">{ t.T("history.error." + d.Error) }</div>
+		}
+		if !d.Configured {
+			@needsTMDB(t)
+		}
+		<div id="import" class="grid scroll-mt-24 gap-4">
+			if o.Import != nil {
+				@ImportState(t, o)
+			} else {
+				if o.Groups > 0 {
+					<section class="card flex flex-wrap items-center justify-between gap-3">
+						<p class="text-sm">{ plural(t, "history.openReview", o.Groups) }</p>
+						<a class="btn-primary" href="/history/review">{ t.T("review.open") }</a>
+					</section>
+				}
+				if d.Configured {
+					@importForm(d)
+				}
+			}
+		</div>
+		@watchedList(d)
+		@historySettings(t, o)
+	</div>
+}
+
+templ importForm(d HistoryData) {
+	{{ t := d.Layout.T }}
+	{{ first := d.Overview.Last == nil && d.Overview.Titles == 0 }}
+	<details class="card" open?={ first || len(d.Profiles) > 0 || d.AskDates || d.Error != "" }>
+		<summary class="cursor-pointer text-lg font-semibold">{ t.T("import.title") }</summary>
+		<div class="mt-3 grid gap-4">
+			<ol class="grid list-inside list-decimal gap-1 text-sm text-slate-300">
+				<li>{ t.T("import.step1") }</li>
+				<li>{ t.T("import.step2") }</li>
+				<li>{ t.T("import.step3") }</li>
+			</ol>
+			<p class="text-sm text-amber-200">{ t.T("import.beforeCancelling") }</p>
+			<form method="post" action="/history/import" enctype="multipart/form-data" class="grid gap-3">
+				@MutationEpoch()
+				if len(d.Profiles) > 0 {
+					<label class="grid max-w-sm gap-1 text-sm" role="alert">
+						<span class="text-amber-200">{ t.T("import.whichProfile") }</span>
+						<select class="input" name="profile" required>
+							<option value="">{ t.T("import.chooseProfile") }</option>
+							for _, p := range d.Profiles {
+								<option value={ p }>{ p }</option>
+							}
+						</select>
+					</label>
+				}
+				if d.AskDates {
+					<fieldset class="grid gap-1 text-sm" role="alert">
+						<legend class="mb-1 text-amber-200">{ t.T("import.whichDates") }</legend>
+						<label class="flex items-center gap-2"><input type="radio" name="dates" value="day" required/>{ t.T("import.dayFirst") }</label>
+						<label class="flex items-center gap-2"><input type="radio" name="dates" value="month"/>{ t.T("import.monthFirst") }</label>
+					</fieldset>
+				}
+				<label class="grid gap-1 text-sm">
+					<span class="text-slate-300">{ t.T("import.file", maxUploadText()) }</span>
+					<input class="input file:mr-3 file:rounded-md file:border-0 file:bg-slate-700 file:px-3 file:py-1 file:text-sm file:text-slate-100" type="file" name="file" accept=".csv,.txt,text/csv" required/>
+				</label>
+				<div class="flex flex-wrap items-center gap-3">
+					<button class="btn-primary" type="submit">{ t.T("import.start") }</button>
+					<p class="text-xs text-slate-500">{ t.T("import.privacy") }</p>
+				</div>
+			</form>
+		</div>
+	</details>
+}
+
+// ImportState shows an import from the search for its titles to the preview.
+templ ImportState(t *i18n.Translator, o history.Overview) {
+	<section id="import-state" class="card grid gap-3"
+		if o.Import != nil && o.Import.State == domain.ImportMatching {
+			hx-get="/partials/history" hx-trigger="every 2s" hx-swap="outerHTML"
+		}
+	>
+		if o.Import == nil {
+			<p class="text-sm">{ t.T("import.finished") } <a class="underline" href="/history">{ t.T("providers.reload") }</a></p>
+		} else if o.Import.State == domain.ImportMatching {
+			{{ done, total := importTotal(o) }}
+			<h2 class="text-lg font-semibold">{ t.T("import.matching") }</h2>
+			<progress class="progress" max={ strconv.Itoa(max(total, 1)) } value={ strconv.Itoa(done) } aria-label={ t.T("import.matching") }></progress>
+			<p role="status" class="text-sm text-slate-300">{ t.T("import.progress", done, total) }</p>
+			<p class="text-xs text-slate-500">{ t.T("import.leave") }</p>
+			<noscript><a class="btn-ghost justify-self-start" href="/history">{ t.T("providers.reload") }</a></noscript>
+			@discardImport(t)
+		} else {
+			@importPreview(t, o)
+		}
+	</section>
+}
+
+templ discardImport(t *i18n.Translator) {
+	<form method="post" action="/history/discard" class="justify-self-start">
+		@MutationEpoch()
+		<button class="btn-ghost" type="submit">{ t.T("import.discard") }</button>
+	</form>
+}
+
+templ importPreview(t *i18n.Translator, o history.Overview) {
+	<div>
+		<h2 class="text-lg font-semibold">{ t.T("import.preview") }</h2>
+		<p class="mt-1 text-sm text-slate-400">{ t.T("import.previewHint") }</p>
+	</div>
+	<dl class="grid gap-2 sm:grid-cols-3">
+		<div class="rounded-lg bg-slate-900/60 p-3">
+			<dt class="text-xs text-slate-400">{ t.T("import.new") }</dt>
+			<dd class="text-xl font-semibold">{ strconv.Itoa(o.Import.Added) }</dd>
+			if o.Import.Known > 0 {
+				<dd class="text-xs text-slate-500">{ t.T("import.known", o.Import.Known) }</dd>
+			}
+		</div>
+		<div class="rounded-lg bg-slate-900/60 p-3">
+			<dt class="text-xs text-slate-400">{ t.T("import.matched") }</dt>
+			<dd class="text-xl font-semibold text-emerald-300">{ strconv.Itoa(o.Counts.Titles[domain.MatchFound]) }</dd>
+			<dd class="text-xs text-slate-500">{ plural(t, "history.lines", o.Counts.Lines[domain.MatchFound]) }</dd>
+		</div>
+		<div class="rounded-lg bg-slate-900/60 p-3">
+			<dt class="text-xs text-slate-400">{ t.T("import.review") }</dt>
+			<dd class="text-xl font-semibold text-amber-200">{ strconv.Itoa(o.Counts.Titles[domain.MatchReview]) }</dd>
+			<dd class="text-xs text-slate-500">{ plural(t, "history.lines", o.Counts.Lines[domain.MatchReview]) }</dd>
+		</div>
+	</dl>
+	if o.Counts.Unknown > 0 {
+		<p class="text-xs text-slate-400">{ plural(t, "import.unknownEpisodes", o.Counts.Unknown) }</p>
+	}
+	if o.Import.Skipped+o.Import.Invalid > 0 {
+		<p class="text-xs text-slate-400">{ t.T("import.leftOut", o.Import.Skipped, o.Import.Invalid) }</p>
+	}
+	<div class="flex flex-wrap gap-2">
+		<a class="btn-ghost" href="/history/matches">{ t.T("import.showMatches") }</a>
+		if o.Groups > 0 {
+			<a class="btn-ghost" href="/history/review">{ t.T("review.open") }</a>
+		}
+	</div>
+	<form id="apply-import" method="post" action="/history/apply" class="grid gap-3 border-t border-slate-800 pt-3">
+		@MutationEpoch()
+		<label class="flex items-start gap-2 text-sm">
+			<input type="checkbox" class="checkbox mt-0.5" name="statuses" value="1" checked?={ o.Statuses }/>
+			<span>{ t.T("history.statuses") }<span class="block text-xs text-slate-500">{ t.T("history.statusesHint") }</span></span>
+		</label>
+		if o.Groups > 0 {
+			<p class="text-xs text-slate-400">{ t.T("import.reviewLater") }</p>
+		}
+	</form>
+	<div class="flex flex-wrap gap-2">
+		<button class="btn-primary" type="submit" form="apply-import">{ t.T("import.apply") }</button>
+		@discardImport(t)
+	</div>
+}
+
+templ watchedList(d HistoryData) {
+	{{ t := d.Layout.T }}
+	<section id="watched" class="grid scroll-mt-24 gap-3" aria-labelledby="watched-heading">
+		<div class="flex flex-wrap items-baseline justify-between gap-2">
+			<h2 id="watched-heading" class="text-lg font-semibold">{ t.T("history.watched") } <span class="text-sm font-normal text-slate-500">{ strconv.Itoa(d.Overview.Titles) }</span></h2>
+			if d.Overview.Titles > 0 {
+				<a class="text-sm text-indigo-300 hover:underline" href="/history/export">{ t.T("history.export") }</a>
+			}
+		</div>
+		if d.Overview.Titles == 0 {
+			<p class="card text-sm text-slate-300">{ t.T("history.empty") }</p>
+		} else {
+			<form method="get" action="/history" role="search" class="flex flex-wrap gap-2">
+				<input class="input min-w-0 flex-1" type="search" name="q" maxlength="200" value={ d.List.Query } placeholder={ t.T("history.search") } aria-label={ t.T("history.search") }/>
+				if d.List.Kind != "" {
+					<input type="hidden" name="kind" value={ kindParam(d.List.Kind) }/>
+				}
+				<button class="btn-ghost" type="submit">{ t.T("discover.searchAction") }</button>
+			</form>
+			@kindChips(t, d.List.Kind, func(kind string) string { return d.url(kind, 1) })
+			if len(d.List.Items) == 0 {
+				<p class="card text-sm text-slate-300">{ t.T("library.noMatch") }</p>
+			}
+			<ul class="grid gap-2 md:grid-cols-2">
+				for _, s := range d.List.Items {
+					<li class="card flex items-center gap-3 p-2" data-title={ s.Title.Key() }>
+						<div class="w-10 shrink-0">
+							@poster(s.Title.Poster, s.Title.Kind, "rounded text-base")
+						</div>
+						<div class="min-w-0 flex-1">
+							<a class="block truncate font-medium text-slate-100 hover:underline" href={ templ.SafeURL(media.TitlePath(s.Title.Kind, s.Title.TMDBID)) }>{ s.Title.Name }</a>
+							<p class="flex flex-wrap gap-x-2 text-xs text-slate-400">
+								<span>{ kindLabel(t, s.Title.Kind) }</span>
+								if text := seenText(t, s); text != "" {
+									<span>{ text }</span>
+								}
+								<span>{ shortDate(t, s.Last) }</span>
+							</p>
+						</div>
+						if status := statusOf(ctx, s.Title.Kind, s.Title.TMDBID); status != "" {
+							<span class={ "badge shrink-0", statusColor(status) }>{ t.T(statusKey(status)) }</span>
+						}
+					</li>
+				}
+			</ul>
+			if d.List.Pages > 1 {
+				@pager(t, d.List.Number, d.List.Pages, d.List.Number < d.List.Pages, func(n int) string { return d.url(d.List.Kind, n) })
+			}
+		}
+	</section>
+}
+
+templ historySettings(t *i18n.Translator, o history.Overview) {
+	<section class="card grid gap-3" aria-labelledby="history-settings">
+		<h2 id="history-settings" class="text-lg font-semibold">{ t.T("nav.settings") }</h2>
+		<form method="post" action="/history/settings" class="grid gap-3">
+			@MutationEpoch()
+			<label class="flex items-start gap-2 text-sm">
+				<input type="checkbox" class="checkbox mt-0.5" name="statuses" value="1" checked?={ o.Statuses }/>
+				<span>{ t.T("history.statuses") }<span class="block text-xs text-slate-500">{ t.T("history.statusesHint") }</span></span>
+			</label>
+			if len(o.Servers) > 0 {
+				<label class="flex items-start gap-2 text-sm">
+					<input type="checkbox" class="checkbox mt-0.5" name="jellyfin" value="1" checked?={ o.Jellyfin }/>
+					<span>
+						{ t.T("history.fromServer") }
+						for _, s := range o.Servers {
+							<span class="block text-xs text-slate-500">
+								{ t.T("history.serverAccount", s.Name, s.Account) }
+								if !o.Jellyfin {
+									· { t.T("history.serverOff") }
+								} else if s.SyncedAt.IsZero() {
+									· { t.T("history.serverSoon") }
+								} else {
+									· { t.T("history.serverRead", FormatTimeValue(s.SyncedAt)) }
+								}
+							</span>
+						}
+					</span>
+				</label>
+			} else {
+				if o.Jellyfin {
+					<input type="hidden" name="jellyfin" value="1"/>
+				}
+				<p class="text-xs text-slate-500">{ t.T("history.noServer") }</p>
+			}
+			<button class="btn-ghost justify-self-start" type="submit">{ t.T("users.save") }</button>
+		</form>
+		<details class="border-t border-slate-800 pt-3 text-sm">
+			<summary class="cursor-pointer text-rose-300">{ t.T("history.delete") }</summary>
+			<form method="post" action="/history/delete" class="mt-2 grid justify-items-start gap-2">
+				@MutationEpoch()
+				<p class="text-slate-400">{ t.T("history.deleteHint") }</p>
+				<label class="flex items-start gap-2"><input type="checkbox" class="checkbox" name="confirm" value="yes" required/>{ t.T("history.deleteConfirm") }</label>
+				<button class="btn-danger" type="submit">{ t.T("history.delete") }</button>
+			</form>
+		</details>
+	</section>
+}
+
+templ Review(d ReviewData) {
+	@Page(d.Layout, reviewBody(d))
+}
+
+templ reviewBody(d ReviewData) {
+	{{ t := d.Layout.T }}
+	<div class="grid gap-4">
+		<a class="justify-self-start text-sm text-slate-400 hover:text-slate-200" href="/history">← { t.T("nav.history") }</a>
+		<div>
+			<h1 class="text-2xl font-semibold">{ t.T("review.title") } <span class="text-base font-normal text-slate-500">{ strconv.Itoa(d.List.Total) }</span></h1>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("review.hint") }</p>
+		</div>
+		if d.Changed > 0 {
+			<div role="status" class="alert-ok rounded-lg px-4 py-3 text-sm">{ plural(t, "review.changed", d.Changed) }</div>
+		}
+		if len(d.List.Items) == 0 {
+			<div class="card grid justify-items-start gap-3 text-sm text-slate-300">
+				<p>{ t.T("review.empty") }</p>
+				<a class="btn-primary" href="/history#import">{ t.T("review.back") }</a>
+			</div>
+		} else {
+			<nav class="flex flex-wrap gap-2" aria-label={ t.T("review.grouping") }>
+				<a class={ "chip", templ.KV("chip-active", !d.Split) } href={ templ.SafeURL(d.url(d.List.Number, false)) }>{ t.T("review.grouped") }</a>
+				<a class={ "chip", templ.KV("chip-active", d.Split) } href={ templ.SafeURL(d.url(d.List.Number, true)) }>{ t.T("review.single") }</a>
+			</nav>
+			<form method="post" action="/history/review" class="grid gap-3">
+				@MutationEpoch()
+				if d.Split {
+					<input type="hidden" name="split" value="1"/>
+				}
+				for _, g := range d.List.Items {
+					@reviewCard(t, g)
+				}
+				<div class="sticky-actions flex flex-wrap items-center gap-3">
+					<button class="btn-primary" type="submit">{ t.T("review.save") }</button>
+					<span class="text-xs text-slate-500">{ t.T("review.saveHint") }</span>
+				</div>
+			</form>
+			if d.List.Pages > 1 {
+				@pager(t, d.List.Number, d.List.Pages, d.List.Number < d.List.Pages, func(n int) string { return d.url(n, d.Split) })
+			}
+		}
+	</div>
+}
+
+templ reviewCard(t *i18n.Translator, g history.Group) {
+	{{ _, preselected := g.Likely() }}
+	<fieldset class="card grid gap-3 p-3 sm:p-4" data-review>
+		<input type="hidden" name="card" value={ groupKey(g) }/>
+		<legend class="sr-only">{ groupTitle(g) }</legend>
+		<div class="min-w-0">
+			<p class="break-words font-medium text-slate-100">{ groupTitle(g) }</p>
+			<p class="text-xs text-slate-400">
+				if len(g.Names) > 1 {
+					{ t.T("review.names", len(g.Names)) } ·
+				}
+				{ plural(t, "history.lines", g.Lines) } · { period(t, g.First, g.Last) }
+			</p>
+			if len(g.Names) > 1 {
+				<details class="mt-1 text-xs text-slate-400">
+					<summary class="cursor-pointer hover:text-slate-200">{ t.T("review.showNames") }</summary>
+					<ul class="mt-1 grid gap-0.5">
+						for _, n := range g.Names {
+							<li class="break-words">{ n.Name }</li>
+						}
+					</ul>
+				</details>
+			}
+		</div>
+		<div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+			for _, c := range g.Candidates {
+				@candidateOption(t, pickName(g), c, chosen(g, c))
+			}
+		</div>
+		<div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+			<label class="flex min-h-[2.25rem] items-center gap-2"><input type="radio" name={ pickName(g) } value="" checked?={ !preselected }/>{ t.T("review.later") }</label>
+			<label class="flex min-h-[2.25rem] items-center gap-2"><input type="radio" name={ pickName(g) } value="ignore"/>{ t.T("review.ignore") }</label>
+			<a class="text-indigo-300 hover:underline" href={ templ.SafeURL(searchURL(g.Names[0].ID, groupKey(g), groupTitle(g), false)) }>{ t.T("review.searchOther") }</a>
+		</div>
+	</fieldset>
+}
+
+templ candidateOption(t *i18n.Translator, name string, c history.Candidate, checked bool) {
+	<label class="flex cursor-pointer items-center gap-3 rounded-lg border border-slate-800 p-2 hover:border-slate-600 has-[:checked]:border-indigo-500 has-[:checked]:bg-indigo-500/10">
+		<input type="radio" name={ name } value={ TitleChoice(c.Kind, c.TMDBID) } checked?={ checked }/>
+		<span class="w-9 shrink-0">
+			@poster(c.Poster, c.Kind, "rounded text-base")
+		</span>
+		<span class="min-w-0">
+			<span class="block truncate text-sm font-medium" title={ c.Name }>{ c.Name }</span>
+			<span class="block text-xs text-slate-400">
+				{ kindLabel(t, c.Kind) }
+				if c.Year > 0 {
+					· { strconv.Itoa(c.Year) }
+				}
+			</span>
+		</span>
+	</label>
+}
+
+templ ReviewSearch(d ReviewSearchData) {
+	@Page(d.Layout, reviewSearchBody(d))
+}
+
+templ reviewSearchBody(d ReviewSearchData) {
+	{{ t := d.Layout.T }}
+	<div class="grid gap-4">
+		<a class="justify-self-start text-sm text-slate-400 hover:text-slate-200" href={ templ.SafeURL(d.back()) }>← { t.T("review.backToList") }</a>
+		<div>
+			<h1 class="break-words text-2xl font-semibold">{ d.Name.Name }</h1>
+			<p class="mt-1 text-sm text-slate-400">{ plural(t, "history.lines", d.Name.Lines) } · { period(t, d.Name.First, d.Name.Last) }</p>
+			if d.Name.TMDBID > 0 {
+				<p class="mt-1 text-sm text-slate-400">{ t.T("review.now", d.Name.Title) }</p>
+			}
+		</div>
+		if d.Error != "" {
+			<p role="alert" class="alert-error rounded-lg px-4 py-3 text-sm">{ t.T("history.error." + d.Error) }</p>
+		}
+		<form method="get" action={ templ.SafeURL("/history/review/" + strconv.FormatInt(d.Name.ID, 10)) } role="search" class="flex flex-wrap gap-2">
+			if d.All != "" {
+				<input type="hidden" name="all" value={ d.All }/>
+			}
+			if d.FromMatches {
+				<input type="hidden" name="back" value="matches"/>
+			}
+			<input class="input min-w-0 flex-1" type="search" name="q" maxlength="200" value={ d.Query } placeholder={ t.T("review.searchTitle") } aria-label={ t.T("review.searchTitle") }/>
+			<button class="btn-primary" type="submit">{ t.T("discover.searchAction") }</button>
+		</form>
+		<form method="post" action="/history/review" class="grid gap-3">
+			@MutationEpoch()
+			<input type="hidden" name="card" value={ d.card() }/>
+			if d.FromMatches {
+				<input type="hidden" name="back" value="matches"/>
+			}
+			{{ name := "pick-" + strconv.FormatInt(d.Name.ID, 10) }}
+			if len(d.Results) == 0 {
+				<p class="card text-sm text-slate-300">{ t.T("discover.none") }</p>
+			}
+			<div class="grid gap-2 sm:grid-cols-2">
+				for _, c := range d.Results {
+					@candidateOption(t, name, c, c.Kind == d.Name.Kind && c.TMDBID == d.Name.TMDBID)
+				}
+			</div>
+			<label class="flex min-h-[2.25rem] items-center gap-2 text-sm"><input type="radio" name={ name } value="ignore"/>{ t.T("review.ignore") }</label>
+			<button class="btn-primary justify-self-start" type="submit">{ t.T("review.choose") }</button>
+		</form>
+	</div>
+}
+
+templ Matches(d MatchesData) {
+	@Page(d.Layout, matchesBody(d))
+}
+
+templ matchesBody(d MatchesData) {
+	{{ t := d.Layout.T }}
+	<div class="grid gap-4">
+		<a class="justify-self-start text-sm text-slate-400 hover:text-slate-200" href="/history">← { t.T("nav.history") }</a>
+		<div>
+			<h1 class="text-2xl font-semibold">{ t.T("matches.title") } <span class="text-base font-normal text-slate-500">{ strconv.Itoa(d.List.Total) }</span></h1>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("matches.hint") }</p>
+		</div>
+		if d.Changed > 0 {
+			<div role="status" class="alert-ok rounded-lg px-4 py-3 text-sm">{ plural(t, "review.changed", d.Changed) }</div>
+		}
+		<form method="get" action="/history/matches" role="search" class="flex flex-wrap gap-2">
+			<input class="input min-w-0 flex-1" type="search" name="q" maxlength="200" value={ d.List.Query } placeholder={ t.T("history.search") } aria-label={ t.T("history.search") }/>
+			<button class="btn-ghost" type="submit">{ t.T("discover.searchAction") }</button>
+		</form>
+		if len(d.List.Items) == 0 {
+			<p class="card text-sm text-slate-300">{ t.T("library.noMatch") }</p>
+		} else {
+			<ul class="grid gap-2">
+				for _, m := range d.List.Items {
+					<li class="card flex items-center gap-3 p-2 sm:p-3">
+						<div class="w-10 shrink-0">
+							@poster(m.Poster, m.Kind, "rounded text-base")
+						</div>
+						<div class="min-w-0 flex-1">
+							<p class="break-words text-sm text-slate-400">{ m.Name }</p>
+							<p class="break-words font-medium">
+								→ { m.Title }
+								if m.Year > 0 {
+									<span class="text-sm font-normal text-slate-500">({ strconv.Itoa(m.Year) })</span>
+								}
+							</p>
+							<p class="flex flex-wrap gap-x-2 text-xs text-slate-500">
+								<span>{ kindLabel(t, m.Kind) }</span>
+								if m.Kind == media.MediaSeries {
+									<span>{ t.T("matches.episodes", m.Found, m.Lines) }</span>
+								} else {
+									<span>{ plural(t, "history.lines", m.Lines) }</span>
+								}
+								<span>{ confidenceText(t, m) }</span>
+							</p>
+						</div>
+						<a class="btn-ghost shrink-0 text-xs" href={ templ.SafeURL(searchURL(m.ID, "", "", true)) } aria-label={ t.T("matches.changeName", m.Name) }>{ t.T("matches.change") }</a>
+					</li>
+				}
+			</ul>
+			if d.List.Pages > 1 {
+				@pager(t, d.List.Number, d.List.Pages, d.List.Number < d.List.Pages, d.url)
+			}
+		}
+	</div>
+}
+
+templ ServerLink(d ServerLinkData) {
+	@Page(d.Layout, serverLinkBody(d))
+}
+
+templ serverLinkBody(d ServerLinkData) {
+	{{ t := d.Layout.T }}
+	<div class="grid gap-4">
+		<a class="justify-self-start text-sm text-slate-400 hover:text-slate-200" href="/users">← { t.T("users.title") }</a>
+		<div>
+			<h1 class="text-2xl font-semibold">{ t.T("serverLink.title", userName(d.User)) }</h1>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("serverLink.hint") }</p>
+		</div>
+		if d.Error {
+			<p role="alert" class="alert-error rounded-lg px-4 py-3 text-sm">{ t.T("history.error.server") }</p>
+		}
+		if len(d.Servers) == 0 {
+			<p class="card text-sm text-slate-300">{ t.T("serverLink.none") }</p>
+		}
+		for _, s := range d.Servers {
+			<form method="post" action={ templ.SafeURL("/users/" + strconv.FormatInt(d.User.ID, 10) + "/media-server") } class="card grid gap-3">
+				@MutationEpoch()
+				<input type="hidden" name="source" value={ s.SourceID }/>
+				<h2 class="text-lg font-semibold">{ s.Name }</h2>
+				if s.Failed {
+					<p class="text-sm text-amber-200">{ t.T("history.error.server") }</p>
+				} else {
+					<label class="grid max-w-sm gap-1 text-sm">
+						<span class="text-slate-300">{ t.T("serverLink.account") }</span>
+						<select class="input" name="account">
+							<option value="">{ t.T("serverLink.noAccount") }</option>
+							for _, a := range s.Accounts {
+								<option value={ a.ID } selected?={ a.ID == d.linked(s.SourceID) }>{ a.Name }</option>
+							}
+						</select>
+					</label>
+					if name := d.suggestedAccount(s); name != "" && d.linked(s.SourceID) == "" {
+						<p class="text-xs text-indigo-300">{ t.T("serverLink.suggestion", name) }</p>
+					}
+					<button class="btn-primary justify-self-start" type="submit">{ t.T("users.save") }</button>
+				}
+			</form>
+		}
+	</div>
+}

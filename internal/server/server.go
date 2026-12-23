@@ -21,6 +21,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/foundry"
+	"github.com/daknoblo/MediaManager/internal/history"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/logbuf"
@@ -32,6 +33,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/tasks"
 	"github.com/daknoblo/MediaManager/internal/version"
 	"github.com/daknoblo/MediaManager/internal/web"
+	"github.com/daknoblo/MediaManager/internal/wishes"
 )
 
 const (
@@ -46,6 +48,8 @@ type Server struct {
 	resets          *reset.Service
 	planning        *planning.Service
 	ai              *ai.Service
+	history         *history.Service
+	wishes          *wishes.Service
 	tasks           *tasks.Queue
 	sched           *scheduler.Scheduler
 	suggest         *suggest.Service
@@ -70,6 +74,8 @@ type Services struct {
 	Suggest   *suggest.Service
 	Planning  *planning.Service
 	AI        *ai.Service
+	History   *history.Service
+	Wishes    *wishes.Service
 	Tasks     *tasks.Queue
 }
 
@@ -84,6 +90,8 @@ func New(cfg *config.Manager, services Services, logs *logbuf.Buffer, catalog *i
 		suggest:  services.Suggest,
 		planning: services.Planning,
 		ai:       services.AI,
+		history:  services.History,
+		wishes:   services.Wishes,
 		tasks:    services.Tasks,
 		logs:     logs,
 		catalog:  catalog,
@@ -149,6 +157,7 @@ func (s *Server) layout(r *http.Request, active string) web.Layout {
 	}
 	return web.Layout{
 		SetupNotices:   notices,
+		Region:         regionHint(settings, t.Locale()),
 		HealthSeverity: severity,
 		T:              t,
 		Active:         active,
@@ -295,7 +304,11 @@ func limitRequestBody(next http.Handler) http.Handler {
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
 		default:
-			r.Body = http.MaxBytesReader(w, r.Body, maxRequestBody)
+			limit := int64(maxRequestBody)
+			if r.URL.Path == importPath {
+				limit = maxUpload
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -330,8 +343,10 @@ func logRequests(log *slog.Logger, next http.Handler) http.Handler {
 // requestLabel names a request in logs. Which titles somebody opens is nobody
 // else's business, so their numbers are left out.
 func requestLabel(r *http.Request) string {
-	if strings.HasPrefix(r.URL.Path, "/title/") {
-		return "/title/…"
+	for _, prefix := range []string{"/title/", "/history/review/"} {
+		if strings.HasPrefix(r.URL.Path, prefix) {
+			return prefix + "…"
+		}
 	}
 	return r.URL.Path
 }

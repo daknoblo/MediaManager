@@ -13,6 +13,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/planning"
+	"github.com/daknoblo/MediaManager/internal/wishes"
 )
 
 // TitleCard is a title in a list or grid.
@@ -367,6 +368,9 @@ type TitleData struct {
 	Library *library.State // only for accounts that may see the library
 	Back    string
 	Region  string
+
+	Wishes     []wishes.Stored // own active wishes for the title
+	WishNotice WishNotice
 }
 
 // offerKinds orders the kinds of offers on the title page.
@@ -451,6 +455,12 @@ type StartData struct {
 	Planned    int
 	Configured bool
 	Status     *StatusView // only for accounts that may see the library
+
+	Suggested   []planning.Suggested
+	ImportReady bool
+	Review      int // groups of imported names to decide about
+	Requests    int // wishes waiting for a decision of the viewer
+	Decisions   int // new decisions about own wishes
 }
 
 type statusesKey struct{}

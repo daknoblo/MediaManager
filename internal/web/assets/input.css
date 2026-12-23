@@ -153,6 +153,20 @@
     padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
   }
 
+  /* Progress of work whose size is known. */
+  .progress {
+    @apply h-2 w-full min-w-[12rem] appearance-none overflow-hidden rounded-full border-0 bg-slate-800;
+  }
+  .progress::-webkit-progress-bar {
+    @apply bg-slate-800;
+  }
+  .progress::-webkit-progress-value {
+    @apply rounded-full bg-indigo-500;
+  }
+  .progress::-moz-progress-bar {
+    @apply rounded-full bg-indigo-500;
+  }
+
   .badge {
     @apply inline-block rounded-full bg-slate-800 px-2 py-0.5 text-xs font-medium text-slate-300;
   }

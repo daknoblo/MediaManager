@@ -54,6 +54,8 @@ var routine = map[string]bool{
 	"scan.start": true, "source.scan": true, "activity.start": true,
 	"collection.add": true, "collection.remove": true,
 	"watchlist.update": true, "providers.choose": true,
+	"history.review": true, "history.settings": true, "history.export": true, "rating.update": true,
+	"suggestions.dismiss": true, "ai.discover": true,
 }
 
 // admit decides whether e is recorded and may replace it with a note that

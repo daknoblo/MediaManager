@@ -52,6 +52,7 @@ func TestNavigationIsGroupedByArea(t *testing.T) {
 		return part
 	}
 	user := WithViewer(context.Background(), Viewer{User: domain.User{ID: 2, Email: "user@example.com", Role: &domain.Role{}}})
+	wisher := WithViewer(context.Background(), Viewer{User: domain.User{ID: 3, Email: "wisher@example.com", Role: &domain.Role{Permissions: []domain.Permission{domain.Wish}}}})
 	for name, tc := range map[string]struct {
 		ctx      context.Context
 		active   string
@@ -60,7 +61,8 @@ func TestNavigationIsGroupedByArea(t *testing.T) {
 		noAccess []string
 	}{
 		"administrator":  {testContext(), NavUsers, 4, []string{"/logs", "/users", "/audit", "/settings"}, nil},
-		"user, planning": {user, NavCalendar, 3, []string{"/watchlist", "/calendar", "/discover", "/suggestions", "/providers"}, []string{"/gaps", "/stats", "/logs", "/users", "/settings", "/audit"}},
+		"user, planning": {user, NavCalendar, 3, []string{"/watchlist", "/calendar", "/discover", "/suggestions", "/history", "/providers", "/providers/check"}, []string{"/wishes", "/gaps", "/stats", "/logs", "/users", "/settings", "/audit"}},
+		"with wishes":    {wisher, NavWishes, 3, []string{"/watchlist", "/calendar", "/discover", "/suggestions", "/history", "/providers", "/providers/check", "/wishes"}, nil},
 		"user, library":  {user, NavTitles, 3, []string{"/library", "/collection"}, nil},
 		"start":          {user, NavStart, 3, nil, nil},
 	} {

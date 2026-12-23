@@ -19,6 +19,9 @@ const (
 	NavCalendar    = "calendar"
 	NavDiscover    = "discover"
 	NavProviders   = "providers"
+	NavHistory     = "history"
+	NavCheck       = "check"
+	NavWishes      = "wishes"
 	NavTitles      = "titles"
 	NavCollection  = "collection"
 	NavAudit       = "audit"
@@ -42,6 +45,7 @@ type LangOption struct {
 // Layout carries data shared by every page (header, navigation, footer).
 type Layout struct {
 	SetupNotices   []SetupNotice
+	Region         *RegionHint
 	HealthSeverity activity.Severity
 	T              *i18n.Translator
 	Active         string
@@ -73,6 +77,9 @@ type StatusView struct {
 	ItemsScanned     int
 	LibrariesScanned int
 	MissingTotal     int
+	ItemsTotal       int    // while a scan compares titles
+	Remaining        string // estimated time of the scan
+	Slow             bool   // the scan waits for the configured request rate
 	LastError        string
 	Libraries        []LibraryStatusView
 }
@@ -186,6 +193,7 @@ type SuggestionsData struct {
 	Running    bool
 	Configured bool
 	Result     *suggest.Result
+	ForYou     ForYouData
 }
 
 // LogPageData is the model for the dedicated activity-log page.

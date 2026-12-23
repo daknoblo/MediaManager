@@ -107,6 +107,11 @@ func (s *Server) guard(rt route) http.Handler {
 				viewer.Waiting = n
 			}
 		}
+		if s.wishes != nil && (user.Can(domain.Wish) || user.Can(domain.WishApprove)) {
+			if c, err := s.wishes.Counts(r.Context(), actor); err == nil {
+				viewer.Wishes = c.Open + c.Unseen
+			}
+		}
 		w.Header().Set("Cache-Control", "private, no-cache")
 		note := &auditNote{}
 		ctx := context.WithValue(r.Context(), auditNoteKey{}, note)

@@ -61,6 +61,10 @@ func (s *Server) handleProfile(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("done") != "" {
 		d.Message = s.translator(r).T("profile.saved")
 	}
+	var err error
+	if d.Service, d.Consent, err = s.planning.AIConsent(r.Context(), auth.ActorFrom(r.Context())); err != nil {
+		s.log.Error("AI consent unavailable", "err", err)
+	}
 	s.render(w, r, web.Profile(d))
 }
 
@@ -117,7 +121,12 @@ func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t := s.translator(r)
-	d := web.UsersData{Layout: s.layout(r, web.NavUsers), Users: users, Roles: roles}
+	d := web.UsersData{Layout: s.layout(r, web.NavUsers), Users: users, Roles: roles, Administrator: actor.Administrator()}
+	if d.Administrator {
+		if d.Links, err = s.history.Links(r.Context(), actor); err != nil {
+			s.log.Error("media server accounts unavailable", "err", err)
+		}
+	}
 	q := r.URL.Query()
 	switch code := q.Get("error"); {
 	case code != "":

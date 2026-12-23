@@ -27,6 +27,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/foundry"
+	"github.com/daknoblo/MediaManager/internal/history"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/logbuf"
@@ -40,6 +41,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/tasks"
 	"github.com/daknoblo/MediaManager/internal/titles"
 	"github.com/daknoblo/MediaManager/internal/version"
+	"github.com/daknoblo/MediaManager/internal/wishes"
 )
 
 const usage = `usage:
@@ -157,10 +159,15 @@ func run() error {
 	lib := library.New(cfg, st, model, logger)
 	ref := refresher.New(cfg, st, model, queue, logger, activities)
 
+	language := ai.New(cfg, foundry.IdentityFromEnv(os.Getenv), logger)
+	plan := planning.New(cfg, st, model, lib, queue, logger).WithAI(language)
+
 	services := server.Services{
 		Library:   lib,
-		Planning:  planning.New(cfg, st, model, lib, queue, logger),
-		AI:        ai.New(cfg, foundry.IdentityFromEnv(os.Getenv), logger),
+		Planning:  plan,
+		AI:        language,
+		History:   history.New(cfg, st, model, lib, queue, logger, plan.RefreshSuggestions),
+		Wishes:    wishes.New(st, plan, lib, logger),
 		Tasks:     queue,
 		Resets:    reset.New(cfg, st),
 		Scheduler: sched,

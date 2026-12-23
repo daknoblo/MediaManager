@@ -60,6 +60,20 @@ func TestSeedCreatesPersistedOfflineDataset(t *testing.T) {
 			t.Fatalf("list of %s: %d titles, %v", email, len(list), err)
 		}
 	}
+	for email, want := range map[string][2]int{"user@example.com": {4, 3}, "admin@example.com": {0, 1}} {
+		u, err := st.UserByEmail(ctx, email)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, seen, err := st.HistoryPage(ctx, u.ID, "", "", 1, 0)
+		_, unclear, unclearErr := st.ReviewClusters(ctx, u.ID, 1, 0)
+		if err != nil || unclearErr != nil || [2]int{seen, unclear} != want {
+			t.Fatalf("history of %s: %d titles, %d unclear, %v, %v", email, seen, unclear, err, unclearErr)
+		}
+	}
+	if open, err := st.CountOpenWishes(ctx); err != nil || open != 2 {
+		t.Fatalf("%d open wishes, %v", open, err)
+	}
 	if len(run.Upcoming) == 0 {
 		t.Fatal("seed has no release examples")
 	}

@@ -87,8 +87,18 @@ templ titleBody(d TitleData) {
 			<h2 id="my-list" class="font-semibold">{ t.T("title.myList") }</h2>
 			<p class="text-sm text-slate-400">{ t.T("title.myListHint") }</p>
 			@StatusButtons(t, v.Kind, v.TMDBID, d.Detail.Status)
+			if d.Detail.SeenAny {
+				<p class="text-sm text-slate-300" data-seen>
+					{ t.T("title.lastSeen", shortDate(t, d.Detail.LastSeen)) }
+				</p>
+			}
+			<h3 class="mt-1 text-sm font-medium text-slate-300">{ t.T("rating.title") }</h3>
+			@RatingButtons(t, v.Kind, v.TMDBID, d.Detail.Rating)
 		</section>
 		@titleOffers(d)
+		if Can(ctx, domain.Wish) || len(d.Wishes) > 0 {
+			@titleWish(d)
+		}
 		if d.Library != nil {
 			@titleLibrary(t, *d.Library)
 		}
@@ -248,6 +258,9 @@ templ titleSeasons(d TitleData) {
 								<span>{ yearText(sn.AirDate, 0) }</span>
 							}
 							<span>{ t.T("title.episodes", sn.EpisodeCount) }</span>
+							if n := d.Detail.SeenIn(sn.Number); n > 0 {
+								<span class={ "badge", templ.KV("bg-emerald-500/20 text-emerald-200", n >= sn.EpisodeCount) }>{ t.T("title.seenEpisodes", n, sn.EpisodeCount) }</span>
+							}
 							if owned, ok := d.ownedEpisodes(sn.Number); ok && d.Detail.Owned {
 								<span class={ "badge", templ.KV("bg-emerald-500/20 text-emerald-200", owned >= sn.EpisodeCount), templ.KV("bg-amber-500/20 text-amber-200", d.hasGap(sn.Number)) }>{ t.T("title.ownedEpisodes", owned, sn.EpisodeCount) }</span>
 							}
@@ -271,7 +284,12 @@ templ titleEpisodes(d TitleData) {
 			for _, ep := range d.Detail.Season.Episodes {
 				<li class="grid grid-cols-[2.5rem_1fr_auto] items-baseline gap-2 text-slate-300">
 					<span class="text-xs text-slate-500">{ "E" + strconv.Itoa(ep.Number) }</span>
-					<span class="min-w-0 truncate" title={ ep.Name }>{ ep.Name }</span>
+					<span class="min-w-0 truncate" title={ ep.Name }>
+						{ ep.Name }
+						if day, ok := d.Detail.Seen[[2]int{ep.Season, ep.Number}]; ok {
+							<span class="text-emerald-300" title={ t.T("title.lastSeen", shortDate(t, day)) }>✓<span class="sr-only">{ t.T("watch.watched") }</span></span>
+						}
+					</span>
 					<span class="text-xs text-slate-500">
 						if ep.AirDate != "" {
 							{ fullDate(t, ep.AirDate) }

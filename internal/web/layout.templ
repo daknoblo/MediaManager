@@ -20,12 +20,21 @@ templ navLink(t *i18n.Translator, item navItem, active string) {
 		if item.id == NavUsers {
 			@waitingBadge(t)
 		}
+		if item.id == NavWishes {
+			@wishesBadge(t)
+		}
 	</a>
 }
 
 templ waitingBadge(t *i18n.Translator) {
 	if viewer(ctx).Waiting > 0 {
 		<span class="badge bg-amber-500/20 text-amber-200" title={ t.T("users.waitingCount", viewer(ctx).Waiting) }>{ strconv.Itoa(viewer(ctx).Waiting) }</span>
+	}
+}
+
+templ wishesBadge(t *i18n.Translator) {
+	if n := viewer(ctx).Wishes; n > 0 {
+		<span class="badge bg-amber-500/20 text-amber-200" title={ plural(t, "wish.news", n) }>{ strconv.Itoa(n) }</span>
 	}
 }
 
@@ -38,6 +47,9 @@ templ navAreaLinks(l Layout) {
 				{ l.T.T(area.label) }
 				if area.id == "admin" && Can(ctx, domain.Users) {
 					@waitingBadge(l.T)
+				}
+				if area.id == "planning" {
+					@wishesBadge(l.T)
 				}
 			</a>
 		}
@@ -144,6 +156,9 @@ templ Page(l Layout, body templ.Component) {
 					</div>
 				}
 				<main class="flex-1 pb-10 pt-4">
+					if l.Region != nil && Can(ctx, domain.Settings) {
+						@regionHint(l.T, *l.Region)
+					}
 					if len(l.SetupNotices) > 0 && Can(ctx, domain.Settings) {
 						<div class={ "mb-4 grid gap-3", templ.KV("sm:grid-cols-2", len(l.SetupNotices) > 1) }>
 							for _, notice := range l.SetupNotices {

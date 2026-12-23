@@ -279,6 +279,9 @@ func (s *Server) handleRemoveSource(w http.ResponseWriter, r *http.Request) {
 		s.renderSources(w, r, err.Error(), true)
 		return
 	}
+	if err := s.history.ForgetServer(r.Context(), r.PathValue("id")); err != nil {
+		s.log.Error("links to the removed source remain", "err", err)
+	}
 	s.changedCatalog()
 	http.Redirect(w, r, web.SettingsURL("media"), http.StatusSeeOther)
 }

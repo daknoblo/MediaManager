@@ -91,6 +91,9 @@ func presence(t media.Title, p library.Presence, season int) string {
 	}
 }
 
+// Stored is a wish as it is kept, without what the library knows.
+type Stored = store.Wish
+
 // Wish is a wish as its owner sees it.
 type Wish struct {
 	store.Wish

@@ -114,7 +114,23 @@ func (s *Server) handleSuggestions(w http.ResponseWriter, r *http.Request) {
 	if s.suggestionsConfigured() && !s.suggest.Running() && s.suggest.NeedsRefresh(r.Context()) {
 		s.suggest.Generate()
 	}
-	s.render(w, r, web.Suggestions(s.suggestionsData(r)))
+	d := s.suggestionsData(r)
+	var err error
+	if d.ForYou, err = s.personalSuggestions(r); err != nil {
+		s.planningFailed(w, r, err)
+		return
+	}
+	s.render(w, r.WithContext(s.withUnwanted(r)), web.Suggestions(d))
+}
+
+// withUnwanted lets general suggestions leave out what the person knows already.
+func (s *Server) withUnwanted(r *http.Request) context.Context {
+	keys, err := s.planning.Unwanted(r.Context(), auth.ActorFrom(r.Context()))
+	if err != nil {
+		s.log.Error("known titles unavailable", "err", err)
+		return r.Context()
+	}
+	return web.WithUnwanted(r.Context(), keys)
 }
 
 // suggestionCooldown limits how often accounts without the settings permission
@@ -122,6 +138,14 @@ func (s *Server) handleSuggestions(w http.ResponseWriter, r *http.Request) {
 const suggestionCooldown = 10 * time.Minute
 
 func (s *Server) handleGenerateSuggestions(w http.ResponseWriter, r *http.Request) {
+	if what := r.PostForm.Get("what"); what == "mine" || what == "ai" {
+		if err := s.planning.RebuildSuggestions(r.Context(), auth.ActorFrom(r.Context()), what == "ai"); err != nil {
+			s.planningFailed(w, r, err)
+			return
+		}
+		redirectBack(w, r)
+		return
+	}
 	recent := time.Since(s.suggest.LastAttempt()) < suggestionCooldown
 	if s.suggestionsConfigured() && (!recent || auth.ActorFrom(r.Context()).Can(domain.Settings)) {
 		s.suggest.Generate()
@@ -130,11 +154,11 @@ func (s *Server) handleGenerateSuggestions(w http.ResponseWriter, r *http.Reques
 		http.Redirect(w, r, "/suggestions", http.StatusSeeOther)
 		return
 	}
-	s.render(w, r, web.SuggestionsContent(s.suggestionsData(r)))
+	s.render(w, r.WithContext(s.withUnwanted(r)), web.SuggestionsContent(s.suggestionsData(r)))
 }
 
 func (s *Server) handlePartialSuggestions(w http.ResponseWriter, r *http.Request) {
-	s.renderPartial(w, r, web.SuggestionsContent(s.suggestionsData(r)))
+	s.renderPartial(w, r.WithContext(s.withUnwanted(r)), web.SuggestionsContent(s.suggestionsData(r)))
 }
 
 func (s *Server) suggestionsConfigured() bool {
@@ -364,6 +388,13 @@ func (s *Server) statusView(ctx context.Context, t *i18n.Translator) web.StatusV
 		if !prog.StartedAt.IsZero() {
 			sv.Duration = web.FormatDuration(time.Since(prog.StartedAt))
 		}
+		done, total := 0, 0
+		for _, l := range prog.Libraries {
+			done, total = done+l.Scanned, total+l.Total
+		}
+		sv.ItemsTotal = total
+		sv.Remaining = remaining(t, prog.CountingSince, done, total)
+		sv.Slow = s.cfg.Get().Scan.TMDBRateLimitRPS < recommendedRate && total-done > 50
 		sv.LibrariesScanned = len(prog.Libraries)
 		for _, l := range prog.Libraries {
 			sv.ItemsScanned += l.Scanned
@@ -389,6 +420,18 @@ func (s *Server) statusView(ctx context.Context, t *i18n.Translator) web.StatusV
 		}
 	}
 	return sv
+}
+
+// remaining estimates how long the rest of a scan takes from what it did so far.
+func remaining(t *i18n.Translator, since time.Time, done, total int) string {
+	if since.IsZero() || done < 5 || done >= total {
+		return ""
+	}
+	left := time.Duration(float64(time.Since(since)) / float64(done) * float64(total-done))
+	if left < time.Minute {
+		return t.T("scan.lessThanAMinute")
+	}
+	return t.T("scan.minutes", int(left.Round(time.Minute).Minutes()))
 }
 
 func (s *Server) handleExportSettings(w http.ResponseWriter, _ *http.Request) {
@@ -430,23 +473,28 @@ func redirectBack(w http.ResponseWriter, r *http.Request) {
 // knownRoutes are the pages a change may return to. Mapping to constant values
 // keeps the redirect target free of request-derived paths.
 var knownRoutes = map[string]string{
-	"/sources":     "/settings?tab=media",
-	"/collection":  "/collection",
-	"/":            "/",
-	"/suggestions": "/suggestions",
-	"/stats":       "/stats",
-	"/logs":        "/logs",
-	"/settings":    "/settings",
-	"/about":       "/about",
-	"/gaps":        "/gaps",
+	"/sources":    "/settings?tab=media",
+	"/collection": "/collection",
+	"/":           "/",
+	"/profile":    "/profile",
+	"/providers":  "/providers",
+	"/stats":      "/stats",
+	"/logs":       "/logs",
+	"/settings":   "/settings",
+	"/about":      "/about",
+	"/gaps":       "/gaps",
 }
 
 // filteredRoutes keep their filters when a change returns to them.
 var filteredRoutes = map[string]string{
-	"/watchlist": "/watchlist",
-	"/calendar":  "/calendar",
-	"/discover":  "/discover",
-	"/library":   "/library",
+	"/watchlist":       "/watchlist",
+	"/suggestions":     "/suggestions",
+	"/history":         "/history",
+	"/providers/check": "/providers/check",
+	"/wishes":          "/wishes",
+	"/calendar":        "/calendar",
+	"/discover":        "/discover",
+	"/library":         "/library",
 }
 
 func safeReturnPath(r *http.Request) string {

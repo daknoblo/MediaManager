@@ -29,7 +29,18 @@ func (s *Server) admission(next http.Handler) http.Handler {
 		}
 		defer release()
 		if r.Method == http.MethodPost {
-			if err := r.ParseForm(); err != nil {
+			// Files stay in memory: the limit of the request is lower.
+			err := r.ParseForm()
+			if err == nil && strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+				err = r.ParseMultipartForm(maxUpload)
+			}
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) && r.URL.Path == importPath {
+				noteOutcome(r, outcomeOf(http.StatusBadRequest), "tooLarge")
+				http.Redirect(w, r, "/history?error=tooLarge#import", http.StatusSeeOther)
+				return
+			}
+			if err != nil {
 				http.Error(w, "bad request", 400)
 				return
 			}

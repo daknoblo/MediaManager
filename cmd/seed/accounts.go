@@ -16,7 +16,10 @@ func seedAccounts(ctx context.Context, st *store.Store) error {
 		return err
 	}
 	system := domain.SystemActor()
-	if err := accounts.CreateRole(ctx, system, "Curator", []domain.Permission{domain.Sort, domain.Download}); err != nil {
+	if err := accounts.CreateRole(ctx, system, "Curator", []domain.Permission{domain.Sort, domain.Download, domain.WishApprove}); err != nil {
+		return err
+	}
+	if err := accounts.CreateRole(ctx, system, "Wisher", []domain.Permission{domain.Wish}); err != nil {
 		return err
 	}
 	roles, err := accounts.Roles(ctx, system)
@@ -33,6 +36,7 @@ func seedAccounts(ctx context.Context, st *store.Store) error {
 	}{
 		{"user@example.com", "Robin Example", ids["User"]},
 		{"curator@example.com", "Sam Example", ids["Curator"]},
+		{"wisher@example.com", "Kim Example", ids["Wisher"]},
 		{"waiting@example.com", "", nil},
 	} {
 		if err := accounts.AddUser(ctx, system, u.email, u.name, u.role); err != nil {

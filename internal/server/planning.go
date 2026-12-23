@@ -86,6 +86,27 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 			d.Watching = append(d.Watching, e)
 		}
 	}
+	suggested, err := s.planning.Suggested(ctx, actor, planning.SuggestionQuery{})
+	if err != nil {
+		s.planningFailed(w, r, err)
+		return
+	}
+	d.Suggested = suggested.Rules[:min(len(suggested.Rules), 6)]
+	overview, err := s.history.Overview(ctx, actor)
+	if err != nil {
+		s.planningFailed(w, r, err)
+		return
+	}
+	d.ImportReady = overview.Import != nil && overview.Import.State == domain.ImportReady
+	if overview.Import == nil {
+		d.Review = overview.Groups
+	}
+	news, err := s.wishes.Counts(ctx, actor)
+	if err != nil {
+		s.planningFailed(w, r, err)
+		return
+	}
+	d.Requests, d.Decisions = news.Open, news.Unseen
 	if actor.Can(domain.LibraryView) {
 		status := s.statusView(ctx, d.Layout.T)
 		d.Status = &status
@@ -253,7 +274,10 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request) {
 		s.notice(w, r, status, web.NoticeData{T: t, AssetVersion: s.assetVer, Title: t.T("title.unavailable"), Message: t.T(key), Home: true})
 		return
 	}
-	d := web.TitleData{Layout: s.layout(r, ""), Detail: detail, Season: season, Region: s.planning.Region()}
+	d := web.TitleData{Layout: s.layout(r, ""), Detail: detail, Season: season, Region: s.planning.Region(), WishNotice: wishNotice(r.URL.Query())}
+	if d.Wishes, err = s.wishes.Of(ctx, actor, kind, id); err != nil {
+		s.log.Error("own wishes unavailable", "err", err)
+	}
 	if back := safeReturnPath(r); back != "/" && back != media.TitlePath(kind, id) {
 		d.Back = back
 	}

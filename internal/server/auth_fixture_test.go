@@ -15,6 +15,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/auth"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/foundry"
+	"github.com/daknoblo/MediaManager/internal/history"
 	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/planning"
@@ -22,6 +23,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/store"
 	"github.com/daknoblo/MediaManager/internal/tasks"
 	"github.com/daknoblo/MediaManager/internal/titles"
+	"github.com/daknoblo/MediaManager/internal/wishes"
 )
 
 // Handlers reach storage only through services, so tests keep their own handle.
@@ -37,13 +39,16 @@ func useStore(s *Server, st *store.Store) {
 	testStores.Store(s, st)
 	services := testServices(s.cfg, st, s.log)
 	s.library, s.resets, s.planning, s.tasks = services.Library, services.Resets, services.Planning, services.Tasks
+	s.history, s.wishes = services.History, services.Wishes
 	s.ai = ai.New(s.cfg, foundry.Identity{}, s.log)
 }
 
 func testServices(cfg *config.Manager, st *store.Store, log *slog.Logger) Services {
 	model, queue := titles.New(cfg, st, log), tasks.New(st, cfg.Gate(), log)
 	lib := library.New(cfg, st, model, log)
-	return Services{Library: lib, Resets: reset.New(cfg, st), Planning: planning.New(cfg, st, model, lib, queue, log), Tasks: queue}
+	plan := planning.New(cfg, st, model, lib, queue, log)
+	return Services{Library: lib, Resets: reset.New(cfg, st), Planning: plan, Tasks: queue,
+		History: history.New(cfg, st, model, lib, queue, log, plan.RefreshSuggestions), Wishes: wishes.New(st, plan, lib, log)}
 }
 
 // knownTitle stores current details, so that no request to TMDB is needed.
