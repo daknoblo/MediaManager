@@ -267,3 +267,32 @@ func TestScheduleSurvivesARestart(t *testing.T) {
 		return err == nil && s.Next.Before(planned.Next)
 	})
 }
+
+// A task that is due but has to wait for its lane must not hide when the next one of
+// another lane is due.
+func TestTasksComeBackInTimeWhileAnotherLaneIsBusy(t *testing.T) {
+	block := make(chan struct{})
+	var runs atomic.Int64
+	p := start(t, filepath.Join(t.TempDir(), "db"), func(q *Queue) {
+		q.Handle("long", Handler{Lane: "a", MaxAttempts: 1, Run: func(ctx context.Context, _ domain.Task) error {
+			select {
+			case <-block:
+			case <-ctx.Done():
+			}
+			return nil
+		}})
+		q.Handle("asks", Handler{Lane: "b", MaxAttempts: 1, Run: func(context.Context, domain.Task) error {
+			if runs.Add(1) < 4 {
+				return Later(errors.New("no answer"), 50*time.Millisecond)
+			}
+			return nil
+		}})
+	})
+	defer close(block)
+	for _, r := range []Request{{Type: "long", Key: "1"}, {Type: "long", Key: "2"}, {Type: "asks"}} {
+		if _, err := p.Enqueue(t.Context(), r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eventually(t, "more attempts than allowed for failures", func() bool { return runs.Load() == 4 })
+}

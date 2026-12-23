@@ -125,10 +125,11 @@ func (s *Store) HurryTasks(ctx context.Context, key string) error {
 	return nil
 }
 
-// NextTaskAt returns when the next waiting task becomes due.
-func (s *Store) NextTaskAt(ctx context.Context) (time.Time, error) {
+// NextTaskAt returns when the next waiting task becomes due. Tasks that are due already
+// wait for something else and must not hide it.
+func (s *Store) NextTaskAt(ctx context.Context, now time.Time) (time.Time, error) {
 	var at sql.NullString
-	if err := s.db.QueryRowContext(ctx, `SELECT MIN(run_after) FROM tasks WHERE state = 'queued'`).Scan(&at); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT MIN(run_after) FROM tasks WHERE state = 'queued' AND run_after > ?`, stamp(now)).Scan(&at); err != nil {
 		return time.Time{}, fmt.Errorf("store: next task: %w", err)
 	}
 	return parseStamp(at), nil

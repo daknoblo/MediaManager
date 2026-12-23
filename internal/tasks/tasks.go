@@ -365,11 +365,12 @@ func (q *Queue) dispatch(ctx context.Context) time.Duration {
 			return idleCheck
 		}
 		if t == nil {
-			at, err := q.store.NextTaskAt(ctx)
-			if err != nil || at.IsZero() || !at.After(q.now()) {
+			now := q.now()
+			at, err := q.store.NextTaskAt(ctx, now)
+			if err != nil || at.IsZero() {
 				return idleCheck // finished tasks wake the queue
 			}
-			return at.Sub(q.now())
+			return at.Sub(now)
 		}
 		// The task holds its own admission: a reset must wait until it is done.
 		release, err := q.gate.Enter()
