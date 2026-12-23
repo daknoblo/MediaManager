@@ -107,7 +107,7 @@ func TestSetupNoticeReadinessAndVirtualAlternative(t *testing.T) {
 			settings.Sources = append(settings.Sources, source)
 			settings = settings.Clone()
 			tc.mutate(&settings.Sources[1])
-			notices := setupNotices(settings, tc.entries)
+			notices := setupNotices(settings, tc.entries, false)
 			if tc.message == "" {
 				if len(notices) != 0 {
 					t.Fatalf("unexpected setup warning: %+v", notices)

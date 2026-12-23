@@ -1,0 +1,313 @@
+package web
+
+import (
+	"strconv"
+
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/i18n"
+	"github.com/daknoblo/MediaManager/internal/inventory"
+	"github.com/daknoblo/MediaManager/internal/quality"
+)
+
+// settingsNav links the parts of the settings. Two of them are pages of their own.
+templ settingsNav(t *i18n.Translator, active string) {
+	<nav aria-label={ t.T("settings.tabs.label") } class="mb-5 flex flex-wrap gap-2 rounded-xl border border-slate-800 bg-slate-900/50 p-2">
+		for _, tab := range SettingsTabs {
+			<a href={ templ.SafeURL(SettingsURL(tab)) } data-settings-tab={ tab } class={ "nav-link text-sm", templ.KV("nav-link-active", active == tab) }
+				if active == tab {
+					aria-current="page"
+				}
+			>{ t.T("settings.tab." + tab) }</a>
+			if tab == "media" {
+				if Administrator(ctx) {
+					@settingsPage(t, "/folders", "folders", active)
+				}
+				@settingsPage(t, "/quality", "quality", active)
+			}
+		}
+	</nav>
+}
+
+templ settingsPage(t *i18n.Translator, href, name, active string) {
+	<a href={ templ.SafeURL(href) } class={ "nav-link text-sm", templ.KV("nav-link-active", active == name) }
+		if active == name {
+			aria-current="page"
+		}
+	>{ t.T("settings.tab." + name) }</a>
+}
+
+templ Folders(d FoldersData) {
+	@Page(d.Layout, foldersBody(d))
+}
+
+templ foldersBody(d FoldersData) {
+	{{ t := d.Layout.T }}
+	<h1 class="mb-4 text-2xl font-semibold">{ t.T("nav.settings") }</h1>
+	@settingsNav(t, "folders")
+	<div class="grid gap-4">
+		<div>
+			<h2 class="text-xl font-semibold">{ t.T("settings.tab.folders") }</h2>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("folders.hint") }</p>
+		</div>
+		@feedbackBox(t, d.Feedback)
+		if !d.List.Mounted {
+			@mountHelp(t, d.List)
+		} else if !d.List.Tool {
+			<p role="alert" class="alert-error rounded-lg px-4 py-3 text-sm">{ t.T("folders.noTool") }</p>
+		}
+		if d.Progress != nil {
+			<section class="card" aria-label={ t.T("files.scan") } id="folder-progress" hx-get="/folders" hx-select="#folder-progress" hx-trigger="every 3s" hx-swap="outerHTML">
+				@scanState(t, *d.Progress, "folders")
+			</section>
+		}
+		if len(d.List.Folders) > 0 {
+			<ul class="grid gap-3">
+				for _, f := range d.List.Folders {
+					@folderCard(t, f)
+				}
+			</ul>
+			<form method="post" action="/folders/interval" class="card flex flex-wrap items-end gap-3 text-sm">
+				@MutationEpoch()
+				<label class="grid gap-1">
+					<span class="text-slate-300">{ t.T("folders.interval") }</span>
+					<select class="input" name="hours">
+						for _, h := range inventory.Intervals {
+							<option value={ strconv.Itoa(h) } selected?={ h == d.List.Interval }>{ t.T("folders.interval." + strconv.Itoa(h)) }</option>
+						}
+					</select>
+				</label>
+				<button class="btn-ghost" type="submit">{ t.T("users.save") }</button>
+				<p class="w-full text-xs text-slate-500">{ t.T("folders.intervalHint") }</p>
+			</form>
+		}
+		if d.List.Mounted {
+			@folderBrowser(d)
+		}
+	</div>
+}
+
+// mountHelp explains what belongs into the Compose file.
+templ mountHelp(t *i18n.Translator, l inventory.FolderList) {
+	<section class="card grid gap-3 border-amber-500/40" aria-labelledby="mount-help">
+		<h3 id="mount-help" class="font-semibold text-amber-200">{ t.T("folders.mount") }</h3>
+		if l.Problem == domain.ProblemRoot {
+			<p class="text-sm text-slate-300">{ t.T("folders.mountHint", l.Root) }</p>
+		} else {
+			<p class="text-sm text-slate-300">{ t.T("folders.mountProblem", l.Root, t.T("folder.problem."+l.Problem)) }</p>
+		}
+		<pre class="overflow-x-auto rounded-lg bg-slate-950 p-3 text-xs text-slate-200">{ "    volumes:\n      - ./appdata:/appdata\n      - /path/to/media:" + l.Root + ":ro" }</pre>
+		<p class="text-xs text-slate-400">{ t.T("folders.mountRest") }</p>
+	</section>
+}
+
+templ folderCard(t *i18n.Translator, f inventory.FolderState) {
+	{{ address := "/folders/" + strconv.FormatInt(f.ID, 10) }}
+	<li class="card grid gap-3 p-3 sm:p-4" data-folder={ strconv.FormatInt(f.ID, 10) }>
+		<div class="flex flex-wrap items-start justify-between gap-2">
+			<div class="min-w-0">
+				<h3 class="font-semibold [overflow-wrap:anywhere]">{ f.Path }</h3>
+				<p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
+					<a class="hover:underline" href={ templ.SafeURL("/files?folder=" + strconv.FormatInt(f.ID, 10)) }>{ plural(t, "files.amount", f.Files) } · { sizeText(t, f.Size) }</a>
+					@folderStatus(t, f)
+				</p>
+			</div>
+			<form method="post" action="/files/scan">
+				@MutationEpoch()
+				<input type="hidden" name="folder" value={ strconv.FormatInt(f.ID, 10) }/>
+				<input type="hidden" name="back" value="folders"/>
+				<button class="btn-ghost" type="submit" disabled?={ f.Waiting }>{ t.T("folder.scan") }</button>
+			</form>
+		</div>
+		if f.Unconfirmed > 0 {
+			<div class="grid gap-2 rounded-lg bg-amber-500/10 p-3 text-sm text-amber-200">
+				<p>{ plural(t, "folder.unconfirmed", f.Unconfirmed) } { t.T("folder.unconfirmedHint") }</p>
+				<div class="flex flex-wrap gap-2">
+					<a class="btn-ghost" href={ templ.SafeURL("/files?show=missing&folder=" + strconv.FormatInt(f.ID, 10)) }>{ t.T("folder.showUnconfirmed") }</a>
+					<form method="post" action={ templ.SafeURL(address + "/accept") }>
+						@MutationEpoch()
+						<button class="btn-ghost" type="submit">{ t.T("folder.accept") }</button>
+					</form>
+				</div>
+			</div>
+		}
+		<form method="post" action={ templ.SafeURL(address) } class="flex flex-wrap items-end gap-3 text-sm">
+			@MutationEpoch()
+			<label class="grid gap-1">
+				<span class="text-slate-400">{ t.T("folder.role") }</span>
+				@roleSelect(t, f.Role)
+			</label>
+			<label class="flex min-h-[2.25rem] items-center gap-2">
+				<input type="checkbox" class="checkbox" name="hidden" value="1" checked?={ f.AdminOnly }/>
+				{ t.T("folder.hidden") }
+			</label>
+			<button class="btn-ghost" type="submit">{ t.T("users.save") }</button>
+		</form>
+		<details class="text-sm">
+			<summary class="cursor-pointer text-slate-400">{ t.T("folder.remove") }</summary>
+			<form method="post" action={ templ.SafeURL(address + "/remove") } class="mt-2 grid justify-items-start gap-2">
+				@MutationEpoch()
+				<p class="text-slate-400">{ t.T("folder.removeHint") }</p>
+				<button class="btn-ghost" type="submit">{ t.T("folder.remove") }</button>
+			</form>
+		</details>
+	</li>
+}
+
+templ roleSelect(t *i18n.Translator, role domain.FolderRole) {
+	<select class="input" name="role">
+		for _, r := range domain.FolderRoles {
+			<option value={ string(r) } selected?={ r == role }>{ t.T("folder.role." + string(r)) }</option>
+		}
+	</select>
+}
+
+// folderBrowser walks through the directories below the root.
+templ folderBrowser(d FoldersData) {
+	{{ t := d.Layout.T }}
+	{{ b := d.Browser }}
+	<section id="browser" class="card grid scroll-mt-24 gap-3" aria-labelledby="browser-heading">
+		<h3 id="browser-heading" class="font-semibold">{ t.T("folders.add") }</h3>
+		<p class="text-sm text-slate-400">{ t.T("folders.addHint") }</p>
+		<nav aria-label={ t.T("folders.path") } class="flex flex-wrap items-center gap-1 text-sm">
+			<a class="chip" href={ templ.SafeURL(browseURL("")) }>{ d.List.Root }</a>
+			for _, c := range crumbs(b.Path) {
+				<span aria-hidden="true">/</span>
+				<a class="chip" href={ templ.SafeURL(browseURL(c.Path)) }>{ c.Name }</a>
+			}
+		</nav>
+		if b.Error != "" {
+			<p role="alert" class="text-sm text-amber-200">{ t.T("folder.problem." + b.Error) }</p>
+		} else if len(b.Places) == 0 {
+			<p class="text-sm text-slate-400">{ t.T("folders.noneInside") }</p>
+		}
+		<ul class="divide-y divide-slate-800 text-sm">
+			for _, p := range b.Places {
+				<li class="grid gap-2 py-2">
+					<div class="flex flex-wrap items-center justify-between gap-2">
+						<a class="min-w-0 [overflow-wrap:anywhere] hover:underline" href={ templ.SafeURL(browseURL(p.Path)) }><span aria-hidden="true">📁 </span>{ p.Name }</a>
+						switch {
+							case p.Folder != nil:
+								<span class="badge bg-emerald-500/20 text-emerald-200">{ t.T("folder.role." + string(p.Folder.Role)) }</span>
+							case p.Inside:
+								<span class="text-xs text-slate-500">{ t.T("folders.inside") }</span>
+							case p.Around:
+								<span class="text-xs text-slate-500">{ t.T("folders.around") }</span>
+							case d.Choose != p.Path:
+								<a class="btn-ghost" href={ templ.SafeURL(link("/folders", "path", b.Path, "choose", p.Path) + "#browser") }>{ t.T("folders.choose") }</a>
+						}
+					</div>
+					if d.Choose == p.Path && p.Folder == nil && !p.Inside && !p.Around {
+						<form method="post" action="/folders" class="grid gap-3 rounded-lg bg-slate-900/60 p-3">
+							@MutationEpoch()
+							<input type="hidden" name="path" value={ p.Path }/>
+							<div class="flex flex-wrap items-end gap-3">
+								<label class="grid gap-1">
+									<span class="text-slate-400">{ t.T("folder.role") }</span>
+									@roleSelect(t, domain.RoleMovies)
+								</label>
+								<label class="flex min-h-[2.25rem] items-center gap-2">
+									<input type="checkbox" class="checkbox" name="hidden" value="1"/>
+									{ t.T("folder.hidden") }
+								</label>
+								<button class="btn-primary" type="submit">{ t.T("folders.save") }</button>
+							</div>
+							<p class="text-xs text-slate-500">{ t.T("folder.otherHint") }</p>
+						</form>
+					}
+				</li>
+			}
+		</ul>
+		if b.More {
+			<p class="text-xs text-amber-200">{ t.T("folders.more") }</p>
+		}
+	</section>
+}
+
+templ Quality(d QualityData) {
+	@Page(d.Layout, qualityBody(d))
+}
+
+templ qualityBody(d QualityData) {
+	{{ t := d.Layout.T }}
+	{{ p := d.Profile }}
+	<h1 class="mb-4 text-2xl font-semibold">{ t.T("nav.settings") }</h1>
+	@settingsNav(t, "quality")
+	<div class="grid gap-4">
+		<div>
+			<h2 class="text-xl font-semibold">{ t.T("settings.tab.quality") }</h2>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("prefer.hint") }</p>
+		</div>
+		@feedbackBox(t, d.Feedback)
+		<form method="post" action="/quality" class="grid gap-4">
+			@MutationEpoch()
+			<div class="card grid gap-4 text-sm sm:grid-cols-2">
+				<div class="grid content-start gap-2">
+					<label class="grid gap-1">
+						<span class="text-slate-300">{ t.T("files.resolution") }</span>
+						<select class="input" name="height">
+							<option value="0" selected?={ p.Height == 0 }>{ t.T("prefer.keepHeight") }</option>
+							for _, h := range quality.Heights {
+								<option value={ strconv.Itoa(h) } selected?={ h == p.Height }>{ t.T("prefer.atLeast", heightText(h)) }</option>
+							}
+						</select>
+					</label>
+					@profileBox(t, "exact", "prefer.exact", p.Exact)
+				</div>
+				<div class="grid content-start gap-2">
+					<label class="grid gap-1">
+						<span class="text-slate-300">{ t.T("prefer.language") }</span>
+						<select class="input" name="language">
+							<option value="">{ t.T("prefer.anyLanguage") }</option>
+							for _, l := range spoken {
+								<option value={ l } selected?={ l == p.Language }>{ languageText(t, l) }</option>
+							}
+						</select>
+					</label>
+					@profileBox(t, "languages", "prefer.keepLanguages", p.KeepLanguages)
+				</div>
+				<label class="grid content-start gap-1">
+					<span class="text-slate-300">{ t.T("files.codec") }</span>
+					<select class="input" name="codec">
+						<option value="">{ t.T("prefer.anyCodec") }</option>
+						for _, c := range quality.Codecs {
+							<option value={ c } selected?={ c == p.Codec }>{ codecText(c) }</option>
+						}
+					</select>
+				</label>
+				<label class="grid content-start gap-1">
+					<span class="text-slate-300">{ t.T("prefer.percent") }</span>
+					<input class="input" type="number" name="percent" min="0" max="90" value={ strconv.Itoa(p.MinPercent) } required/>
+					<span class="text-xs text-slate-500">{ t.T("prefer.percentHint") }</span>
+				</label>
+				@profileBox(t, "range", "prefer.range", p.KeepRange)
+			</div>
+			<div class="card grid gap-2 text-sm">
+				<h3 class="font-semibold">{ t.T("prefer.ai") }</h3>
+				@profileBox(t, "ai", "prefer.aiAllow", p.AI)
+				<p class="text-xs text-slate-500">{ t.T("prefer.aiHint") }</p>
+				if d.Service == "" {
+					<p class="text-xs text-amber-200">{ t.T("prefer.aiMissing") } <a class="underline" href={ templ.SafeURL(SettingsURL("ai")) }>{ t.T("settings.tab.ai") }</a></p>
+				} else {
+					<p class="text-xs text-slate-400">{ t.T("prefer.aiService", d.Service) }</p>
+				}
+			</div>
+			<div class="sticky-actions flex justify-end">
+				<button class="btn-primary" type="submit">{ t.T("users.save") }</button>
+			</div>
+		</form>
+	</div>
+}
+
+func heightText(h int) string {
+	if h == 480 {
+		return "480p"
+	}
+	return linesText(h)
+}
+
+templ profileBox(t *i18n.Translator, name, key string, on bool) {
+	<label class="flex items-start gap-2">
+		<input type="checkbox" class="checkbox mt-0.5" name={ name } value="1" checked?={ on }/>
+		<span class="text-slate-300">{ t.T(key) }</span>
+	</label>
+}

@@ -5,6 +5,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -14,8 +16,10 @@ import (
 	"github.com/daknoblo/MediaManager/internal/audit"
 	"github.com/daknoblo/MediaManager/internal/auth"
 	"github.com/daknoblo/MediaManager/internal/config"
+	"github.com/daknoblo/MediaManager/internal/disk"
 	"github.com/daknoblo/MediaManager/internal/foundry"
 	"github.com/daknoblo/MediaManager/internal/history"
+	"github.com/daknoblo/MediaManager/internal/inventory"
 	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/planning"
@@ -39,7 +43,7 @@ func useStore(s *Server, st *store.Store) {
 	testStores.Store(s, st)
 	services := testServices(s.cfg, st, s.log)
 	s.library, s.resets, s.planning, s.tasks = services.Library, services.Resets, services.Planning, services.Tasks
-	s.history, s.wishes = services.History, services.Wishes
+	s.history, s.wishes, s.files = services.History, services.Wishes, services.Files
 	s.ai = ai.New(s.cfg, foundry.Identity{}, s.log)
 }
 
@@ -47,7 +51,15 @@ func testServices(cfg *config.Manager, st *store.Store, log *slog.Logger) Servic
 	model, queue := titles.New(cfg, st, log), tasks.New(st, cfg.Gate(), log)
 	lib := library.New(cfg, st, model, log)
 	plan := planning.New(cfg, st, model, lib, queue, log)
-	return Services{Library: lib, Resets: reset.New(cfg, st), Planning: plan, Tasks: queue,
+	root := filepath.Join(filepath.Dir(cfg.Path()), "media")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		panic(err)
+	}
+	reader := disk.New(root)
+	reader.Retries = nil
+	files := inventory.New(cfg, st, reader, testProbe{}, model, lib, ai.New(cfg, foundry.Identity{}, log), queue, log, nil)
+	lib.WithFiles(files)
+	return Services{Files: files, Library: lib, Resets: reset.New(cfg, st), Planning: plan, Tasks: queue,
 		History: history.New(cfg, st, model, lib, queue, log, plan.RefreshSuggestions), Wishes: wishes.New(st, plan, lib, log)}
 }
 

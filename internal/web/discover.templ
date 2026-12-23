@@ -339,7 +339,7 @@ templ startBody(d StartData) {
 
 // startNews lists what waits for the person.
 templ startNews(t *i18n.Translator, d StartData) {
-	if d.ImportReady || d.Review > 0 || d.Requests > 0 || d.Decisions > 0 {
+	if d.ImportReady || d.Review > 0 || d.Requests > 0 || d.Decisions > 0 || d.Files.Review > 0 || d.Files.Saving > 0 {
 		<ul class="card grid gap-2 p-3 text-sm" aria-label={ t.T("start.news") }>
 			if d.ImportReady {
 				@startNote("/history#import", t.T("start.importReady"))
@@ -352,6 +352,12 @@ templ startNews(t *i18n.Translator, d StartData) {
 			}
 			if d.Decisions > 0 {
 				@startNote("/wishes", plural(t, "start.decisions", d.Decisions))
+			}
+			if d.Files.Review > 0 {
+				@startNote("/files/review", plural(t, "start.unclearFiles", d.Files.Review))
+			}
+			if d.Files.Saving > 0 {
+				@startNote("/versions", t.T("start.saving", sizeText(t, d.Files.Saving)))
 			}
 		</ul>
 	}

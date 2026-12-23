@@ -186,6 +186,12 @@ func (s *Service) Owned(ctx context.Context) (map[string]bool, error) {
 	return inv.owned, nil
 }
 
+// HasFolders reports whether there is a media folder everybody may know about.
+func (s *Service) HasFolders(ctx context.Context) bool {
+	inv, err := s.inventory(ctx)
+	return err == nil && len(inv.folders) > 0
+}
+
 // Presence says how much of a title is on a media server.
 type Presence struct {
 	Owned    bool

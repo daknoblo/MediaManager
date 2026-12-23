@@ -6,7 +6,8 @@ import (
 	"github.com/daknoblo/MediaManager/internal/web"
 )
 
-func setupNotices(settings config.Settings, virtualEntries int) []web.SetupNotice {
+// A media folder is as good as a media server.
+func setupNotices(settings config.Settings, virtualEntries int, folders bool) []web.SetupNotice {
 	var notices []web.SetupNotice
 	if settings.TMDB.APIKey == "" {
 		notices = append(notices, web.SetupNotice{
@@ -15,7 +16,7 @@ func setupNotices(settings config.Settings, virtualEntries int) []web.SetupNotic
 		})
 	}
 	// A failed virtual-entry read is unknown, not proof of an empty collection.
-	if virtualEntries < 0 || virtualEntries > 0 {
+	if virtualEntries != 0 || folders {
 		return notices
 	}
 	message := "setup.mediaMissing"

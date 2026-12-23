@@ -110,6 +110,13 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 	if actor.Can(domain.LibraryView) {
 		status := s.statusView(ctx, d.Layout.T)
 		d.Status = &status
+		if d.Files, err = s.files.Totals(ctx, actor); err != nil {
+			s.planningFailed(w, r, err)
+			return
+		}
+		if !actor.Can(domain.Sort) {
+			d.Files.Review = 0 // somebody else has to deal with them
+		}
 	}
 	s.render(w, r, web.Start(d))
 }
@@ -288,6 +295,9 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request) {
 		} else {
 			d.Library = &state
 		}
+		if d.Files, err = s.files.OfTitle(ctx, actor, kind, id); err != nil {
+			s.log.Error("files of a title unavailable", "err", err)
+		}
 	}
 	s.render(w, r, web.Title(d))
 }
@@ -304,5 +314,6 @@ func (s *Server) handleTitles(w http.ResponseWriter, r *http.Request) {
 	for _, src := range s.cfg.Get().Sources {
 		d.Sources = d.Sources || (src.Enabled && src.Type != media.Virtual)
 	}
+	d.Sources = d.Sources || s.library.HasFolders(r.Context())
 	s.render(w, r, web.Titles(d))
 }

@@ -86,7 +86,9 @@ func (s *Server) guard(rt route) http.Handler {
 			denied = "disabled"
 		case user.Waiting():
 			denied = "waiting"
-		case rt.access != accessMember && !user.Can(rt.access):
+		case rt.access == accessAdmin && !actor.Administrator():
+			denied = "forbidden"
+		case rt.access != accessMember && rt.access != accessAdmin && !user.Can(rt.access):
 			denied = "forbidden"
 		}
 		if denied != "" {

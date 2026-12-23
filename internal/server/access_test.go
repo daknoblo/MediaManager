@@ -134,7 +134,7 @@ func TestEveryRouteDeclaresItsRight(t *testing.T) {
 			if !slices.Contains(public, rt.pattern) {
 				t.Errorf("%s is public", rt.pattern)
 			}
-		case rt.access != accessMember && !slices.Contains(domain.Permissions, rt.access):
+		case rt.access != accessMember && rt.access != accessAdmin && !slices.Contains(domain.Permissions, rt.access):
 			t.Errorf("%s declares no known right: %q", rt.pattern, rt.access)
 		}
 		if method != http.MethodGet && rt.action == "" {
@@ -248,7 +248,7 @@ func TestUserRoleOpensPlanningOnly(t *testing.T) {
 			}
 		}
 	}
-	for _, path := range []string{"/settings", "/users", "/audit", "/export/settings", "/stats", "/gaps"} {
+	for _, path := range []string{"/settings", "/users", "/audit", "/export/settings", "/stats", "/gaps", "/files", "/files/1", "/files/review", "/versions", "/folders", "/quality"} {
 		if w := f.send("GET", path, "user@example.com", nil); w.Code != http.StatusForbidden {
 			t.Errorf("%s: %d", path, w.Code)
 		}

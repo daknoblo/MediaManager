@@ -9,15 +9,7 @@ templ Settings(d SettingsData) {
 
 templ settingsBody(d SettingsData) {
 	<h1 class="mb-4 text-2xl font-semibold">{ d.Layout.T.T("nav.settings") }</h1>
-	<nav aria-label={ d.Layout.T.T("settings.tabs.label") } class="mb-5 flex flex-wrap gap-2 rounded-xl border border-slate-800 bg-slate-900/50 p-2">
-		for _, tab := range SettingsTabs {
-			<a href={ templ.SafeURL(SettingsURL(tab)) } data-settings-tab={ tab } class={ "nav-link text-sm", templ.KV("nav-link-active", d.Tab == tab) }
-				if d.Tab == tab {
-					aria-current="page"
-				}
-			>{ d.Layout.T.T("settings.tab." + tab) }</a>
-		}
-	</nav>
+	@settingsNav(d.Layout.T, d.Tab)
 	if d.Message != "" && !d.MetadataOpen {
 		<div role="status" class={ "mb-4 rounded-lg px-4 py-3 text-sm", templ.KV("alert-ok", !d.IsError), templ.KV("alert-error", d.IsError) }>{ d.Message }</div>
 	}

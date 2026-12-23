@@ -18,6 +18,8 @@ templ SourceBadges(t *i18n.Translator,refs []media.Reference) {
 			<a href={ templ.SafeURL(ref.URL) } class="rounded border border-slate-700 px-2 py-1 text-slate-300 hover:text-white" title={ sourceLabel(t,ref) } aria-label={ sourceLabel(t,ref) } target="_blank" rel="noreferrer noopener">
 				if ref.Type == media.Virtual {
 					<span aria-hidden="true">☆ </span>{ t.T("sources.collection") }
+				} else if ref.Type == media.Disk {
+					<span aria-hidden="true">▣ </span>{ t.T("sources.disk") }
 				} else {
 					<span aria-hidden="true">▣ </span>{ ref.Name }
 				}
@@ -31,5 +33,6 @@ templ SourceBadges(t *i18n.Translator,refs []media.Reference) {
 
 func sourceLabel(t *i18n.Translator,ref media.Reference) string {
 	if ref.Type==media.Virtual {return t.T("sources.collection")}
+	if ref.Type==media.Disk {return t.T("sources.disk")}
 	return ref.Name
 }

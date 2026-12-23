@@ -24,6 +24,8 @@ const (
 	NavWishes      = "wishes"
 	NavTitles      = "titles"
 	NavCollection  = "collection"
+	NavFiles       = "files"
+	NavVersions    = "versions"
 	NavAudit       = "audit"
 	NavDashboard   = "dashboard"
 	NavStats       = "stats"

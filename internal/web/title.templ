@@ -100,7 +100,8 @@ templ titleBody(d TitleData) {
 			@titleWish(d)
 		}
 		if d.Library != nil {
-			@titleLibrary(t, *d.Library)
+			@titleLibrary(t, *d.Library, d.onlyHidden())
+			@titleFiles(t, d.Files)
 		}
 		if d.Library != nil || Can(ctx, domain.Download) {
 			<section class="card grid gap-2" aria-labelledby="shared-collection">
@@ -192,16 +193,20 @@ templ titleOffers(d TitleData) {
 	</section>
 }
 
-templ titleLibrary(t *i18n.Translator, s library.State) {
-	if len(s.References) > 0 || len(s.Findings) > 0 {
+templ titleLibrary(t *i18n.Translator, s library.State, hidden bool) {
+	if len(s.References) > 0 || len(s.Findings) > 0 || hidden {
 		<section class="card grid gap-3" aria-labelledby="library-state" data-library-state>
 			<h2 id="library-state" class="font-semibold">{ t.T("nav.library") }</h2>
 			if len(s.References) > 0 {
 				<ul class="grid gap-1 text-sm text-slate-300">
 					for _, ref := range s.References {
 						<li class="flex flex-wrap items-center gap-2">
-							<span>{ ref.Name } · { ref.LibraryName }</span>
-							if ref.URL != "" {
+							if ref.Type == media.Disk {
+								<span>{ t.T("sources.disk") } · { ref.LibraryName }</span>
+							} else {
+								<span>{ ref.Name } · { ref.LibraryName }</span>
+							}
+							if ref.URL != "" && ref.Type != media.Disk {
 								<a class="link-jellyfin" href={ templ.SafeURL(ref.URL) } target="_blank" rel="noreferrer noopener">{ SourceProviderName(ref.Type) }</a>
 							}
 							if ref.Stale {
@@ -226,6 +231,7 @@ templ titleLibrary(t *i18n.Translator, s library.State) {
 					</ul>
 				</div>
 			}
+			@titleDifference(t, s.Difference, hidden)
 		</section>
 	}
 }

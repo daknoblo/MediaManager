@@ -1,0 +1,963 @@
+package web
+
+import (
+	"strconv"
+	"time"
+
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/i18n"
+	"github.com/daknoblo/MediaManager/internal/inventory"
+	"github.com/daknoblo/MediaManager/internal/library"
+	"github.com/daknoblo/MediaManager/internal/media"
+	"github.com/daknoblo/MediaManager/internal/quality"
+)
+
+templ feedbackBox(t *i18n.Translator, f Feedback) {
+	if f.Error != "" {
+		<div role="alert" class="alert-error rounded-lg px-4 py-3 text-sm">{ t.T("files.error." + f.Error) }</div>
+	} else if f.Done != "" {
+		<div role="status" class="alert-ok rounded-lg px-4 py-3 text-sm">{ t.T("files.done." + f.Done) }</div>
+	}
+}
+
+templ hiddenBadge(t *i18n.Translator) {
+	<span class="badge bg-violet-500/20 text-violet-200" title={ t.T("files.hiddenHint") }>{ t.T("files.hidden") }</span>
+}
+
+templ Files(d FilesData) {
+	@Page(d.Layout, filesBody(d))
+}
+
+templ filesBody(d FilesData) {
+	{{ t := d.Layout.T }}
+	{{ q := d.List.Query }}
+	<div class="grid gap-4">
+		<div>
+			<h1 class="text-2xl font-semibold">{ t.T("nav.files") }</h1>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("files.hint") }</p>
+		</div>
+		@feedbackBox(t, d.Feedback)
+		if len(d.List.Folders) == 0 {
+			<div class="card grid justify-items-start gap-3 text-sm text-slate-300">
+				<p>{ t.T("files.noFolders") }</p>
+				if Administrator(ctx) {
+					<a class="btn-primary" href="/folders">{ t.T("files.chooseFolders") }</a>
+				}
+			</div>
+		} else {
+			@FilesState(t, d.List)
+			@filesFilters(d)
+			<p class="text-sm text-slate-400" role="status">{ t.T("files.found", d.List.Total, sizeText(t, d.List.Size)) }</p>
+			if len(d.List.Rows) == 0 {
+				<div class="card grid justify-items-start gap-3 text-sm text-slate-300">
+					if d.filtered() {
+						<p>{ t.T("library.noMatch") }</p>
+						<a class="btn-ghost" href="/files">{ t.T("discover.reset") }</a>
+					} else {
+						<p>{ t.T("files.empty") }</p>
+					}
+				</div>
+			} else {
+				@fileTable(t, d.List.Rows, true)
+				if d.List.Pages > 1 {
+					@pager(t, q.Page, d.List.Pages, q.Page < d.List.Pages, d.page)
+				}
+			}
+		}
+	</div>
+}
+
+// FilesState sums up the files and shows how far a scan is.
+templ FilesState(t *i18n.Translator, l inventory.FileList) {
+	<section id="files-state" class="card grid gap-4" aria-label={ t.T("files.overview") }
+		if l.Progress != nil || foldersWaiting(l.Folders) {
+			hx-get="/partials/files" hx-trigger="every 3s" hx-swap="outerHTML"
+		}
+	>
+		<dl class="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+			@filesNumber("/files", t.T("files.count"), strconv.Itoa(l.Totals.Files), sizeText(t, l.Totals.Size))
+			@filesNumber("/versions", t.T("files.versions"), strconv.Itoa(l.Totals.Groups), t.T("files.saving", sizeText(t, l.Totals.Saving)))
+			@filesNumber("/files/review", t.T("files.unclear"), strconv.Itoa(l.Totals.Review), t.T("files.unclearHint"))
+			@filesNumber("/files?show=pending", t.T("files.pending"), strconv.Itoa(l.Totals.Pending), failedText(t, l.Failed))
+		</dl>
+		if l.Progress != nil {
+			@scanState(t, *l.Progress, "files")
+		}
+		<ul class="grid gap-1 text-sm">
+			for _, f := range l.Folders {
+				<li class="flex flex-wrap items-center gap-x-3 gap-y-1">
+					<a class="font-medium text-slate-200 hover:underline" href={ templ.SafeURL("/files?folder=" + strconv.FormatInt(f.ID, 10)) }>{ f.Path }</a>
+					<span class="text-slate-500">{ t.T("folder.role." + string(f.Role)) }</span>
+					if f.AdminOnly {
+						@hiddenBadge(t)
+					}
+					@folderStatus(t, f)
+				</li>
+			}
+		</ul>
+		<div class="flex flex-wrap gap-2">
+			if Can(ctx, domain.Sort) && l.Progress == nil && !foldersWaiting(l.Folders) {
+				<form method="post" action="/files/scan">
+					@MutationEpoch()
+					<button class="btn-primary" type="submit">{ t.T("files.scan") }</button>
+				</form>
+			}
+			<a class="btn-ghost" href="/files/differences">{ t.T("files.differences") }</a>
+			if Can(ctx, domain.Settings) {
+				<a class="btn-ghost" href="/quality">{ t.T("settings.tab.quality") }</a>
+			}
+			if Administrator(ctx) {
+				<a class="btn-ghost" href="/folders">{ t.T("settings.tab.folders") }</a>
+			}
+		</div>
+	</section>
+}
+
+func foldersWaiting(folders []inventory.FolderState) bool {
+	for _, f := range folders {
+		if f.Waiting {
+			return true
+		}
+	}
+	return false
+}
+
+func failedText(t *i18n.Translator, n int) string {
+	if n == 0 {
+		return t.T("files.noneFailed")
+	}
+	return plural(t, "files.failed", n)
+}
+
+templ filesNumber(href, label, value, note string) {
+	<div class="rounded-lg bg-slate-900/60 p-3">
+		<dt class="text-xs text-slate-400"><a class="hover:underline" href={ templ.SafeURL(href) }>{ label }</a></dt>
+		<dd class="text-xl font-semibold">{ value }</dd>
+		<dd class="text-xs text-slate-500">{ note }</dd>
+	</div>
+}
+
+// scanState shows the running scan. back is the page to return to.
+templ scanState(t *i18n.Translator, p inventory.Progress, back string) {
+	<div class="grid gap-2" data-scan>
+		<p class="flex flex-wrap items-center gap-2 text-sm" role="status">
+			<span class="status-dot status-dot-running"></span>
+			<span>{ t.T("scan.phase."+p.Phase, p.Folder.Path) }</span>
+		</p>
+		if p.Total > 0 {
+			<progress class="progress" max={ strconv.Itoa(p.Total) } value={ strconv.Itoa(p.Done) } aria-label={ t.T("files.scan") }></progress>
+		}
+		<div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+			<span>
+				if p.Total > 0 {
+					{ t.T("scan.amount", p.Done, p.Total) }
+				} else {
+					{ strconv.Itoa(p.Done) }
+				}
+				if left := leftText(t, p.Left(time.Now())); left != "" {
+					· { t.T("scan.remaining", left) }
+				}
+				if p.Failed > 0 {
+					· { plural(t, "files.failed", p.Failed) }
+				}
+			</span>
+			if Can(ctx, domain.Sort) {
+				<form method="post" action="/files/scan/cancel">
+					@MutationEpoch()
+					<input type="hidden" name="back" value={ back }/>
+					<button class="btn-ghost" type="submit">{ t.T("scan.cancel") }</button>
+				</form>
+			}
+		</div>
+	</div>
+}
+
+templ folderStatus(t *i18n.Translator, f inventory.FolderState) {
+	if f.Waiting {
+		<span class="text-xs text-indigo-300">{ t.T("folder.waiting") }</span>
+	}
+	if f.Problem != "" {
+		<span class="text-xs text-amber-200">{ t.T("folder.problem." + f.Problem) }</span>
+	}
+	if !f.ScannedAt.IsZero() {
+		<span class="text-xs text-slate-500">{ t.T("folder.scanned", FormatTimeValue(f.ScannedAt)) }</span>
+	} else if !f.Waiting {
+		<span class="text-xs text-slate-500">{ t.T("folder.neverScanned") }</span>
+	}
+}
+
+templ filesFilters(d FilesData) {
+	{{ t := d.Layout.T }}
+	{{ q := d.List.Query }}
+	<nav class="flex flex-wrap gap-2" aria-label={ t.T("files.show") }>
+		for _, show := range []string{inventory.ShowAll, inventory.ShowVersions, inventory.ShowProfile, inventory.ShowReview, inventory.ShowExtras, inventory.ShowPending} {
+			<a class={ "chip", templ.KV("chip-active", q.Show == show) } href={ templ.SafeURL(d.url(func(q *inventory.FileQuery) { q.Show = show })) }>
+				if show == "" {
+					{ t.T("filter.all") }
+				} else {
+					{ t.T("files.show." + show) }
+				}
+			</a>
+		}
+		if q.Show == inventory.ShowMissing {
+			<a class="chip chip-active" href="/files?show=missing">{ t.T("files.show.missing") }</a>
+		}
+	</nav>
+	<form method="get" action="/files" role="search" class="card grid gap-3 p-3">
+		if q.Show != "" {
+			<input type="hidden" name="show" value={ q.Show }/>
+		}
+		<div class="flex flex-wrap gap-2">
+			<input class="input min-w-0 flex-1" type="search" name="q" maxlength="200" value={ q.Query } placeholder={ t.T("files.search") } aria-label={ t.T("files.search") }/>
+			<button class="btn-primary" type="submit">{ t.T("discover.apply") }</button>
+			if d.filtered() {
+				<a class="btn-ghost" href="/files">{ t.T("discover.reset") }</a>
+			}
+		</div>
+		<div class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+			<select class="select-filter w-full" name="folder" aria-label={ t.T("files.folder") }>
+				<option value="">{ t.T("files.allFolders") }</option>
+				for _, f := range d.List.Folders {
+					<option value={ strconv.FormatInt(f.ID, 10) } selected?={ f.ID == q.Folder }>{ f.Path }</option>
+				}
+			</select>
+			<select class="select-filter w-full" name="lines" aria-label={ t.T("files.resolution") }>
+				<option value="">{ t.T("files.resolution") }</option>
+				for _, h := range []int{2160, 1440, 1080, 720, 576, 480} {
+					<option value={ strconv.Itoa(h) } selected?={ h == q.Lines }>{ linesText(h) }</option>
+				}
+			</select>
+			<select class="select-filter w-full" name="codec" aria-label={ t.T("files.codec") }>
+				<option value="">{ t.T("files.codec") }</option>
+				for _, c := range d.List.Codecs {
+					<option value={ c } selected?={ c == q.Codec }>{ codecText(c) }</option>
+				}
+			</select>
+			<select class="select-filter w-full" name="range" aria-label={ t.T("files.range") }>
+				<option value="">{ t.T("files.range") }</option>
+				for _, r := range []string{domain.RangeSDR, domain.RangePQ, domain.RangeHLG, domain.RangeDV} {
+					<option value={ r } selected?={ r == q.Range }>{ rangeText(r) }</option>
+				}
+			</select>
+			<select class="select-filter w-full" name="language" aria-label={ t.T("files.language") }>
+				<option value="">{ t.T("files.language") }</option>
+				for _, l := range d.List.Language {
+					<option value={ l } selected?={ l == q.Language }>{ languageText(t, l) }</option>
+				}
+			</select>
+			<select class="select-filter w-full" name="sort" aria-label={ t.T("common.sortBy") }>
+				for _, s := range []string{inventory.SortName, inventory.SortSize, inventory.SortRate, inventory.SortSaved, inventory.SortNew} {
+					<option value={ s } selected?={ s == q.Sort }>{ t.T("files.sort." + s) }</option>
+				}
+			</select>
+		</div>
+	</form>
+}
+
+// fileTable lists files. links leads to the title of each file as well.
+templ fileTable(t *i18n.Translator, rows []inventory.Row, links bool) {
+	<div class="card overflow-x-auto p-2 sm:p-4">
+		<table class="table-cards w-full text-left text-sm">
+			<thead class="text-xs uppercase tracking-wide text-slate-500">
+				<tr>
+					<th class="px-2 py-1.5">{ t.T("files.file") }</th>
+					<th class="px-2 py-1.5">{ t.T("files.quality") }</th>
+					<th class="px-2 py-1.5 text-right">{ t.T("files.size") }</th>
+				</tr>
+			</thead>
+			<tbody class="divide-y divide-slate-800">
+				for _, r := range rows {
+					@fileRow(t, r, links)
+				}
+			</tbody>
+		</table>
+	</div>
+}
+
+templ fileRow(t *i18n.Translator, r inventory.Row, links bool) {
+	<tr data-file={ strconv.FormatInt(r.ID, 10) }>
+		<td class="min-w-0 px-2 py-2 align-top">
+			<a class="break-words font-medium text-slate-100 [overflow-wrap:anywhere] hover:underline" href={ templ.SafeURL(filePath(r.ID)) }>{ baseName(r.Path) }</a>
+			<p class="text-xs text-slate-500 [overflow-wrap:anywhere]">{ r.Folder + "/" + r.Path }</p>
+			<p class="mt-1 flex flex-wrap items-center gap-1 text-xs">
+				if r.Match.Assigned() {
+					if links {
+						<a class="text-indigo-300 hover:underline" href={ templ.SafeURL(media.TitlePath(r.TitleKind, r.TMDBID)) }>{ fileTitle(r.File) }</a>
+					} else if r.TitleKind == media.MediaSeries {
+						<span class="text-slate-300">{ episodesText(r.Season, r.Episodes) }</span>
+					}
+				}
+				@fileBadges(t, r)
+			</p>
+		</td>
+		<td class="px-2 py-2 align-top" data-label={ t.T("files.quality") }>
+			@fileTech(t, r.File)
+			if len(r.Notes) > 0 {
+				<ul class="mt-1 text-xs text-amber-200">
+					for _, n := range r.Notes {
+						<li>{ noteText(t, n) }</li>
+					}
+				</ul>
+			}
+		</td>
+		<td class="whitespace-nowrap px-2 py-2 align-top sm:text-right" data-label={ t.T("files.size") }>
+			{ sizeText(t, r.Size) }
+			if rate := inventory.Rate(r.File); rate > 0 {
+				<span class="block text-xs text-slate-500">{ t.T("files.perHour", sizeText(t, rate)) }</span>
+			}
+			if r.Saving > 0 {
+				<span class="block text-xs text-emerald-300">{ t.T("files.couldSave", sizeText(t, r.Saving)) }</span>
+			}
+		</td>
+	</tr>
+}
+
+templ fileBadges(t *i18n.Translator, r inventory.Row) {
+	if r.AdminOnly {
+		@hiddenBadge(t)
+	}
+	if r.Role == domain.RoleDownload {
+		<span class="badge bg-sky-500/20 text-sky-200">{ t.T("file.aside.download") }</span>
+	}
+	if !r.Name.Kind.Main() && r.Name.Kind != domain.FileOther {
+		<span class="badge">{ t.T("file.kind." + string(r.Name.Kind)) }</span>
+	}
+	if r.Aside == inventory.AsidePart {
+		<span class="badge">{ t.T("file.aside.part") }</span>
+	}
+	if r.Aside == inventory.AsideShort {
+		<span class="badge bg-amber-500/20 text-amber-200">{ t.T("file.aside.short") }</span>
+	}
+	if r.Name.Edition != "" {
+		<span class="badge bg-indigo-500/20 text-indigo-200">{ editionText(t, r.Name.Edition) }</span>
+	}
+	if r.Versions > 1 {
+		<a class="badge bg-emerald-500/20 text-emerald-200 hover:underline" href={ templ.SafeURL(filePath(r.ID) + "#versions") }>{ t.T("file.versions", r.Versions) }</a>
+	}
+	if r.Match == domain.FileReview {
+		<span class="badge bg-amber-500/20 text-amber-200">{ t.T("file.reason." + r.Reason) }</span>
+	}
+	if r.Match == domain.FileNew && r.Role != domain.RoleOther {
+		<span class="badge">{ t.T("file.waiting") }</span>
+	}
+	if !r.Confirmed {
+		<span class="badge bg-rose-500/20 text-rose-200" title={ t.T("file.unconfirmedHint", FormatTimeValue(r.LastSeen)) }>{ t.T("file.unconfirmed") }</span>
+	}
+}
+
+templ fileTech(t *i18n.Translator, f *domain.File) {
+	if state := fileState(t, f); state != "" {
+		<span class="text-xs text-slate-400">{ state }</span>
+	} else {
+		<span class="flex flex-wrap gap-1">
+			for _, b := range techBadges(f) {
+				<span class="badge">{ b }</span>
+			}
+		</span>
+		if f.Tech.Duration > 0 {
+			<span class="text-xs text-slate-500">{ lengthText(f.Tech.Duration) }</span>
+		}
+	}
+}
+
+templ File(d FileData) {
+	@Page(d.Layout, fileBody(d))
+}
+
+templ fileBody(d FileData) {
+	{{ t := d.Layout.T }}
+	{{ f := d.Detail.File }}
+	<div class="grid gap-4">
+		<a class="justify-self-start text-sm text-slate-400 hover:text-slate-200" href="/files">← { t.T("nav.files") }</a>
+		<div>
+			<h1 class="text-xl font-semibold [overflow-wrap:anywhere]">{ baseName(f.Path) }</h1>
+			<p class="mt-1 text-sm text-slate-500 [overflow-wrap:anywhere]">{ f.Folder + "/" + f.Path }</p>
+			<p class="mt-2 flex flex-wrap gap-1">
+				@fileBadges(t, d.Detail.Row)
+			</p>
+		</div>
+		@feedbackBox(t, d.Feedback)
+		if f.Role != domain.RoleOther {
+			@fileAssignment(d)
+		}
+		<section class="card grid gap-3" aria-labelledby="technical">
+			<h2 id="technical" class="font-semibold">{ t.T("file.technical") }</h2>
+			if state := fileState(t, f); state != "" {
+				<p class="text-sm text-amber-200">{ state }</p>
+			}
+			<dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
+				@fact(t.T("files.size"), sizeText(t, f.Size))
+				if f.Tech.Duration > 0 {
+					@fact(t.T("file.length"), lengthText(f.Tech.Duration))
+				}
+				if f.Tech.Width > 0 {
+					@fact(t.T("files.resolution"), strconv.Itoa(f.Tech.Width)+"×"+strconv.Itoa(f.Tech.Height))
+				}
+				if f.Tech.Codec != "" {
+					@fact(t.T("files.codec"), codecText(f.Tech.Codec))
+				}
+				if f.Probe == domain.ProbeOK {
+					@fact(t.T("files.range"), orUnknown(t, rangeText(f.Tech.Range)))
+				}
+				if f.Tech.BitDepth > 0 {
+					@fact(t.T("file.bitDepth"), t.T("file.bits", f.Tech.BitDepth))
+				}
+				if f.Tech.FPS > 0 {
+					@fact(t.T("file.fps"), decimal(t, f.Tech.FPS, 3))
+				}
+				if f.Tech.Bitrate > 0 {
+					@fact(t.T("file.bitrate"), rateText(t, f.Tech.Bitrate))
+				}
+				if f.Tech.VideoBitrate > 0 {
+					@fact(t.T("file.videoBitrate"), rateText(t, f.Tech.VideoBitrate))
+				}
+				@fact(t.T("file.modified"), FormatTimeValue(f.ModTime))
+			</dl>
+			if len(f.Tech.Audio) > 0 {
+				<div class="text-sm">
+					<h3 class="text-xs uppercase tracking-wide text-slate-500">{ t.T("file.audio") }</h3>
+					<ul class="mt-1 grid gap-0.5">
+						for _, a := range f.Tech.Audio {
+							<li>{ trackText(t, a) }</li>
+						}
+					</ul>
+				</div>
+			}
+			if len(f.Tech.Subtitles) > 0 {
+				<div class="text-sm">
+					<h3 class="text-xs uppercase tracking-wide text-slate-500">{ t.T("file.subtitles") }</h3>
+					<ul class="mt-1 flex flex-wrap gap-x-4 gap-y-0.5">
+						for _, a := range f.Tech.Subtitles {
+							<li>{ trackText(t, a) }</li>
+						}
+					</ul>
+				</div>
+			}
+			if len(d.Detail.Notes) > 0 {
+				<div class="text-sm">
+					<h3 class="text-xs uppercase tracking-wide text-slate-500">{ t.T("file.profile") }</h3>
+					<ul class="mt-1 text-amber-200">
+						for _, n := range d.Detail.Notes {
+							<li>{ noteText(t, n) }</li>
+						}
+					</ul>
+				</div>
+			}
+		</section>
+		if d.Detail.Group != nil {
+			<section id="versions" class="grid scroll-mt-24 gap-2">
+				<h2 class="text-lg font-semibold">{ t.T("nav.versions") }</h2>
+				@versionGroup(t, d.Detail.Group)
+			</section>
+		}
+		if len(d.Detail.Others) > 0 {
+			<section class="grid gap-2">
+				<h2 class="text-lg font-semibold">{ t.T("file.others") }</h2>
+				@fileTable(t, d.Detail.Others, false)
+			</section>
+		}
+	</div>
+}
+
+templ fact(label, value string) {
+	<div>
+		<dt class="text-xs text-slate-500">{ label }</dt>
+		<dd>{ value }</dd>
+	</div>
+}
+
+func orUnknown(t *i18n.Translator, v string) string {
+	if v == "" {
+		return t.T("file.unknown")
+	}
+	return v
+}
+
+templ fileAssignment(d FileData) {
+	{{ t := d.Layout.T }}
+	{{ f := d.Detail.File }}
+	<section class="card flex flex-wrap items-center justify-between gap-3" aria-label={ t.T("file.title") }>
+		<div class="min-w-0">
+			<h2 class="text-xs uppercase tracking-wide text-slate-500">{ t.T("file.title") }</h2>
+			switch {
+				case f.Match.Assigned():
+					<a class="font-medium text-indigo-300 hover:underline" href={ templ.SafeURL(media.TitlePath(f.TitleKind, f.TMDBID)) }>{ fileTitle(f) }</a>
+					<p class="text-xs text-slate-500">
+						if f.Match == domain.FileManual {
+							{ t.T("file.manual") }
+						} else {
+							{ t.T("file.automatic") }
+						}
+					</p>
+				case f.Match == domain.FileReview:
+					<p class="text-amber-200">{ t.T("file.reason." + f.Reason) }</p>
+				case f.Match == domain.FileIgnored:
+					<p>{ t.T("file.ignored") }</p>
+				case f.Match == domain.FileNew:
+					<p>{ t.T("file.waiting") }</p>
+				default:
+					<p>{ t.T("file.noTitle") }</p>
+			}
+		</div>
+		if Can(ctx, domain.Sort) && f.Name.Kind.Main() {
+			<div class="flex flex-wrap gap-2">
+				<a class="btn-ghost" href={ templ.SafeURL(filePath(f.ID) + "/assign") }>{ t.T("file.assign") }</a>
+				if f.Match == domain.FileManual || f.Match == domain.FileIgnored {
+					<form method="post" action={ templ.SafeURL(filePath(f.ID) + "/assign") }>
+						@MutationEpoch()
+						<input type="hidden" name="back" value="file"/>
+						<button class="btn-ghost" type="submit" name="title" value="reset">{ t.T("file.automaticAgain") }</button>
+					</form>
+				}
+			</div>
+		}
+	</section>
+}
+
+templ FileReview(d FileReviewData) {
+	@Page(d.Layout, fileReviewBody(d))
+}
+
+templ fileReviewBody(d FileReviewData) {
+	{{ t := d.Layout.T }}
+	<div class="grid gap-4">
+		<a class="justify-self-start text-sm text-slate-400 hover:text-slate-200" href="/files">← { t.T("nav.files") }</a>
+		<div>
+			<h1 class="text-2xl font-semibold">{ t.T("files.unclear") } <span class="text-base font-normal text-slate-500">{ strconv.Itoa(d.List.Total) }</span></h1>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("files.reviewHint") }</p>
+		</div>
+		@feedbackBox(t, d.Feedback)
+		if len(d.List.Groups) == 0 {
+			<p class="card text-sm text-slate-300">{ t.T("files.reviewEmpty") }</p>
+		}
+		<ul class="grid gap-3">
+			for _, g := range d.List.Groups {
+				<li class="card grid gap-2 p-3 sm:p-4">
+					<div class="flex flex-wrap items-start justify-between gap-3">
+						<div class="min-w-0">
+							<h2 class="font-semibold [overflow-wrap:anywhere]">
+								if g.Title != "" {
+									{ g.Title }
+									if g.Year > 0 {
+										{ " (" + strconv.Itoa(g.Year) + ")" }
+									}
+								} else {
+									{ baseName(g.Files[0].Path) }
+								}
+							</h2>
+							<p class="text-sm text-amber-200">{ t.T("file.reason." + g.Reason) }</p>
+							if g.Known != "" {
+								<p class="text-xs text-slate-400">{ t.T("file.titleKnown", g.Known) }</p>
+							}
+						</div>
+						if Can(ctx, domain.Sort) {
+							<a class="btn-primary" href={ templ.SafeURL(filePath(g.First()) + "/assign") }>{ t.T("file.assign") }</a>
+						}
+					</div>
+					<details class="text-xs text-slate-400" open?={ len(g.Files) <= 2 }>
+						<summary class="cursor-pointer">{ plural(t, "files.amount", len(g.Files)) } · { sizeText(t, g.Size) }</summary>
+						<ul class="mt-1 grid gap-0.5">
+							for i, f := range g.Files {
+								if i < 50 {
+									<li><a class="[overflow-wrap:anywhere] hover:underline" href={ templ.SafeURL(filePath(f.ID)) }>{ f.Folder + "/" + f.Path }</a></li>
+								}
+							}
+						</ul>
+					</details>
+				</li>
+			}
+		</ul>
+		if d.List.Pages > 1 {
+			@pager(t, d.List.Number, d.List.Pages, d.List.Number < d.List.Pages, func(n int) string { return "/files/review?page=" + strconv.Itoa(n) })
+		}
+	</div>
+}
+
+templ ChooseTitle(d ChooseTitleData) {
+	@Page(d.Layout, chooseTitleBody(d))
+}
+
+templ chooseTitleBody(d ChooseTitleData) {
+	{{ t := d.Layout.T }}
+	{{ c := d.Choice }}
+	{{ f := c.File }}
+	<div class="grid gap-4">
+		<a class="justify-self-start text-sm text-slate-400 hover:text-slate-200" href={ templ.SafeURL(filePath(f.ID)) }>← { t.T("file.back") }</a>
+		<div>
+			<h1 class="text-xl font-semibold">{ t.T("file.assign") }</h1>
+			<p class="mt-1 text-sm text-slate-400 [overflow-wrap:anywhere]">{ f.Folder + "/" + f.Path }</p>
+		</div>
+		@feedbackBox(t, d.Feedback)
+		<form method="get" action={ templ.SafeURL(filePath(f.ID) + "/assign") } role="search" class="flex flex-wrap gap-2">
+			<select class="select-filter" name="kind" aria-label={ t.T("filter.kind") }>
+				<option value="movie" selected?={ c.Kind == media.MediaMovie }>{ t.T("filter.movies") }</option>
+				<option value="tv" selected?={ c.Kind == media.MediaSeries }>{ t.T("filter.series") }</option>
+			</select>
+			<input class="input min-w-0 flex-1" type="search" name="q" maxlength="200" value={ c.Query } placeholder={ t.T("discover.search") } aria-label={ t.T("discover.search") }/>
+			<button class="btn-ghost" type="submit">{ t.T("discover.searchAction") }</button>
+		</form>
+		if c.Failed != "" {
+			<p role="alert" class="alert-error rounded-lg px-4 py-3 text-sm">{ t.T("files.error." + c.Failed) }</p>
+		} else if len(c.Results) == 0 {
+			<p class="card text-sm text-slate-300">{ t.T("file.nothingFound") }</p>
+		}
+		<form method="post" action={ templ.SafeURL(filePath(f.ID) + "/assign") } class="card grid gap-4">
+			@MutationEpoch()
+			if c.Kind == media.MediaSeries {
+				<fieldset class="grid gap-2">
+					<legend class="text-sm text-slate-400">{ t.T("file.episodeHint") }</legend>
+					<div class="flex flex-wrap gap-3 text-sm">
+						<label class="grid gap-1">
+							<span class="text-slate-400">{ t.T("file.season") }</span>
+							<input class="input w-24" type="number" name="season" min="0" max="999" value={ strconv.Itoa(max(0, f.Season)) }/>
+						</label>
+						<label class="grid gap-1">
+							<span class="text-slate-400">{ t.T("file.episodes") }</span>
+							<input class="input w-32" type="text" name="episodes" pattern="[0-9,\- ]*" value={ numbersText(f.Episodes) } placeholder="3-4"/>
+						</label>
+					</div>
+				</fieldset>
+			}
+			if c.Same > 1 {
+				<label class="flex items-start gap-2 text-sm">
+					<input type="checkbox" class="checkbox mt-0.5" name="same" value="1" checked/>
+					<span>{ t.T("file.same", c.Same) }<span class="block text-xs text-slate-500">{ t.T("file.sameHint") }</span></span>
+				</label>
+			}
+			if len(c.Results) > 0 {
+				<div class="grid grid-cols-2 gap-3 sm:grid-cols-4 md:grid-cols-6">
+					for _, r := range c.Results {
+						<div class="grid min-w-0 content-between gap-2 rounded-xl bg-slate-900/60 p-2">
+							<div>
+								@poster(r.Poster, r.Kind, "")
+								<p class="mt-1 text-sm">{ r.Name }</p>
+								if r.Year > 0 {
+									<p class="text-xs text-slate-500">{ strconv.Itoa(r.Year) }</p>
+								}
+							</div>
+							<button class="btn-ghost w-full text-xs" type="submit" name="title" value={ kindParam(r.Kind) + ":" + strconv.FormatInt(r.TMDBID, 10) }>{ t.T("file.choose") }</button>
+						</div>
+					}
+				</div>
+			}
+			<div class="border-t border-slate-800 pt-3">
+				<button class="btn-ghost" type="submit" name="title" value="ignore">{ t.T("file.ignore") }</button>
+				<p class="mt-1 text-xs text-slate-500">{ t.T("file.ignoreHint") }</p>
+			</div>
+		</form>
+	</div>
+}
+
+func numbersText(numbers []int) string {
+	switch len(numbers) {
+	case 0:
+		return ""
+	case 1:
+		return strconv.Itoa(numbers[0])
+	}
+	if last := numbers[len(numbers)-1]; last-numbers[0] == len(numbers)-1 {
+		return strconv.Itoa(numbers[0]) + "-" + strconv.Itoa(last)
+	}
+	out := strconv.Itoa(numbers[0])
+	for _, n := range numbers[1:] {
+		out += "," + strconv.Itoa(n)
+	}
+	return out
+}
+
+templ Differences(d DifferencesData) {
+	@Page(d.Layout, differencesBody(d))
+}
+
+templ differencesBody(d DifferencesData) {
+	{{ t := d.Layout.T }}
+	<div class="grid gap-4">
+		<a class="justify-self-start text-sm text-slate-400 hover:text-slate-200" href="/files">← { t.T("nav.files") }</a>
+		<div>
+			<h1 class="text-2xl font-semibold">{ t.T("files.differences") }</h1>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("differences.hint") }</p>
+		</div>
+		if len(d.List) == 0 {
+			<p class="card text-sm text-slate-300">{ t.T("differences.none") }</p>
+		}
+		@differenceList(t, t.T("differences.notOnServer"), t.T("differences.notOnServerHint"), d.section(func(v library.Difference) bool { return v.NotOnServer }))
+		@differenceList(t, t.T("differences.episodes"), t.T("differences.episodesHint"), d.section(func(v library.Difference) bool { return len(v.OnlyDisk)+len(v.OnlyServer) > 0 }))
+		@differenceList(t, t.T("differences.notOnDisk"), t.T("differences.notOnDiskHint"), d.section(func(v library.Difference) bool { return v.NotOnDisk }))
+	</div>
+}
+
+templ differenceList(t *i18n.Translator, title, hint string, list []library.Difference) {
+	if len(list) > 0 {
+		<details class="card" open?={ len(list) <= 30 }>
+			<summary class="cursor-pointer font-semibold">{ title } <span class="font-normal text-slate-500">{ strconv.Itoa(len(list)) }</span></summary>
+			<p class="mt-2 text-sm text-slate-400">{ hint }</p>
+			<ul class="mt-3 grid gap-2 text-sm">
+				for _, v := range list {
+					<li>
+						<a class="text-indigo-300 hover:underline" href={ templ.SafeURL(media.TitlePath(v.Kind, v.TMDBID)) }>{ v.Name }</a>
+						if v.Year > 0 {
+							<span class="text-slate-500">{ strconv.Itoa(v.Year) }</span>
+						}
+						if v.Stale {
+							<span class="text-xs text-amber-200">{ t.T("sources.stale") }</span>
+						}
+						@differenceText(t, v)
+					</li>
+				}
+			</ul>
+		</details>
+	}
+}
+
+templ differenceText(t *i18n.Translator, v library.Difference) {
+	if len(v.OnlyDisk) > 0 {
+		<p class="text-xs text-slate-400">{ t.T("differences.onlyDisk", pairsText(v.OnlyDisk)) }</p>
+	}
+	if len(v.OnlyServer) > 0 {
+		<p class="text-xs text-slate-400">{ t.T("differences.onlyServer", pairsText(v.OnlyServer)) }</p>
+	}
+}
+
+templ Versions(d VersionsData) {
+	@Page(d.Layout, versionsBody(d))
+}
+
+templ versionsBody(d VersionsData) {
+	{{ t := d.Layout.T }}
+	{{ l := d.List }}
+	<div id="versions-page" class="grid gap-4"
+		if d.waiting() {
+			hx-get={ "/versions?page=" + strconv.Itoa(l.Number) } hx-select="#versions-page" hx-trigger="every 4s" hx-swap="outerHTML"
+		}
+	>
+		<div>
+			<h1 class="text-2xl font-semibold">{ t.T("nav.versions") }</h1>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("versions.hint") }</p>
+		</div>
+		@feedbackBox(t, d.Feedback)
+		if l.Totals.Files == 0 {
+			<div class="card grid justify-items-start gap-3 text-sm text-slate-300">
+				<p>{ t.T("files.noFolders") }</p>
+				if Administrator(ctx) {
+					<a class="btn-primary" href="/folders">{ t.T("files.chooseFolders") }</a>
+				}
+			</div>
+		} else if len(l.Groups) == 0 {
+			<p class="card text-sm text-slate-300">{ t.T("versions.none") }</p>
+		} else {
+			<dl class="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
+				@filesNumber("/files?show=versions", t.T("files.versions"), strconv.Itoa(l.Totals.Groups), t.T("versions.suggested", l.Totals.Suggests))
+				@filesNumber("/files?show=versions&sort=saving", t.T("versions.saving"), sizeText(t, l.Totals.Saving), t.T("versions.savingHint"))
+			</dl>
+			<div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
+				<span>{ t.T("versions.profile", profileText(t, l.Profile)) }</span>
+				if Can(ctx, domain.Settings) {
+					<a class="underline hover:text-slate-300" href="/quality">{ t.T("versions.change") }</a>
+				}
+			</div>
+			for _, g := range l.Groups {
+				@versionCard(d, g)
+			}
+			if l.Pages > 1 {
+				@pager(t, l.Number, l.Pages, l.Number < l.Pages, func(n int) string { return "/versions?page=" + strconv.Itoa(n) })
+			}
+		}
+	</div>
+}
+
+func profileText(t *i18n.Translator, p quality.Profile) string {
+	out := t.T("prefer.keepHeight")
+	if p.Height > 0 {
+		out = t.T("prefer.atLeast", linesText(p.Height))
+		if p.Exact {
+			out = t.T("prefer.exactly", linesText(p.Height))
+		}
+	}
+	if p.KeepRange {
+		out += ", " + t.T("prefer.hdr")
+	}
+	if p.Language != "" {
+		out += ", " + languageText(t, p.Language)
+	}
+	if p.KeepLanguages {
+		out += ", " + t.T("prefer.allLanguages")
+	}
+	if p.Codec != "" {
+		out += ", " + codecText(p.Codec)
+	}
+	return out
+}
+
+templ versionCard(d VersionsData, g *inventory.Group) {
+	{{ t := d.Layout.T }}
+	<section class="card grid gap-3 p-3 sm:p-4" data-group={ media.Key(g.Kind, g.TMDBID) } aria-label={ groupName(g) }>
+		<div class="flex items-start gap-3">
+			<div class="w-12 shrink-0">
+				@poster(g.Poster, g.Kind, "rounded text-base")
+			</div>
+			<div class="min-w-0 flex-1">
+				<h2 class="font-semibold"><a class="hover:underline" href={ templ.SafeURL(media.TitlePath(g.Kind, g.TMDBID)) }>{ groupName(g) }</a></h2>
+				<p class="flex flex-wrap items-center gap-1 text-xs text-slate-400">
+					<span>{ plural(t, "files.amount", len(g.Files)) }</span>
+					if g.Edition != "" {
+						<span class="badge bg-indigo-500/20 text-indigo-200">{ editionText(t, g.Edition) }</span>
+					}
+					if g.AdminOnly {
+						@hiddenBadge(t)
+					}
+				</p>
+			</div>
+			if g.Saving > 0 {
+				<span class="shrink-0 text-right text-sm text-emerald-300">{ sizeText(t, g.Saving) }<span class="block text-xs text-slate-500">{ t.T("versions.possible") }</span></span>
+			}
+		</div>
+		@versionGroup(t, g)
+		if key := d.List.Signature(g); key != "" && d.List.AI != "" {
+			@versionAdvice(d, g, key)
+		}
+	</section>
+}
+
+// versionGroup compares the versions and says why one of them is suggested.
+templ versionGroup(t *i18n.Translator, g *inventory.Group) {
+	<div class="grid gap-2">
+		if g.Keep != nil {
+			<p class="text-sm text-slate-200">{ t.T("versions.reason." + g.Reason) }</p>
+		} else {
+			<p class="text-sm text-amber-200">{ t.T("versions.blocked." + g.Blocked) }</p>
+		}
+		<ul class="grid gap-2">
+			for _, v := range g.Files {
+				<li class={ "grid gap-1 rounded-lg border p-3 text-sm", templ.KV("border-emerald-500/50 bg-emerald-500/10", v.File == g.Keep), templ.KV("border-slate-800", v.File != g.Keep) } data-version={ strconv.FormatInt(v.File.ID, 10) }>
+					<div class="flex flex-wrap items-center gap-2">
+						if v.File == g.Keep {
+							<span class="badge bg-emerald-500/20 text-emerald-200">{ t.T("versions.keep") }</span>
+						}
+						<span class="font-medium">{ sizeText(t, v.File.Size) }</span>
+						@fileTech(t, v.File)
+						if v.File.AdminOnly {
+							@hiddenBadge(t)
+						}
+					</div>
+					<a class="text-xs text-slate-400 [overflow-wrap:anywhere] hover:underline" href={ templ.SafeURL(filePath(v.File.ID)) }>{ v.File.Folder + "/" + v.File.Path }</a>
+					if len(v.Notes)+len(v.Extra) > 0 {
+						<ul class="text-xs">
+							for _, n := range v.Notes {
+								<li class="text-amber-200">{ noteText(t, n) }</li>
+							}
+							for _, n := range v.Extra {
+								<li class="text-sky-200">{ noteText(t, n) }</li>
+							}
+						</ul>
+					}
+				</li>
+			}
+		</ul>
+	</div>
+}
+
+templ versionAdvice(d VersionsData, g *inventory.Group, key string) {
+	{{ t := d.Layout.T }}
+	{{ a, asked := d.List.Advice[key] }}
+	<div class="grid gap-1 border-t border-slate-800 pt-3 text-sm">
+		if asked && a.State == inventory.AdviceDone {
+			<h3 class="text-xs uppercase tracking-wide text-indigo-300">{ t.T("advice.title", d.List.AI) }</h3>
+			if a.FileID == 0 {
+				<p>{ t.T("advice.undecided") }</p>
+			} else {
+				<p>{ t.T("advice.keep", adviceName(t, g, a.FileID)) }</p>
+			}
+			if a.Reason != "" {
+				<p class="text-slate-300">{ a.Reason }</p>
+			}
+			<p class="text-xs text-slate-500">{ t.T("advice.note") }</p>
+		} else if asked && a.State == inventory.AdviceAsked {
+			<p role="status" class="flex items-center gap-2 text-slate-300"><span class="status-dot status-dot-running"></span>{ t.T("ai.asking") }</p>
+		} else {
+			if asked {
+				<p role="alert" class="text-amber-200">
+					{ t.T("ai.failed") }
+					if a.Reason != "" && Can(ctx, domain.Settings) {
+						{ AIProblem(t, a.Reason, d.Azure) }
+					}
+				</p>
+			}
+			if Can(ctx, domain.Sort) {
+				<form method="post" action="/versions/ask">
+					@MutationEpoch()
+					<input type="hidden" name="group" value={ key }/>
+					<input type="hidden" name="page" value={ strconv.Itoa(d.List.Number) }/>
+					<button class="btn-ghost" type="submit">{ t.T("advice.ask") }</button>
+				</form>
+			}
+		}
+	</div>
+}
+
+func adviceName(t *i18n.Translator, g *inventory.Group, id int64) string {
+	for _, v := range g.Files {
+		if v.File.ID == id {
+			return baseName(v.File.Path) + " (" + sizeText(t, v.File.Size) + ")"
+		}
+	}
+	return t.T("file.unknown")
+}
+
+// titleFiles shows what the media folders have of a title.
+templ titleFiles(t *i18n.Translator, f inventory.TitleFiles) {
+	if len(f.Rows) > 0 {
+		<section class="card grid gap-3" id="files" aria-labelledby="title-files">
+			<div class="flex flex-wrap items-baseline justify-between gap-2">
+				<h2 id="title-files" class="font-semibold">{ t.T("nav.files") }</h2>
+				<span class="text-sm text-slate-400">{ plural(t, "files.amount", len(f.Rows)) } · { sizeText(t, f.Size) }</span>
+			</div>
+			for _, g := range f.Groups {
+				<details class="rounded-lg border border-slate-800 p-3" open?={ len(f.Groups) == 1 }>
+					<summary class="cursor-pointer text-sm">
+						if g.Kind == media.MediaSeries {
+							{ episodesText(g.Season, g.Episodes) } ·
+						}
+						{ t.T("file.versions", len(g.Files)) }
+						if g.Edition != "" {
+							· { editionText(t, g.Edition) }
+						}
+						if g.Saving > 0 {
+							<span class="text-emerald-300">· { t.T("files.couldSave", sizeText(t, g.Saving)) }</span>
+						}
+					</summary>
+					<div class="mt-3">
+						@versionGroup(t, g)
+					</div>
+				</details>
+			}
+			<details open?={ len(f.Rows) <= 4 && len(f.Groups) == 0 }>
+				<summary class="cursor-pointer text-sm text-slate-300">{ t.T("files.all") }</summary>
+				<div class="mt-2">
+					@fileTable(t, f.Rows, false)
+				</div>
+			</details>
+		</section>
+	}
+}
+
+// titleDifference explains why media servers and folders disagree about a title.
+templ titleDifference(t *i18n.Translator, v library.Difference, hidden bool) {
+	if v.Any() || hidden {
+		<div class="rounded-lg bg-slate-900/60 p-3 text-sm" data-difference>
+			switch {
+				case hidden:
+					<p>{ t.T("differences.hidden") }</p>
+				case v.NotOnServer:
+					<p>{ t.T("differences.titleNotOnServer") }</p>
+				case v.NotOnDisk:
+					<p>{ t.T("differences.titleNotOnDisk") }</p>
+				default:
+					<p>{ t.T("differences.titleEpisodes") }</p>
+					@differenceText(t, v)
+			}
+			if v.Stale {
+				<p class="text-xs text-amber-200">{ t.T("differences.stale") }</p>
+			}
+		</div>
+	}
+}

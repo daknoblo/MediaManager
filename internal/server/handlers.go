@@ -483,6 +483,8 @@ var knownRoutes = map[string]string{
 	"/settings":   "/settings",
 	"/about":      "/about",
 	"/gaps":       "/gaps",
+	"/files":      "/files",
+	"/versions":   "/versions",
 }
 
 // filteredRoutes keep their filters when a change returns to them.

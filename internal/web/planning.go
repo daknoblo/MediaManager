@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/i18n"
+	"github.com/daknoblo/MediaManager/internal/inventory"
 	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/planning"
@@ -29,6 +31,7 @@ type TitleCard struct {
 	Owned    bool
 	State    string // completeness, only for accounts that may see the library
 	Note     string
+	Files    *library.FileSummary // only for accounts that may see the library
 }
 
 // Path is the address of the title page, empty for unresolved titles.
@@ -366,6 +369,7 @@ type TitleData struct {
 	Detail  planning.Detail
 	Season  int            // open season, negative for none
 	Library *library.State // only for accounts that may see the library
+	Files   inventory.TitleFiles
 	Back    string
 	Region  string
 
@@ -392,6 +396,15 @@ func (d TitleData) genres() string {
 		names = append(names, g.Name)
 	}
 	return strings.Join(names, ", ")
+}
+
+// onlyHidden reports whether the title only exists in folders for administrators, so
+// that it counts as missing for everybody else.
+func (d TitleData) onlyHidden() bool {
+	if d.Detail.Owned || len(d.Files.Rows) == 0 {
+		return false
+	}
+	return !slices.ContainsFunc(d.Files.Rows, func(r inventory.Row) bool { return !r.AdminOnly })
 }
 
 // ownedEpisodes returns how many episodes of a season are owned.
@@ -442,7 +455,14 @@ func (d TitlesData) url(kind string, page int) string {
 func (d TitlesData) cards() []TitleCard {
 	out := make([]TitleCard, 0, len(d.List.Titles))
 	for _, l := range d.List.Titles {
-		out = append(out, TitleCard{Kind: l.Kind, ID: l.TMDBID, Name: l.Name, Year: yearText("", l.Year), Poster: l.Poster, Owned: true, State: l.State})
+		c := TitleCard{Kind: l.Kind, ID: l.TMDBID, Name: l.Name, Year: yearText("", l.Year), Poster: l.Poster, Owned: true, State: l.State, Files: l.Files}
+		if l.Files != nil && l.Files.Hidden {
+			c.Owned, c.State = false, ""
+			if c.Poster == "" {
+				c.Poster = l.Files.Poster
+			}
+		}
+		out = append(out, c)
 	}
 	return out
 }
@@ -461,6 +481,8 @@ type StartData struct {
 	Review      int // groups of imported names to decide about
 	Requests    int // wishes waiting for a decision of the viewer
 	Decisions   int // new decisions about own wishes
+
+	Files inventory.Totals // only for accounts that may see the library
 }
 
 type statusesKey struct{}

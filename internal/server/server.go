@@ -25,6 +25,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/foundry"
 	"github.com/daknoblo/MediaManager/internal/history"
 	"github.com/daknoblo/MediaManager/internal/i18n"
+	"github.com/daknoblo/MediaManager/internal/inventory"
 	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/logbuf"
 	"github.com/daknoblo/MediaManager/internal/planning"
@@ -53,6 +54,7 @@ type Server struct {
 	history         *history.Service
 	wishes          *wishes.Service
 	tasks           *tasks.Queue
+	files           *inventory.Service
 	sched           *scheduler.Scheduler
 	suggest         *suggest.Service
 	refresher       *refresher.Refresher
@@ -79,6 +81,7 @@ type Services struct {
 	History   *history.Service
 	Wishes    *wishes.Service
 	Tasks     *tasks.Queue
+	Files     *inventory.Service
 }
 
 // New constructs a Server.
@@ -95,6 +98,7 @@ func New(cfg *config.Manager, services Services, logs *logbuf.Buffer, catalog *i
 		history:  services.History,
 		wishes:   services.Wishes,
 		tasks:    services.Tasks,
+		files:    services.Files,
 		logs:     logs,
 		catalog:  catalog,
 		log:      log,
@@ -152,7 +156,7 @@ func (s *Server) layout(r *http.Request, active string) web.Layout {
 		s.log.Error("setup collection lookup failed", "err", err)
 		count = -1
 	}
-	notices := setupNotices(settings, count)
+	notices := setupNotices(settings, count, s.library.HasFolders(r.Context()))
 	var severity activity.Severity
 	if web.Can(r.Context(), domain.LibraryView) {
 		severity = s.diagnostics(r.Context()).Severity

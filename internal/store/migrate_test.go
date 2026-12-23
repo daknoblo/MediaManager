@@ -155,6 +155,41 @@ func TestUpgradeFromTheSecondStageKeepsLists(t *testing.T) {
 	}
 }
 
+// Histories, wishes and the consent to AI of the third stage survive, and there
+// are no media folders until an administrator chooses some.
+func TestUpgradeFromTheThirdStageKeepsPersonalData(t *testing.T) {
+	all, err := loadMigrations(migrationsFS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "mediamanager.db")
+	openAt(t, path, all, 18)
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+        INSERT INTO users(email, name, role_id, created_at) SELECT 'user@example.com', '', id, '2026-01-01T00:00:00Z' FROM roles WHERE builtin = 'user';
+        INSERT INTO titles(kind, tmdb_id, name) VALUES('series', 5, 'Watched series');
+        INSERT INTO watch_events(user_id, title_id, season, number, watched_on, source) SELECT u.id, t.id, 1, 2, '2026-01-01', 'manual' FROM users u, titles t;
+        INSERT INTO wishes(user_id, title_id, season, state, created_at) SELECT u.id, t.id, 2, 'approved', '2026-01-01T00:00:00Z' FROM users u, titles t;
+        INSERT INTO user_settings SELECT id, 'ai', 'service' FROM users;`); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	for table, want := range map[string]int{"watch_events": 1, "wishes": 1, "user_settings": 1, "titles": 1, "folders": 0, "files": 0} {
+		var got int
+		if err := s.db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM `+table).Scan(&got); err != nil || got != want {
+			t.Errorf("%s: %d rows, want %d, %v", table, got, want, err)
+		}
+	}
+}
+
 func TestOpenRejectsNewerDatabase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "mediamanager.db")
 	s, err := Open(path)

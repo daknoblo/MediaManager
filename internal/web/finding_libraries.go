@@ -31,6 +31,9 @@ func FindingLibraryLabels(t *i18n.Translator, refs []media.Reference, fallbackID
 		case media.Virtual:
 			name = t.T("sources.collection")
 			parts = append(parts, name)
+		case media.Disk:
+			name = t.T("sources.disk")
+			parts = append(parts, name, ref.LibraryName)
 		default:
 			switch ref.Type {
 			case media.Jellyfin:

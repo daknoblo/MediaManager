@@ -66,12 +66,23 @@ templ titleCardBody(t *i18n.Translator, c TitleCard) {
 		if c.Note != "" {
 			<p class="mt-0.5 text-xs text-indigo-300">{ c.Note }</p>
 		}
-		if c.Owned || c.State != "" {
+		if c.Owned || c.State != "" || c.Files != nil {
 			<div class="mt-1 flex flex-wrap gap-1">
 				if c.State != "" {
 					@stateBadge(t, c.State)
-				} else {
+				} else if c.Owned {
 					@ownedBadge(t, c.Owned)
+				}
+				if c.Files != nil {
+					if c.Files.Hidden {
+						@hiddenBadge(t)
+					}
+					if text := linesText(c.Files.Lines); text != "" {
+						<span class="badge">{ text }</span>
+					}
+					if c.Files.Versions > 0 {
+						<span class="badge bg-sky-500/20 text-sky-200">{ t.T("files.hasVersions") }</span>
+					}
 				}
 			</div>
 		}

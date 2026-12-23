@@ -25,14 +25,17 @@ import (
 	"github.com/daknoblo/MediaManager/internal/audit"
 	"github.com/daknoblo/MediaManager/internal/auth"
 	"github.com/daknoblo/MediaManager/internal/config"
+	"github.com/daknoblo/MediaManager/internal/disk"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/foundry"
 	"github.com/daknoblo/MediaManager/internal/history"
 	"github.com/daknoblo/MediaManager/internal/i18n"
+	"github.com/daknoblo/MediaManager/internal/inventory"
 	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/logbuf"
 	"github.com/daknoblo/MediaManager/internal/planning"
 	"github.com/daknoblo/MediaManager/internal/planning/suggest"
+	"github.com/daknoblo/MediaManager/internal/probe"
 	"github.com/daknoblo/MediaManager/internal/refresher"
 	"github.com/daknoblo/MediaManager/internal/reset"
 	"github.com/daknoblo/MediaManager/internal/scheduler"
@@ -162,7 +165,11 @@ func run() error {
 	language := ai.New(cfg, foundry.IdentityFromEnv(os.Getenv), logger)
 	plan := planning.New(cfg, st, model, lib, queue, logger).WithAI(language)
 
+	files := inventory.New(cfg, st, disk.New(envDefault("MM_MEDIA_DIR", "/data")), probe.New(), model, lib, language, queue, logger, sched.Recompute)
+	lib.WithFiles(files)
+
 	services := server.Services{
+		Files:     files,
 		Library:   lib,
 		Planning:  plan,
 		AI:        language,

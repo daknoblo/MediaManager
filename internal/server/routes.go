@@ -12,6 +12,7 @@ import (
 const (
 	accessPublic domain.Permission = "public" // no sign-in
 	accessMember domain.Permission = "member" // any approved account
+	accessAdmin  domain.Permission = "admin"  // administrators, no permission can replace that
 )
 
 // route declares a handler together with the right it needs. Actions of routes
@@ -34,6 +35,7 @@ func (s *Server) routes() []route {
 		download = domain.Download
 		settings = domain.Settings
 		users    = domain.Users
+		admin    = accessAdmin
 	)
 	return []route{
 		{"GET /static/", accessPublic, "", static.ServeHTTP},
@@ -90,6 +92,18 @@ func (s *Server) routes() []route {
 		{"GET /partials/health-indicator", view, "", s.handleHealthIndicator},
 		{"GET /partials/diagnostics", view, "", s.handleDiagnostics},
 
+		{"GET /files", view, "", s.handleFiles},
+		{"GET /files/{id}", view, "", s.handleFile},
+		{"GET /files/review", view, "", s.handleFileReview},
+		{"GET /files/differences", view, "", s.handleDifferences},
+		{"GET /partials/files", view, "", s.handlePartialFiles},
+		{"GET /versions", view, "", s.handleVersions},
+		{"GET /files/{id}/assign", sortP, "", s.handleChooseTitle},
+		{"POST /files/{id}/assign", sortP, "files.assign", s.handleAssignFile},
+		{"POST /files/scan", sortP, "files.scan", s.handleScanFiles},
+		{"POST /files/scan/cancel", sortP, "files.cancel", s.handleCancelScanFiles},
+		{"POST /versions/ask", sortP, "quality.ask", s.handleAskAdvice},
+
 		{"POST /scan", sortP, "scan.start", s.handleScan},
 		{"POST /activity/{job}/start", sortP, "activity.start", s.handleStartActivity},
 		{"POST /sources/{id}/scan", sortP, "source.scan", s.handleScanSource},
@@ -109,11 +123,20 @@ func (s *Server) routes() []route {
 		{"POST /sources/{id}/remove", settings, "source.remove", s.handleRemoveSource},
 		{"POST /sources/{id}/libraries", settings, "source.libraries", s.handleSourceLibraries},
 		{"POST /sources/{id}/test", settings, "source.test", s.handleTestSource},
+		{"GET /quality", settings, "", s.handleQuality},
+		{"POST /quality", settings, "quality.save", s.handleSaveQuality},
 		{"GET /export/settings", settings, "export.settings", s.handleExportSettings},
 		{"GET /export/sync", settings, "export.sync", s.handleExportSync},
 		{"POST /providers/{id}/group", settings, "providers.group", s.handleProviderGroup},
 		{"GET /partials/log", settings, "", s.handlePartialLog},
 		{"GET /audit", settings, "", s.handleAudit},
+
+		{"GET /folders", admin, "", s.handleFolders},
+		{"POST /folders", admin, "folder.add", s.handleAddFolder},
+		{"POST /folders/interval", admin, "folder.interval", s.handleFolderInterval},
+		{"POST /folders/{id}", admin, "folder.update", s.handleUpdateFolder},
+		{"POST /folders/{id}/remove", admin, "folder.remove", s.handleRemoveFolder},
+		{"POST /folders/{id}/accept", admin, "folder.accept", s.handleAcceptMissing},
 
 		{"GET /users", users, "", s.handleUsers},
 		{"POST /users", users, "user.create", s.handleAddUser},
