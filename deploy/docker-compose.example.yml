@@ -1,0 +1,19 @@
+services:
+  mediamanager:
+    image: ghcr.io/daknoblo/mediamanager:latest
+    container_name: mediamanager
+    restart: unless-stopped
+    ports:
+      - 127.0.0.1:8090:8080
+    environment:
+      - MM_ACCESS_TEAM_DOMAIN=<team>.cloudflareaccess.com
+      - MM_ACCESS_AUD=<application audience tag>
+      - MM_ADMIN_EMAIL=<your email address>
+    volumes:
+      - ./appdata:/appdata
+    networks:
+      - docker_global
+
+networks:
+  docker_global:
+    external: true
