@@ -297,6 +297,29 @@ func better(a, b *domain.File) int {
 		cmp.Compare(channels(a.Tech), channels(b.Tech)), cmp.Compare(a.Tech.BitDepth, b.Tech.BitDepth))
 }
 
+// RangeRank orders dynamic ranges for comparisons of releases.
+func RangeRank(t domain.Technical) int {
+	if t.Range == domain.RangeDV {
+		return 2
+	}
+	return rangeRank(t)
+}
+
+// Gains lists what a file would have and none of the others has.
+func Gains(f *domain.File, others []*domain.File) []Note {
+	if len(others) == 0 {
+		return nil
+	}
+	gains := advantages(f, others[0])
+	for _, o := range others[1:] {
+		more := advantages(f, o)
+		gains = slices.DeleteFunc(gains, func(n Note) bool {
+			return !slices.ContainsFunc(more, func(m Note) bool { return m.Code == n.Code && slices.Equal(m.Args, n.Args) })
+		})
+	}
+	return gains
+}
+
 // advantages lists what would be lost with a version.
 func advantages(f, keep *domain.File) []Note {
 	var out []Note
