@@ -99,6 +99,44 @@ func TestTaskInterruptedByShutdownContinuesAfterRestart(t *testing.T) {
 	}
 }
 
+func TestCancelledTasksStopAndStayStopped(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "db")
+	entered := make(chan struct{}, 9)
+	register := func(q *Queue) {
+		q.Handle("work", Handler{Lane: "a", MaxAttempts: 3, Run: func(ctx context.Context, _ domain.Task) error {
+			entered <- struct{}{}
+			<-ctx.Done()
+			return ctx.Err()
+		}})
+	}
+	p := start(t, path, register)
+	ctx := t.Context()
+	for _, key := range []string{"first", "second"} {
+		if _, err := p.Enqueue(ctx, Request{Type: "work", Key: key}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	<-entered
+	for _, key := range []string{"second", "first"} { // waiting, then running
+		if any, err := p.Cancel(ctx, key); err != nil || !any {
+			t.Fatalf("%s: %v, %v", key, any, err)
+		}
+	}
+	if any, err := p.Cancel(ctx, "unknown"); err != nil || any {
+		t.Fatalf("%v, %v", any, err)
+	}
+	eventually(t, "both cancelled", func() bool {
+		recent, err := p.Recent(ctx, 5)
+		return err == nil && len(recent) == 2 && recent[0].State == domain.TaskCancelled && recent[1].State == domain.TaskCancelled
+	})
+	p.stop()
+	again := start(t, path, register)
+	time.Sleep(50 * time.Millisecond)
+	if len(entered) != 0 || again.state(t).State != domain.TaskCancelled {
+		t.Fatal("a cancelled task runs again after a restart")
+	}
+}
+
 func TestCrashIsHandledByType(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "db")
 	st, err := store.Open(path)

@@ -32,6 +32,7 @@ type Listed struct {
 	Year   int
 	Poster string
 	State  string // media.Ownership...
+	Files  *FileSummary
 }
 
 // List is one page of owned titles. How many there are is only set for accounts
@@ -68,8 +69,26 @@ func (s *Service) Titles(ctx context.Context, actor domain.Actor, q ListQuery) (
 		}
 		all = append(all, Listed{Kind: kind, TMDBID: item.TMDBID(), Name: item.Name, Year: item.ProductionYear})
 	}
+	if s.files != nil && actor.Can(domain.LibraryView) {
+		files, err := s.files.Summaries(ctx, actor)
+		if err != nil {
+			return out, err
+		}
+		for i := range all {
+			if f, ok := files[media.Key(all[i].Kind, all[i].TMDBID)]; ok {
+				all[i].Files = &f
+				delete(files, media.Key(all[i].Kind, all[i].TMDBID))
+			}
+		}
+		// Administrators also see what is only in hidden folders.
+		for _, f := range files {
+			if f.Hidden && (q.Kind == "" || f.Kind == q.Kind) && strings.Contains(strings.ToLower(f.Name), needle) {
+				all = append(all, Listed{Kind: f.Kind, TMDBID: f.TMDBID, Name: f.Name, Year: f.Year, Files: &f})
+			}
+		}
+	}
 	slices.SortStableFunc(all, func(a, b Listed) int {
-		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.Year, b.Year))
+		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.Year, b.Year), cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.TMDBID, b.TMDBID))
 	})
 	pages := max(1, (len(all)+pageSize-1)/pageSize)
 	if actor.Can(domain.LibraryView) {
@@ -123,6 +142,7 @@ type State struct {
 	Tracked    bool              // on the shared virtual collection
 	Stat       *media.MediaStat
 	Findings   []media.Finding
+	Difference Difference // between media servers and media folders
 }
 
 // TitleState returns where a title is and what is missing.
@@ -131,11 +151,12 @@ func (s *Service) TitleState(ctx context.Context, actor domain.Actor, kind strin
 	if !actor.Can(domain.LibraryView) {
 		return out, domain.ErrForbidden
 	}
-	catalog, err := s.Catalog(ctx)
+	inv, err := s.inventory(ctx)
 	if err != nil {
 		return out, err
 	}
-	key := media.Key(kind, id)
+	catalog, key := inv.catalog, media.Key(kind, id)
+	out.Difference = inv.difference(kind, key)
 	for _, item := range catalog.Items {
 		if item.Key() != key {
 			continue

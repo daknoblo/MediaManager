@@ -19,10 +19,12 @@ const (
 	JellyfinInventoryVersion = 1
 	Jellyfin                 = "jellyfin"
 	Virtual                  = "virtual"
-	VirtualID                = "virtual"
-	VirtualName              = "Virtual collection"
-	Movie                    = "Movie"
-	Series                   = "Series"
+	// Disk stands for the media folders, which count like a server.
+	Disk        = "disk"
+	VirtualID   = "virtual"
+	VirtualName = "Virtual collection"
+	Movie       = "Movie"
+	Series      = "Series"
 )
 
 type Reference struct {
@@ -56,6 +58,9 @@ type Item struct {
 	// Incomplete marks an occurrence whose episode list could not be read
 	// completely, so gaps derived from it are unconfirmed.
 	Incomplete bool `json:"incomplete,omitempty"`
+	// Path is where the server keeps the file or the series. It is only compared
+	// with the media folders and never shown or exported.
+	Path string `json:"path,omitempty"`
 }
 
 // Stale reports whether any part of this title comes from an outdated snapshot.

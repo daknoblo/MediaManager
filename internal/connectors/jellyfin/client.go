@@ -155,7 +155,7 @@ func (c *Client) ItemsInLibrary(ctx context.Context, userID, libraryID string) (
 		q.Set("ParentId", libraryID)
 		q.Set("Recursive", "true")
 		q.Set("IncludeItemTypes", "Movie,Series,BoxSet")
-		q.Set("Fields", "ProviderIds,ProductionYear")
+		q.Set("Fields", "ProviderIds,ProductionYear,Path")
 		q.Set("EnableImages", "false")
 		q.Set("StartIndex", strconv.Itoa(start))
 		q.Set("Limit", strconv.Itoa(pageSize))
@@ -182,7 +182,7 @@ func (c *Client) ItemsInLibrary(ctx context.Context, userID, libraryID string) (
 func (c *Client) Episodes(ctx context.Context, userID, seriesID string) ([]Item, error) {
 	q := url.Values{}
 	q.Set("IsMissing", "false")
-	q.Set("Fields", "ProviderIds")
+	q.Set("Fields", "ProviderIds,Path")
 	q.Set("EnableImages", "false")
 	if userID != "" {
 		q.Set("userId", userID)

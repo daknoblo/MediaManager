@@ -24,6 +24,8 @@ type Store struct {
 	path string
 	// inventory changes whenever a saved inventory or the virtual collection does.
 	inventory atomic.Uint64
+	// files changes whenever media folders or what is known about files does.
+	files atomic.Uint64
 }
 
 // InventoryVersion identifies the state of the saved inventories within this

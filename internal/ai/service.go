@@ -24,6 +24,8 @@ type Task string
 const (
 	// Suggestions recommends titles.
 	Suggestions Task = "suggestions"
+	// Quality compares versions of the same video.
+	Quality Task = "quality"
 )
 
 const (

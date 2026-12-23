@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,9 +32,35 @@ type Service struct {
 	store  *store.Store
 	titles *titles.Service
 	log    *slog.Logger
+	files  Files
 
 	mu     sync.Mutex
 	cached *inventory
+}
+
+// Files answers what the media folders have, as far as the asking person may know.
+type Files interface {
+	Summaries(ctx context.Context, actor domain.Actor) (map[string]FileSummary, error)
+}
+
+// FileSummary says what the media folders have of a title.
+type FileSummary struct {
+	Kind     string
+	TMDBID   int64
+	Name     string
+	Year     int
+	Poster   string
+	Files    int
+	Versions int // titles or episodes that exist more than once
+	Lines    int // of the best picture
+	Range    string
+	Hidden   bool // everything is in folders for administrators only
+}
+
+// WithFiles connects the media folders.
+func (s *Service) WithFiles(f Files) *Service {
+	s.files = f
+	return s
 }
 
 // inventory is the combined catalog as of one version of the saved snapshots.
@@ -43,6 +70,18 @@ type inventory struct {
 	catalog media.Catalog
 	owned   map[string]bool
 	items   map[string]int // position in the catalog
+	servers map[string]*holding
+	disk    map[string]*holding
+	// folders says for which kinds of titles there is a media folder.
+	folders map[string]bool
+}
+
+// holding is what one side has of a title.
+type holding struct {
+	name     string
+	year     int
+	stale    bool
+	episodes map[[2]int]bool
 }
 
 // New builds the service.
@@ -89,11 +128,55 @@ func (s *Service) inventory(ctx context.Context) (*inventory, error) {
 			items[media.Key(item.Type, id)] = i
 		}
 	}
-	s.cached = &inventory{version: version, token: token, catalog: catalog, owned: owned, items: items}
+	servers, err := source.Saved(ctx, s.store, settings)
+	if err != nil {
+		return nil, err
+	}
+	files, err := s.store.SourceSnapshot(ctx, media.Disk, media.Disk)
+	if err != nil {
+		return nil, err
+	}
+	inv := &inventory{version: version, token: token, catalog: catalog, owned: owned, items: items, servers: holdings(servers), folders: map[string]bool{}}
+	if files.Snapshot != nil {
+		inv.disk = holdings(files.Snapshot.Items)
+		for _, l := range files.Snapshot.Libraries {
+			if l.Type != string(domain.RoleSeries) {
+				inv.folders[media.MediaMovie] = true
+			}
+			if l.Type != string(domain.RoleMovies) {
+				inv.folders[media.MediaSeries] = true
+			}
+		}
+	}
+	s.cached = inv
 	return s.cached, nil
 }
 
-// Owned returns the keys of all titles on a media server. It says nothing about
+func holdings(items []media.Item) map[string]*holding {
+	out := map[string]*holding{}
+	for _, item := range items {
+		id := item.TMDBID()
+		if id <= 0 {
+			continue
+		}
+		key := media.Key(item.Type, id)
+		h := out[key]
+		if h == nil {
+			h = &holding{name: item.Name, year: item.ProductionYear, episodes: map[[2]int]bool{}}
+			out[key] = h
+		}
+		h.stale = h.stale || item.Stale() || item.Incomplete
+		for _, ep := range item.Episodes {
+			if ep.ParentIndexNumber != nil && ep.IndexNumber != nil {
+				h.episodes[[2]int{*ep.ParentIndexNumber, *ep.IndexNumber}] = true
+			}
+		}
+	}
+	return out
+}
+
+// Owned returns the keys of all titles on a media server or in a media folder
+// everybody may know about. It says nothing about
 // where they are or what is missing, so every account may know it.
 func (s *Service) Owned(ctx context.Context) (map[string]bool, error) {
 	inv, err := s.inventory(ctx)
@@ -246,12 +329,26 @@ func (s *Service) Export(ctx context.Context) (media.SyncState, error) {
 	if err != nil {
 		return state, err
 	}
-	state.Catalog = &catalog
+	state.Catalog = withoutPaths(catalog)
 	if state.Run, err = s.CurrentRun(ctx); err != nil || state.Run == nil {
 		return state, err
 	}
 	state.Findings, err = s.Findings(ctx, state.Run)
 	return state, err
+}
+
+// withoutPaths copies the inventory without the places of its files, which only
+// serve to recognize them.
+func withoutPaths(c media.Catalog) *media.Catalog {
+	c.Items = slices.Clone(c.Items)
+	for i := range c.Items {
+		c.Items[i].Path = ""
+		c.Items[i].Episodes = slices.Clone(c.Items[i].Episodes)
+		for j := range c.Items[i].Episodes {
+			c.Items[i].Episodes[j].Path = ""
+		}
+	}
+	return &c
 }
 
 // StoredMetadata counts the titles, seasons and collections kept for the shared

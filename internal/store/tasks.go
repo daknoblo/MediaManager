@@ -87,6 +87,36 @@ func (s *Store) ClaimTask(ctx context.Context, now time.Time, lanes []string) (*
 	return &t, nil
 }
 
+// CancelTasks drops waiting tasks with a key. It returns how many there were and
+// the IDs of those that are running.
+func (s *Store) CancelTasks(ctx context.Context, key string) (waiting int, running []int64, err error) {
+	err = s.tx(ctx, func(q querier) error {
+		res, err := q.ExecContext(ctx, `UPDATE tasks SET state = 'cancelled', finished_at = ? WHERE dedupe_key = ? AND state = 'queued'`, stamp(time.Now()), key)
+		if err != nil {
+			return fmt.Errorf("store: cancel tasks: %w", err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		waiting = int(n)
+		rows, err := q.QueryContext(ctx, `SELECT id FROM tasks WHERE dedupe_key = ? AND state = 'running'`, key)
+		if err != nil {
+			return fmt.Errorf("store: find tasks: %w", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				return fmt.Errorf("store: find tasks: %w", err)
+			}
+			running = append(running, id)
+		}
+		return rows.Err()
+	})
+	return waiting, running, err
+}
+
 // NextTaskAt returns when the next waiting task becomes due.
 func (s *Store) NextTaskAt(ctx context.Context) (time.Time, error) {
 	var at sql.NullString

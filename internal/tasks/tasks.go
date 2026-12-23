@@ -76,6 +76,8 @@ type Queue struct {
 	workers    map[string]int
 	timetables map[string]Timetable
 	busy       map[string]int
+	stops      map[int64]context.CancelCauseFunc // of running tasks
+	doomed     map[int64]bool                    // cancelled before they really started
 	wake       chan struct{}
 	running    sync.WaitGroup
 }
@@ -87,7 +89,7 @@ func New(st *store.Store, gate *maintenance.Gate, log *slog.Logger) *Queue {
 	}
 	return &Queue{store: st, gate: gate, log: log, now: time.Now,
 		handlers: map[string]Handler{}, workers: map[string]int{}, timetables: map[string]Timetable{},
-		busy: map[string]int{}, wake: make(chan struct{}, 1)}
+		busy: map[string]int{}, stops: map[int64]context.CancelCauseFunc{}, doomed: map[int64]bool{}, wake: make(chan struct{}, 1)}
 }
 
 // Handle registers the handler of a task type.
@@ -375,13 +377,47 @@ func (q *Queue) dispatch(ctx context.Context) time.Duration {
 	}
 }
 
+// errCancelled ends a task somebody has stopped.
+var errCancelled = errors.New("cancelled by a person")
+
+// Cancel stops the waiting and running tasks with a key. It reports whether there
+// were any. A running task ends as soon as its handler notices.
+func (q *Queue) Cancel(ctx context.Context, key string) (bool, error) {
+	waiting, running, err := q.store.CancelTasks(ctx, key)
+	if err != nil {
+		return false, err
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, id := range running {
+		if stop := q.stops[id]; stop != nil {
+			stop(errCancelled)
+		} else {
+			q.doomed[id] = true
+		}
+	}
+	return waiting+len(running) > 0, nil
+}
+
 func (q *Queue) execute(ctx context.Context, t domain.Task) {
+	running, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
 	q.mu.Lock()
 	h, ok := q.handlers[t.Type]
+	q.stops[t.ID] = stop
+	if q.doomed[t.ID] {
+		stop(errCancelled)
+	}
+	delete(q.doomed, t.ID)
 	q.mu.Unlock()
+	defer func() {
+		q.mu.Lock()
+		delete(q.stops, t.ID)
+		q.mu.Unlock()
+	}()
 	err := errors.New("this version does not know the task")
 	if ok {
-		err = q.call(ctx, h, t)
+		err = q.call(running, h, t)
 	} else {
 		err = Permanent(err)
 	}
@@ -395,6 +431,8 @@ func (q *Queue) execute(ctx context.Context, t domain.Task) {
 		stored = q.store.FinishTask(done, t.ID, domain.TaskDone, "")
 	case ctx.Err() != nil:
 		stored = q.store.RequeueTask(done, t.ID, q.now(), "", true)
+	case errors.Is(context.Cause(running), errCancelled):
+		stored = q.store.FinishTask(done, t.ID, domain.TaskCancelled, "")
 	case errors.As(err, &permanent) || t.Attempts >= t.MaxAttempts:
 		q.logFor(h).Warn("task failed", "type", t.Type, "attempts", t.Attempts, "err", err)
 		stored = q.store.FinishTask(done, t.ID, domain.TaskFailed, err.Error())

@@ -1,0 +1,567 @@
+package inventory
+
+import (
+	"cmp"
+	"context"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/library"
+	"github.com/daknoblo/MediaManager/internal/media"
+	"github.com/daknoblo/MediaManager/internal/naming"
+	"github.com/daknoblo/MediaManager/internal/quality"
+)
+
+// viewAge is how long pages may be behind a running scan, which changes something
+// every moment.
+const viewAge = 4 * time.Second
+
+// view is everything one kind of viewer may know about the files. Hidden files are
+// left out before anything is counted or compared.
+type view struct {
+	version uint64
+	built   time.Time
+	files   []*domain.File
+	byID    map[int64]*domain.File
+	folders map[int64]*folderCount
+	groups  []*Group
+	groupOf map[int64]*Group
+	titles  map[string][]*domain.File
+	profile quality.Profile
+	totals  Totals
+}
+
+type folderCount struct {
+	files, unconfirmed int
+	size               int64
+}
+
+// Totals are the numbers above the lists.
+type Totals struct {
+	Files    int
+	Size     int64
+	Titles   int
+	Review   int // files a person has to look at
+	Pending  int // files that were not examined yet
+	Groups   int // titles and episodes with several versions
+	Saving   int64
+	Suggests int // groups with a suggestion
+}
+
+// Group is a title or an episode that exists in several versions.
+type Group struct {
+	Kind      string
+	TMDBID    int64
+	Name      string
+	Year      int
+	Poster    string
+	Season    int
+	Episodes  []int
+	Edition   string
+	AdminOnly bool // at least one of the files is hidden from others
+	quality.Suggestion
+}
+
+// forget drops what was derived from the files.
+func (s *Service) forget() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	clear(s.views)
+}
+
+// view returns what somebody may know. It is built at most once per change, and
+// only every few seconds during a scan.
+func (s *Service) view(ctx context.Context, actor domain.Actor) (*view, error) {
+	hidden := actor.Administrator()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	version := s.store.FilesVersion()
+	if v := s.views[hidden]; v != nil && (v.version == version || (s.progress != nil && s.now().Sub(v.built) < viewAge)) {
+		return v, nil
+	}
+	files, err := s.store.Files(ctx)
+	if err != nil {
+		return nil, err
+	}
+	profile, err := s.profile(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !hidden {
+		files = slices.DeleteFunc(files, func(f *domain.File) bool { return f.AdminOnly })
+	}
+	v := build(files, profile)
+	v.version, v.built = version, s.now()
+	s.views[hidden] = v
+	return v, nil
+}
+
+func build(files []*domain.File, profile quality.Profile) *view {
+	v := &view{files: files, byID: map[int64]*domain.File{}, folders: map[int64]*folderCount{}, groupOf: map[int64]*Group{}, titles: map[string][]*domain.File{}, profile: profile}
+	for _, f := range files {
+		v.byID[f.ID] = f
+		n := v.folders[f.FolderID]
+		if n == nil {
+			n = &folderCount{}
+			v.folders[f.FolderID] = n
+		}
+		n.files++
+		n.size += f.Size
+		v.totals.Files++
+		v.totals.Size += f.Size
+		if !f.Confirmed {
+			n.unconfirmed++
+		}
+		if f.Match == domain.FileReview {
+			v.totals.Review++
+		}
+		if f.Probe == domain.ProbeNone || f.Probe == domain.ProbeRetry {
+			v.totals.Pending++
+		}
+		if f.Match.Assigned() && f.TMDBID > 0 {
+			key := media.Key(f.TitleKind, f.TMDBID)
+			v.titles[key] = append(v.titles[key], f)
+		}
+	}
+	v.totals.Titles = len(v.titles)
+	v.groups = versions(files, profile)
+	for _, g := range v.groups {
+		for _, f := range g.Files {
+			v.groupOf[f.File.ID] = g
+		}
+		v.totals.Groups++
+		v.totals.Saving += g.Saving
+		if g.Keep != nil {
+			v.totals.Suggests++
+		}
+	}
+	return v
+}
+
+// Reasons why a file is no version of its title.
+const (
+	AsideExtra    = "extra"    // a sample, a trailer or an extra
+	AsidePart     = "part"     // one of several parts
+	AsideShort    = "short"    // much shorter than the title
+	AsideDownload = "download" // not sorted into the library yet
+)
+
+// Aside returns why a file is not compared with others, or an empty string.
+func Aside(f *domain.File) string {
+	switch {
+	case !f.Name.Kind.Main():
+		return AsideExtra
+	case f.Role == domain.RoleDownload:
+		return AsideDownload
+	case part(f):
+		return AsidePart
+	case f.TitleKind == media.MediaMovie && f.Runtime > 0 && f.Tech.Duration > 0 && f.Tech.Duration < float64(f.Runtime)*60/2:
+		return AsideShort
+	}
+	return ""
+}
+
+// part reports whether a file is only a piece of a movie. "Example Part 2" is one if
+// the title it was assigned to does not contain the number.
+func part(f *domain.File) bool {
+	return f.Name.Part > 0 || (f.Name.Kind == domain.FileMovie && f.Name.MaybePart > 0 && f.TitleName != "" && !naming.Same(f.TitleName, f.Name.Title))
+}
+
+// versions finds files with the same content: the same movie or the same episodes in
+// the same cut.
+func versions(files []*domain.File, profile quality.Profile) []*Group {
+	type set struct {
+		first *domain.File
+		files []*domain.File
+	}
+	index := map[string]*set{}
+	var order []string
+	for _, f := range files {
+		if !f.Match.Assigned() || f.TMDBID <= 0 || !f.Role.Library() || Aside(f) != "" {
+			continue
+		}
+		key := media.Key(f.TitleKind, f.TMDBID) + "\x00" + f.Name.Edition
+		if f.TitleKind == media.MediaSeries {
+			if len(f.Episodes) == 0 {
+				continue
+			}
+			key += "\x00" + strconv.Itoa(f.Season)
+			for _, n := range f.Episodes {
+				key += "," + strconv.Itoa(n)
+			}
+		}
+		g := index[key]
+		if g == nil {
+			g = &set{first: f}
+			index[key] = g
+			order = append(order, key)
+		}
+		g.files = append(g.files, f)
+	}
+	var out []*Group
+	for _, key := range order {
+		g := index[key]
+		list := withoutHalves(g.files)
+		if len(list) < 2 {
+			continue
+		}
+		f := g.first
+		group := &Group{Kind: f.TitleKind, TMDBID: f.TMDBID, Name: f.TitleName, Year: f.TitleYear, Poster: f.Poster, Edition: f.Name.Edition, Suggestion: profile.Suggest(list)}
+		if f.TitleKind == media.MediaSeries {
+			group.Season, group.Episodes = f.Season, f.Episodes
+		}
+		group.AdminOnly = slices.ContainsFunc(list, func(f *domain.File) bool { return f.AdminOnly })
+		out = append(out, group)
+	}
+	slices.SortStableFunc(out, func(a, b *Group) int {
+		return cmp.Or(cmp.Compare(b.Saving, a.Saving), cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.Season, b.Season), slices.Compare(a.Episodes, b.Episodes))
+	})
+	return out
+}
+
+// withoutHalves removes files that turn out to be parts of the same episode: their
+// names differ in the number of a part.
+func withoutHalves(files []*domain.File) []*domain.File {
+	numbers := map[int]bool{}
+	for _, f := range files {
+		if f.Name.Kind == domain.FileEpisode && f.Name.MaybePart > 0 {
+			numbers[f.Name.MaybePart] = true
+		}
+	}
+	if len(numbers) < 2 {
+		return files
+	}
+	return slices.DeleteFunc(slices.Clone(files), func(f *domain.File) bool { return f.Name.MaybePart > 0 })
+}
+
+// Views of the list of files.
+const (
+	ShowAll      = ""
+	ShowReview   = "review"   // a person has to look at them
+	ShowVersions = "versions" // they exist more than once
+	ShowProfile  = "profile"  // they do not fit the profile
+	ShowPending  = "pending"  // not examined, or without success
+	ShowExtras   = "extras"
+	ShowMissing  = "missing" // nobody knows whether they are still there
+)
+
+// Orders of the list of files.
+const (
+	SortName  = "name"
+	SortSize  = "size"
+	SortRate  = "rate" // size per hour
+	SortSaved = "saving"
+	SortNew   = "new"
+)
+
+// FileQuery selects files.
+type FileQuery struct {
+	Query    string
+	Folder   int64
+	Show     string
+	Lines    int // class of resolution, 0 for all
+	Codec    string
+	Range    string
+	Language string
+	Sort     string
+	Page     int
+}
+
+const filesPerPage = 50
+
+// Row is a file in a list.
+type Row struct {
+	*domain.File
+	Notes    []quality.Note // what does not fit the profile
+	Aside    string
+	Versions int   // how many files have the same content
+	Suggest  bool  // the suggested one of them
+	Saving   int64 // by keeping the suggested one instead of this file
+}
+
+// Rate is the size per hour, or 0.
+func Rate(f *domain.File) int64 {
+	if f.Tech.Duration < 60 {
+		return 0
+	}
+	return int64(float64(f.Size) / f.Tech.Duration * 3600)
+}
+
+// FileList is one page of files.
+type FileList struct {
+	Query    FileQuery
+	Rows     []Row
+	Total    int
+	Size     int64
+	Pages    int
+	Totals   Totals
+	Folders  []FolderState
+	Codecs   []string
+	Language []string
+	Progress *Progress
+	Failed   int // files that could not be examined
+}
+
+func (v *view) row(f *domain.File) Row {
+	r := Row{File: f, Aside: Aside(f)}
+	if f.Probe == domain.ProbeOK && r.Aside == "" && f.Name.Kind.Main() {
+		r.Notes = v.profile.Check(f, nil)
+	}
+	if g := v.groupOf[f.ID]; g != nil {
+		r.Versions = len(g.Files)
+		r.Suggest = g.Keep == f
+		if g.Keep != nil && g.Keep != f {
+			r.Saving = f.Size
+		}
+	}
+	return r
+}
+
+// Class reduces a height to the usual names of resolutions.
+func Class(lines int) int {
+	for _, h := range []int{2160, 1440, 1080, 720, 576} {
+		if lines*100 >= h*95 {
+			return h
+		}
+	}
+	if lines > 0 {
+		return 480
+	}
+	return 0
+}
+
+// Files lists files somebody may see.
+func (s *Service) Files(ctx context.Context, actor domain.Actor, q FileQuery) (FileList, error) {
+	if !actor.Can(domain.LibraryView) {
+		return FileList{}, domain.ErrForbidden
+	}
+	v, err := s.view(ctx, actor)
+	if err != nil {
+		return FileList{}, err
+	}
+	folders, err := s.folderStates(ctx, actor)
+	if err != nil {
+		return FileList{}, err
+	}
+	q.Query = strings.TrimSpace(q.Query)
+	out := FileList{Totals: v.totals, Folders: folders, Progress: s.Progress(actor)}
+	needle := strings.ToLower(q.Query)
+	codecs, languages := map[string]bool{}, map[string]bool{}
+	var rows []Row
+	for _, f := range v.files {
+		if f.Tech.Codec != "" {
+			codecs[f.Tech.Codec] = true
+		}
+		for _, a := range f.Tech.Audio {
+			if a.Language != "" {
+				languages[a.Language] = true
+			}
+		}
+		if f.Probe == domain.ProbeFailed || f.Probe == domain.ProbeRetry {
+			out.Failed++
+		}
+		if (q.Folder != 0 && f.FolderID != q.Folder) || (q.Codec != "" && f.Tech.Codec != q.Codec) || (q.Lines != 0 && Class(f.Tech.Lines()) != q.Lines) || (q.Range != "" && f.Tech.Range != q.Range) ||
+			(q.Language != "" && !slices.ContainsFunc(f.Tech.Audio, func(a domain.Track) bool { return a.Language == q.Language })) ||
+			(needle != "" && !strings.Contains(strings.ToLower(f.Folder+"/"+f.Path), needle) && !strings.Contains(strings.ToLower(f.TitleName), needle)) {
+			continue
+		}
+		r := v.row(f)
+		if !shown(r, q.Show) {
+			continue
+		}
+		rows = append(rows, r)
+		out.Size += f.Size
+	}
+	by := func(a, b Row) int { return 0 }
+	switch q.Sort {
+	case SortSize:
+		by = func(a, b Row) int { return cmp.Compare(b.Size, a.Size) }
+	case SortRate:
+		by = func(a, b Row) int { return cmp.Compare(Rate(b.File), Rate(a.File)) }
+	case SortSaved:
+		by = func(a, b Row) int { return cmp.Compare(b.Saving, a.Saving) }
+	case SortNew:
+		by = func(a, b Row) int { return b.FirstSeen.Compare(a.FirstSeen) }
+	default:
+		q.Sort = SortName
+	}
+	slices.SortStableFunc(rows, by)
+	out.Total, out.Pages = len(rows), max(1, (len(rows)+filesPerPage-1)/filesPerPage)
+	q.Page = max(1, min(q.Page, out.Pages))
+	out.Query = q
+	from := (q.Page - 1) * filesPerPage
+	out.Rows = rows[from:min(len(rows), from+filesPerPage)]
+	for c := range codecs {
+		out.Codecs = append(out.Codecs, c)
+	}
+	for l := range languages {
+		out.Language = append(out.Language, l)
+	}
+	slices.Sort(out.Codecs)
+	slices.Sort(out.Language)
+	return out, nil
+}
+
+func shown(r Row, show string) bool {
+	switch show {
+	case ShowReview:
+		return r.Match == domain.FileReview
+	case ShowVersions:
+		return r.Versions > 1
+	case ShowProfile:
+		return len(r.Notes) > 0
+	case ShowPending:
+		return r.Probe != domain.ProbeOK
+	case ShowExtras:
+		return r.Aside != "" && r.Aside != AsideDownload
+	case ShowMissing:
+		return !r.Confirmed
+	default:
+		return true
+	}
+}
+
+// Totals returns the numbers of all files somebody may see.
+func (s *Service) Totals(ctx context.Context, actor domain.Actor) (Totals, error) {
+	if !actor.Can(domain.LibraryView) {
+		return Totals{}, domain.ErrForbidden
+	}
+	v, err := s.view(ctx, actor)
+	if err != nil {
+		return Totals{}, err
+	}
+	return v.totals, nil
+}
+
+// FileDetail is one file with everything known about it.
+type FileDetail struct {
+	Row
+	Group  *Group
+	Others []Row // further files of the same title
+}
+
+// File returns one file. Hidden files do not exist for others.
+func (s *Service) File(ctx context.Context, actor domain.Actor, id int64) (FileDetail, error) {
+	if !actor.Can(domain.LibraryView) {
+		return FileDetail{}, domain.ErrForbidden
+	}
+	v, err := s.view(ctx, actor)
+	if err != nil {
+		return FileDetail{}, err
+	}
+	f := v.byID[id]
+	if f == nil {
+		return FileDetail{}, domain.ErrNotFound
+	}
+	out := FileDetail{Row: v.row(f), Group: v.groupOf[id]}
+	if f.Match.Assigned() {
+		for _, o := range v.titles[media.Key(f.TitleKind, f.TMDBID)] {
+			if o != f && len(out.Others) < 200 && (f.TitleKind == media.MediaMovie || (o.Season == f.Season && slices.ContainsFunc(o.Episodes, func(n int) bool { return slices.Contains(f.Episodes, n) }))) {
+				out.Others = append(out.Others, v.row(o))
+			}
+		}
+	}
+	return out, nil
+}
+
+// TitleFiles is what the media folders have of one title.
+type TitleFiles struct {
+	Rows   []Row
+	Groups []*Group
+	Size   int64
+	Saving int64
+}
+
+// OfTitle returns the files of a title somebody may see.
+func (s *Service) OfTitle(ctx context.Context, actor domain.Actor, kind string, id int64) (TitleFiles, error) {
+	var out TitleFiles
+	if !actor.Can(domain.LibraryView) {
+		return out, domain.ErrForbidden
+	}
+	v, err := s.view(ctx, actor)
+	if err != nil {
+		return out, err
+	}
+	for _, f := range v.titles[media.Key(kind, id)] {
+		out.Rows = append(out.Rows, v.row(f))
+		out.Size += f.Size
+	}
+	slices.SortStableFunc(out.Rows, func(a, b Row) int {
+		return cmp.Or(cmp.Compare(a.Season, b.Season), slices.Compare(a.Episodes, b.Episodes), cmp.Compare(a.Name.Edition, b.Name.Edition), cmp.Compare(path.Dir(a.Path), path.Dir(b.Path)))
+	})
+	for _, g := range v.groups {
+		if g.Kind == kind && g.TMDBID == id {
+			out.Groups = append(out.Groups, g)
+			out.Saving += g.Saving
+		}
+	}
+	return out, nil
+}
+
+// Summaries tells the list of titles what the media folders have.
+func (s *Service) Summaries(ctx context.Context, actor domain.Actor) (map[string]library.FileSummary, error) {
+	if !actor.Can(domain.LibraryView) {
+		return nil, domain.ErrForbidden
+	}
+	v, err := s.view(ctx, actor)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]library.FileSummary, len(v.titles))
+	for key, files := range v.titles {
+		f := files[0]
+		sum := library.FileSummary{Kind: f.TitleKind, TMDBID: f.TMDBID, Name: f.TitleName, Year: f.TitleYear, Poster: f.Poster, Files: len(files), Hidden: true}
+		for _, f := range files {
+			if f.Role == domain.RoleDownload && !f.AdminOnly {
+				sum.Hidden = false // not sorted yet, which is no secret
+			}
+			sum.Hidden = sum.Hidden && f.AdminOnly
+			if lines := f.Tech.Lines(); lines > sum.Lines {
+				sum.Lines, sum.Range = lines, f.Tech.Range
+			}
+		}
+		out[key] = sum
+	}
+	for _, g := range v.groups {
+		key := media.Key(g.Kind, g.TMDBID)
+		sum := out[key]
+		sum.Versions++
+		out[key] = sum
+	}
+	return out, nil
+}
+
+// VersionList is one page of titles that exist more than once.
+type VersionList struct {
+	Groups  []*Group
+	Advice  map[string]Advice // by signature of the group
+	Number  int
+	Pages   int
+	Totals  Totals
+	Profile quality.Profile
+	AI      string // name of the service that can be asked, empty if none
+}
+
+const groupsPerPage = 20
+
+// Versions lists titles and episodes that exist more than once, those with the
+// largest saving first.
+func (s *Service) Versions(ctx context.Context, actor domain.Actor, page int) (VersionList, error) {
+	if !actor.Can(domain.LibraryView) {
+		return VersionList{}, domain.ErrForbidden
+	}
+	v, err := s.view(ctx, actor)
+	if err != nil {
+		return VersionList{}, err
+	}
+	out := VersionList{Totals: v.totals, Profile: v.profile, Pages: max(1, (len(v.groups)+groupsPerPage-1)/groupsPerPage), AI: s.adviser(v.profile)}
+	out.Number = max(1, min(page, out.Pages))
+	from := (out.Number - 1) * groupsPerPage
+	out.Groups = v.groups[from:min(len(v.groups), from+groupsPerPage)]
+	out.Advice, err = s.adviceFor(ctx, out.Groups)
+	return out, err
+}

@@ -43,7 +43,20 @@ func (s *Store) ResetData(ctx context.Context, scope ResetScope) (result ResetSt
 	defer func() { resultErr = errors.Join(resultErr, conn.Close()) }()
 	defer func() { _ = tx.Rollback() }()
 	defer s.inventory.Add(1)
+	defer s.files.Add(1)
 	if _, err := tx.ExecContext(ctx, `DELETE FROM findings; DELETE FROM scan_runs; DELETE FROM kv; DELETE FROM tasks; DELETE FROM schedules; UPDATE catalog_revision SET revision=revision+1 WHERE id=1`); err != nil {
+		return ResetState{}, err
+	}
+	switch scope {
+	case ResetMetadata:
+		// Titles stay assigned, only what TMDB could not explain is looked up again.
+		_, err = tx.ExecContext(ctx, `UPDATE files SET match='new', reason='' WHERE match='review' AND reason IN ('unknown','ambiguous')`)
+	case ResetMedia:
+		_, err = tx.ExecContext(ctx, `DELETE FROM files; DELETE FROM quality_advice; UPDATE folders SET scanned_at=NULL, attempted_at=NULL, problem=''`)
+	case ResetFactory:
+		_, err = tx.ExecContext(ctx, `DELETE FROM folders; DELETE FROM quality_advice; DELETE FROM inventory_settings`)
+	}
+	if err != nil {
 		return ResetState{}, err
 	}
 	if scope == ResetFactory {
@@ -128,13 +141,13 @@ func (s *Store) ResetData(ctx context.Context, scope ResetScope) (result ResetSt
 }
 
 // clearMetadata forgets everything requested from TMDB. Titles of the virtual
-// collection and those that belong to somebody remain as placeholders and are
-// requested again.
+// collection, those with files and those that belong to somebody remain as
+// placeholders and are requested again.
 func clearMetadata(ctx context.Context, tx *sql.Tx) error {
 	_, err := tx.ExecContext(ctx, `
         DELETE FROM tmdb_cache;
         DELETE FROM seasons; DELETE FROM title_releases; DELETE FROM title_providers; DELETE FROM collections;
-        DELETE FROM titles AS t WHERE t.monitored = 0 AND NOT `+personal+`;
+        DELETE FROM titles AS t WHERE t.monitored = 0 AND NOT `+onDisk+` AND NOT `+personal+`;
         UPDATE titles SET language = '', region = '', genres = '[]', overview = '', next_episode = NULL,
             fetched_at = NULL, expires_at = NULL, attempted_at = NULL, used_at = NULL, viewed_at = NULL`)
 	return err

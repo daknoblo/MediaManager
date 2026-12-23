@@ -39,6 +39,7 @@ type Item struct {
 	IsMissing         bool              `json:"IsMissing"`
 	IsVirtualItem     bool              `json:"IsVirtualItem"`
 	LocationType      string            `json:"LocationType"`
+	Path              string            `json:"Path"` // on the server
 	UserData          struct {
 		Played         bool   `json:"Played"`
 		LastPlayedDate string `json:"LastPlayedDate"`

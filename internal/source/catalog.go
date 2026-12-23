@@ -110,6 +110,17 @@ func CatalogForSources(ctx context.Context, st *store.Store, settings config.Set
 			out.Libraries = append(out.Libraries, lib)
 		}
 	}
+	files, err := st.SourceSnapshot(ctx, media.Disk, media.Disk)
+	if err != nil {
+		return out, err
+	}
+	if files.Snapshot != nil {
+		if files.AttemptedAt.After(out.UpdatedAt) {
+			out.UpdatedAt = files.AttemptedAt
+		}
+		out.Items = append(out.Items, files.Snapshot.Items...)
+		out.Libraries = append(out.Libraries, files.Snapshot.Libraries...)
+	}
 	entries, revision, err := st.VirtualEntries(ctx)
 	if err != nil {
 		return out, err
@@ -122,5 +133,24 @@ func CatalogForSources(ctx context.Context, st *store.Store, settings config.Set
 	out.Libraries = append(out.Libraries, virtual.Libraries...)
 	out.Items = append(out.Items, virtual.Items...)
 	out.Items = media.Merge(out.Items)
+	return out, nil
+}
+
+// Saved returns what the enabled media servers have, each server on its own and
+// without the media folders.
+func Saved(ctx context.Context, st *store.Store, settings config.Settings) ([]media.Item, error) {
+	var out []media.Item
+	for _, src := range settings.Sources {
+		if !src.Enabled || src.Type == media.Virtual {
+			continue
+		}
+		saved, err := st.SourceSnapshot(ctx, src.ID, src.Fingerprint())
+		if err != nil {
+			return nil, err
+		}
+		if saved.Snapshot != nil {
+			out = append(out, saved.Snapshot.Items...)
+		}
+	}
 	return out, nil
 }

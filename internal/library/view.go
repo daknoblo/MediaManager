@@ -5,7 +5,9 @@ package library
 
 import (
 	"context"
+	"slices"
 	"sort"
+	"strings"
 
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/media"
@@ -160,6 +162,10 @@ func overlayMembership(run *media.ScanRun, settings config.Settings, catalog med
 		unconfirmed = true
 	}
 	run.Media = stats
+	// A media folder can be hidden from everybody at any moment, also its name.
+	run.Libraries = slices.DeleteFunc(slices.Clone(run.Libraries), func(lib media.LibrarySummary) bool {
+		return strings.HasPrefix(lib.ID, media.Disk+"/") && !slices.ContainsFunc(catalog.Libraries, func(l media.Library) bool { return l.ID == lib.ID })
+	})
 	run.ItemsScanned = 0
 	for _, m := range stats {
 		if !m.WatchOnly {

@@ -170,5 +170,5 @@ func (a *jellyfinAdapter) Snapshot(ctx context.Context) (media.Snapshot, error) 
 }
 
 func normalize(i jellyfin.Item) media.Item {
-	return media.Item{ID: i.ID, Name: i.Name, Type: i.Type, ProductionYear: i.ProductionYear, ProviderIDs: i.ProviderIDs, SeriesID: i.SeriesID, SeriesName: i.SeriesName, IndexNumber: i.IndexNumber, ParentIndexNumber: i.ParentIndexNumber}
+	return media.Item{ID: i.ID, Name: i.Name, Type: i.Type, ProductionYear: i.ProductionYear, ProviderIDs: i.ProviderIDs, SeriesID: i.SeriesID, SeriesName: i.SeriesName, IndexNumber: i.IndexNumber, ParentIndexNumber: i.ParentIndexNumber, Path: i.Path}
 }
