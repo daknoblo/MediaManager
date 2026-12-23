@@ -42,7 +42,7 @@ docker compose logs -f
 The container creates and protects `./appdata` itself; no `chown` is needed. It
 starts as root for that step only and then runs as user 65532.
 
-Open `http://127.0.0.1:8090` on the server to check the configuration. If a
+Open `http://127.0.0.1:8103` on the server to check the configuration. If a
 value is missing, the setup page names it. Otherwise you see *Sign-in required*,
 which is correct on the direct port.
 
@@ -53,7 +53,7 @@ Add the public hostname to your tunnel with one of these services:
 - `http://mediamanager:8080` if `cloudflared` runs in the same Docker network.
   The `ports` entry is then only needed for
   [emergency access](accounts.md#emergency-access).
-- `http://127.0.0.1:8090` if `cloudflared` runs directly on the server.
+- `http://127.0.0.1:8103` if `cloudflared` runs directly on the server.
 
 The hostname must be the one from step 1. Open it, sign in, and you are the
 administrator.

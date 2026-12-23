@@ -84,7 +84,7 @@ func TestNormalizeEmailKeepsLookAlikesApart(t *testing.T) {
 func TestHostsStopDNSRebinding(t *testing.T) {
 	hosts := NewHosts([]string{"Media.internal"}, false)
 	for host, ok := range map[string]bool{
-		"localhost:8080": true, "127.0.0.1:8090": true, "192.0.2.4": true, "[2001:db8::1]:8080": true,
+		"localhost:8080": true, "127.0.0.1:8103": true, "192.0.2.4": true, "[2001:db8::1]:8080": true,
 		"mediamanager:8080": true, "media.internal": true, "MEDIA.internal.:8080": true,
 		"rebind.example.com": false, "rebind.example.com:8080": false, "localhost.example.com": false,
 		"127.0.0.1.example.com": false, "": false,

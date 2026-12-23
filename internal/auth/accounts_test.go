@@ -335,9 +335,9 @@ func TestEmergencySessionsOnlyWorkOnTheDirectPort(t *testing.T) {
 		configured           bool
 		want                 error
 	}{
-		"direct":                {host: "127.0.0.1:8090", configured: true},
-		"without configuration": {host: "127.0.0.1:8090"},
-		"through Cloudflare":    {host: "127.0.0.1:8090", header: "Cf-Connecting-Ip", configured: true, want: ErrNoCredentials},
+		"direct":                {host: "127.0.0.1:8103", configured: true},
+		"without configuration": {host: "127.0.0.1:8103"},
+		"through Cloudflare":    {host: "127.0.0.1:8103", header: "Cf-Connecting-Ip", configured: true, want: ErrNoCredentials},
 		"another container":     {host: "mediamanager:8080", remote: "192.0.2.77:4000", configured: true, want: ErrNoCredentials},
 		"rebound host":          {host: "rebind.example.com", configured: true, want: ErrHost},
 	} {

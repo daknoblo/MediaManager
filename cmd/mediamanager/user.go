@@ -68,7 +68,7 @@ func userCommand(ctx context.Context, dataDir string, args []string, out io.Writ
 		}
 		_, err = fmt.Fprintf(out, `Open this link once within %d minutes, on the direct port and not through Cloudflare:
 
-  http://127.0.0.1:8090/auth/link?token=%s
+  http://127.0.0.1:8103/auth/link?token=%s
 
 Adjust address and port if yours differ. The session lasts %d hours.
 `, int(auth.LoginLinkTTL/time.Minute), token, int(auth.SessionTTL/time.Hour))

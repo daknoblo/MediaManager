@@ -58,7 +58,7 @@ minutes, and opens a session of eight hours. From another computer, forward the
 port first and then open the link:
 
 ```bash
-ssh -L 8090:127.0.0.1:8090 your-server
+ssh -L 8103:127.0.0.1:8103 your-server
 ```
 
 Use a private browser window: browsers send cookies to every port of an address,
