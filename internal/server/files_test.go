@@ -152,6 +152,17 @@ func TestHiddenFoldersNeverReachOtherPeople(t *testing.T) {
 	if !strings.Contains(admin, "Pale Horizon") {
 		t.Error("administrators do not see hidden titles")
 	}
+	if !strings.Contains(admin, `data-hidden`) {
+		t.Error("the library does not say what only administrators see")
+	}
+	// Once a media server has the title, it is no secret any more, but the folder is.
+	auditSource(t, f.Server, []media.Item{{ID: "a", Name: "Pale Horizon", Type: media.Movie, ProductionYear: 2001, ProviderIDs: map[string]string{"Tmdb": "4"}}})
+	if body := f.send("GET", "/library", testAdmin, nil).Body.String(); !strings.Contains(body, "Pale Horizon") || strings.Contains(body, `data-hidden`) {
+		t.Error("a title everybody can see is marked as hidden")
+	}
+	if body := f.send("GET", "/library", "viewer@example.com", nil).Body.String(); !strings.Contains(body, "Pale Horizon") || strings.Contains(body, "Tresor") {
+		t.Error("the title of the media server is missing or reveals the folder")
+	}
 }
 
 func TestOnlyAdministratorsManageFolders(t *testing.T) {

@@ -28,8 +28,8 @@ If it is mounted later, restart the container.
 
 ## Choose folders
 
-Administrators open **Administration > Settings > Media management > Media
-folders**, browse the directory and choose what each folder is for:
+Administrators open **Administration > Settings > Media folders**, browse the
+directory and choose what each folder is for:
 
 | Used for | Effect |
 | --- | --- |
@@ -84,8 +84,8 @@ never versions of each other:
 
 ## Quality profile
 
-**Administration > Settings > Media management > Quality profile** says what matters
-to you: resolution, HDR, audio languages, codec. Among the versions that have all of it,
+**Administration > Settings > Quality** says what matters to you: resolution, HDR,
+audio languages, codec. Among the versions that have all of it,
 the smallest is suggested, unless a better one is hardly larger. Every suggestion gives
 its reasons and says what would be lost. The possible saving is the size of the other
 versions.

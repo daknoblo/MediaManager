@@ -21,7 +21,7 @@ templ feedbackBox(t *i18n.Translator, f Feedback) {
 }
 
 templ hiddenBadge(t *i18n.Translator) {
-	<span class="badge bg-violet-500/20 text-violet-200" title={ t.T("files.hiddenHint") }>{ t.T("files.hidden") }</span>
+	<span data-hidden class="badge bg-violet-500/20 text-violet-200" title={ t.T("files.hiddenHint") }>{ t.T("files.hidden") }</span>
 }
 
 templ Files(d FilesData) {
@@ -214,7 +214,7 @@ templ filesFilters(d FilesData) {
 				<a class="btn-ghost" href="/files">{ t.T("discover.reset") }</a>
 			}
 		</div>
-		<div class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+		<div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
 			<select class="select-filter w-full" name="folder" aria-label={ t.T("files.folder") }>
 				<option value="">{ t.T("files.allFolders") }</option>
 				for _, f := range d.List.Folders {

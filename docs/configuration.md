@@ -36,8 +36,9 @@ again, so that a stored key never reaches another server.
 
 If a server is unreachable, the last inventory stays and is marked as outdated.
 
-Administrators also choose the [media folders](files.md#choose-folders) here, and
-everybody with the *Settings* permission the [quality profile](files.md#quality-profile).
+### Media folders and quality
+
+See [files and quality](files.md). Only administrators choose folders.
 
 ### Metadata
 

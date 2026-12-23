@@ -76,6 +76,7 @@ func (s *Service) Titles(ctx context.Context, actor domain.Actor, q ListQuery) (
 		}
 		for i := range all {
 			if f, ok := files[media.Key(all[i].Kind, all[i].TMDBID)]; ok {
+				f.Hidden = false // a media server has the title, so everybody may know it
 				all[i].Files = &f
 				delete(files, media.Key(all[i].Kind, all[i].TMDBID))
 			}

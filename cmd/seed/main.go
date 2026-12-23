@@ -45,6 +45,7 @@ var genreNames = []string{
 
 func main() {
 	out := flag.String("out", "appdata", "data directory to write mediamanager.db into")
+	mediaDir := flag.String("media", "", "directory to create empty media files in, for MM_MEDIA_DIR")
 	force := flag.Bool("force", false, "overwrite an existing database")
 	flag.Parse()
 
@@ -70,12 +71,12 @@ func main() {
 	}
 	defer func() { _ = st.Close() }()
 
-	if err := seed(context.Background(), st, path); err != nil {
+	if err := seed(context.Background(), st, path, *mediaDir); err != nil {
 		log.Fatalf("seed: %v", err)
 	}
 }
 
-func seed(ctx context.Context, st *store.Store, path string) error {
+func seed(ctx context.Context, st *store.Store, path, mediaDir string) error {
 	rng := rand.New(rand.NewSource(7)) // fixed seed keeps screenshots comparable
 	now := time.Now()
 
@@ -230,6 +231,9 @@ func seed(ctx context.Context, st *store.Store, path string) error {
 		return err
 	}
 	if err := seedPersonal(ctx, st); err != nil {
+		return err
+	}
+	if err := seedFiles(ctx, st, path, mediaDir); err != nil {
 		return err
 	}
 

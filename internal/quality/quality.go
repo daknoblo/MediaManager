@@ -304,7 +304,7 @@ func advantages(f, keep *domain.File) []Note {
 	if lines := f.Tech.Lines(); float64(lines)*tolerance > float64(keep.Tech.Lines()) {
 		add(MoreHeight, lines)
 	}
-	if rangeRank(f.Tech) > rangeRank(keep.Tech) {
+	if rangeRank(f.Tech) > rangeRank(keep.Tech) || (f.Tech.Range == domain.RangeDV && keep.Tech.Range != domain.RangeDV) {
 		add(MoreRange, f.Tech.Range)
 	}
 	kept := Languages([]*domain.File{keep})

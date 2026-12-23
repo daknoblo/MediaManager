@@ -182,6 +182,8 @@ func (f *fixture) work(t *testing.T) {
 	done := make(chan struct{})
 	go func() { defer close(done); f.queue.Run(ctx) }()
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(2 * time.Millisecond) {
+		// First the schedule: once it is saved, its task is there as well.
+		saved, scheduleErr := f.st.Schedule(t.Context(), TaskProviders)
 		open := 0
 		for _, typ := range []string{TaskFollow, TaskProviders} {
 			tasks, err := f.st.OpenTasks(t.Context(), typ)
@@ -190,7 +192,7 @@ func (f *fixture) work(t *testing.T) {
 			}
 			open += len(tasks)
 		}
-		if saved, err := f.st.Schedule(t.Context(), TaskProviders); err == nil && saved != nil && open == 0 {
+		if scheduleErr == nil && saved != nil && open == 0 {
 			break
 		}
 	}

@@ -129,6 +129,13 @@ func TestReasonsNameWhatIsMissingAndWhatWouldBeLost(t *testing.T) {
 	if got.Keep != big || !slices.Equal(codes(got.Files[1].Notes), []string{LowerHeight, LowerRange, LostLanguage}) {
 		t.Errorf("%+v", got.Files)
 	}
+	// Dolby Vision is more than HDR10, although the profile accepts both.
+	big.Tech.Range, small.Tech.Range = domain.RangeDV, domain.RangePQ
+	got = Profile{Height: 1080, KeepRange: true}.Suggest([]*domain.File{big, small})
+	if got.Keep != small || !slices.Contains(codes(got.Files[1].Extra), MoreRange) {
+		t.Errorf("%+v", got.Files[1].Extra)
+	}
+	small.Tech.Range = domain.RangeSDR
 	// A file alone is measured by the profile only.
 	if notes := codes(Profile{Height: 2160, Language: "fr", Codec: "av1"}.Check(small, nil)); !slices.Equal(notes, []string{LowerHeight, NoLanguage, OtherCodec}) {
 		t.Errorf("%v", notes)

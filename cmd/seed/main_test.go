@@ -20,7 +20,7 @@ func TestSeedCreatesPersistedOfflineDataset(t *testing.T) {
 	}
 	defer func() { _ = st.Close() }()
 	ctx := context.Background()
-	if err := seed(ctx, st, path); err != nil {
+	if err := seed(ctx, st, path, ""); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := config.Load(dir)
@@ -32,7 +32,7 @@ func TestSeedCreatesPersistedOfflineDataset(t *testing.T) {
 		t.Fatal("offline fixture must not automatically contact media servers")
 	}
 	catalog, err := source.Catalog(ctx, st, settings, false, nil)
-	if err != nil || len(catalog.Warnings) != 0 || len(catalog.Items) != len(seriesTitles)+len(movieTitles)+2 {
+	if err != nil || len(catalog.Warnings) != 0 || len(catalog.Items) != len(seriesTitles)+len(movieTitles)+3 {
 		t.Fatalf("seed catalog is inconsistent: %d items, %v", len(catalog.Items), err)
 	}
 	entries, revision, err := st.VirtualEntries(ctx)
@@ -40,7 +40,8 @@ func TestSeedCreatesPersistedOfflineDataset(t *testing.T) {
 		t.Fatal("seed virtual membership missing")
 	}
 	run, err := st.LatestSuccessfulRun(ctx)
-	if err != nil || run == nil || len(run.Media) != len(catalog.Items) || run.Metadata.Revision != revision || run.Metadata.SourcesToken != settings.SourcesToken() {
+	if err != nil || run == nil || len(run.Media) != len(catalog.Items)-1 || // one is only in a media folder
+		run.Metadata.Revision != revision || run.Metadata.SourcesToken != settings.SourcesToken() {
 		t.Fatalf("seed scan publication inconsistent: %v", err)
 	}
 	for _, item := range catalog.Items {
@@ -80,7 +81,7 @@ func TestSeedCreatesPersistedOfflineDataset(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := seed(ctx, st, path); err == nil {
+	if err := seed(ctx, st, path, ""); err == nil {
 		t.Fatal("seed ignored a database error")
 	}
 }

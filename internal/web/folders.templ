@@ -169,10 +169,10 @@ templ folderBrowser(d FoldersData) {
 		<h3 id="browser-heading" class="font-semibold">{ t.T("folders.add") }</h3>
 		<p class="text-sm text-slate-400">{ t.T("folders.addHint") }</p>
 		<nav aria-label={ t.T("folders.path") } class="flex flex-wrap items-center gap-1 text-sm">
-			<a class="chip" href={ templ.SafeURL(browseURL("")) }>{ d.List.Root }</a>
+			<a class="chip min-w-0 whitespace-normal [overflow-wrap:anywhere]" href={ templ.SafeURL(browseURL("")) }>{ d.List.Root }</a>
 			for _, c := range crumbs(b.Path) {
 				<span aria-hidden="true">/</span>
-				<a class="chip" href={ templ.SafeURL(browseURL(c.Path)) }>{ c.Name }</a>
+				<a class="chip min-w-0 whitespace-normal [overflow-wrap:anywhere]" href={ templ.SafeURL(browseURL(c.Path)) }>{ c.Name }</a>
 			}
 		</nav>
 		if b.Error != "" {
