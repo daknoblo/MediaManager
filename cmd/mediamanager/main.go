@@ -36,13 +36,35 @@ import (
 	"github.com/daknoblo/MediaManager/internal/version"
 )
 
+const usage = `usage:
+  mediamanager               start the server
+  mediamanager healthcheck   check the running server
+  mediamanager version       print the version
+` + userUsage
+
 func main() {
-	if len(os.Args) > 1 && (os.Args[1] == "-healthcheck" || os.Args[1] == "healthcheck") {
-		os.Exit(healthcheck())
+	command := ""
+	if len(os.Args) > 1 {
+		command = strings.TrimLeft(os.Args[1], "-")
 	}
-	if err := run(); err != nil {
-		slog.Error("fatal", "err", err)
-		os.Exit(1)
+	switch command {
+	case "":
+		if err := run(); err != nil {
+			slog.Error("fatal", "err", err)
+			os.Exit(1)
+		}
+	case "healthcheck":
+		os.Exit(healthcheck())
+	case "version":
+		fmt.Println(version.Get().String())
+	case "user":
+		if err := userCommand(context.Background(), config.DataDir(), os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "mediamanager:", err)
+			os.Exit(1)
+		}
+	default:
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
 	}
 }
 
