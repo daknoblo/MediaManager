@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"slices"
-	"time"
 
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/media"
@@ -44,14 +43,13 @@ func Relevant(items []CheckItem) int {
 	return n
 }
 
-// Check compares all subscriptions of a person.
+// Check compares all subscriptions of a person. It does not say when offers were
+// loaded: that would tell whether somebody else had opened a title before.
 type Check struct {
 	Services []ServiceCheck
 	Titles   int // considered
 	Nowhere  int // without any offer in the region
 	Unknown  int // whose offers were not loaded yet
-	Oldest   time.Time
-	Newest   time.Time
 	Region   string
 	Loading  bool // the services themselves are not known yet
 }
@@ -96,12 +94,6 @@ func (s *Service) CheckSubscriptions(ctx context.Context, actor domain.Actor) (C
 				}
 			}
 			continue
-		}
-		if out.Oldest.IsZero() || t.FetchedAt.Before(out.Oldest) {
-			out.Oldest = t.FetchedAt
-		}
-		if t.FetchedAt.After(out.Newest) {
-			out.Newest = t.FetchedAt
 		}
 		have := streams(offers[t.Key()], groups)
 		if len(have) == 0 {

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -260,6 +261,31 @@ func TestSeveralNamesOfASeriesAreDecidedAtOnce(t *testing.T) {
 	}
 	if o := f.overview(t, f.alice); o.Titles != 0 {
 		t.Fatalf("ignored names still count: %+v", o)
+	}
+}
+
+// Every repetition would rebuild the events of the name while everybody waits.
+func TestARepeatedNameIsDecidedOnce(t *testing.T) {
+	f := newFixture(t)
+	lines := []string{}
+	for i := range 2000 {
+		lines = append(lines, "Uhrmacherin, die: Feder", ago(i+1))
+	}
+	f.upload(t, f.alice, file(lines...))
+	groups, err := f.Review(t.Context(), f.alice, 1, false)
+	if err != nil || len(groups.Items) != 1 {
+		t.Fatalf("%+v, %v", groups, err)
+	}
+	ids := slices.Repeat([]int64{groups.Items[0].Names[0].ID}, 10_000)
+	if n, err := f.Decide(t.Context(), f.alice, slices.Repeat([]Decision{{Names: ids}}, 20)); err != nil || n != 1 {
+		t.Fatalf("%d names changed, %v", n, err)
+	}
+	many := make([]int64, maxNames+1)
+	for i := range many {
+		many[i] = int64(i + 1)
+	}
+	if _, err := f.Decide(t.Context(), f.alice, []Decision{{Names: many[:maxNames]}, {Names: many[maxNames:]}}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("too many names in one request: %v", err)
 	}
 }
 

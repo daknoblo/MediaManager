@@ -28,6 +28,8 @@ var (
 	ErrModel = errors.New("the AI service does not know the model")
 	// ErrBusy reports exhausted limits.
 	ErrBusy = errors.New("the AI service is busy")
+	// ErrNotAllowed reports a question that must not be sent (any more).
+	ErrNotAllowed = errors.New("the question must not be sent to this AI service")
 	// ErrUnavailable reports everything else.
 	ErrUnavailable = errors.New("the AI service did not answer")
 )
@@ -53,6 +55,7 @@ type client struct {
 	model     string
 	apiKey    string
 	authorize func(*http.Request) error // replaces apiKey
+	allowed   func(context.Context) error
 	http      *http.Client
 }
 
@@ -209,6 +212,11 @@ func (c *client) post(ctx context.Context, operation string, data []byte) (int, 
 	} else if c.apiKey != "" {
 		req.Header.Set("api-key", c.apiKey)                 // Azure style
 		req.Header.Set("Authorization", "Bearer "+c.apiKey) // OpenAI style
+	}
+	if c.allowed != nil {
+		if err := c.allowed(ctx); err != nil {
+			return 0, nil, nil, err
+		}
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {

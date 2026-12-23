@@ -1033,7 +1033,7 @@
   "check.watched": "Already watched",
   "check.instead": "also on %s",
   "check.elsewhere": "otherwise on %s, which you do not subscribe to",
-  "check.asOf": "Offers in %s, loaded between %s and %s.",
+  "check.asOf": "Offers in %s, renewed every week.",
   "check.unknown": "The services for %d titles are still being loaded. They are missing from this comparison. Look again later.",
   "check.unknown.one": "The services for 1 title are still being loaded. It is missing from this comparison. Look again later.",
   "check.nowhere": "%d titles are not available on any subscription right now.",

@@ -186,11 +186,14 @@ templ suggestionCard(t *i18n.Translator, s planning.Suggested) {
 	</article>
 }
 
-templ aiConsentForm(t *i18n.Translator, allow bool, label, class string) {
+// aiConsentForm agrees to the service with the given identity, or withdraws the
+// consent if there is none.
+templ aiConsentForm(serviceID, label, class string) {
 	<form method="post" action="/suggestions/ai">
 		@MutationEpoch()
-		if allow {
+		if serviceID != "" {
 			<input type="hidden" name="allow" value="1"/>
+			<input type="hidden" name="service" value={ serviceID }/>
 		}
 		<button class={ class } type="submit">{ label }</button>
 	</form>
@@ -212,7 +215,7 @@ templ aiSuggestions(d ForYouData) {
 		if !d.List.Consent {
 			<p class="text-sm text-slate-300">{ t.T("ai.consent", d.List.Service) }</p>
 			<p class="text-xs text-slate-500">{ t.T("ai.consentHint") }</p>
-			@aiConsentForm(t, true, t.T("ai.agree"), "btn-primary")
+			@aiConsentForm(d.List.ServiceID, t.T("ai.agree"), "btn-primary")
 		} else {
 			if d.List.BusyAI {
 				<p role="status" class="flex items-center gap-3 text-sm text-slate-300"><span class="status-dot status-dot-running"></span>{ t.T("ai.asking") }</p>
@@ -235,7 +238,7 @@ templ aiSuggestions(d ForYouData) {
 			}
 			<div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
 				<span>{ t.T("ai.checked", d.List.Service) }</span>
-				@aiConsentForm(t, false, t.T("ai.withdraw"), "underline hover:text-slate-300")
+				@aiConsentForm("", t.T("ai.withdraw"), "underline hover:text-slate-300")
 			</div>
 		}
 	</div>
@@ -296,8 +299,8 @@ templ checkBody(d CheckData) {
 			}
 		}
 		<div class="grid gap-1 rounded-lg bg-slate-900/60 px-4 py-3 text-xs text-slate-400">
-			if !c.Oldest.IsZero() {
-				<p>{ t.T("check.asOf", c.Region, FormatTimeValue(c.Oldest), FormatTimeValue(c.Newest)) }</p>
+			if c.Titles > c.Unknown {
+				<p>{ t.T("check.asOf", c.Region) }</p>
 			}
 			if c.Unknown > 0 {
 				<p class="text-amber-200">{ plural(t, "check.unknown", c.Unknown) }</p>

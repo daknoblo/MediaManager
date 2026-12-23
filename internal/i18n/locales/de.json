@@ -1033,7 +1033,7 @@
   "check.watched": "Schon gesehen",
   "check.instead": "auch bei %s",
   "check.elsewhere": "sonst bei %s, das du nicht abonniert hast",
-  "check.asOf": "Angebote in %s, abgerufen zwischen %s und %s.",
+  "check.asOf": "Angebote in %s, wöchentlich erneuert.",
   "check.unknown": "Für %d Titel werden die Anbieter noch geladen. Sie fehlen in diesem Vergleich. Später noch einmal ansehen.",
   "check.unknown.one": "Für 1 Titel werden die Anbieter noch geladen. Er fehlt in diesem Vergleich. Später noch einmal ansehen.",
   "check.nowhere": "%d Titel laufen zurzeit nirgends im Abo.",

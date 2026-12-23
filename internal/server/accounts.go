@@ -62,7 +62,7 @@ func (s *Server) handleProfile(w http.ResponseWriter, r *http.Request) {
 		d.Message = s.translator(r).T("profile.saved")
 	}
 	var err error
-	if d.Service, d.Consent, err = s.planning.AIConsent(r.Context(), auth.ActorFrom(r.Context())); err != nil {
+	if d.Service, d.ServiceID, d.Consent, err = s.planning.AIConsent(r.Context(), auth.ActorFrom(r.Context())); err != nil {
 		s.log.Error("AI consent unavailable", "err", err)
 	}
 	s.render(w, r, web.Profile(d))

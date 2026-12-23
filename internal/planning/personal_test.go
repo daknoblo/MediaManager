@@ -211,7 +211,7 @@ func TestModelGetsOnlyTitlesAndGenresAfterConsent(t *testing.T) {
 	if s, err := f.Suggested(t.Context(), f.alice, SuggestionQuery{}); err != nil || s.Consent || s.Service == "" || len(received) != 0 {
 		t.Fatalf("%+v, %v", s, err)
 	}
-	if err := f.AllowAI(t.Context(), f.alice, true); err != nil {
+	if err := f.AllowAI(t.Context(), f.alice, true, f.ai.DestinationID()); err != nil {
 		t.Fatal(err)
 	}
 	// Opening the page while the model is being asked must not ask it again.
@@ -249,7 +249,16 @@ func TestModelGetsOnlyTitlesAndGenresAfterConsent(t *testing.T) {
 	if s, err = f.Suggested(t.Context(), f.alice, SuggestionQuery{}); err != nil || s.Consent || len(s.AI) != 0 {
 		t.Fatalf("consent carried over to another service: %+v, %v", s, err)
 	}
-	if err := f.AllowAI(t.Context(), f.alice, false); err != nil {
+	// The page still showed the first service when the person agreed.
+	model.Config.Handler = http.NotFoundHandler()
+	settings.AI.Endpoint = model.URL + "/v1"
+	if err := f.AllowAI(t.Context(), f.bob, true, s.ServiceID+"x"); !errors.Is(err, ErrServiceChanged) {
+		t.Fatalf("agreed to a service the person never saw: %v", err)
+	}
+	if _, _, given, err := f.AIConsent(t.Context(), f.bob); err != nil || given {
+		t.Fatalf("%v, %v", given, err)
+	}
+	if err := f.AllowAI(t.Context(), f.alice, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := f.st.Suggestions(t.Context(), f.alice.UserID, store.SuggestedByAI); err != nil || len(n) != 0 {
@@ -257,6 +266,43 @@ func TestModelGetsOnlyTitlesAndGenresAfterConsent(t *testing.T) {
 	}
 	if err := f.suggestAI(t.Context(), f.alice.UserID); err != nil || len(received) != 1 {
 		t.Fatalf("asked after consent was withdrawn: %d, %v", len(received), err)
+	}
+}
+
+// Between the start of the task and its request, the person changes their mind.
+func TestWithdrawnConsentStopsARunningRequest(t *testing.T) {
+	for name, change := range map[string]func(*fixture) error{
+		"consent withdrawn": func(f *fixture) error { return f.AllowAI(t.Context(), f.alice, false, "") },
+		"history deleted":   func(f *fixture) error { return f.st.DeleteHistory(t.Context(), f.alice.UserID) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			tasteWorld(f)
+			asked := 0
+			model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				asked++
+				if err := change(f); err != nil {
+					t.Error(err)
+				}
+				w.Header().Set("Retry-After", "0")
+				w.WriteHeader(http.StatusTooManyRequests)
+			}))
+			defer model.Close()
+			http.DefaultTransport = splitTransport{model.URL, http.DefaultTransport.(*world), &http.Transport{}}
+			settings := f.cfg.Get()
+			settings.AI = config.AISettings{Enabled: true, Endpoint: model.URL + "/v1", Model: "m"}
+			if err := f.cfg.Save(settings); err != nil {
+				t.Fatal(err)
+			}
+			f.WithAI(ai.New(f.cfg, foundry.Identity{}, nil))
+			f.watch(t, f.alice, f.known(t, media.Title{Kind: media.MediaMovie, TMDBID: 2, Name: "Beta"}), inDays(-3))
+			if err := f.AllowAI(t.Context(), f.alice, true, f.ai.DestinationID()); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.suggestAI(t.Context(), f.alice.UserID); err != nil || asked != 1 {
+				t.Fatalf("%d requests, %v", asked, err)
+			}
+		})
 	}
 }
 
@@ -324,7 +370,7 @@ func TestSubscriptionCheckTellsWhatWouldBeMissed(t *testing.T) {
 	if prime := c.Services[1]; len(prime.Only) != 0 || names(prime.Also) != "On both" {
 		t.Fatalf("renting is no subscription: %+v", prime)
 	}
-	if c.Titles != 7 || c.Unknown != 1 || c.Nowhere != 1 || c.Oldest.IsZero() {
+	if c.Titles != 7 || c.Unknown != 1 || c.Nowhere != 1 {
 		t.Fatalf("%+v", c)
 	}
 	if c, err = f.CheckSubscriptions(t.Context(), f.bob); err != nil || c.Titles != 0 || len(c.Services) != 0 {

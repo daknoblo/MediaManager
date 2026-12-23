@@ -579,8 +579,21 @@ func (s *Service) Decide(ctx context.Context, actor domain.Actor, decisions []De
 		return 0, domain.ErrForbidden
 	}
 	changed, episodes := 0, false
+	// Rebuilding the events of a name is work, so each name counts once.
+	decided := map[int64]bool{}
 	for _, d := range decisions {
-		if len(d.Names) == 0 || len(d.Names) > maxNames || (d.TMDBID != 0 && (d.TMDBID < 0 || (d.Kind != media.MediaMovie && d.Kind != media.MediaSeries))) {
+		if len(d.Names) == 0 || (d.TMDBID != 0 && (d.TMDBID < 0 || (d.Kind != media.MediaMovie && d.Kind != media.MediaSeries))) {
+			return changed, ErrInvalid
+		}
+		d.Names = slices.DeleteFunc(slices.Clone(d.Names), func(id int64) bool {
+			known := decided[id]
+			decided[id] = true
+			return known
+		})
+		if len(d.Names) == 0 {
+			continue
+		}
+		if len(decided) > maxNames {
 			return changed, ErrInvalid
 		}
 		var title *media.Title
@@ -631,7 +644,7 @@ func (s *Service) chosen(ctx context.Context, actor domain.Actor, d Decision) (*
 		return nil, err
 	}
 	defer done()
-	if err := s.titles.Load(asking, d.Kind, d.TMDBID); err != nil {
+	if _, err := s.library.Confirm(asking, d.Kind, d.TMDBID); err != nil {
 		if errors.Is(err, titles.ErrNotFound) {
 			return nil, domain.ErrNotFound
 		}

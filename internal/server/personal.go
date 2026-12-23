@@ -72,11 +72,15 @@ func (s *Server) handleDismiss(w http.ResponseWriter, r *http.Request) {
 // go to a language model.
 func (s *Server) handleAIConsent(w http.ResponseWriter, r *http.Request) {
 	allow := r.PostForm.Get("allow") == "1"
-	if err := s.planning.AllowAI(r.Context(), auth.ActorFrom(r.Context()), allow); err != nil {
+	err := s.planning.AllowAI(r.Context(), auth.ActorFrom(r.Context()), allow, r.PostForm.Get("service"))
+	if err != nil && !errors.Is(err, planning.ErrServiceChanged) {
 		s.planningFailed(w, r, err)
 		return
 	}
-	if allow {
+	if err != nil {
+		// The page shows the service that is used now and asks again.
+		noteOutcome(r, outcomeOf(http.StatusConflict), "serviceChanged")
+	} else if allow {
 		noteOutcome(r, outcomeOf(http.StatusOK), "given")
 	} else {
 		noteOutcome(r, outcomeOf(http.StatusOK), "withdrawn")

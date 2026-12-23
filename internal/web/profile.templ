@@ -9,10 +9,11 @@ import (
 
 // ProfileData is the model of the personal page.
 type ProfileData struct {
-	Layout  Layout
-	Message string
-	Service string // the AI service, empty if none is set up
-	Consent bool   // to send titles there
+	Layout    Layout
+	Message   string
+	Service   string // the AI service, empty if none is set up
+	ServiceID string // identifies it for the consent
+	Consent   bool   // to send titles there
 }
 
 // AuditData is the model of the audit log page.
@@ -92,10 +93,10 @@ templ profileBody(d ProfileData) {
 			if d.Service != "" {
 				if d.Consent {
 					<p class="text-sm">{ d.Layout.T.T("profile.aiOn", d.Service) }</p>
-					@aiConsentForm(d.Layout.T, false, d.Layout.T.T("ai.withdraw"), "btn-ghost")
+					@aiConsentForm("", d.Layout.T.T("ai.withdraw"), "btn-ghost")
 				} else {
 					<p class="text-sm text-slate-400">{ d.Layout.T.T("profile.aiOff") }</p>
-					@aiConsentForm(d.Layout.T, true, d.Layout.T.T("ai.agree"), "btn-ghost")
+					@aiConsentForm(d.ServiceID, d.Layout.T.T("ai.agree"), "btn-ghost")
 					<p class="text-xs text-slate-500">{ d.Layout.T.T("ai.consent", d.Service) }</p>
 				}
 			}

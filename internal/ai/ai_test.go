@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -77,7 +78,7 @@ func TestAskAcceptsRootsAndFullAddresses(t *testing.T) {
 		"/openai/v1/responses":            "/openai/v1/responses",
 	} {
 		s := manual(t, func(a *config.AISettings) { a.Endpoint = address + endpoint })
-		text, err := s.Ask(t.Context(), Suggestions, "system", "user")
+		text, err := s.Ask(t.Context(), Question{Task: Suggestions, System: "system", User: "user"})
 		var out struct{ OK bool }
 		if err != nil || Decode(text, &out) != nil || !out.OK {
 			t.Fatalf("%s: %q, %v", endpoint, text, err)
@@ -113,7 +114,7 @@ func TestAskAdaptsToWhatTheModelSupports(t *testing.T) {
 		}
 	})
 	s := manual(t, func(a *config.AISettings) { a.Endpoint, a.SuggestionsModel = address, "special" })
-	if text, err := s.Ask(t.Context(), Suggestions, "s", "u"); err != nil || text != "{}" {
+	if text, err := s.Ask(t.Context(), Question{Task: Suggestions, System: "s", User: "u"}); err != nil || text != "{}" {
 		t.Fatalf("%q, %v", text, err)
 	}
 	all := requests()
@@ -136,15 +137,47 @@ func TestBusyServicesAreAskedAgainAndFailuresStayVague(t *testing.T) {
 		_, _ = io.WriteString(w, `{"error":{"message":"you asked about Secret title","code":"nope"}}`)
 	})
 	s := manual(t, func(a *config.AISettings) { a.Endpoint = address })
-	if _, err := s.Ask(t.Context(), Suggestions, "s", "Secret title"); err != nil || len(requests()) != 3 {
+	if _, err := s.Ask(t.Context(), Question{Task: Suggestions, System: "s", User: "Secret title"}); err != nil || len(requests()) != 3 {
 		t.Fatalf("%v after %d requests", err, len(requests()))
 	}
 	for code, want := range map[int]error{401: ErrDenied, 403: ErrDenied, 404: ErrModel, 429: ErrBusy, 500: ErrUnavailable, 400: ErrUnavailable} {
 		status = code
-		_, err := s.Ask(t.Context(), Suggestions, "s", "Secret title")
+		_, err := s.Ask(t.Context(), Question{Task: Suggestions, System: "s", User: "Secret title"})
 		if !errors.Is(err, want) || strings.Contains(err.Error(), "Secret") {
 			t.Errorf("%d: %v", code, err)
 		}
+	}
+}
+
+// A busy service is asked again later. By then the permission to ask can be gone.
+func TestNothingIsSentOnceItIsNoLongerAllowed(t *testing.T) {
+	old := retryBase
+	retryBase = time.Millisecond
+	t.Cleanup(func() { retryBase = old })
+	withdrawn := false
+	address, requests := service(t, func(_ int, _ asked, w http.ResponseWriter) {
+		withdrawn = true
+		w.WriteHeader(http.StatusTooManyRequests)
+	})
+	s := manual(t, func(a *config.AISettings) { a.Endpoint = address })
+	q := Question{Task: Suggestions, System: "s", User: "Secret title", Destination: s.DestinationID(), Allowed: func(context.Context) error {
+		if withdrawn {
+			return ErrNotAllowed
+		}
+		return nil
+	}}
+	if _, err := s.Ask(t.Context(), q); !errors.Is(err, ErrNotAllowed) || len(requests()) != 1 {
+		t.Fatalf("%v after %d requests", err, len(requests()))
+	}
+	// Whoever agreed to one service has not agreed to its successor.
+	settings := s.cfg.Get()
+	settings.AI.Endpoint = "https://elsewhere.example.test/v1"
+	if err := s.cfg.Save(settings); err != nil {
+		t.Fatal(err)
+	}
+	withdrawn = false
+	if _, err := s.Ask(t.Context(), q); !errors.Is(err, ErrNotAllowed) || len(requests()) != 1 {
+		t.Fatalf("%v after %d requests", err, len(requests()))
 	}
 }
 
@@ -157,7 +190,7 @@ func TestAIIsOffUntilItIsSwitchedOnAndConfigured(t *testing.T) {
 		if s.Ready() || s.Destination() != "" || s.DestinationID() != "" {
 			t.Errorf("%s: ready", name)
 		}
-		if _, err := s.Ask(t.Context(), Suggestions, "s", "u"); !errors.Is(err, ErrNotConfigured) {
+		if _, err := s.Ask(t.Context(), Question{Task: Suggestions, System: "s", User: "u"}); !errors.Is(err, ErrNotConfigured) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -226,7 +259,10 @@ func TestAzureUsesTheWholeResourceGroup(t *testing.T) {
 	if v.Problem != "" || v.Loading || len(v.Accounts) != 2 || len(v.Models) != 2 || v.Automatic != "gpt-6.3-astra · second" {
 		t.Fatalf("%+v", v)
 	}
-	ask := func() error { _, err := s.Ask(t.Context(), Suggestions, "s", "u"); return err }
+	ask := func() error {
+		_, err := s.Ask(t.Context(), Question{Task: Suggestions, System: "s", User: "u"})
+		return err
+	}
 	if err := ask(); err != nil {
 		t.Fatal(err)
 	}

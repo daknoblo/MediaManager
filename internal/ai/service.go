@@ -59,8 +59,9 @@ func (s *Service) Azure() bool { return s.azure.Enabled() }
 
 // Ready reports whether AI is switched on and configured. It does not say that
 // the service answers.
-func (s *Service) Ready() bool {
-	settings := s.cfg.Get().AI
+func (s *Service) Ready() bool { return s.ready(s.cfg.Get().AI) }
+
+func (s *Service) ready(settings config.AISettings) bool {
 	if !settings.Enabled {
 		return false
 	}
@@ -72,14 +73,16 @@ func (s *Service) Ready() bool {
 
 // Destination names the service for people who decide whether something may be
 // sent there. It is empty while AI is off.
-func (s *Service) Destination() string {
-	if !s.Ready() {
+func (s *Service) Destination() string { return s.destination(s.cfg.Get().AI) }
+
+func (s *Service) destination(settings config.AISettings) string {
+	if !s.ready(settings) {
 		return ""
 	}
 	if s.Azure() {
 		return "Azure AI Foundry"
 	}
-	u, err := url.Parse(s.cfg.Get().AI.Endpoint)
+	u, err := url.Parse(settings.Endpoint)
 	if err != nil {
 		return ""
 	}
@@ -88,8 +91,10 @@ func (s *Service) Destination() string {
 
 // DestinationID identifies the service. Consent given for one does not extend to
 // another.
-func (s *Service) DestinationID() string {
-	name := s.Destination()
+func (s *Service) DestinationID() string { return s.destinationID(s.cfg.Get().AI) }
+
+func (s *Service) destinationID(settings config.AISettings) string {
+	name := s.destination(settings)
 	if name == "" {
 		return ""
 	}
@@ -160,18 +165,37 @@ func SplitDeployment(v string) (account, name string) {
 	return account, name
 }
 
-// Ask sends a question to the model of the task and expects a JSON object.
-func (s *Service) Ask(ctx context.Context, task Task, system, user string) (string, error) {
-	if !s.Ready() {
+// Question is something a model is asked.
+type Question struct {
+	Task   Task
+	System string
+	User   string
+	// Destination is the service somebody agreed to, see DestinationID. No other
+	// service gets the question. Empty accepts any.
+	Destination string
+	// Allowed is asked directly before every attempt to send the question, because
+	// finding the model and waiting for a busy service take time. An error keeps
+	// the question here.
+	Allowed func(context.Context) error
+}
+
+// Ask sends a question to the model of its task and expects a JSON object.
+func (s *Service) Ask(ctx context.Context, q Question) (string, error) {
+	settings := s.cfg.Get().AI
+	if !s.ready(settings) {
 		return "", ErrNotConfigured
+	}
+	if q.Destination != "" && q.Destination != s.destinationID(settings) {
+		return "", ErrNotAllowed
 	}
 	ctx, cancel := context.WithTimeout(ctx, askTimeout)
 	defer cancel()
-	c, _, err := s.connect(ctx, task, s.cfg.Get().AI)
+	c, _, err := s.connect(ctx, q.Task, settings)
 	if err != nil {
 		return "", err
 	}
-	return c.ask(ctx, system, user, true)
+	c.allowed = q.Allowed
+	return c.ask(ctx, q.System, q.User, true)
 }
 
 // Check asks the default model for a sign of life and returns its name.

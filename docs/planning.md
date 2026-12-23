@@ -30,8 +30,9 @@ for me*. Ratings steer the suggestions and are as private as the list.
 
 ## History
 
-What you have watched, from two sources. Nobody else can see it, not even
-administrators.
+What you have watched, from two sources. No page shows it to anybody else, not even
+to administrators. They do assign the accounts on media servers, and whoever has
+access to the server can read the database.
 
 ### Import from Netflix
 
@@ -100,7 +101,7 @@ For every service you subscribe to, the page compares your history and list:
 - **Also elsewhere:** also on another of your subscriptions or free of charge.
 - **Already owned:** in the library.
 
-Offers come from JustWatch through TMDB and are renewed weekly; the page says when.
+Offers come from JustWatch through TMDB and are renewed weekly.
 They apply to whole titles, so a service may not have every season. Nobody knows how
 long a title stays. Check with the service before you cancel.
 
@@ -110,7 +111,8 @@ With the permission *Wish for titles*, title pages let you wish for a movie, a
 series or one season, with a note. Titles the library already has and wishes you
 already made are refused. People with *Approve or reject wishes* decide under
 **Planning > Wishes** and can leave a note; you see the decision there. One decision
-counts for everybody who asked for the same thing.
+counts for everybody who asked for the same thing. Whoever may decide can also decide
+about own wishes.
 
 A wish is only a request. This version downloads nothing, also not after approval.
 Whoever may manage the virtual collection can add an approved title to it, so that

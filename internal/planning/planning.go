@@ -56,6 +56,8 @@ var (
 	ErrNotConfigured = titles.ErrNotConfigured
 	// ErrBusy reports that TMDB or the person's own budget needs a break.
 	ErrBusy = titles.ErrBusy
+	// ErrServiceChanged reports consent to an AI service that is no longer used.
+	ErrServiceChanged = errors.New("another AI service is used now")
 	// ErrListFull reports a list that cannot take more titles.
 	ErrListFull = store.ErrListFull
 )

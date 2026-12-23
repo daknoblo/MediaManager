@@ -164,7 +164,7 @@ func (s *Service) Track(ctx context.Context, actor domain.Actor, kind string, id
 		return entry, err
 	}
 	defer done()
-	t, err := s.confirm(ctx, strings.ToLower(kind), id)
+	t, err := s.Confirm(ctx, strings.ToLower(kind), id)
 	if err != nil {
 		return entry, err
 	}
@@ -172,9 +172,9 @@ func (s *Service) Track(ctx context.Context, actor domain.Actor, kind string, id
 	return entry, s.store.MutateVirtual(ctx, entry, false)
 }
 
-// confirm returns the details of a title. Unless everybody can see why it is
+// Confirm returns the details of a title. Unless everybody can see why it is
 // stored, it asks TMDB, so that the answer does not tell who looked at it.
-func (s *Service) confirm(ctx context.Context, kind string, id int64) (*media.Title, error) {
+func (s *Service) Confirm(ctx context.Context, kind string, id int64) (*media.Title, error) {
 	stored, err := s.titles.Lookup(ctx, kind, id)
 	if err != nil {
 		return nil, err

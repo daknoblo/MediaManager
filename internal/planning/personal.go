@@ -106,6 +106,7 @@ type Suggestions struct {
 	Chosen   bool // services are chosen, so the scopes make sense
 
 	Service   string // the AI service, empty if none is set up
+	ServiceID string // identifies it for the consent
 	Consent   bool   // to send titles there
 	ProblemAI string // why the last request failed
 }
@@ -638,7 +639,26 @@ func (s *Service) suggestAI(ctx context.Context, userID int64) (failure error) {
 	} else if own != "" {
 		language = own
 	}
-	answer, err := s.ai.Ask(ctx, ai.Suggestions, fmt.Sprintf(aiSystem, aiWanted, language), string(question))
+	// Consent can be withdrawn and the history deleted while the service is busy.
+	allowed := func(ctx context.Context) error {
+		consent, err := s.store.UserSetting(ctx, userID, store.SettingAIConsent)
+		if err != nil {
+			return err
+		}
+		now, err := s.store.HistoryEpoch(ctx, userID)
+		if err != nil {
+			return err
+		}
+		if consent != service || now != epoch {
+			return ai.ErrNotAllowed
+		}
+		return nil
+	}
+	answer, err := s.ai.Ask(ctx, ai.Question{Task: ai.Suggestions, System: fmt.Sprintf(aiSystem, aiWanted, language), User: string(question),
+		Destination: service, Allowed: allowed})
+	if errors.Is(err, ai.ErrNotAllowed) {
+		return nil
+	}
 	var parsed struct {
 		Suggestions []struct {
 			Title  string `json:"title"`
@@ -821,12 +841,12 @@ func (s *Service) Suggested(ctx context.Context, actor domain.Actor, q Suggestio
 	if s.ai == nil || !s.ai.Ready() {
 		return out, nil
 	}
-	out.Service = s.ai.Destination()
+	out.Service, out.ServiceID = s.ai.Destination(), s.ai.DestinationID()
 	consent, err := s.store.UserSetting(ctx, actor.UserID, store.SettingAIConsent)
 	if err != nil {
 		return out, err
 	}
-	if out.Consent = consent != "" && consent == s.ai.DestinationID(); !out.Consent {
+	if out.Consent = consent != "" && consent == out.ServiceID; !out.Consent {
 		return out, nil
 	}
 	if out.AI, err = load(store.SuggestedByAI); err != nil {
@@ -928,8 +948,9 @@ func (s *Service) askAgain(userID int64) bool {
 }
 
 // AllowAI agrees to sending titles and genres to the configured AI service, or
-// withdraws that and removes what came of it.
-func (s *Service) AllowAI(ctx context.Context, actor domain.Actor, allow bool) error {
+// withdraws that and removes what came of it. serviceID is the service the person
+// was shown; agreeing to one that has been replaced since counts for nothing.
+func (s *Service) AllowAI(ctx context.Context, actor domain.Actor, allow bool, serviceID string) error {
 	if !actor.Member() {
 		return domain.ErrForbidden
 	}
@@ -939,7 +960,10 @@ func (s *Service) AllowAI(ctx context.Context, actor domain.Actor, allow bool) e
 	if s.ai == nil || !s.ai.Ready() {
 		return ErrInvalid
 	}
-	if err := s.store.SetAIConsent(ctx, actor.UserID, s.ai.DestinationID()); err != nil {
+	if serviceID == "" || serviceID != s.ai.DestinationID() {
+		return ErrServiceChanged
+	}
+	if err := s.store.SetAIConsent(ctx, actor.UserID, serviceID); err != nil {
 		return err
 	}
 	if !s.Configured() || !s.askAgain(actor.UserID) {
@@ -948,17 +972,18 @@ func (s *Service) AllowAI(ctx context.Context, actor domain.Actor, allow bool) e
 	return s.queuePersonal(ctx, TaskSuggestAI, actor.UserID)
 }
 
-// AIConsent returns the name of the AI service, if one is set up, and whether the
-// person has agreed to use it.
-func (s *Service) AIConsent(ctx context.Context, actor domain.Actor) (service string, given bool, err error) {
+// AIConsent returns name and identity of the AI service, if one is set up, and
+// whether the person has agreed to use it.
+func (s *Service) AIConsent(ctx context.Context, actor domain.Actor) (service, serviceID string, given bool, err error) {
 	if !actor.Member() {
-		return "", false, domain.ErrForbidden
+		return "", "", false, domain.ErrForbidden
 	}
 	if s.ai == nil || !s.ai.Ready() {
-		return "", false, nil
+		return "", "", false, nil
 	}
 	consent, err := s.store.UserSetting(ctx, actor.UserID, store.SettingAIConsent)
-	return s.ai.Destination(), consent != "" && consent == s.ai.DestinationID(), err
+	service, serviceID = s.ai.Destination(), s.ai.DestinationID()
+	return service, serviceID, consent != "" && consent == serviceID, err
 }
 
 // Dismiss keeps a title out of the own suggestions, or allows it again.
