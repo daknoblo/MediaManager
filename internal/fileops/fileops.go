@@ -49,9 +49,6 @@ func New(cfg *config.Manager) *Service { return &Service{settings: cfg.Get} }
 // Reader returns access to SABnzbd for reading.
 func (s *Service) Reader() Queue { return s.client() }
 
-// ReaderFor returns access to a SABnzbd that is not set up yet, to check it.
-func ReaderFor(c config.ServiceSettings) Queue { return sabnzbd.New(c.URL, c.APIKey) }
-
 func (s *Service) client() *sabnzbd.Client {
 	c := s.settings().Downloads.SABnzbd
 	return sabnzbd.New(c.URL, c.APIKey)

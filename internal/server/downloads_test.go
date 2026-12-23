@@ -1,0 +1,309 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/daknoblo/MediaManager/internal/acquisition/fakes"
+	"github.com/daknoblo/MediaManager/internal/audit"
+	"github.com/daknoblo/MediaManager/internal/domain"
+)
+
+// onlyLocal lets nothing leave the computer and answers for TMDB.
+type onlyLocal struct{ real http.RoundTripper }
+
+func (l onlyLocal) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Hostname() == "127.0.0.1" {
+		return l.real.RoundTrip(r)
+	}
+	return fixedAnswers{"/movie/7": `{"id":7,"title":"Glasshouse","original_title":"Glasshouse","original_language":"en","release_date":"2015-03-01","runtime":100}`}.RoundTrip(r)
+}
+
+// lockedLog can be read while something still writes to it.
+type lockedLog struct {
+	mu   sync.Mutex
+	text bytes.Buffer
+}
+
+func (l *lockedLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.text.Write(p)
+}
+
+func (l *lockedLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.text.String()
+}
+
+type downloadsFixture struct {
+	*accessFixture
+	sab  *fakes.SAB
+	prow *fakes.Prowlarr
+	logs *lockedLog
+}
+
+func newDownloadsFixture(t *testing.T) *downloadsFixture {
+	t.Helper()
+	old := http.DefaultTransport
+	http.DefaultTransport = onlyLocal{old}
+	t.Cleanup(func() { http.DefaultTransport = old })
+	f := &downloadsFixture{accessFixture: newAccessFixture(t), sab: fakes.NewSAB(), logs: &lockedLog{},
+		prow: fakes.NewProwlarr(&fakes.Indexer{ID: 1, Name: "Indexer One", Movie: []string{"q", "tmdbId"}, Releases: []string{"Glasshouse.2015.1080p.WEB.x264-GRP"}})}
+	t.Cleanup(f.sab.Close)
+	t.Cleanup(f.prow.Close)
+	settings := f.cfg.Get()
+	settings.TMDB.APIKey = "fixture"
+	if err := f.cfg.Save(settings); err != nil {
+		t.Fatal(err)
+	}
+	f.log = slog.New(slog.NewTextHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	useStore(f.Server, testStore(f.Server))
+	f.handler = f.Handler()
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); f.acquire.Run(ctx) }()
+	t.Cleanup(func() { stop(); <-done })
+	f.save(t, "sabnzbd", url.Values{"url": {f.sab.URL}, "key": {fakes.SABKey}, "category": {"mediamanager"}})
+	f.save(t, "prowlarr", url.Values{"url": {f.prow.URL}, "key": {fakes.ProwlarrKey}, "reserve": {"10"}})
+	return f
+}
+
+func (f *downloadsFixture) save(t *testing.T, service string, form url.Values) {
+	t.Helper()
+	if w := f.send("POST", "/settings/downloads/"+service, testAdmin, form); w.Header().Get("Location") != "/settings/downloads?done=saved" {
+		t.Fatalf("%s: %d %s", service, w.Code, w.Header().Get("Location"))
+	}
+}
+
+func (f *downloadsFixture) page(t *testing.T, path, user string) string {
+	t.Helper()
+	w := f.send("GET", path, user, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("%s as %s: %d", path, user, w.Code)
+	}
+	return w.Body.String()
+}
+
+// search looks for the movie and returns the page with the result.
+func (f *downloadsFixture) search(t *testing.T) (path, release string) {
+	t.Helper()
+	w := f.send("POST", "/releases", testAdmin, url.Values{"kind": {"movie"}, "id": {"7"}, "purpose": {"missing"}})
+	path = w.Header().Get("Location")
+	if !strings.HasPrefix(path, "/releases/") {
+		t.Fatalf("%d %s", w.Code, path)
+	}
+	html := f.runTasks(t, testAdmin, path, "data-release=")
+	return path, regexp.MustCompile(`data-release="(\d+)"`).FindStringSubmatch(html)[1]
+}
+
+func TestLoadingInTheInterface(t *testing.T) {
+	f := newDownloadsFixture(t)
+	f.account(t, "user@example.com", f.roleID(t, "User"))
+	for name, permissions := range map[string][]domain.Permission{"viewer": {domain.LibraryView}, "wisher": {domain.Wish}} {
+		if err := f.access.Gate.Accounts.CreateRole(t.Context(), f.admin, name, permissions); err != nil {
+			t.Fatal(err)
+		}
+		f.account(t, name+"@example.com", f.roleID(t, name))
+	}
+	if w := f.send("POST", "/wishes", "wisher@example.com", url.Values{"kind": {"movie"}, "id": {"7"}}); w.Header().Get("Location") != "/title/movie/7?wish=created" {
+		t.Fatalf("%d %s", w.Code, w.Header().Get("Location"))
+	}
+	if w := f.send("POST", "/wishes/1/decide", testAdmin, url.Values{"decision": {"approve"}}); w.Header().Get("Location") != "/wishes?wish=decided" {
+		t.Fatalf("%d %s", w.Code, w.Header().Get("Location"))
+	}
+	path, release := f.search(t)
+	if html := f.page(t, "/wishes?state=approved", testAdmin); !strings.Contains(html, `href="`+path+`"`) {
+		t.Error("whoever approves is not led to the releases that were found")
+	}
+	var clicks sync.WaitGroup
+	for range 4 {
+		clicks.Go(func() {
+			w := f.send("POST", "/downloads", testAdmin, url.Values{"release": {release}, "search": {"1"}})
+			if to := w.Header().Get("Location"); to != "/downloads?done=loading" && to != "/downloads?done=existing" {
+				t.Errorf("%d %s", w.Code, to)
+			}
+		})
+	}
+	clicks.Wait()
+	html := f.runTasks(t, testAdmin, "/downloads", `data-job="SABnzbd_nzo_1"`)
+	if f.sab.Adds != 1 || !strings.Contains(html, "Glasshouse (2015)") || !strings.Contains(html, `value="pause"`) {
+		t.Errorf("%d hand-overs", f.sab.Adds)
+	}
+	if html := f.page(t, "/downloads", "viewer@example.com"); !strings.Contains(html, "Glasshouse (2015)") || strings.Contains(html, `action="/downloads`) || strings.Contains(html, testAdmin) {
+		t.Error("somebody who only looks is offered changes or sees who loads something")
+	}
+	for _, page := range []string{"/wishes", "/title/movie/7"} {
+		html := f.page(t, page, "wisher@example.com")
+		if !strings.Contains(html, `data-stage="loading"`) {
+			t.Errorf("%s does not say how far the wish is", page)
+		}
+		for _, secret := range []string{"x264-GRP", "Indexer One", testAdmin, "SABnzbd", "Prowlarr"} {
+			if strings.Contains(html, secret) {
+				t.Errorf("%s shows %s to somebody who only wished", page, secret)
+			}
+		}
+	}
+	if w := f.send("POST", "/downloads/control", testAdmin, url.Values{"action": {"pause"}, "job": {"SABnzbd_nzo_1"}}); w.Header().Get("Location") != "/downloads?done=changed" {
+		t.Errorf("pause: %d %s", w.Code, w.Header().Get("Location"))
+	}
+	if w := f.send("POST", "/downloads/control", testAdmin, url.Values{"action": {"remove"}, "all": {"1"}}); w.Header().Get("Location") != "/downloads?error=invalid" {
+		t.Errorf("everything was removed without being sure: %s", w.Header().Get("Location"))
+	}
+	// Deleting shows first what it would do.
+	w := f.send("POST", "/downloads/removal", testAdmin, url.Values{"job": {"SABnzbd_nzo_1"}})
+	plan := regexp.MustCompile(`name="plan" value="([^"]+)"`).FindStringSubmatch(w.Body.String())
+	if w.Code != http.StatusOK || plan == nil || len(f.sab.Deleted) != 0 {
+		t.Fatalf("preview: %d", w.Code)
+	}
+	for i, want := range []string{"/downloads?done=deleted", "/downloads?error=gone"} {
+		if w := f.send("POST", "/downloads/removal/execute", testAdmin, url.Values{"plan": {plan[1]}}); w.Header().Get("Location") != want {
+			t.Errorf("deleting %d: %s", i, w.Header().Get("Location"))
+		}
+	}
+	if len(f.sab.Deleted) != 1 {
+		t.Errorf("deleted: %v", f.sab.Deleted)
+	}
+
+	everything := f.logs.String()
+	for _, p := range []string{path, "/downloads", "/settings/downloads", "/releases", "/audit", "/logs"} {
+		everything += f.page(t, p, testAdmin)
+	}
+	for _, secret := range []string{fakes.SABKey, fakes.ProwlarrKey, fakes.IndexerKey, "protected-", "/download?", f.prow.Files.URL} {
+		if strings.Contains(everything, secret) {
+			t.Errorf("%q leaked", secret)
+		}
+	}
+}
+
+func TestPreviewModeInTheInterface(t *testing.T) {
+	f := newDownloadsFixture(t)
+	path, release := f.search(t)
+	if w := f.send("POST", "/settings/safety", testAdmin, url.Values{"what_if": {"1"}}); w.Header().Get("Location") != "/settings/safety?done=saved" {
+		t.Fatalf("%d %s", w.Code, w.Header().Get("Location"))
+	}
+	if !strings.Contains(f.page(t, path, testAdmin), "data-what-if") {
+		t.Error("the page does not say that the preview mode is on")
+	}
+	w := f.send("POST", "/downloads", testAdmin, url.Values{"release": {release}, "search": {"1"}})
+	if w.Header().Get("Location") != path+"?done=preview" || f.sab.Adds != 0 {
+		t.Errorf("%s, %d hand-overs", w.Header().Get("Location"), f.sab.Adds)
+	}
+	if e := f.audited(t)[0]; e.Action != "downloads.confirm" || e.Outcome != audit.Preview {
+		t.Errorf("audit: %+v", e)
+	}
+}
+
+func TestOutagesAndTheCategoryAreExplained(t *testing.T) {
+	f := newDownloadsFixture(t)
+	if html := f.page(t, "/settings/downloads?check=1", testAdmin); !strings.Contains(html, `data-place="outside"`) || !strings.Contains(html, "/data/loading") {
+		t.Error("the page does not say where downloads go")
+	}
+	f.sab.Set(func() { delete(f.sab.Categories, "mediamanager") })
+	if html := f.page(t, "/settings/downloads?check=1", testAdmin); !strings.Contains(html, `data-place="missing"`) {
+		t.Error("the missing category is not explained")
+	}
+	f.sab.Set(func() { f.sab.Down = true })
+	f.prow.Set(func() { f.prow.Down = true })
+	f.page(t, "/settings/downloads?check=1", testAdmin)
+	for _, page := range []string{"/downloads", "/releases", "/settings/downloads"} {
+		if html := f.page(t, page, testAdmin); !strings.Contains(html, "does not answer") || !strings.Contains(html, "last state") {
+			t.Errorf("%s does not explain the outage", page)
+		}
+	}
+	// A stored key never goes to another address.
+	w := f.send("POST", "/settings/downloads/sabnzbd", testAdmin, url.Values{"url": {"http://other.example"}, "category": {"mediamanager"}})
+	if w.Header().Get("Location") != "/settings/downloads?error=keyNeeded" || f.cfg.Get().Downloads.SABnzbd.URL != f.sab.URL {
+		t.Errorf("%s", w.Header().Get("Location"))
+	}
+}
+
+func TestTokensInTheInterface(t *testing.T) {
+	f := newAccessFixture(t)
+	alice := f.account(t, "alice@example.com", f.roleID(t, "User"))
+	f.account(t, "bob@example.com", f.roleID(t, "User"))
+	id := func(name string) string { return strconv.FormatInt(*f.roleID(t, name), 10) }
+	create := func(who, role string) string {
+		w := f.send("POST", "/tokens", who, url.Values{"name": {"My agent"}, "role": {role}})
+		if w.Header().Get("Cache-Control") != "no-store" {
+			t.Error("the answer with the token may be stored")
+		}
+		if found := regexp.MustCompile(`data-new-token>(mm_[^<]+)<`).FindStringSubmatch(w.Body.String()); found != nil {
+			return found[1]
+		}
+		return ""
+	}
+	if create("alice@example.com", id("Admin")) != "" {
+		t.Error("a token got a role its owner may not see")
+	}
+	secret := create("alice@example.com", id("Agent"))
+	if secret == "" {
+		t.Fatal("no token")
+	}
+	if strings.Contains(f.send("GET", "/profile", "alice@example.com", nil).Body.String(), secret) {
+		t.Error("the token is shown twice")
+	}
+	actor, err := f.access.Gate.Accounts.Program(t.Context(), secret)
+	if err != nil || actor.UserID != alice.ID || actor.Can(domain.LibraryView) {
+		t.Fatalf("the token can do more than its owner: %+v %v", actor, err)
+	}
+	f.send("POST", "/tokens/1/revoke", "bob@example.com", url.Values{})
+	if _, err := f.access.Gate.Accounts.Program(t.Context(), secret); err != nil {
+		t.Error("somebody else revoked the token")
+	}
+	if html := f.send("GET", "/users", testAdmin, nil).Body.String(); !strings.Contains(html, "My agent") || strings.Contains(html, secret) {
+		t.Error("account managers do not see the token, or too much of it")
+	}
+	f.send("POST", "/tokens/1/revoke", testAdmin, url.Values{"back": {"users"}})
+	if _, err := f.access.Gate.Accounts.Program(t.Context(), secret); err == nil {
+		t.Error("the token still works")
+	}
+	for _, e := range f.audited(t) {
+		if strings.Contains(e.Detail+e.ObjectID, secret) {
+			t.Error("the token is in the audit log")
+		}
+	}
+}
+
+func TestProgramsAreNotServedHere(t *testing.T) {
+	f := newAccessFixture(t)
+	for _, path := range []string{"/mcp", "/api/v1/overview", "/api/v1/openapi.yaml"} {
+		for _, method := range []string{"GET", "POST"} {
+			if w := f.send(method, path, testAdmin, nil); w.Code != http.StatusNotFound && w.Code != http.StatusMethodNotAllowed {
+				t.Errorf("%s %s: %d", method, path, w.Code)
+			}
+		}
+	}
+}
+
+type unread struct{ t *testing.T }
+
+func (u unread) Read([]byte) (int, error) {
+	u.t.Error("a file is read although there is no room for it")
+	return 0, errors.New("no room")
+}
+func (unread) Close() error { return nil }
+
+func TestFewUploadsAreInMemory(t *testing.T) {
+	f := newAccessFixture(t)
+	for range uploadsAtOnce {
+		f.uploads <- struct{}{}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	f.send("POST", importPath, testAdmin, url.Values{}, func(r *http.Request) {
+		*r = *r.WithContext(ctx)
+		r.Body = unread{t}
+	})
+}

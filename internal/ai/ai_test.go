@@ -308,3 +308,47 @@ func TestIncompleteAzureVariablesAreNamed(t *testing.T) {
 		t.Fatal("wrong destination")
 	}
 }
+
+// Consent is for one address as a whole and ends with every change of the service, even
+// if the former one is chosen again later.
+func TestConsentIsForOneServiceWithoutInterruption(t *testing.T) {
+	const first = "https://ai.example.test/v1"
+	s := manual(t, func(a *config.AISettings) { a.Endpoint = first })
+	agreed := s.DestinationID()
+	set := func(change func(*config.AISettings)) string {
+		t.Helper()
+		settings := s.cfg.Get()
+		change(&settings.AI)
+		if err := s.cfg.Save(settings); err != nil {
+			t.Fatal(err)
+		}
+		return s.DestinationID()
+	}
+	if set(func(a *config.AISettings) { a.Model, a.APIKey = "another-model", "another-key" }) != agreed {
+		t.Error("another model of the same service needs new consent")
+	}
+	if set(func(a *config.AISettings) { a.Generation = "" }) == agreed {
+		t.Error("an unknown generation keeps consent")
+	}
+	agreed = s.DestinationID()
+	path := set(func(a *config.AISettings) { a.Endpoint = "https://ai.example.test/somebody-else/v1" })
+	if s.Destination() != "ai.example.test" || path == agreed {
+		t.Error("another path on the same server keeps consent")
+	}
+	if set(func(a *config.AISettings) { a.Endpoint = first }) == agreed {
+		t.Error("consent comes back together with the former service")
+	}
+
+	// The environment can choose another service than before the restart.
+	before := s.DestinationID()
+	for _, resource := range []string{testGroup + "/one", ""} {
+		s = New(s.cfg, foundry.Identity{ResourceID: resource, TenantID: "t", ClientID: "c", ClientSecret: "s"}, nil)
+		if resource == "" {
+			s = New(s.cfg, foundry.Identity{}, nil)
+		}
+		if s.DestinationID() == before {
+			t.Error("a restart with another service keeps consent")
+		}
+		before = s.DestinationID()
+	}
+}
