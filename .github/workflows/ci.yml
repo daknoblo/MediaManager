@@ -67,6 +67,8 @@ jobs:
 
       - name: Shell scripts
         run: shellcheck scripts/*.sh
+      - name: No viewing histories
+        run: bash scripts/check-no-histories.sh
       - name: Release channel guards
         run: bash scripts/test-release-channels.sh
       - name: Versions named in the documentation

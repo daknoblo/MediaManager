@@ -13,6 +13,16 @@ master.key
 *.db-shm
 *.db-wal
 
+# Viewing histories are personal (see scripts/check-no-histories.sh)
+*.csv
+*.tsv
+*.xls
+*.xlsx
+*.ods
+*.zip
+*[Vv]iewing[Aa]ctivity*
+*[Vv]iewing[Hh]istory*
+
 # Security scan output (e.g. Trivy)
 results.json
 trivy-results.*
