@@ -171,8 +171,16 @@ func TestAccessFollowsKeyRotation(t *testing.T) {
 	if _, err := access.Authenticate(requestWith(sign(t, second, "k2", tm.claims(nil)))); err != nil {
 		t.Fatalf("token signed with the new key: %v", err)
 	}
-	if _, err := access.Authenticate(requestWith(sign(t, first, "k1", tm.claims(nil)))); !errors.Is(err, ErrInvalidToken) {
-		t.Fatalf("token signed with the withdrawn key: %v", err)
+	// The key set answers waiting requests just before it replaces its cache.
+	withdrawn := sign(t, first, "k1", tm.claims(nil))
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		_, err := access.Authenticate(requestWith(withdrawn))
+		if errors.Is(err, ErrInvalidToken) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("token signed with the withdrawn key: %v", err)
+		}
 	}
 }
 
