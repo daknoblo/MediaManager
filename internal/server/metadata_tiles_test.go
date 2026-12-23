@@ -55,6 +55,7 @@ func TestMetadataDialogAutosavePreservesAIAndProvidesInlineFeedback(t *testing.T
 	if err := s.cfg.Save(initial); err != nil {
 		t.Fatal(err)
 	}
+	initial = s.cfg.Get()
 	form := url.Values{"tab": {"metadata"}, "scan_rate": {"3"}, "scan_episode_ratings": {"on"},
 		"cache_refresh_enabled": {"on"}, "cache_refresh_interval": {"20"}, "cache_refresh_percent": {"5"},
 		"cache_cleanup_enabled": {"on"}, "cache_cleanup_max_age": {"45"}}

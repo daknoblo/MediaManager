@@ -99,6 +99,7 @@ func TestSectionSavesPreserveOtherTabsAndKeys(t *testing.T) {
 	if err := s.cfg.Save(initial); err != nil {
 		t.Fatal(err)
 	}
+	initial = s.cfg.Get()
 	w := settingsPost(s, url.Values{"tab": {"media"}, "scan_interval": {"123"}, "scan_include_specials": {"on"}}, true)
 	if w.Header().Get("X-MM-Save") != "ok" {
 		t.Fatalf("save failed: %s", w.Body.String())

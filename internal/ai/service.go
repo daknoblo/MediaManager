@@ -53,7 +53,23 @@ func New(cfg *config.Manager, identity foundry.Identity, log *slog.Logger) *Serv
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{cfg: cfg, identity: identity, azure: foundry.NewProvider(identity), log: log}
+	s := &Service{cfg: cfg, identity: identity, azure: foundry.NewProvider(identity), log: log}
+	// The environment can name another resource than before the restart.
+	if backend := s.backend(); cfg.Get().AI.Backend != backend {
+		if _, err := cfg.UpdateGlobals(func(c *config.Settings) error { c.AI.Backend = backend; return nil }); err != nil {
+			log.Error("AI service could not be recorded", "err", err)
+		}
+	}
+	return s
+}
+
+// backend identifies what the environment selects.
+func (s *Service) backend() string {
+	if !s.Azure() {
+		return "endpoint"
+	}
+	sum := sha256.Sum256([]byte(strings.ToLower(s.identity.TenantID + " " + s.identity.ResourceID)))
+	return "azure " + hex.EncodeToString(sum[:8])
 }
 
 // Azure reports whether the environment selects Azure AI Foundry.
@@ -91,20 +107,21 @@ func (s *Service) destination(settings config.AISettings) string {
 	return u.Host
 }
 
-// DestinationID identifies the service. Consent given for one does not extend to
-// another.
+// DestinationID identifies the service with its complete address and since when it is
+// used. Consent given for one does not extend to another, not even to an earlier one
+// that is used again.
 func (s *Service) DestinationID() string { return s.destinationID(s.cfg.Get().AI) }
 
 func (s *Service) destinationID(settings config.AISettings) string {
-	name := s.destination(settings)
-	if name == "" {
+	if s.destination(settings) == "" {
 		return ""
 	}
-	if s.Azure() {
-		name += " " + strings.ToLower(s.identity.ResourceID)
+	address := s.backend()
+	if !s.Azure() {
+		address = strings.TrimSpace(settings.Endpoint)
 	}
-	sum := sha256.Sum256([]byte(name))
-	return hex.EncodeToString(sum[:8])
+	sum := sha256.Sum256([]byte(address + "\x00" + settings.Generation))
+	return hex.EncodeToString(sum[:16])
 }
 
 func (s *Service) choice(task Task, settings config.AISettings) string {

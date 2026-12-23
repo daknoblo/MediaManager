@@ -27,7 +27,7 @@ func newTestServer(t *testing.T) *Server {
 	if err != nil {
 		t.Fatalf("config.Load: %v", err)
 	}
-	return &Server{cfg: mgr}
+	return &Server{cfg: mgr, uploads: make(chan struct{}, uploadsAtOnce)}
 }
 
 func parse(t *testing.T, s *Server, values url.Values) (config.Settings, []string) {

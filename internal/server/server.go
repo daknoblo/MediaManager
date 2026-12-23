@@ -17,6 +17,7 @@ import (
 
 	"github.com/a-h/templ"
 
+	"github.com/daknoblo/MediaManager/internal/acquisition"
 	"github.com/daknoblo/MediaManager/internal/activity"
 	"github.com/daknoblo/MediaManager/internal/ai"
 	"github.com/daknoblo/MediaManager/internal/auth"
@@ -55,6 +56,7 @@ type Server struct {
 	wishes          *wishes.Service
 	tasks           *tasks.Queue
 	files           *inventory.Service
+	acquire         *acquisition.Service
 	sched           *scheduler.Scheduler
 	suggest         *suggest.Service
 	refresher       *refresher.Refresher
@@ -68,6 +70,7 @@ type Server struct {
 	diagnosticCache diagnosticCache
 	access          *Access
 	refusals        *refusalLog
+	uploads         chan struct{} // files that are in memory
 }
 
 // Services are the parts of the application the HTTP layer talks to.
@@ -82,6 +85,8 @@ type Services struct {
 	Wishes    *wishes.Service
 	Tasks     *tasks.Queue
 	Files     *inventory.Service
+
+	Acquisition *acquisition.Service
 }
 
 // New constructs a Server.
@@ -99,12 +104,14 @@ func New(cfg *config.Manager, services Services, logs *logbuf.Buffer, catalog *i
 		wishes:   services.Wishes,
 		tasks:    services.Tasks,
 		files:    services.Files,
+		acquire:  services.Acquisition,
 		logs:     logs,
 		catalog:  catalog,
 		log:      log,
 		logLevel: logLevel,
 		info:     info,
 		assetVer: computeAssetVersion(info),
+		uploads:  make(chan struct{}, uploadsAtOnce),
 	}
 	if len(activities) > 0 {
 		s.activities = activities[0]
@@ -302,6 +309,12 @@ func securityHeaders(next http.Handler) http.Handler {
 // maxRequestBody bounds the size of an incoming request body. The largest form
 // (settings, including the library list) is far below this.
 const maxRequestBody = 1 << 20 // 1 MiB
+
+// uploadsAtOnce bounds the memory for files: each is kept there until it is stored.
+const (
+	uploadsAtOnce = 2
+	uploadWait    = 20 * time.Second
+)
 
 type restKey struct{}
 

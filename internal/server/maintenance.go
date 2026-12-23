@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/daknoblo/MediaManager/internal/maintenance"
 	"github.com/daknoblo/MediaManager/internal/reset"
@@ -28,6 +29,22 @@ func (s *Server) admission(next http.Handler) http.Handler {
 			return
 		}
 		defer release()
+		if r.Method == http.MethodPost && r.URL.Path == importPath {
+			// Nothing of a file is read before there is room for it.
+			wait := time.NewTimer(uploadWait)
+			defer wait.Stop()
+			select {
+			case s.uploads <- struct{}{}:
+				defer func() { <-s.uploads }()
+			case <-r.Context().Done():
+				return
+			case <-wait.C:
+				discardRest(r)
+				noteOutcome(r, outcomeOf(http.StatusTooManyRequests), "busy")
+				http.Redirect(w, r, "/history?error=busy#import", http.StatusSeeOther)
+				return
+			}
+		}
 		if r.Method == http.MethodPost {
 			// Files stay in memory: the limit of the request is lower.
 			err := r.ParseForm()
@@ -72,6 +89,9 @@ func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
 		s.suggest.Clear()
 		s.planning.Forget()
 		s.sched.ResetState()
+		if s.acquire != nil {
+			s.acquire.AfterReset(r.Context())
+		}
 		s.activities.Clear()
 		s.diagnosticCache.mu.Lock()
 		s.diagnosticCache.data = web.DiagnosticsData{}
