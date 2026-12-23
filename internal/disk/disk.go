@@ -103,10 +103,11 @@ func do[T any](ctx context.Context, d *Disk, op, path string, fn func() (T, erro
 		err   error
 	}
 	done := make(chan outcome, 1)
+	fault := d.Fault // an abandoned access must not see a later change
 	go func() {
 		defer func() { <-d.slots }()
-		if d.Fault != nil {
-			if err := d.Fault(op, path); err != nil {
+		if fault != nil {
+			if err := fault(op, path); err != nil {
 				done <- outcome{none, err}
 				return
 			}

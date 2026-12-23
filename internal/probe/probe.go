@@ -229,11 +229,11 @@ func readVideo(out *domain.Technical, s stream) {
 	if n, d := positive(num), positive(den); n > 0 && d > 0 && n/d <= 1000 {
 		out.FPS = math.Round(1000*float64(n)/float64(d)) / 1000
 	}
-	out.BitDepth = int(positive(s.Bits))
+	out.BitDepth = depth(s.Bits)
 	if m := planar.FindStringSubmatch(s.PixFmt); out.BitDepth == 0 && m != nil {
 		out.BitDepth = 8
 		if m[1] != "" {
-			out.BitDepth = int(positive(m[1]))
+			out.BitDepth = depth(m[1])
 		}
 	}
 	out.Range = dynamicRange(s, out.BitDepth)
@@ -276,6 +276,15 @@ func atmos(s stream) bool {
 func positive(s string) int64 {
 	n, err := strconv.ParseInt(s, 10, 64)
 	if err != nil || n < 0 {
+		return 0
+	}
+	return n
+}
+
+// depth reads the bits per color.
+func depth(s string) int {
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 0 || n > 64 {
 		return 0
 	}
 	return n
