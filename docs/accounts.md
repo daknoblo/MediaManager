@@ -30,13 +30,16 @@ what is missing.
 
 | Permission | Allows |
 | --- | --- |
-| View the library | servers and libraries of a title, gaps, statistics, activity |
-| Start scans | start scans and background jobs; includes viewing the library |
+| View the library | files and versions, servers and libraries of a title, gaps, statistics, activity |
+| Start scans | start scans and background jobs, assign unclear files, ask the AI about versions; includes viewing the library |
 | Manage the virtual collection | add and remove titles; includes viewing the library |
-| Settings | settings, connections, exports, log output, audit log, reset |
+| Settings | settings, quality profile, connections, exports, log output, audit log, reset |
 | Manage users and roles | accounts and roles |
 | Wish for titles | [wish](planning.md#wishes) for movies, series and seasons |
 | Approve or reject wishes | see the wishes of everybody and decide about them |
+
+Only administrators choose [media folders](files.md#choose-folders) and see folders that
+are marked as visible to administrators only. No permission replaces that.
 
 *Delete and replace files* can be assigned but has no function in this version.
 

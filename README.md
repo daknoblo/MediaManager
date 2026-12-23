@@ -4,8 +4,8 @@
 [![CodeQL](https://github.com/daknoblo/MediaManager/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/daknoblo/MediaManager/actions/workflows/codeql.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-MediaManager shows what is missing from your media library and helps you plan
-what to watch. It reads your [Jellyfin](https://jellyfin.org/) servers, compares
+MediaManager shows what is missing from your media library, what is there twice, and
+helps you plan what to watch. It reads your [Jellyfin](https://jellyfin.org/) servers, compares
 them with [TMDB](https://www.themoviedb.org/) and lists missing seasons, episodes
 and movies of a collection. Everyone gets a private watchlist, a calendar and an
 overview of what the streaming services offer. It never changes your media.
@@ -17,6 +17,9 @@ overview of what the streaming services offer. It never changes your media.
 
 - **Gaps:** missing seasons and episodes that have aired, and missing entries of
   movie collections, per library or across several Jellyfin servers.
+- **Files and quality:** reads media folders and shows resolution, codec, HDR, audio
+  and subtitles. Finds titles that exist in several versions and suggests which one
+  could stay and how much space that saves.
 - **Watchlist and calendar:** every person marks titles as planned, watching,
   watched or dropped. The calendar shows coming episodes and movies for that list
   and for the library. Nobody sees the list or history of anybody else.
@@ -62,6 +65,7 @@ set, MediaManager shows only a setup page.
 | Page | Content |
 | --- | --- |
 | [Installation](docs/installation.md) | Compose, Cloudflare Access, first steps, update, backup |
+| [Files and quality](docs/files.md) | Media folders, recognition, versions, quality profile |
 | [Planning](docs/planning.md) | Watchlist, history, suggestions, cancellation check, wishes, calendar, providers, Discover |
 | [Accounts and roles](docs/accounts.md) | Approval, permissions, emergency access, audit log |
 | [Configuration](docs/configuration.md) | Environment variables, settings, AI, how titles are matched |

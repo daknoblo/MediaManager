@@ -48,7 +48,7 @@ bash scripts/container-smoke.sh
 | Package | Purpose |
 | --- | --- |
 | `cmd/mediamanager` | server, `healthcheck`, `user` commands |
-| `cmd/container-init` | prepares `/appdata`, gives up root, starts the server |
+| `cmd/container-init` | chooses the user, prepares `/appdata`, gives up root, starts the server |
 | `cmd/seed` | invented data for development |
 | `internal/domain` | users, roles, permissions, actors; no dependencies |
 | `internal/store` | SQLite, numbered migrations |
@@ -64,6 +64,11 @@ bash scripts/container-smoke.sh
 | `internal/wishes` | wishes and decisions |
 | `internal/source`, `media`, `tmdbcache` | inventory snapshots, shared types, cache for lists |
 | `internal/library` | inventory, gaps and virtual collection as the interface sees them |
+| `internal/disk` | the only way to media folders, for reading |
+| `internal/naming` | what a file name says: title, episode, cut, part, extra |
+| `internal/probe` | running `ffprobe` with limits |
+| `internal/quality` | comparing versions with the profile |
+| `internal/inventory` | media folders, scan, titles of files, versions, who may see what |
 | `internal/gaps` | comparison of the inventory with the title model |
 | `internal/planning` | watchlists, calendar, providers, Discover, personal suggestions, cancellation check |
 | `internal/planning/suggest` | suggestions for everyone |
@@ -94,6 +99,14 @@ tasks for one person are registered as `Private`.
 Never commit a real viewing history. `scripts/check-no-histories.sh` runs in CI and
 refuses tables and files that look like one. Tests build theirs from invented titles.
 
+### Media folders
+
+`internal/disk` is the only package that opens something in the media directory, always
+through `os.Root`, and it has no function that writes. A test and the linter keep it that
+way, and the smoke test compares the media before and after a scan. Pages get files from
+`internal/inventory`, which filters by the acting person before it counts anything. Scans of
+folders that are hidden from others are `Private` tasks, and log lines name folders by number.
+
 ### Another source for histories
 
 Implement `importers.Importer`: recognize the file and return its records as
@@ -121,8 +134,10 @@ version.
 | tag `X.Y.Z` on `main` | `:X.Y.Z`, `:X.Y` and a GitHub Release; `:latest` stays as it is |
 
 `release.yml` runs all checks, builds a candidate, scans it with Trivy and tests
-the running container. Only then is the image pushed for both platforms, with SBOM
-and signed provenance. `prune-images.yml` removes old commit images every week.
+the running container. Packages of Alpine are always the current ones; gaps in them
+that nobody has fixed yet do not block. The image for both platforms, with SBOM and signed
+provenance, only gets its tags if its layers are the tested ones. A weekly run renews
+`:latest`. `prune-images.yml` removes old commit images every week.
 
 Pull requests target `develop`. The maintainer merges `develop` into `main` and
 tags with `make release BUMP=patch|minor|major`.

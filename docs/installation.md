@@ -40,7 +40,7 @@ docker compose logs -f
 ```
 
 The container creates and protects `./appdata` itself; no `chown` is needed. It
-starts as root for that step only and then runs as user 65532.
+starts as root for that step only and then runs as an ordinary user.
 
 Open `http://127.0.0.1:8103` on the server to check the configuration. If a
 value is missing, the setup page names it. Otherwise you see *Sign-in required*,
@@ -69,9 +69,10 @@ the port to them.
    release dates apply to the region.
 2. **Media management:** add your Jellyfin server and select its
    libraries. Without a media server, add titles to the virtual collection.
-3. Start a scan under **Library > Gaps**.
-4. Optional: set up [AI](configuration.md#ai) for suggestions.
-5. **Administration > Users:** give a role to everyone else, see [accounts](accounts.md).
+3. Optional: mount your media read-only and choose [media folders](files.md).
+4. Start a scan under **Library > Gaps**.
+5. Optional: set up [AI](configuration.md#ai) for suggestions.
+6. **Administration > Users:** give a role to everyone else, see [accounts](accounts.md).
 
 ## Update
 
@@ -86,6 +87,10 @@ newer database. To go back, stop the container, replace
 `appdata/mediamanager.db` with the copy, delete `mediamanager.db-wal` and
 `mediamanager.db-shm`, and start the older image.
 
+Images from before the media folders always ran as user 65532. The current one hands
+`appdata` to the owner of your media if they are mounted, and an older image takes it
+back by itself.
+
 To try `:dev`, use a separate directory, container name and port. Do not point
 two containers at the same `appdata`.
 
@@ -95,7 +100,7 @@ Stop the container and copy `appdata`:
 
 | File | Content |
 | --- | --- |
-| `mediamanager.db` | settings, accounts, roles, audit log, scan results |
+| `mediamanager.db` | settings, accounts, roles, audit log, list of files, scan results |
 | `master.key` | key for the stored API keys |
 | `backup/` | database copies made before updates |
 
