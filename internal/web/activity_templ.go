@@ -6,14 +6,14 @@ package web
 
 //lint:file-ignore SA4006 This context is only used if a nested component is present.
 
-import (
-	"strconv"
-	"time"
+import "github.com/a-h/templ"
+import templruntime "github.com/a-h/templ/runtime"
 
-	"github.com/a-h/templ"
-	templruntime "github.com/a-h/templ/runtime"
+import (
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/i18n"
+	"strconv"
+	"time"
 )
 
 func ActivityPanel(t *i18n.Translator, activities []ActivityView) templ.Component {

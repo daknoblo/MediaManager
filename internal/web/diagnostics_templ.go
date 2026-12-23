@@ -6,14 +6,12 @@ package web
 
 //lint:file-ignore SA4006 This context is only used if a nested component is present.
 
-import (
-	"time"
+import "github.com/a-h/templ"
+import templruntime "github.com/a-h/templ/runtime"
 
-	"github.com/a-h/templ"
-	templruntime "github.com/a-h/templ/runtime"
-	"github.com/daknoblo/MediaManager/internal/activity"
-	"github.com/daknoblo/MediaManager/internal/i18n"
-)
+import "github.com/daknoblo/MediaManager/internal/activity"
+import "github.com/daknoblo/MediaManager/internal/i18n"
+import "time"
 
 func HealthIndicator(t *i18n.Translator, severity activity.Severity) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {

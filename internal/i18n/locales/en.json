@@ -780,7 +780,7 @@
   "start.next": "Your next releases",
   "start.nothingNext": "Nothing on your watchlist is released in the next 30 days.",
   "start.nothingWatching": "You have not marked anything as watching.",
-  "start.planned": "%d planned titles",
+  "start.planned": "Planned: %d",
   "start.discover": "Browse the offer of your providers",
   "start.suggestions": "Trending and similar to the library",
   "start.titles": "Check whether something is already there",

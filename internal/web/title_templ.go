@@ -6,11 +6,12 @@ package web
 
 //lint:file-ignore SA4006 This context is only used if a nested component is present.
 
+import "github.com/a-h/templ"
+import templruntime "github.com/a-h/templ/runtime"
+
 import (
 	"strconv"
 
-	"github.com/a-h/templ"
-	templruntime "github.com/a-h/templ/runtime"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/library"
@@ -1324,7 +1325,7 @@ func titleSeasons(d TitleData) templ.Component {
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
-						var templ_7745c5c3_Var64 = []any{"badge", templ.KV("bg-emerald-500/20 text-emerald-200", owned >= sn.EpisodeCount), templ.KV("bg-amber-500/20 text-amber-200", owned < sn.EpisodeCount)}
+						var templ_7745c5c3_Var64 = []any{"badge", templ.KV("bg-emerald-500/20 text-emerald-200", owned >= sn.EpisodeCount), templ.KV("bg-amber-500/20 text-amber-200", d.hasGap(sn.Number))}
 						templ_7745c5c3_Err = templ.RenderCSSItems(ctx, templ_7745c5c3_ElementWriter, templ_7745c5c3_Var64...)
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
@@ -1359,7 +1360,7 @@ func titleSeasons(d TitleData) templ.Component {
 					var templ_7745c5c3_Var66 string
 					templ_7745c5c3_Var66, templ_7745c5c3_Err = templ.JoinStringErrs(t.T("title.ownedEpisodes", owned, sn.EpisodeCount))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/title.templ`, Line: 252, Col: 227}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/title.templ`, Line: 252, Col: 223}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var66))
 					if templ_7745c5c3_Err != nil {

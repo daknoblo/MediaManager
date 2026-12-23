@@ -87,10 +87,10 @@ templ discoverFilters(d DiscoverData) {
 			if f.Subscribed {
 				<input type="hidden" name="subscribed" value="1"/>
 			}
-			<div class="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+			<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
 				<label class="grid content-start gap-1 text-sm">
 					<span class="text-slate-400">{ t.T("filter.kind") }</span>
-					<select class="select-filter" name="kind">
+					<select class="select-filter w-full" name="kind">
 						<option value="">{ t.T("filter.all") }</option>
 						<option value="movie" selected?={ f.Kind == media.MediaMovie }>{ t.T("filter.movies") }</option>
 						<option value="tv" selected?={ f.Kind == media.MediaSeries }>{ t.T("filter.series") }</option>
@@ -98,7 +98,7 @@ templ discoverFilters(d DiscoverData) {
 				</label>
 				<label class="grid content-start gap-1 text-sm">
 					<span class="text-slate-400">{ t.T("filter.genre") }</span>
-					<select class="select-filter" name="genre">
+					<select class="select-filter w-full" name="genre">
 						<option value="">{ t.T("filter.all") }</option>
 						for _, g := range d.Result.Genres {
 							<option value={ strconv.Itoa(g.ID) } selected?={ g.ID == f.Genre }>{ g.Name }</option>
@@ -115,7 +115,7 @@ templ discoverFilters(d DiscoverData) {
 				</label>
 				<label class="grid content-start gap-1 text-sm">
 					<span class="text-slate-400">{ t.T("filter.rating") }</span>
-					<select class="select-filter" name="rating">
+					<select class="select-filter w-full" name="rating">
 						<option value="">{ t.T("filter.all") }</option>
 						for _, r := range []int{5, 6, 7, 8} {
 							<option value={ strconv.Itoa(r) } selected?={ int(f.MinRating) == r }>{ t.T("filter.ratingFrom", r) }</option>
@@ -124,7 +124,7 @@ templ discoverFilters(d DiscoverData) {
 				</label>
 				<label class="grid content-start gap-1 text-sm">
 					<span class="text-slate-400">{ t.T("common.sortBy") }</span>
-					<select class="select-filter" name="sort" disabled?={ f.New }>
+					<select class="select-filter w-full" name="sort" disabled?={ f.New }>
 						<option value="popular">{ t.T("sort.popular") }</option>
 						<option value="newest" selected?={ f.Sort == planning.SortNewest || f.New }>{ t.T("sort.newest") }</option>
 						<option value="rating" selected?={ f.Sort == planning.SortRating && !f.New }>{ t.T("sort.rating") }</option>

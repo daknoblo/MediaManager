@@ -30,7 +30,7 @@ var CalendarDays = []int{30, 90, 365}
 // Normalize replaces unknown values by defaults.
 func (q CalendarQuery) Normalize() CalendarQuery {
 	if !slices.Contains(CalendarDays, q.Days) {
-		q.Days = 90
+		q.Days = 30
 	}
 	if q.Kind != media.MediaMovie && q.Kind != media.MediaSeries {
 		q.Kind = ""

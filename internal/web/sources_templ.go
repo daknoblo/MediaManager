@@ -6,16 +6,14 @@ package web
 
 //lint:file-ignore SA4006 This context is only used if a nested component is present.
 
-import (
-	"strconv"
+import "github.com/a-h/templ"
+import templruntime "github.com/a-h/templ/runtime"
 
-	"github.com/a-h/templ"
-	templruntime "github.com/a-h/templ/runtime"
-	"github.com/daknoblo/MediaManager/internal/config"
-	"github.com/daknoblo/MediaManager/internal/domain"
-	"github.com/daknoblo/MediaManager/internal/i18n"
-	"github.com/daknoblo/MediaManager/internal/media"
-)
+import "strconv"
+import "github.com/daknoblo/MediaManager/internal/media"
+import "github.com/daknoblo/MediaManager/internal/i18n"
+import "github.com/daknoblo/MediaManager/internal/config"
+import "github.com/daknoblo/MediaManager/internal/domain"
 
 func Sources(d SourcesData) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {

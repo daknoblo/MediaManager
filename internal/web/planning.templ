@@ -116,15 +116,12 @@ templ FailedChange(t *i18n.Translator, message string) {
 	<p role="alert" class="text-xs text-rose-300">{ message } { t.T("watch.failed") }</p>
 }
 
+// needsTMDB explains missing metadata to people who cannot fix it. The others
+// see the setup notice at the top of every page.
 templ needsTMDB(t *i18n.Translator) {
-	<div class="card grid justify-items-start gap-2 text-sm text-slate-300">
-		if Can(ctx, domain.Settings) {
-			<p>{ t.T("sources.tmdbRequired") }</p>
-			<a class="btn-ghost" href={ templ.SafeURL(SettingsURL("metadata")) }>{ t.T("setup.metadataAction") }</a>
-		} else {
-			<p>{ t.T("planning.notConfigured") }</p>
-		}
-	</div>
+	if !Can(ctx, domain.Settings) {
+		<p class="card text-sm text-slate-300">{ t.T("planning.notConfigured") }</p>
+	}
 }
 
 templ Watchlist(d WatchlistData) {

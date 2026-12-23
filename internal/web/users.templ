@@ -114,14 +114,16 @@ templ accountBadge(d UsersData, u domain.User) {
 templ accountRow(d UsersData, u domain.User) {
 	{{ t := d.Layout.T }}
 	<details class="group py-2" data-user={ u.Email } open?={ u.Waiting() && !u.Disabled }>
-		<summary class="grid cursor-pointer list-none grid-cols-[1fr_auto] items-center gap-x-3 gap-y-0.5 rounded-md px-1 py-1 text-sm hover:bg-slate-800/40 sm:grid-cols-[1.2fr_1.4fr_auto_9.5rem_1rem]">
+		<summary class="grid cursor-pointer list-none grid-cols-[1fr_auto] items-center gap-x-3 gap-y-0.5 rounded-md px-1 py-1 text-sm hover:bg-slate-800/40 sm:grid-cols-[1.2fr_1.4fr_11rem_9.5rem_1rem]">
 			<span class="min-w-0 truncate font-medium">{ userName(u) }</span>
 			<span class="order-3 min-w-0 truncate text-slate-400 sm:order-none">
 				if u.Name != "" {
 					{ u.Email }
 				}
 			</span>
-			@accountBadge(d, u)
+			<span class="justify-self-end sm:justify-self-start">
+				@accountBadge(d, u)
+			</span>
 			<span class="order-4 text-right text-xs text-slate-500 sm:order-none">
 				if u.LastSeen != nil {
 					<span title={ t.T("users.lastVisit") }>{ FormatTimeValue(*u.LastSeen) }</span>
@@ -165,7 +167,7 @@ templ accountRow(d UsersData, u domain.User) {
 // roleMatrix compares all roles at a glance.
 templ roleMatrix(d UsersData) {
 	{{ t := d.Layout.T }}
-	<div class="overflow-x-auto">
+	<div class="relative min-w-0 overflow-x-auto">
 		<table class="w-full text-sm">
 			<thead class="text-xs text-slate-400">
 				<tr>
@@ -178,8 +180,8 @@ templ roleMatrix(d UsersData) {
 			<tbody class="divide-y divide-slate-800">
 				for _, r := range d.Roles {
 					<tr data-role={ r.Name }>
-						<th scope="row" class="px-2 py-2 text-left font-medium">
-							<span class="break-all">{ RoleName(t, &r) }</span>
+						<th scope="row" class="min-w-[7rem] px-2 py-2 text-left font-medium">
+							<span class="break-words">{ RoleName(t, &r) }</span>
 							<span class="block text-xs font-normal text-slate-500">{ t.T("users.roleUsers", r.Users) }</span>
 						</th>
 						for _, p := range domain.Permissions {

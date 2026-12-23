@@ -249,7 +249,7 @@ templ titleSeasons(d TitleData) {
 							}
 							<span>{ t.T("title.episodes", sn.EpisodeCount) }</span>
 							if owned, ok := d.ownedEpisodes(sn.Number); ok && d.Detail.Owned {
-								<span class={ "badge", templ.KV("bg-emerald-500/20 text-emerald-200", owned >= sn.EpisodeCount), templ.KV("bg-amber-500/20 text-amber-200", owned < sn.EpisodeCount) }>{ t.T("title.ownedEpisodes", owned, sn.EpisodeCount) }</span>
+								<span class={ "badge", templ.KV("bg-emerald-500/20 text-emerald-200", owned >= sn.EpisodeCount), templ.KV("bg-amber-500/20 text-amber-200", d.hasGap(sn.Number)) }>{ t.T("title.ownedEpisodes", owned, sn.EpisodeCount) }</span>
 							}
 						</span>
 					</a>

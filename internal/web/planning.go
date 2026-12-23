@@ -403,6 +403,20 @@ func (d TitleData) ownedEpisodes(season int) (int, bool) {
 	return 0, true
 }
 
+// hasGap reports whether released episodes of a season are missing. Announced
+// ones are not a gap.
+func (d TitleData) hasGap(season int) bool {
+	if d.Library == nil {
+		return false
+	}
+	for _, f := range d.Library.Findings {
+		if f.SeasonNumber != nil && *f.SeasonNumber == season {
+			return true
+		}
+	}
+	return false
+}
+
 func seasonName(t *i18n.Translator, sn media.Season) string {
 	if sn.Number == 0 {
 		return t.T("title.specials")

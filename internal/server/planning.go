@@ -64,7 +64,13 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 		s.planningFailed(w, r, err)
 		return
 	}
-	d.Events = events[:min(len(events), 6)]
+	seen := map[string]bool{}
+	for _, e := range events {
+		if key := media.Key(e.Kind, e.TMDBID); !seen[key] && len(d.Events) < 6 {
+			seen[key] = true // the next date of each title is enough here
+			d.Events = append(d.Events, e)
+		}
+	}
 	entries, err := s.planning.Watchlist(ctx, actor)
 	if err != nil {
 		s.planningFailed(w, r, err)

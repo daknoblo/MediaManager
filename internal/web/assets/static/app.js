@@ -836,6 +836,10 @@
     } else if (desktopNav.addListener) {
       desktopNav.addListener(onViewportChange);
     }
+    // Keep the open page visible in a menu row that scrolls sideways.
+    document.querySelectorAll(".sub-nav [aria-current]").forEach(function (link) {
+      link.parentNode.scrollLeft = link.offsetLeft - link.parentNode.offsetLeft - 16;
+    });
     // Expandable rated lists on the statistics page (delegated).
     document.body.addEventListener("change", onRatedLimitChange);
   });
