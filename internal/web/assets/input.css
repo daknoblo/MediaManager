@@ -122,7 +122,7 @@
   }
 
   .btn-primary {
-    @apply min-h-[2.75rem] rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-0;
+    @apply inline-flex items-center justify-center min-h-[2.75rem] rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-0;
   }
   .btn-ghost {
     @apply inline-flex min-h-[2.75rem] items-center justify-center rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-300 transition hover:border-slate-500 hover:text-white sm:min-h-0;

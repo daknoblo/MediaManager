@@ -47,7 +47,8 @@ model; at present these are the personal [suggestions](planning.md#suggestions).
 Everything else works without it. Only titles and genres are sent, only for people
 who agreed.
 
-**Azure AI Foundry:** set all four `AZURE_…` variables. MediaManager signs in as the
+**Azure AI Foundry:** set all four `AZURE_…` variables, restart the container and turn
+on AI under **Administration > Settings > AI**. MediaManager signs in as the
 app registration and finds the deployed text models in all AI resources of the
 resource group. The app registration needs two roles:
 
