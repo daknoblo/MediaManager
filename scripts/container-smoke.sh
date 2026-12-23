@@ -47,7 +47,7 @@ docker volume create "$volume" >/dev/null
 in_volume "chown 0:0 /appdata && chmod 755 /appdata"
 start
 all_owned "first start"
-uids=$(docker top "$name" -eo uid,args | awk 'NR > 1 {print $1}' | sort -u)
+uids=$(docker top "$name" -eo pid,uid,args | awk 'NR > 1 {print $2}' | sort -u) # Docker insists on the PID
 [ "$uids" = 65532 ] || fail "the server runs as uid '$uids'"
 expect 503 "setup page" "$url/"
 grep -q MM_ACCESS_AUD <<<"$(curl -s "$url/")" || fail "the setup page does not name the missing variables"
