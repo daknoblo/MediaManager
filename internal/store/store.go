@@ -5,19 +5,13 @@ package store
 import (
 	"context"
 	"database/sql"
-	"embed"
 	"encoding/json"
 	"fmt"
 	"slices"
-	"sort"
-	"strings"
 	"time"
 
 	_ "modernc.org/sqlite" // pure-Go SQLite driver (registered as "sqlite")
 )
-
-//go:embed migrations/*.sql
-var migrationsFS embed.FS
 
 const timeLayout = time.RFC3339Nano
 
@@ -50,7 +44,11 @@ func Open(path string) (*Store, error) {
 	db.SetConnMaxIdleTime(0)
 	db.SetConnMaxLifetime(0)
 	s := &Store{db: db, path: path}
-	if err := s.migrate(); err != nil {
+	migrations, err := loadMigrations(migrationsFS)
+	if err == nil {
+		err = s.migrate(migrations)
+	}
+	if err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -62,64 +60,6 @@ func (s *Store) Path() string { return s.path }
 
 // Close releases the database connection.
 func (s *Store) Close() error { return s.db.Close() }
-
-func (s *Store) migrate() error {
-	ctx := context.Background()
-	if _, err := s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
-        version    INTEGER PRIMARY KEY,
-        applied_at TEXT NOT NULL
-    )`); err != nil {
-		return fmt.Errorf("store: create migrations table: %w", err)
-	}
-
-	entries, err := migrationsFS.ReadDir("migrations")
-	if err != nil {
-		return fmt.Errorf("store: read migrations: %w", err)
-	}
-	names := make([]string, 0, len(entries))
-	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".sql") {
-			names = append(names, e.Name())
-		}
-	}
-	sort.Strings(names)
-
-	for i, name := range names {
-		version := i + 1
-		var exists int
-		if err := s.db.QueryRowContext(ctx,
-			`SELECT COUNT(1) FROM schema_migrations WHERE version = ?`, version,
-		).Scan(&exists); err != nil {
-			return fmt.Errorf("store: check migration %d: %w", version, err)
-		}
-		if exists > 0 {
-			continue
-		}
-		sqlBytes, rerr := migrationsFS.ReadFile("migrations/" + name)
-		if rerr != nil {
-			return fmt.Errorf("store: read migration %s: %w", name, rerr)
-		}
-		tx, terr := s.db.BeginTx(ctx, nil)
-		if terr != nil {
-			return fmt.Errorf("store: begin migration %s: %w", name, terr)
-		}
-		if _, eerr := tx.ExecContext(ctx, string(sqlBytes)); eerr != nil {
-			_ = tx.Rollback()
-			return fmt.Errorf("store: apply migration %s: %w", name, eerr)
-		}
-		if _, eerr := tx.ExecContext(ctx,
-			`INSERT INTO schema_migrations(version, applied_at) VALUES(?, ?)`,
-			version, time.Now().UTC().Format(timeLayout),
-		); eerr != nil {
-			_ = tx.Rollback()
-			return fmt.Errorf("store: record migration %s: %w", name, eerr)
-		}
-		if cerr := tx.Commit(); cerr != nil {
-			return fmt.Errorf("store: commit migration %s: %w", name, cerr)
-		}
-	}
-	return nil
-}
 
 // --- Key/value helpers ---
 
