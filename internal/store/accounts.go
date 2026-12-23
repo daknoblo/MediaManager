@@ -378,17 +378,17 @@ func (s *Store) ConsumeLoginLink(ctx context.Context, hash string, now time.Time
 }
 
 // CreateSession stores a session token hash and drops expired sessions.
-func (s *Store) CreateSession(ctx context.Context, hash string, userID int64, expires, now time.Time) error {
+func (s *Store) CreateSession(ctx context.Context, hash string, userID int64, client string, expires, now time.Time) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at <= ?`, expiry(now)); err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO sessions(token_hash, user_id, expires_at) VALUES(?, ?, ?)`, hash, userID, expiry(expires))
+	_, err := s.db.ExecContext(ctx, `INSERT INTO sessions(token_hash, user_id, client, expires_at) VALUES(?, ?, ?, ?)`, hash, userID, client, expiry(expires))
 	return err
 }
 
-// SessionUser returns the user of an unexpired session.
-func (s *Store) SessionUser(ctx context.Context, hash string, now time.Time) (domain.User, error) {
-	return oneUser(ctx, s.db, `WHERE id = (SELECT user_id FROM sessions WHERE token_hash = ? AND expires_at > ?)`, hash, expiry(now))
+// SessionUser returns the user of an unexpired session opened by client.
+func (s *Store) SessionUser(ctx context.Context, hash, client string, now time.Time) (domain.User, error) {
+	return oneUser(ctx, s.db, `WHERE id = (SELECT user_id FROM sessions WHERE token_hash = ? AND client = ? AND expires_at > ?)`, hash, client, expiry(now))
 }
 
 // DeleteSession ends a session.
@@ -399,6 +399,7 @@ func (s *Store) DeleteSession(ctx context.Context, hash string) error {
 
 // AuditEntry is one line of the audit log.
 type AuditEntry struct {
+	ID         int64
 	At         time.Time
 	ActorType  string
 	ActorID    string
@@ -428,10 +429,12 @@ func (s *Store) AppendAudit(ctx context.Context, e AuditEntry) error {
 	return nil
 }
 
-// AuditEntries returns the newest entries first.
-func (s *Store) AuditEntries(ctx context.Context, limit int) ([]AuditEntry, error) {
+// AuditEntries returns entries older than the one with ID before, newest first;
+// before 0 starts at the newest.
+func (s *Store) AuditEntries(ctx context.Context, before int64, limit int) ([]AuditEntry, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT at, actor_type, actor_id, action, object_type, object_id, outcome, detail FROM audit_log ORDER BY id DESC LIMIT ?`, limit)
+		`SELECT id, at, actor_type, actor_id, action, object_type, object_id, outcome, detail FROM audit_log
+         WHERE ? = 0 OR id < ? ORDER BY id DESC LIMIT ?`, before, before, limit)
 	if err != nil {
 		return nil, fmt.Errorf("store: audit entries: %w", err)
 	}
@@ -440,7 +443,7 @@ func (s *Store) AuditEntries(ctx context.Context, limit int) ([]AuditEntry, erro
 	for rows.Next() {
 		var e AuditEntry
 		var at string
-		if err := rows.Scan(&at, &e.ActorType, &e.ActorID, &e.Action, &e.ObjectType, &e.ObjectID, &e.Outcome, &e.Detail); err != nil {
+		if err := rows.Scan(&e.ID, &at, &e.ActorType, &e.ActorID, &e.Action, &e.ObjectType, &e.ObjectID, &e.Outcome, &e.Detail); err != nil {
 			return nil, fmt.Errorf("store: audit entries: %w", err)
 		}
 		e.At, _ = time.Parse(timeLayout, at)

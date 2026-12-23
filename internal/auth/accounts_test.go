@@ -14,6 +14,9 @@ import (
 	"github.com/daknoblo/MediaManager/internal/store"
 )
 
+// client is the address httptest requests come from.
+const client = "192.0.2.1"
+
 type fixture struct {
 	*Accounts
 	st    *store.Store
@@ -197,6 +200,18 @@ func TestAccountManagersCannotExceedTheirOwnRights(t *testing.T) {
 		"weaken stronger role":     f.UpdateRole(ctx, manager, *settingsRole, "Operator", nil),
 		"disable stronger account": f.UpdateUser(ctx, manager, operator.UserID, store.UserChange{RoleID: settingsRole, Disabled: true}),
 		"delete administrator":     f.DeleteUser(ctx, manager, f.admin.UserID),
+		"delete stronger role":     f.DeleteRole(ctx, manager, *f.addRole(t, "Unused", domain.Settings)),
+	} {
+		if !errors.Is(err, ErrEscalation) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// Even a role with every permission is not the administrator role.
+	deputy := f.member(t, "deputy@example.com", f.addRole(t, "Deputy", domain.Permissions...))
+	for name, err := range map[string]error{
+		"deputy becomes administrator":  f.UpdateUser(ctx, deputy, deputy.UserID, store.UserChange{RoleID: f.role(t, "Admin")}),
+		"deputy deletes administrator":  f.DeleteUser(ctx, deputy, f.admin.UserID),
+		"deputy disables administrator": f.UpdateUser(ctx, deputy, f.admin.UserID, store.UserChange{RoleID: f.role(t, "Admin"), Disabled: true}),
 	} {
 		if !errors.Is(err, ErrEscalation) {
 			t.Errorf("%s: %v", name, err)
@@ -220,7 +235,7 @@ func TestLoginLinkWorksOnceAndExpires(t *testing.T) {
 	}
 	redeem := func(token string) (string, bool) {
 		t.Helper()
-		session, err := f.RedeemLoginLink(ctx, token)
+		session, err := f.RedeemLoginLink(ctx, token, client)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			t.Fatal(err)
 		}
@@ -244,14 +259,14 @@ func TestLoginLinkWorksOnceAndExpires(t *testing.T) {
 		t.Error("an expired link worked")
 	}
 
-	if u, err := f.SessionUser(ctx, session); err != nil || u.Email != "admin@example.com" {
+	if u, err := f.SessionUser(ctx, session, client); err != nil || u.Email != "admin@example.com" {
 		t.Fatalf("session: %+v, %v", u, err)
 	}
-	if _, err := f.SessionUser(ctx, token); !errors.Is(err, store.ErrNotFound) {
+	if _, err := f.SessionUser(ctx, token, client); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("the link token opened a session: %v", err)
 	}
 	f.clock = f.clock.Add(SessionTTL)
-	if _, err := f.SessionUser(ctx, session); !errors.Is(err, store.ErrNotFound) {
+	if _, err := f.SessionUser(ctx, session, client); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("expired session: %v", err)
 	}
 
@@ -273,7 +288,7 @@ func TestLosingAccessEndsSessionsAndLinks(t *testing.T) {
 		t.Helper()
 		token, err := f.CreateLoginLink(ctx, "guest@example.com")
 		if err == nil {
-			session, err = f.RedeemLoginLink(ctx, token)
+			session, err = f.RedeemLoginLink(ctx, token, client)
 		}
 		if err == nil {
 			link, err = f.CreateLoginLink(ctx, "guest@example.com")
@@ -292,10 +307,10 @@ func TestLosingAccessEndsSessionsAndLinks(t *testing.T) {
 		if err := f.UpdateUser(ctx, f.admin, guest.UserID, store.UserChange{RoleID: role}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.SessionUser(ctx, session); !errors.Is(err, store.ErrNotFound) {
+		if _, err := f.SessionUser(ctx, session, client); !errors.Is(err, store.ErrNotFound) {
 			t.Errorf("%s: session survived: %v", name, err)
 		}
-		if _, err := f.RedeemLoginLink(ctx, link); !errors.Is(err, store.ErrNotFound) {
+		if _, err := f.RedeemLoginLink(ctx, link, client); !errors.Is(err, store.ErrNotFound) {
 			t.Errorf("%s: link survived: %v", name, err)
 		}
 	}
@@ -311,18 +326,19 @@ func TestEmergencySessionsOnlyWorkOnTheDirectPort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, err := f.RedeemLoginLink(context.Background(), token)
+	session, err := f.RedeemLoginLink(context.Background(), token, client)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for name, tc := range map[string]struct {
-		host, header string
-		configured   bool
-		want         error
+		host, header, remote string
+		configured           bool
+		want                 error
 	}{
 		"direct":                {host: "127.0.0.1:8090", configured: true},
 		"without configuration": {host: "127.0.0.1:8090"},
 		"through Cloudflare":    {host: "127.0.0.1:8090", header: "Cf-Connecting-Ip", configured: true, want: ErrNoCredentials},
+		"another container":     {host: "mediamanager:8080", remote: "192.0.2.77:4000", configured: true, want: ErrNoCredentials},
 		"rebound host":          {host: "rebind.example.com", configured: true, want: ErrHost},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -332,6 +348,9 @@ func TestEmergencySessionsOnlyWorkOnTheDirectPort(t *testing.T) {
 			}
 			r := httptest.NewRequest(http.MethodGet, "/", nil)
 			r.Host = tc.host
+			if tc.remote != "" {
+				r.RemoteAddr = tc.remote
+			}
 			r.AddCookie(&http.Cookie{Name: SessionCookie, Value: session})
 			if tc.header != "" {
 				r.Header.Set(tc.header, "192.0.2.1")

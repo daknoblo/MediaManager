@@ -12,6 +12,9 @@ import (
 	"time"
 )
 
+// maxMessage bounds one buffered record, and with it the memory of the buffer.
+const maxMessage = 8 << 10
+
 // Entry is a single captured log record.
 type Entry struct {
 	Time    time.Time `json:"time"`
@@ -102,6 +105,9 @@ func (h *Handler) Handle(ctx context.Context, r slog.Record) error {
 	message := record.Message
 	if fields := strings.TrimSpace(formatted.String()); fields != "" {
 		message += " " + fields
+	}
+	if len(message) > maxMessage {
+		message = strings.ToValidUTF8(message[:maxMessage], "") + "…"
 	}
 	h.buf.Add(Entry{
 		Time:    r.Time,

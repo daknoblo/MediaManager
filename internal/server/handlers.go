@@ -8,7 +8,9 @@ import (
 	"os"
 	"time"
 
+	"github.com/daknoblo/MediaManager/internal/auth"
 	"github.com/daknoblo/MediaManager/internal/config"
+	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/scheduler"
@@ -110,8 +112,14 @@ func (s *Server) handleSuggestions(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, web.Suggestions(s.suggestionsData(r)))
 }
 
+// suggestionCooldown limits how often accounts without the settings permission
+// can spend TMDB requests and AI calls on new suggestions.
+const suggestionCooldown = 10 * time.Minute
+
 func (s *Server) handleGenerateSuggestions(w http.ResponseWriter, r *http.Request) {
-	if s.suggestionsConfigured() {
+	last, _ := s.suggest.Result()
+	recent := last != nil && time.Since(last.GeneratedAt) < suggestionCooldown
+	if s.suggestionsConfigured() && (!recent || auth.ActorFrom(r.Context()).Can(domain.Settings)) {
 		s.suggest.Generate()
 	}
 	if r.Header.Get("HX-Request") != "true" {

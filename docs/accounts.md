@@ -61,6 +61,10 @@ port first and then open the link:
 ssh -L 8090:127.0.0.1:8090 your-server
 ```
 
+Use a private browser window: browsers send cookies to every port of an address,
+so other services on `127.0.0.1` would see the session cookie. It only works from
+the network address that opened the link.
+
 Links and their sessions do not work through Cloudflare. `set-role` also creates
 an account and enables a disabled one; the role `none` sets it back to waiting.
 
@@ -68,5 +72,5 @@ an account and enables a disabled one; the role `none` sets it back to waiting.
 
 **Settings > Audit log** shows who changed what: accounts, roles, settings,
 sources, scans, exports, resets, sign-in links, and refused attempts. It contains
-no API keys. Identical refusals within ten minutes appear once. The newest 50,000
+no API keys. Repeated refusals and routine actions within ten minutes appear once. The newest 50,000
 entries are kept, also after a reset.

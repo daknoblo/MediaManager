@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -13,12 +14,17 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/daknoblo/MediaManager/internal/audit"
 	"github.com/daknoblo/MediaManager/internal/auth"
+	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/gaps"
 	"github.com/daknoblo/MediaManager/internal/logbuf"
+	"github.com/daknoblo/MediaManager/internal/media"
+	"github.com/daknoblo/MediaManager/internal/source"
 	"github.com/daknoblo/MediaManager/internal/store"
 )
 
@@ -108,7 +114,7 @@ func (f *accessFixture) send(method, target, user string, form url.Values, chang
 
 func (f *accessFixture) audited(t *testing.T) []store.AuditEntry {
 	t.Helper()
-	entries, err := f.access.Audit.Recent(t.Context(), 100)
+	entries, err := f.access.Audit.Entries(t.Context(), 0, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -398,5 +404,133 @@ func TestAuditRecordsWhoDidWhat(t *testing.T) {
 	}
 	if len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
 		t.Fatalf("got  %v\nwant %v", got, want)
+	}
+}
+
+func TestStartingScansDoesNotRevealConnections(t *testing.T) {
+	f := newAccessFixture(t)
+	if err := f.cfg.AddSource(config.Source{ID: "living-room", Type: media.Jellyfin, Name: "Living room", Enabled: true,
+		Jellyfin: config.JellyfinSettings{URL: "https://jellyfin.example.com", APIKey: "fake"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.access.Gate.Accounts.CreateRole(t.Context(), f.admin, "Scanner", []domain.Permission{domain.Sort}); err != nil {
+		t.Fatal(err)
+	}
+	f.account(t, "scanner@example.com", f.roleID(t, "Scanner"))
+	for source, want := range map[string]int{"living-room": http.StatusSeeOther, "unknown": http.StatusConflict} {
+		w := f.send("POST", "/sources/"+source+"/scan", "scanner@example.com", url.Values{})
+		if w.Code != want || strings.Contains(w.Body.String(), "jellyfin.example.com") {
+			t.Errorf("%s: status %d, want %d without connection details", source, w.Code, want)
+		}
+	}
+	if w := f.send("POST", "/sources/living-room/scan", testAdmin, url.Values{}); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "jellyfin.example.com") {
+		t.Errorf("administrator: status %d", w.Code)
+	}
+}
+
+func TestCollectionHidesOwnershipWithoutLibraryRight(t *testing.T) {
+	f := newAccessFixture(t)
+	if err := f.store.MutateVirtual(t.Context(), store.VirtualEntry{Type: media.Movie, TMDBID: 42, Title: "Tracked"}, false); err != nil {
+		t.Fatal(err)
+	}
+	auditSource(t, f.Server, []media.Item{{ID: "audit/movie", Type: media.Movie, Name: "Tracked", ProviderIDs: map[string]string{"Tmdb": "42"}}})
+	c, err := source.Catalog(t.Context(), f.store, f.cfg.Get(), false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := gaps.New(c, &collectionTMDB{}, f.cfg.Get(), nil).Run(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	auditPublish(t, f.Server, c, result)
+	f.account(t, "user@example.com", f.roleID(t, "User"))
+	const marker = "data-collection-ownership"
+	if w := f.send("GET", "/collection", testAdmin, nil); !strings.Contains(w.Body.String(), marker) {
+		t.Fatal("the fixture shows no ownership to administrators")
+	}
+	w := f.send("GET", "/collection", "user@example.com", nil)
+	if !strings.Contains(w.Body.String(), "Tracked") || strings.Contains(w.Body.String(), marker) {
+		t.Fatal("ownership is visible without library.view")
+	}
+}
+
+func TestStrangersCannotFloodTheLog(t *testing.T) {
+	f := newAccessFixture(t)
+	logs := logbuf.New(300)
+	f.log = slog.New(logbuf.NewHandler(slog.NewTextHandler(io.Discard, nil), logs))
+	huge := strings.Repeat("a", 60<<10) + ".example.com"
+	for range 50 {
+		if w := f.send("GET", "/", "", nil, func(r *http.Request) { r.Host = huge }); w.Code != http.StatusMisdirectedRequest {
+			t.Fatalf("status %d", w.Code)
+		}
+		f.send("GET", "/", "invalid", nil)
+	}
+	size := 0
+	for _, e := range logs.Entries() {
+		size += len(e.Message)
+	}
+	if n := len(logs.Entries()); n != 2 || size > 2000 {
+		t.Fatalf("%d entries with %d bytes from refused requests", n, size)
+	}
+}
+
+func TestAuditLogCannotBeFlushedByMembers(t *testing.T) {
+	f := newAccessFixture(t)
+	f.account(t, "user@example.com", f.roleID(t, "User"))
+	before := len(f.audited(t))
+	for i := range 60 {
+		f.send("POST", "/profile", "user@example.com", url.Values{"locale": {[]string{"de", "en", "de"}[i%3]}})
+		f.send("POST", "/collection/remove", "user@example.com", url.Values{"kind": {"movie"}, "id": {strconv.Itoa(i)}})
+	}
+	if added := len(f.audited(t)) - before; added != 20 {
+		t.Fatalf("one member added %d entries", added)
+	}
+
+	for i := range auditPageSize {
+		f.access.Audit.Record(t.Context(), domain.SystemActor(), audit.Event{Action: "filler", ObjectID: strconv.Itoa(i)})
+	}
+	first := f.send("GET", "/audit", testAdmin, nil).Body.String()
+	older := regexp.MustCompile(`/audit\?before=\d+`).FindString(first)
+	if older == "" || strings.Contains(first, "user@example.com") {
+		t.Fatal("older entries are not on a second page")
+	}
+	if second := f.send("GET", older, testAdmin, nil).Body.String(); !strings.Contains(second, "user@example.com") {
+		t.Fatal("older entries cannot be reached")
+	}
+}
+
+func TestMembersCannotSpendSharedRequestBudgets(t *testing.T) {
+	f := newAccessFixture(t)
+	f.account(t, "user@example.com", f.roleID(t, "User"))
+	settings := f.cfg.Get()
+	settings.Scan.TMDBRateLimitRPS = 50
+	if err := f.cfg.Save(settings); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int64
+	old := http.DefaultTransport
+	http.DefaultTransport = suggestionCacheTransport(func(r *http.Request) (*http.Response, error) {
+		calls.Add(1)
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"results":[]}`)), Request: r}, nil
+	})
+	defer func() { http.DefaultTransport = old }()
+
+	f.send("GET", "/collection?q=title", "user@example.com", nil)
+	if n := calls.Load(); n != 0 {
+		t.Fatalf("a search without the right to add titles caused %d requests", n)
+	}
+	f.suggest.Generate()
+	waitSuggestionRefresh(t, f.suggest)
+	first, _ := f.suggest.Result()
+	for _, step := range []struct {
+		user  string
+		fresh bool
+	}{{"user@example.com", false}, {testAdmin, true}} {
+		f.send("POST", "/suggestions/generate", step.user, url.Values{})
+		waitSuggestionRefresh(t, f.suggest)
+		now, _ := f.suggest.Result()
+		if renewed := !now.GeneratedAt.Equal(first.GeneratedAt); renewed != step.fresh {
+			t.Errorf("%s renewed recent suggestions: %v", step.user, renewed)
+		}
 	}
 }

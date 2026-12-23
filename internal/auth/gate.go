@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 
 	"github.com/daknoblo/MediaManager/internal/domain"
@@ -55,7 +56,7 @@ func (g *Gate) Identify(r *http.Request) (Session, error) {
 		if !g.Hosts.Allowed(r.Host) {
 			return Session{}, ErrHost
 		}
-		user, err := g.Accounts.SessionUser(r.Context(), token)
+		user, err := g.Accounts.SessionUser(r.Context(), token, ClientAddr(r))
 		if err == nil {
 			return Session{User: user, Emergency: true}, nil
 		}
@@ -81,6 +82,15 @@ func (g *Gate) Identify(r *http.Request) (Session, error) {
 		return Session{}, err
 	}
 	return Session{User: user}, nil
+}
+
+// ClientAddr is the network address a request came from, without the port.
+func ClientAddr(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
 }
 
 func sessionToken(r *http.Request) string {

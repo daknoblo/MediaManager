@@ -50,6 +50,7 @@ type Server struct {
 	activities      *activity.Tracker
 	diagnosticCache diagnosticCache
 	access          *Access
+	refusals        *refusalLog
 }
 
 // New constructs a Server.

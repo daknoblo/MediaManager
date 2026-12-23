@@ -58,10 +58,10 @@ func TestUserCommandRestoresAccess(t *testing.T) {
 		t.Fatalf("no link in %q", out)
 	}
 	trail := audit.New(running, nil)
-	if _, err := auth.NewAccounts(running, trail).RedeemLoginLink(t.Context(), match[1]); err != nil {
+	if _, err := auth.NewAccounts(running, trail).RedeemLoginLink(t.Context(), match[1], "192.0.2.1"); err != nil {
 		t.Fatalf("the running server refused the link: %v", err)
 	}
-	entries, err := trail.Recent(t.Context(), 10)
+	entries, err := trail.Entries(t.Context(), 0, 10)
 	if err != nil {
 		t.Fatal(err)
 	}

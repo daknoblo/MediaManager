@@ -41,7 +41,7 @@ func (s *Server) handleLoginLink(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, r, auth.ErrHost)
 		return
 	}
-	session, err := s.access.Gate.Accounts.RedeemLoginLink(r.Context(), r.URL.Query().Get("token"))
+	session, err := s.access.Gate.Accounts.RedeemLoginLink(r.Context(), r.URL.Query().Get("token"), auth.ClientAddr(r))
 	if err != nil {
 		if !errors.Is(err, store.ErrNotFound) {
 			s.log.Error("sign-in link failed", "err", err)
@@ -76,7 +76,13 @@ func (s *Server) handleProfile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSaveProfile(w http.ResponseWriter, r *http.Request) {
-	err := s.access.Gate.Accounts.SetLocale(r.Context(), auth.ActorFrom(r.Context()).UserID, r.FormValue("locale"))
+	locale := r.FormValue("locale")
+	if locale == web.ViewerFrom(r.Context()).User.Locale {
+		markAudited(r) // nothing changed
+		http.Redirect(w, r, "/profile?done=1", http.StatusSeeOther)
+		return
+	}
+	err := s.access.Gate.Accounts.SetLocale(r.Context(), auth.ActorFrom(r.Context()).UserID, locale)
 	if err != nil {
 		http.Error(w, "invalid language", http.StatusBadRequest)
 		return
@@ -85,13 +91,14 @@ func (s *Server) handleSaveProfile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
-	entries, err := s.access.Audit.Recent(r.Context(), auditPageSize)
+	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
+	entries, err := s.access.Audit.Entries(r.Context(), max(before, 0), auditPageSize)
 	if err != nil {
 		s.log.Error("audit log unavailable", "err", err)
 		http.Error(w, s.translator(r).T("sources.storeError"), http.StatusInternalServerError)
 		return
 	}
-	s.render(w, r, web.Audit(web.AuditData{Layout: s.layout(r, web.NavSettings), Entries: entries}))
+	s.render(w, r, web.Audit(web.AuditData{Layout: s.layout(r, web.NavSettings), Entries: entries, More: len(entries) == auditPageSize}))
 }
 
 // userErrors maps service errors to the message keys shown on the users page.

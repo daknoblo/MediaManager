@@ -119,6 +119,16 @@ func OperatorActor() Actor { return Actor{Type: ActorCLI, Label: "cli"} }
 // SystemActor is the application itself.
 func SystemActor() Actor { return Actor{Type: ActorSystem, Label: "system"} }
 
+// Administrator reports whether the actor may manage administrators.
+func (a Actor) Administrator() bool {
+	switch a.Type {
+	case ActorCLI, ActorSystem:
+		return true
+	default:
+		return a.user != nil && a.user.Active() && a.user.Role.Builtin == BuiltinAdmin
+	}
+}
+
 // Can reports whether the actor holds p. Operators and the system hold all.
 func (a Actor) Can(p Permission) bool {
 	switch a.Type {

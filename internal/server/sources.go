@@ -12,7 +12,9 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/activity"
 	"github.com/daknoblo/MediaManager/internal/audit"
+	"github.com/daknoblo/MediaManager/internal/auth"
 	"github.com/daknoblo/MediaManager/internal/config"
+	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/source"
 	"github.com/daknoblo/MediaManager/internal/web"
@@ -285,7 +287,16 @@ func (s *Server) handleRemoveSource(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleScanSource(w http.ResponseWriter, r *http.Request) {
 	if err := s.sched.TriggerSource(r.PathValue("id")); err != nil {
 		s.log.Warn("source scan request rejected", "sourceId", r.PathValue("id"), "err", err)
+		if !auth.ActorFrom(r.Context()).Can(domain.Settings) {
+			http.Error(w, s.translator(r).T("sources.scanRejected"), http.StatusConflict)
+			return
+		}
 		s.renderSources(w, r, s.translator(r).T("sources.scanRejected"), true)
+		return
+	}
+	// Starting scans does not include seeing how the servers are connected.
+	if !auth.ActorFrom(r.Context()).Can(domain.Settings) {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
 	s.renderSources(w, r, s.translator(r).T("sources.scanQueued"), false)

@@ -34,31 +34,51 @@ type Log struct {
 	log   *slog.Logger
 	now   func() time.Time
 
-	mu       sync.Mutex
-	rejected map[string]time.Time
+	mu     sync.Mutex
+	recent map[string]map[Event]time.Time // per actor
 }
 
-// repeatWindow collapses identical rejections, so a script that keeps knocking
-// cannot push real entries out of the log.
-const repeatWindow = 10 * time.Minute
+// Rejections and routine operations need no special right, so within
+// repeatWindow each is recorded once and only distinctPerActor different ones
+// per actor. Nobody can push meaningful entries out of the log with them.
+const (
+	repeatWindow     = 10 * time.Minute
+	distinctPerActor = 20
+)
 
-func (l *Log) repeated(actor domain.Actor, e Event) bool {
-	key := actor.Type + "\x00" + actor.Label + "\x00" + e.Action + "\x00" + e.Detail
+// routine lists successful operations open to every approved account.
+var routine = map[string]bool{"profile.update": true, "suggestions.generate": true, "auth.logout": true}
+
+func (l *Log) suppressed(actor domain.Actor, e Event) bool {
+	if e.Outcome != Rejected && !routine[e.Action] {
+		return false
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
-	for k, at := range l.rejected {
-		if now.Sub(at) >= repeatWindow {
-			delete(l.rejected, k)
+	for who, events := range l.recent {
+		for event, at := range events {
+			if now.Sub(at) >= repeatWindow {
+				delete(events, event)
+			}
+		}
+		if len(events) == 0 {
+			delete(l.recent, who)
 		}
 	}
-	if _, found := l.rejected[key]; found {
+	who := actor.Type + " " + actor.Label
+	events := l.recent[who]
+	if _, found := events[e]; found || len(events) >= distinctPerActor {
 		return true
 	}
-	if l.rejected == nil {
-		l.rejected = map[string]time.Time{}
+	if events == nil {
+		if l.recent == nil {
+			l.recent = map[string]map[Event]time.Time{}
+		}
+		events = map[Event]time.Time{}
+		l.recent[who] = events
 	}
-	l.rejected[key] = now
+	events[e] = now
 	return false
 }
 
@@ -79,7 +99,7 @@ func (l *Log) Record(ctx context.Context, actor domain.Actor, e Event) {
 	if e.Outcome == "" {
 		e.Outcome = OK
 	}
-	if e.Outcome == Rejected && l.repeated(actor, e) {
+	if l.suppressed(actor, e) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -93,7 +113,8 @@ func (l *Log) Record(ctx context.Context, actor domain.Actor, e Event) {
 	}
 }
 
-// Recent returns the newest entries.
-func (l *Log) Recent(ctx context.Context, limit int) ([]store.AuditEntry, error) {
-	return l.store.AuditEntries(ctx, limit)
+// Entries returns up to limit entries older than the one with ID before, newest
+// first; before 0 starts at the newest.
+func (l *Log) Entries(ctx context.Context, before int64, limit int) ([]store.AuditEntry, error) {
+	return l.store.AuditEntries(ctx, before, limit)
 }

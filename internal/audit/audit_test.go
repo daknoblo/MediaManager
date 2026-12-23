@@ -22,7 +22,7 @@ func TestRepeatedRejectionsAreCollapsed(t *testing.T) {
 	knock := Event{Action: "auth.service_token", Outcome: Rejected}
 	count := func() int {
 		t.Helper()
-		entries, err := l.Recent(t.Context(), 100)
+		entries, err := l.Entries(t.Context(), 0, 100)
 		if err != nil {
 			t.Fatal(err)
 		}

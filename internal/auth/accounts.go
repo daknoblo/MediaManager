@@ -215,7 +215,7 @@ func (a *Accounts) mayAssign(ctx context.Context, actor domain.Actor, roleID *in
 	}
 	for _, r := range roles {
 		if r.ID == *roleID {
-			return mayManage(actor, r.Permissions)
+			return mayManageRole(actor, r)
 		}
 	}
 	return store.ErrNotFound
@@ -225,7 +225,14 @@ func mayManageUser(actor domain.Actor, u domain.User) error {
 	if u.Role == nil {
 		return nil
 	}
-	return mayManage(actor, u.Role.Permissions)
+	return mayManageRole(actor, *u.Role)
+}
+
+func mayManageRole(actor domain.Actor, r domain.Role) error {
+	if r.Builtin == domain.BuiltinAdmin && !actor.Administrator() {
+		return ErrEscalation
+	}
+	return mayManage(actor, r.Permissions)
 }
 
 // Users lists every account.
@@ -385,10 +392,14 @@ func (a *Accounts) DeleteRole(ctx context.Context, actor domain.Actor, id int64)
 	if err := require(actor); err != nil {
 		return err
 	}
+	if err := a.mayAssign(ctx, actor, &id); err != nil {
+		return err
+	}
+	name := a.roleName(ctx, &id)
 	if err := a.store.DeleteRole(ctx, id); err != nil {
 		return err
 	}
-	a.record(ctx, actor, "role.delete", id, "")
+	a.record(ctx, actor, "role.delete", id, name)
 	return nil
 }
 
@@ -447,7 +458,8 @@ func (a *Accounts) CreateLoginLink(ctx context.Context, email string) (string, e
 }
 
 // RedeemLoginLink consumes a link and returns a new session token.
-func (a *Accounts) RedeemLoginLink(ctx context.Context, token string) (string, error) {
+// The session only works from the same client address.
+func (a *Accounts) RedeemLoginLink(ctx context.Context, token, client string) (string, error) {
 	userID, err := a.store.ConsumeLoginLink(ctx, hashToken(token), a.now())
 	if err != nil {
 		return "", err
@@ -460,16 +472,16 @@ func (a *Accounts) RedeemLoginLink(ctx context.Context, token string) (string, e
 	if err != nil {
 		return "", err
 	}
-	if err := a.store.CreateSession(ctx, hashToken(session), userID, a.now().Add(SessionTTL), a.now()); err != nil {
+	if err := a.store.CreateSession(ctx, hashToken(session), userID, client, a.now().Add(SessionTTL), a.now()); err != nil {
 		return "", err
 	}
 	a.audit.Record(ctx, domain.UserActor(user), audit.Event{Action: "auth.login_link.use", ObjectType: "user", ObjectID: fmt.Sprint(userID)})
 	return session, nil
 }
 
-// SessionUser returns the account of a session token.
-func (a *Accounts) SessionUser(ctx context.Context, token string) (domain.User, error) {
-	user, err := a.store.SessionUser(ctx, hashToken(token), a.now())
+// SessionUser returns the account of a session token presented by client.
+func (a *Accounts) SessionUser(ctx context.Context, token, client string) (domain.User, error) {
+	user, err := a.store.SessionUser(ctx, hashToken(token), client, a.now())
 	if err != nil {
 		return user, err
 	}

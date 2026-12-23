@@ -163,6 +163,7 @@ func run() error {
 		Addr:              listenAddr,
 		Handler:           srv.Handler(),
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
+		MaxHeaderBytes:    64 << 10,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,

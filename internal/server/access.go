@@ -5,6 +5,9 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
+
+	"golang.org/x/time/rate"
 
 	"github.com/daknoblo/MediaManager/internal/audit"
 	"github.com/daknoblo/MediaManager/internal/auth"
@@ -22,7 +25,16 @@ type Access struct {
 // WithAccess installs authentication. Configure before serving requests.
 func (s *Server) WithAccess(a *Access) *Server {
 	s.access = a
+	s.refusals = newRefusalLog()
 	return s
+}
+
+// refusalLog keeps senders that are not signed in from flooding the log.
+type refusalLog struct{ host, token, service rate.Sometimes }
+
+func newRefusalLog() *refusalLog {
+	every := func() rate.Sometimes { return rate.Sometimes{First: 1, Interval: 10 * time.Second} }
+	return &refusalLog{host: every(), token: every(), service: every()}
 }
 
 const accessSignOutURL = "/cdn-cgi/access/logout"
@@ -165,16 +177,18 @@ func (s *Server) refuse(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, auth.ErrHost):
 		status = http.StatusMisdirectedRequest
 		d.Title, d.Message = t.T("notice.host.title"), t.T("notice.host.message")
-		s.log.Warn("request with unexpected host refused", "host", r.Host)
+		s.refusals.host.Do(func() {
+			s.log.Warn("request with unexpected host refused", "host", r.Host[:min(len(r.Host), 255)])
+		})
 	case errors.As(err, &service):
 		status = http.StatusForbidden
 		d.Title, d.Message = t.T("notice.service.title"), t.T("notice.service.message")
-		s.log.Warn("service token refused on the web interface", "path", r.URL.Path)
+		s.refusals.service.Do(func() { s.log.Warn("service token refused on the web interface") })
 		s.access.Audit.Record(r.Context(), domain.Actor{Type: domain.ActorService, Label: service.ClientID},
 			audit.Event{Action: "auth.service_token", Outcome: audit.Rejected})
 	case errors.Is(err, auth.ErrInvalidToken):
 		d.Title, d.Message = t.T("notice.token.title"), t.T("notice.token.message")
-		s.log.Warn("Access token rejected", "err", err)
+		s.refusals.token.Do(func() { s.log.Warn("Access token rejected", "err", err) })
 	case errors.Is(err, auth.ErrNoCredentials):
 		d.Title, d.Message = t.T("notice.signin.title"), t.T("notice.signin.message")
 	default:

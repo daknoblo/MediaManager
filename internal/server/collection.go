@@ -8,7 +8,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/daknoblo/MediaManager/internal/auth"
 	"github.com/daknoblo/MediaManager/internal/connectors/tmdb"
+	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/store"
 	"github.com/daknoblo/MediaManager/internal/tmdbcache"
@@ -42,8 +44,12 @@ func (s *Server) handleCollection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.Updating = run == nil || run.Metadata.Pending || run.Metadata.Revision != revision || s.sched.Running()
-	d.Ownership = collectionOwnership(entries, run, latest, s.cfg.Get().Scan.IncludeSpecials, d.Updating, time.Now())
-	if d.Query != "" && d.Configured {
+	actor := auth.ActorFrom(r.Context())
+	if actor.Can(domain.LibraryView) {
+		d.Ownership = collectionOwnership(entries, run, latest, s.cfg.Get().Scan.IncludeSpecials, d.Updating, time.Now())
+	}
+	// Searching only serves adding titles and spends the shared TMDB budget.
+	if d.Query != "" && d.Configured && actor.Can(domain.Download) {
 		if len(d.Query) > 200 {
 			d.Message = t.T("sources.searchError")
 		} else {

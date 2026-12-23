@@ -158,7 +158,7 @@ func TestAccessFollowsKeyRotation(t *testing.T) {
 	tm := newTeam(t)
 	first, second := newKey(t), newKey(t)
 	tm.setKeys(map[string]*rsa.PrivateKey{"k1": first})
-	access := NewAccess(tm.URL, testAudience)
+	access := newAccess(tm.URL, testAudience, 0)
 	for range 3 {
 		if _, err := access.Authenticate(requestWith(sign(t, first, "k1", tm.claims(nil)))); err != nil {
 			t.Fatal(err)
@@ -181,6 +181,25 @@ func TestAccessFollowsKeyRotation(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("token signed with the withdrawn key: %v", err)
 		}
+	}
+}
+
+func TestForgedKeyIDsDoNotFloodCloudflare(t *testing.T) {
+	tm := newTeam(t)
+	key := newKey(t)
+	tm.setKeys(map[string]*rsa.PrivateKey{"k1": key})
+	access := NewAccess(tm.URL, testAudience)
+	forged := newKey(t)
+	for range 20 {
+		if _, err := access.Authenticate(requestWith(sign(t, forged, "invented", tm.claims(nil)))); !errors.Is(err, ErrInvalidToken) {
+			t.Fatal(err)
+		}
+	}
+	if _, err := access.Authenticate(requestWith(sign(t, key, "k1", tm.claims(nil)))); err != nil {
+		t.Fatal(err)
+	}
+	if tm.fetches != 1 {
+		t.Fatalf("20 forged tokens caused %d key requests", tm.fetches)
 	}
 }
 
