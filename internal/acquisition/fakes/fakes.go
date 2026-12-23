@@ -45,12 +45,13 @@ type SAB struct {
 	Deaf       bool   // confirms changes without carrying them out
 	Deleted    []string
 	Down       bool
-	Spaces     bool // replaces dots in names, as one of its settings does
+	Root       string // where it sees the media folders, /data by default
+	Spaces     bool   // replaces dots in names, as one of its settings does
 }
 
 // NewSAB starts a server with the category of MediaManager.
 func NewSAB() *SAB {
-	f := &SAB{Categories: map[string]string{"*": "", "mediamanager": "/data/loading"}}
+	f := &SAB{Root: "/data", Categories: map[string]string{"*": "", "mediamanager": "../loading"}}
 	f.Server = httptest.NewServer(f)
 	return f
 }
@@ -115,7 +116,7 @@ func (f *SAB) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			answer(map[string]any{"config": map[string]any{"categories": list}})
 			return
 		}
-		answer(map[string]any{"config": map[string]any{"misc": map[string]any{"complete_dir": "/data/complete"}}})
+		answer(map[string]any{"config": map[string]any{"misc": map[string]any{"complete_dir": f.Root + "/complete"}}})
 	case "addfile/":
 		f.Adds++
 		fault := f.Fault
@@ -152,7 +153,7 @@ func (f *SAB) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		for _, j := range f.Queue {
 			slots = append(slots, map[string]any{"nzo_id": j.ID, "filename": j.Name, "cat": j.Category, "status": j.Status, "priority": j.Priority, "mb": fmt.Sprint(j.MB), "mbleft": fmt.Sprint(j.Left), "timeleft": "0:10:00"})
 		}
-		answer(map[string]any{"queue": map[string]any{"version": "5.0.0", "paused": f.Paused, "kbpersec": "2048.0", "timeleft": "0:10:00", "slots": slots}})
+		answer(map[string]any{"queue": map[string]any{"version": "5.0.0", "paused": f.Paused, "kbpersec": "12288.0", "diskspace2": "812.5", "timeleft": "0:10:00", "slots": slots}})
 	case "queue/pause":
 		pick(func(j *Job) { j.Status = "Paused" })
 	case "queue/resume":
@@ -189,7 +190,7 @@ func (f *SAB) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				!strings.Contains(strings.ToLower(j.Name), strings.ToLower(r.FormValue("search"))) {
 				continue
 			}
-			slots = append(slots, map[string]any{"nzo_id": j.ID, "name": j.Name, "nzb_name": j.File, "category": j.Category, "status": j.Status, "storage": j.Storage, "fail_message": j.Failure, "bytes": 1000})
+			slots = append(slots, map[string]any{"nzo_id": j.ID, "name": j.Name, "nzb_name": j.File, "category": j.Category, "status": j.Status, "storage": j.Storage, "fail_message": j.Failure, "bytes": int64(max(j.MB, 0.001) * (1 << 20)), "completed": time.Now().Add(-time.Minute).Unix()})
 		}
 		answer(map[string]any{"history": map[string]any{"slots": slots}})
 	case "get_files/":
@@ -209,6 +210,28 @@ func (f *SAB) Finish(status, storage, failure string) {
 	})
 }
 
+// Step loads some megabytes of the first job that is not paused, and ends it when
+// everything is there.
+func (f *SAB) Step(mb float64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.Paused {
+		return
+	}
+	for i, j := range f.Queue {
+		if j.Status == "Paused" {
+			continue
+		}
+		j.Status, j.Left = "Downloading", max(0, j.Left-mb)
+		if j.Left == 0 {
+			f.Queue = slices.Delete(f.Queue, i, i+1)
+			j.Status, j.Storage = "Completed", f.Root+"/loading/"+j.Name
+			f.History = append([]*Job{j}, f.History...)
+		}
+		return
+	}
+}
+
 // Indexer is an indexer of Prowlarr.
 type Indexer struct {
 	ID                     int64
@@ -224,8 +247,17 @@ type Indexer struct {
 	Disabled, HourlyLimits bool
 }
 
+// Offer is a release an indexer has.
+type Offer struct {
+	Name string
+	Size int64
+}
+
 // Prowlarr answers like Prowlarr and counts like it.
 type Prowlarr struct {
+	// Answer invents releases instead of using the lists of the indexers.
+	Answer func(url.Values) []Offer
+
 	*httptest.Server
 	mu       sync.Mutex
 	Indexers []*Indexer
@@ -337,7 +369,15 @@ func (f *Prowlarr) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if size == 0 {
 				size = 5e9
 			}
-			for i, name := range names {
+			offers := []Offer{}
+			for _, name := range names {
+				offers = append(offers, Offer{name, size})
+			}
+			if f.Answer != nil {
+				offers = f.Answer(q)
+			}
+			for i, o := range offers {
+				name, size := o.Name, o.Size
 				link := url.Values{"apikey": {ProwlarrKey}, "link": {fmt.Sprintf("protected-%d-%d", ix.ID, i)}, "file": {name}}
 				list = append(list, map[string]any{"guid": fmt.Sprintf("guid-%d-%s", ix.ID, name), "title": name, "indexerId": ix.ID, "indexer": ix.Name, "protocol": "usenet", "size": size,
 					"publishDate": "2025-01-02T03:04:05Z", "downloadUrl": fmt.Sprintf("%s/%d/download?%s", f.URL, ix.ID, link.Encode())})

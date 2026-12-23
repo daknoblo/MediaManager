@@ -117,6 +117,14 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 		if !actor.Can(domain.Sort) {
 			d.Files.Review = 0 // somebody else has to deal with them
 		}
+		if s.acquire != nil {
+			totals, err := s.acquire.Totals(ctx, actor)
+			if err != nil {
+				s.planningFailed(w, r, err)
+				return
+			}
+			d.Downloads = &totals
+		}
 	}
 	s.render(w, r, web.Start(d))
 }
@@ -285,6 +293,10 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request) {
 	if d.Wishes, err = s.wishes.Of(ctx, actor, kind, id); err != nil {
 		s.log.Error("own wishes unavailable", "err", err)
 	}
+	if d.Stages, err = s.wishStages(r, d.Wishes); err != nil {
+		s.log.Error("state of own wishes unavailable", "err", err)
+	}
+	d.Loading = s.searchable(r)
 	if back := safeReturnPath(r); back != "/" && back != media.TitlePath(kind, id) {
 		d.Back = back
 	}
@@ -297,6 +309,11 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request) {
 		}
 		if d.Files, err = s.files.OfTitle(ctx, actor, kind, id); err != nil {
 			s.log.Error("files of a title unavailable", "err", err)
+		}
+		if s.acquire != nil {
+			if d.Downloads, err = s.acquire.OfTitle(ctx, actor, kind, id); err != nil {
+				s.log.Error("downloads of a title unavailable", "err", err)
+			}
 		}
 	}
 	s.render(w, r, web.Title(d))

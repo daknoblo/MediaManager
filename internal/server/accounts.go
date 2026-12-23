@@ -56,8 +56,8 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-func (s *Server) handleProfile(w http.ResponseWriter, r *http.Request) {
-	d := web.ProfileData{Layout: s.layout(r, web.NavProfile)}
+func (s *Server) profileData(r *http.Request) web.ProfileData {
+	d := web.ProfileData{Layout: s.layout(r, web.NavProfile), Tokens: s.profileTokens(r)}
 	if r.URL.Query().Get("done") != "" {
 		d.Message = s.translator(r).T("profile.saved")
 	}
@@ -65,7 +65,11 @@ func (s *Server) handleProfile(w http.ResponseWriter, r *http.Request) {
 	if d.Service, d.ServiceID, d.Consent, err = s.planning.AIConsent(r.Context(), auth.ActorFrom(r.Context())); err != nil {
 		s.log.Error("AI consent unavailable", "err", err)
 	}
-	s.render(w, r, web.Profile(d))
+	return d
+}
+
+func (s *Server) handleProfile(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, web.Profile(s.profileData(r)))
 }
 
 func (s *Server) handleSaveProfile(w http.ResponseWriter, r *http.Request) {
@@ -126,6 +130,9 @@ func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request) {
 		if d.Links, err = s.history.Links(r.Context(), actor); err != nil {
 			s.log.Error("media server accounts unavailable", "err", err)
 		}
+	}
+	if d.Tokens, err = s.access.Gate.Accounts.AllTokens(r.Context(), actor); err != nil {
+		s.log.Error("tokens unavailable", "err", err)
 	}
 	q := r.URL.Query()
 	switch code := q.Get("error"); {

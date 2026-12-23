@@ -209,6 +209,16 @@ func (s *Server) handleWishes(w http.ResponseWriter, r *http.Request) {
 		}
 		d.Requests, err = s.wishes.Requests(ctx, actor, d.State)
 	}
+	if err == nil {
+		var shown []wishes.Stored
+		for _, w := range d.Mine {
+			shown = append(shown, w.Wish)
+		}
+		for _, w := range d.Requests {
+			shown = append(shown, w.First())
+		}
+		d.Stages, err = s.wishStages(r, shown)
+	}
 	if err != nil {
 		s.log.Error("wishes unavailable", "err", err)
 		http.Error(w, s.translator(r).T("sources.storeError"), http.StatusInternalServerError)

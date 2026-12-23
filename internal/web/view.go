@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/media"
 )
@@ -28,6 +29,7 @@ const (
 
 // DetailItem describes one missing collection part or one season with gaps.
 type DetailItem struct {
+	Search *SearchTarget // what a search for releases would look for
 	FindingMetadata
 	Text     string
 	CopyText string
@@ -60,8 +62,16 @@ func (s FindingSources) metadata(tmdbURL, imdbURL string, tmdbRating, imdbRating
 	return m
 }
 
+// SearchTarget is what a gap needs a release for.
+type SearchTarget struct {
+	Kind   string
+	TMDBID int64
+	Scope  domain.Scope
+}
+
 // FindingRow is a display-ready representation of a media.Finding.
 type FindingRow struct {
+	Search *SearchTarget
 	FindingMetadata
 	LibraryReferences []media.Reference
 	LibraryIDs        []string
@@ -130,7 +140,7 @@ func BuildFindingRows(t *i18n.Translator, findings []media.Finding, sources Find
 		}
 		switch f.Kind {
 		case media.KindMissingMovie:
-			rows = append(rows, FindingRow{LibraryReferences: findingReferences(f), LibraryIDs: findingLibraries(f), KindLabel: t.T("finding.kind.missing_movie"), MediaIcon: mediaIcon(media.MediaMovie), Title: f.Title, Library: f.LibraryName, LibraryID: f.LibraryID, LibraryColor: LibraryColor(f.LibraryID), Detail: t.T("finding.missingMovie"), MissingCount: 1, PosterURL: posterURL(d.PosterPath), FindingMetadata: sources.metadata(tmdbLink("movie", f.TMDBID), imdbURL(d.IMDbID), d.Rating, d.IMDbRating), CollectionLink: collection, JellyfinLink: findingLink(f, "")})
+			rows = append(rows, FindingRow{Search: &SearchTarget{Kind: media.MediaMovie, TMDBID: f.TMDBID}, LibraryReferences: findingReferences(f), LibraryIDs: findingLibraries(f), KindLabel: t.T("finding.kind.missing_movie"), MediaIcon: mediaIcon(media.MediaMovie), Title: f.Title, Library: f.LibraryName, LibraryID: f.LibraryID, LibraryColor: LibraryColor(f.LibraryID), Detail: t.T("finding.missingMovie"), MissingCount: 1, PosterURL: posterURL(d.PosterPath), FindingMetadata: sources.metadata(tmdbLink("movie", f.TMDBID), imdbURL(d.IMDbID), d.Rating, d.IMDbRating), CollectionLink: collection, JellyfinLink: findingLink(f, "")})
 		case media.KindMissingCollection:
 			row := FindingRow{
 				LibraryReferences: findingReferences(f),
@@ -156,6 +166,9 @@ func BuildFindingRows(t *i18n.Translator, findings []media.Finding, sources Find
 				}
 				item := DetailItem{Text: text, FindingMetadata: sources.metadata(tmdbLink("movie", p.TMDBID), imdbURL(p.IMDbID), p.Rating, p.IMDbRating)}
 				item.CopyText = p.Title
+				if p.TMDBID > 0 {
+					item.Search = &SearchTarget{Kind: media.MediaMovie, TMDBID: p.TMDBID}
+				}
 				if p.Year != "" {
 					item.CopyText += " " + p.Year
 				}
@@ -199,6 +212,12 @@ func BuildFindingRows(t *i18n.Translator, findings []media.Finding, sources Find
 				Text:     text,
 				sortKey:  d.SeasonNumber,
 				CopyText: fmt.Sprintf("%s S%02d", g.Title, d.SeasonNumber),
+			}
+			if f.TMDBID > 0 && d.SeasonNumber > 0 {
+				line.Search = &SearchTarget{Kind: media.MediaSeries, TMDBID: f.TMDBID, Scope: domain.Scope{Season: d.SeasonNumber}}
+				if len(d.MissingEpisodes) == 1 {
+					line.Search.Scope.Episode = d.MissingEpisodes[0]
+				}
 			}
 			if base := g.TMDBLink; base != "" && d.SeasonNumber >= 0 {
 				line.TMDBLink = fmt.Sprintf("%s/season/%d", base, d.SeasonNumber)

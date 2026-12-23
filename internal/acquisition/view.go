@@ -18,6 +18,9 @@ import (
 // Download is a confirmed release with its state.
 type Download = store.Download
 
+// Search is a search for releases.
+type Search = store.Search
+
 // JobView is a job of the queue.
 type JobView struct {
 	sabnzbd.Job
@@ -299,7 +302,15 @@ func (s *Service) Result(ctx context.Context, actor domain.Actor, id int64) (Res
 		}
 		out.Offers = append(out.Offers, o)
 	}
-	slices.SortStableFunc(out.Offers, func(a, b Offer) int { return goal.Rank(a.Verdict, b.Verdict, a.Size, b.Size) })
+	slices.SortStableFunc(out.Offers, func(a, b Offer) int {
+		if a.Fits && b.Fits && a.Grabs != b.Grabs {
+			if a.Grabs {
+				return -1
+			}
+			return 1 // it could not be loaded now
+		}
+		return goal.Rank(a.Verdict, b.Verdict, a.Size, b.Size)
+	})
 	all, err := s.store.DownloadsOf(ctx, q.Title.Kind, q.Title.TMDBID)
 	if err != nil {
 		return out, err

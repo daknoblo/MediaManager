@@ -1,6 +1,7 @@
 package web
 
 import (
+	"github.com/daknoblo/MediaManager/internal/acquisition"
 	"strconv"
 
 	"github.com/daknoblo/MediaManager/internal/domain"
@@ -404,7 +405,7 @@ templ wishesBody(d WishesData) {
 				} else {
 					<ul class="grid gap-2 md:grid-cols-2">
 						for _, w := range d.Mine {
-							@myWish(t, w)
+							@myWish(t, w, d.Stages[w.ID])
 						}
 					</ul>
 				}
@@ -439,7 +440,7 @@ templ presenceBadge(t *i18n.Translator, presence string) {
 	}
 }
 
-templ myWish(t *i18n.Translator, w wishes.Wish) {
+templ myWish(t *i18n.Translator, w wishes.Wish, stage acquisition.Stage) {
 	<li class="card grid content-start gap-2 p-3" data-wish={ strconv.FormatInt(w.ID, 10) }>
 		<div class="flex items-start gap-3">
 			@wishHead(t, w.Wish)
@@ -448,6 +449,9 @@ templ myWish(t *i18n.Translator, w wishes.Wish) {
 				@presenceBadge(t, w.Presence)
 			</div>
 		</div>
+		if w.Presence != wishes.Complete {
+			@wishStage(t, stage)
+		}
 		if w.Note != "" {
 			<p class="break-words text-sm text-slate-400">{ t.T("wish.myNote", w.Note) }</p>
 		}
@@ -466,6 +470,32 @@ templ myWish(t *i18n.Translator, w wishes.Wish) {
 			}
 		</div>
 	</li>
+}
+
+// wishStage says how far an approved wish is, without any detail about how.
+templ wishStage(t *i18n.Translator, s acquisition.Stage) {
+	if s.Code != "" {
+		<p class="flex flex-wrap items-center gap-2 text-sm text-slate-300" data-stage={ s.Code }>
+			{ t.T("wish.stage." + s.Code) }
+			if s.Percent > 0 {
+				<progress class="progress max-w-[10rem]" max="100" value={ strconv.Itoa(s.Percent) } aria-label={ t.T("dl.progress") }></progress>
+				<span class="text-xs text-slate-400">{ strconv.Itoa(s.Percent) } %</span>
+			}
+		</p>
+	}
+}
+
+// wishRelease leads those who load things from a wish to its releases.
+templ wishRelease(t *i18n.Translator, w wishes.Stored, s acquisition.Stage) {
+	if Can(ctx, domain.Download) {
+		if s.Search > 0 {
+			<a class="btn-primary justify-self-start" href={ templ.SafeURL(releasePath(s.Search)) }>{ t.T("wish.choose") }</a>
+		} else if s.Code == "" || s.Code == acquisition.StageNotFound || s.Code == acquisition.StageProblem {
+			@searchForm(t, w.Title.Kind, w.Title.TMDBID, domain.Scope{Season: w.Season}, domain.PurposeMissing, 0, t.T("rel.search.missing"), "btn-ghost")
+		} else if s.Code == acquisition.StageLoading || s.Code == acquisition.StageProcessing {
+			<a class="btn-ghost justify-self-start" href="/downloads">{ t.T("nav.downloads") }</a>
+		}
+	}
 }
 
 templ withdrawWish(t *i18n.Translator, id int64) {
@@ -507,6 +537,10 @@ templ wishRequests(d WishesData) {
 					}
 					if r.First().Answer != "" {
 						<p class="break-words text-sm text-slate-300">{ t.T("wish.answer", r.First().Answer) }</p>
+					}
+					if d.State == domain.WishApproved && r.Presence != wishes.Complete {
+						@wishStage(t, d.Stages[r.First().ID])
+						@wishRelease(t, r.First(), d.Stages[r.First().ID])
 					}
 					@decideWish(t, r, d.State)
 				</li>
@@ -551,6 +585,7 @@ templ titleWish(d TitleData) {
 			<div class="flex flex-wrap items-center gap-2 text-sm">
 				<span class={ "badge", wishColor(w.State) }>{ t.T("wish.state." + string(w.State)) }</span>
 				<span>{ wishScope(t, w) }</span>
+				@wishStage(t, d.Stages[w.ID])
 				if w.Answer != "" {
 					<span class="text-slate-400">{ t.T("wish.answer", w.Answer) }</span>
 				}

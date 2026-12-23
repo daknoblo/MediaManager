@@ -1,0 +1,127 @@
+package web
+
+import (
+	"strconv"
+
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/i18n"
+)
+
+// TokensData is what somebody sees about own tokens for programs.
+type TokensData struct {
+	List  []domain.Token
+	Roles []domain.Role // to choose from
+	New   string        // shown once
+	Error string
+}
+
+// preferred is the role that is offered first.
+func (d TokensData) preferred(r domain.Role) bool { return r.Builtin == domain.BuiltinAgent }
+
+func tokenOwner(users []domain.User, v domain.Token) string {
+	for _, u := range users {
+		if u.ID == v.UserID {
+			return userName(u)
+		}
+	}
+	return ""
+}
+
+templ profileTokens(t *i18n.Translator, d TokensData) {
+	<section id="tokens" class="card grid scroll-mt-24 gap-3" aria-labelledby="tokens-heading">
+		<div>
+			<h2 id="tokens-heading" class="font-semibold">{ t.T("token.title") }</h2>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("token.hint") }</p>
+		</div>
+		if d.Error != "" {
+			<div role="alert" class="alert-error rounded-lg px-4 py-3 text-sm">{ t.T("token.error." + d.Error) }</div>
+		}
+		if d.New != "" {
+			<div role="status" class="grid gap-2 rounded-lg border border-emerald-500/50 bg-emerald-500/10 p-3 text-sm">
+				<p>{ t.T("token.created") }</p>
+				<code class="select-all break-all rounded bg-slate-950 px-3 py-2 font-mono" data-new-token>{ d.New }</code>
+				<button type="button" class="copy-name btn-ghost justify-self-start" data-copy={ d.New } title={ t.T("finding.copyHint") }>{ t.T("token.copy") }</button>
+			</div>
+		}
+		if len(d.List) > 0 {
+			<ul class="divide-y divide-slate-800">
+				for _, v := range d.List {
+					@tokenRow(t, v, "", "profile")
+				}
+			</ul>
+		}
+		<details open?={ d.Error != "" }>
+			<summary class="cursor-pointer text-sm font-medium text-indigo-300">+ { t.T("token.add") }</summary>
+			<form method="post" action="/tokens" class="mt-3 grid gap-3">
+				@MutationEpoch()
+				<div class="grid gap-3 sm:grid-cols-2">
+					<label class="grid gap-1 text-sm">
+						<span class="text-slate-300">{ t.T("token.name") }</span>
+						<input class="input" type="text" name="name" required maxlength="50" autocomplete="off"/>
+					</label>
+					<label class="grid gap-1 text-sm">
+						<span class="text-slate-300">{ t.T("users.role") }</span>
+						<select class="input" name="role">
+							for _, r := range d.Roles {
+								<option value={ strconv.FormatInt(r.ID, 10) } selected?={ d.preferred(r) }>{ RoleName(t, &r) }</option>
+							}
+						</select>
+					</label>
+				</div>
+				<p class="text-xs text-slate-500">{ t.T("token.roleHint") }</p>
+				<label class="flex items-start gap-2 text-sm">
+					<input type="checkbox" class="checkbox mt-0.5" name="personal" value="1"/>
+					<span>{ t.T("token.personal") }<span class="block text-xs text-slate-500">{ t.T("token.personalHint") }</span></span>
+				</label>
+				<button class="btn-primary justify-self-start" type="submit">{ t.T("token.create") }</button>
+			</form>
+		</details>
+	</section>
+}
+
+templ tokenRow(t *i18n.Translator, v domain.Token, owner, back string) {
+	<li class="flex flex-wrap items-center justify-between gap-2 py-2 text-sm" data-token={ strconv.FormatInt(v.ID, 10) }>
+		<div class="min-w-0">
+			<p class="flex flex-wrap items-center gap-2">
+				<span class="break-words font-medium">{ v.Name }</span>
+				<span class="badge">{ RoleName(t, &v.Role) }</span>
+				if v.Personal {
+					<span class="badge bg-amber-500/20 text-amber-200">{ t.T("token.withPersonal") }</span>
+				}
+			</p>
+			<p class="text-xs text-slate-500">
+				if owner != "" {
+					{ owner } ·
+				}
+				{ t.T("token.since", FormatTimeValue(v.CreatedAt)) } ·
+				if v.LastUsed.IsZero() {
+					{ t.T("token.neverUsed") }
+				} else {
+					{ t.T("token.used", FormatTimeValue(v.LastUsed)) }
+				}
+			</p>
+		</div>
+		<form method="post" action={ templ.SafeURL("/tokens/" + strconv.FormatInt(v.ID, 10) + "/revoke") }>
+			@MutationEpoch()
+			<input type="hidden" name="back" value={ back }/>
+			<button class="btn-ghost" type="submit">{ t.T("token.revoke") }</button>
+		</form>
+	</li>
+}
+
+// allTokens lists the tokens of everybody for those who manage accounts.
+templ allTokens(t *i18n.Translator, list []domain.Token, users []domain.User) {
+	if len(list) > 0 {
+		<section class="card mt-4 grid gap-2 p-3 sm:p-4" aria-labelledby="all-tokens">
+			<div>
+				<h2 id="all-tokens" class="text-lg font-semibold">{ t.T("token.all") } <span class="text-sm font-normal text-slate-500">{ strconv.Itoa(len(list)) }</span></h2>
+				<p class="mt-1 text-sm text-slate-400">{ t.T("token.allHint") }</p>
+			</div>
+			<ul class="divide-y divide-slate-800">
+				for _, v := range list {
+					@tokenRow(t, v, tokenOwner(users, v), "users")
+				}
+			</ul>
+		</section>
+	}
+}

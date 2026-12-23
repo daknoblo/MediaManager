@@ -1,0 +1,131 @@
+package web
+
+import (
+	"strconv"
+
+	"github.com/daknoblo/MediaManager/internal/acquisition"
+	"github.com/daknoblo/MediaManager/internal/i18n"
+)
+
+templ ConnectionSettings(d ConnectionsData) {
+	@Page(d.Layout, connectionsBody(d))
+}
+
+templ connectionsBody(d ConnectionsData) {
+	{{ t := d.Layout.T }}
+	<h1 class="mb-4 text-2xl font-semibold">{ t.T("nav.settings") }</h1>
+	@settingsNav(t, "downloads")
+	<div class="grid gap-4">
+		<div>
+			<h2 class="text-xl font-semibold">{ t.T("settings.tab.downloads") }</h2>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("svc.hint") }</p>
+		</div>
+		@downloadsFeedback(t, d.Feedback)
+		<a class="btn-ghost justify-self-start" href="/settings/downloads?check=1">{ t.T("svc.check") }</a>
+		<section class="card grid gap-3" aria-labelledby="sabnzbd">
+			<h3 id="sabnzbd" class="text-lg font-semibold">SABnzbd</h3>
+			@serviceHealth(t, "SABnzbd", d.State.SABnzbd)
+			if d.State.SABnzbd.OK() && d.State.Version != "" {
+				<p class="text-xs text-slate-500">{ t.T("svc.version", d.State.Version) }</p>
+			}
+			if d.State.SABnzbd.Configured && d.State.SABnzbd.Problem == "" {
+				@placeFinding(t, d.State.Place)
+			}
+			<form method="post" action="/settings/downloads/sabnzbd" class="grid gap-3">
+				@MutationEpoch()
+				<div class="grid gap-3 sm:grid-cols-2">
+					@textField(t.T("svc.address"), "url", "url", d.Settings.SABnzbd.URL, "http://sabnzbd:8080")
+					@secretField(t, "key", t.T("svc.key"), d.Settings.SABnzbd.APIKey != "")
+				</div>
+				<label class="grid max-w-xs gap-1 text-sm">
+					<span class="text-slate-300">{ t.T("svc.category") }</span>
+					<input class="input" type="text" name="category" value={ d.Settings.Category } maxlength="50" required autocomplete="off"/>
+				</label>
+				<p class="text-xs text-slate-500">{ t.T("svc.sabHint") }</p>
+				<button class="btn-primary justify-self-start" type="submit">{ t.T("svc.save") }</button>
+			</form>
+		</section>
+		<section class="card grid gap-3" aria-labelledby="prowlarr">
+			<h3 id="prowlarr" class="text-lg font-semibold">Prowlarr</h3>
+			@serviceHealth(t, "Prowlarr", d.State.Prowlarr)
+			if d.State.Prowlarr.OK() && d.State.Release != "" {
+				<p class="text-xs text-slate-500">{ t.T("svc.version", d.State.Release) }</p>
+			}
+			if d.State.Warnings > 0 {
+				<p class="text-sm text-amber-200">{ plural(t, "svc.warnings", d.State.Warnings) }</p>
+			}
+			if d.State.Prowlarr.Configured && !d.State.Prowlarr.At.IsZero() {
+				@indexerTable(t, d.State.Indexers)
+			}
+			<form method="post" action="/settings/downloads/prowlarr" class="grid gap-3">
+				@MutationEpoch()
+				<div class="grid gap-3 sm:grid-cols-2">
+					@textField(t.T("svc.address"), "url", "url", d.Settings.Prowlarr.URL, "http://prowlarr:9696")
+					@secretField(t, "key", t.T("svc.key"), d.Settings.Prowlarr.APIKey != "")
+				</div>
+				<label class="grid max-w-xs gap-1 text-sm">
+					<span class="text-slate-300">{ t.T("svc.reserve") }</span>
+					<input class="input" type="number" name="reserve" min="0" max="90" step="1" value={ strconv.Itoa(d.Settings.ReservePercent) } required/>
+				</label>
+				<p class="text-xs text-slate-500">{ t.T("svc.reserveHint") }</p>
+				<button class="btn-primary justify-self-start" type="submit">{ t.T("svc.save") }</button>
+			</form>
+		</section>
+	</div>
+}
+
+// placeFinding says where downloads end up and what has to be entered in SABnzbd.
+templ placeFinding(t *i18n.Translator, p acquisition.Place) {
+	switch p.Finding {
+		case "":
+			<p class="text-sm text-emerald-200" data-place="ok">{ t.T("svc.place.ok", p.Category, p.Folder) }</p>
+		case acquisition.PlaceUnknown:
+			<p class="text-sm text-slate-400" data-place="unknown">{ t.T("svc.place.unknown") }</p>
+		default:
+			<div role="status" data-place={ p.Finding } class="grid gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+				<p class="font-medium">
+					switch p.Finding {
+						case acquisition.PlaceMissing:
+							{ t.T("svc.place.missing", p.Category) }
+						case acquisition.PlaceShared:
+							{ t.T("svc.place.shared", p.Folder) }
+						case acquisition.PlaceLibrary:
+							{ t.T("svc.place.library", p.Folder) }
+						default:
+							{ t.T("svc.place.outside", p.Folder) }
+					}
+				</p>
+				<p>{ t.T("svc.place.todo", p.Category) }</p>
+			</div>
+	}
+}
+
+templ SafetySettings(d SafetyData) {
+	@Page(d.Layout, safetyBody(d))
+}
+
+templ safetyBody(d SafetyData) {
+	{{ t := d.Layout.T }}
+	<h1 class="mb-4 text-2xl font-semibold">{ t.T("nav.settings") }</h1>
+	@settingsNav(t, "safety")
+	<div class="grid gap-4">
+		<div>
+			<h2 class="text-xl font-semibold">{ t.T("settings.tab.safety") }</h2>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("safety.hint") }</p>
+		</div>
+		@downloadsFeedback(t, d.Feedback)
+		<form method="post" action="/settings/safety" class="card grid gap-4">
+			@MutationEpoch()
+			<label class="flex items-start gap-2 text-sm">
+				<input type="checkbox" class="checkbox mt-0.5" name="what_if" value="1" checked?={ d.Safety.WhatIf }/>
+				<span><span class="font-medium text-slate-200">{ t.T("safety.whatIf") }</span><span class="block text-slate-400">{ t.T("safety.whatIfHint") }</span></span>
+			</label>
+			<label class="flex items-start gap-2 text-sm">
+				<input type="checkbox" class="checkbox mt-0.5" name="agents_delete" value="1" checked?={ d.Safety.AgentsMayDelete }/>
+				<span><span class="font-medium text-slate-200">{ t.T("safety.agents") }</span><span class="block text-slate-400">{ t.T("safety.agentsHint") }</span></span>
+			</label>
+			<p class="text-xs text-slate-500">{ t.T("safety.note") }</p>
+			<button class="btn-primary justify-self-start" type="submit">{ t.T("svc.save") }</button>
+		</form>
+	</div>
+}

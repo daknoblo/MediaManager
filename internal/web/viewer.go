@@ -44,16 +44,6 @@ func Can(ctx context.Context, p domain.Permission) bool {
 // PermissionKey is the translation key of a permission.
 func PermissionKey(p domain.Permission) string { return "perm." + string(p) }
 
-// PermissionPlanned marks permissions whose features do not exist yet.
-func PermissionPlanned(p domain.Permission) bool {
-	switch p {
-	case domain.Delete:
-		return true
-	default:
-		return false
-	}
-}
-
 // RoleName translates the built-in role names.
 func RoleName(t interface{ T(string, ...any) string }, r *domain.Role) string {
 	if r == nil {

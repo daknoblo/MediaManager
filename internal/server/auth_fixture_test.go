@@ -12,11 +12,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/daknoblo/MediaManager/internal/acquisition"
 	"github.com/daknoblo/MediaManager/internal/ai"
 	"github.com/daknoblo/MediaManager/internal/audit"
 	"github.com/daknoblo/MediaManager/internal/auth"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/disk"
+	"github.com/daknoblo/MediaManager/internal/fileops"
 	"github.com/daknoblo/MediaManager/internal/foundry"
 	"github.com/daknoblo/MediaManager/internal/history"
 	"github.com/daknoblo/MediaManager/internal/inventory"
@@ -44,6 +46,7 @@ func useStore(s *Server, st *store.Store) {
 	services := testServices(s.cfg, st, s.log)
 	s.library, s.resets, s.planning, s.tasks = services.Library, services.Resets, services.Planning, services.Tasks
 	s.history, s.wishes, s.files = services.History, services.Wishes, services.Files
+	s.acquire = services.Acquisition
 	s.ai = ai.New(s.cfg, foundry.Identity{}, s.log)
 }
 
@@ -59,8 +62,9 @@ func testServices(cfg *config.Manager, st *store.Store, log *slog.Logger) Servic
 	reader.Retries = nil
 	files := inventory.New(cfg, st, reader, testProbe{}, model, lib, ai.New(cfg, foundry.Identity{}, log), queue, log, nil)
 	lib.WithFiles(files)
-	return Services{Files: files, Library: lib, Resets: reset.New(cfg, st), Planning: plan, Tasks: queue,
-		History: history.New(cfg, st, model, lib, queue, log, plan.RefreshSuggestions), Wishes: wishes.New(st, plan, lib, log)}
+	wish := wishes.New(st, plan, lib, log)
+	return Services{Files: files, Acquisition: acquisition.New(cfg, st, fileops.New(cfg), model, lib, files, wish, queue, log), Library: lib, Resets: reset.New(cfg, st), Planning: plan, Tasks: queue,
+		History: history.New(cfg, st, model, lib, queue, log, plan.RefreshSuggestions), Wishes: wish}
 }
 
 // knownTitle stores current details, so that no request to TMDB is needed.

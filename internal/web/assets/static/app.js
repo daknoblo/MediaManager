@@ -137,6 +137,19 @@
     return el && el.id ? el.id : "";
   }
 
+  // A polled region is left alone while somebody has a menu in it open or chooses
+  // something there. It is asked for again as soon as that is over.
+  var keptRegions = {};
+
+  function onBeforeSwap(e) {
+    var el = e.detail.target;
+    if (!el || !el.id || !el.hasAttribute || !el.hasAttribute("data-keep-open")) return;
+    var focused = document.activeElement;
+    var busy = el.querySelector("details[data-menu][open]") || (focused && focused.tagName === "SELECT" && el.contains(focused));
+    keptRegions[el.id] = !!busy;
+    if (busy) e.detail.shouldSwap = false;
+  }
+
   function onConfigRequest(e) {
     var id = regionID(e.detail);
     if (id && viewTags[id] && String(e.detail.verb).toLowerCase() === "get") {
@@ -149,7 +162,7 @@
     var xhr = e.detail.xhr;
     if (!id || !xhr) return;
     var tag = xhr.getResponseHeader(VIEW_TAG);
-    if (tag) {
+    if (tag && !keptRegions[id]) {
       viewTags[id] = tag;
     } else {
       delete viewTags[id];
@@ -825,6 +838,7 @@
     document.body.addEventListener("htmx:afterSwap", filterFindings);
     // Skip swaps of unchanged polled regions (see viewTags above).
     document.body.addEventListener("htmx:configRequest", onConfigRequest);
+    document.body.addEventListener("htmx:beforeSwap", onBeforeSwap);
     document.body.addEventListener("htmx:afterRequest", onAfterRequest);
     // Click-to-copy for finding names (delegated; survives HTMX swaps).
     document.body.addEventListener("click", onCopyClick);

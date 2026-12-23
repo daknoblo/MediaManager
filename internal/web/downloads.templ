@@ -1,0 +1,486 @@
+package web
+
+import (
+	"strconv"
+
+	"github.com/daknoblo/MediaManager/internal/acquisition"
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/i18n"
+	"github.com/daknoblo/MediaManager/internal/media"
+)
+
+templ downloadsFeedback(t *i18n.Translator, f Feedback) {
+	if f.Error != "" {
+		<div role="alert" class="alert-error rounded-lg px-4 py-3 text-sm">{ t.T("dl.error." + f.Error) }</div>
+	} else if f.Done == "preview" || f.Done == "agentsMayNotDelete" || f.Done == "partly" {
+		<div role="status" class="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">{ t.T("dl.done." + f.Done) }</div>
+	} else if f.Done != "" {
+		<div role="status" class="alert-ok rounded-lg px-4 py-3 text-sm">{ t.T("dl.done." + f.Done) }</div>
+	}
+}
+
+templ whatIfBanner(t *i18n.Translator) {
+	<div role="status" data-what-if class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-violet-500/40 bg-violet-500/10 px-4 py-3 text-sm text-violet-200">
+		<span>{ t.T("safety.banner") }</span>
+		if Can(ctx, domain.Settings) {
+			<a class="underline" href="/settings/safety">{ t.T("settings.tab.safety") }</a>
+		}
+	</div>
+}
+
+// serviceHealth says whether a service answers, and if not, how old the last state is.
+templ serviceHealth(t *i18n.Translator, name string, h acquisition.Health) {
+	<p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm" data-health={ name }>
+		<span class={ "status-dot", templ.KV("bg-emerald-400", h.OK()), templ.KV("bg-rose-400", h.Configured && h.Problem != ""), templ.KV("bg-slate-500", !h.Configured || (h.Problem == "" && h.At.IsZero())) }></span>
+		<span class="font-medium">{ name }</span>
+		switch {
+			case !h.Configured:
+				<span class="text-slate-400">{ t.T("svc.problem.setup") }</span>
+			case h.Problem != "":
+				<span class="text-rose-200">{ t.T("svc.problem." + h.Problem) }</span>
+				if !h.At.IsZero() {
+					<span class="text-xs text-slate-400">{ t.T("svc.lastAnswer", FormatTimeValue(h.At), FormatRelative(t, &h.At)) }</span>
+				} else {
+					<span class="text-xs text-slate-400">{ t.T("svc.neverAnswered") }</span>
+				}
+			case h.At.IsZero():
+				<span class="text-slate-400">{ t.T("svc.asking") }</span>
+			default:
+				<span class="text-slate-400">{ t.T("svc.answers") }</span>
+		}
+	</p>
+}
+
+// needsServices explains what is missing before anything can be loaded.
+templ needsServices(t *i18n.Translator) {
+	<div class="card grid justify-items-start gap-3 text-sm text-slate-300">
+		<p>{ t.T("dl.notConfigured") }</p>
+		if Can(ctx, domain.Settings) {
+			<a class="btn-primary" href="/settings/downloads">{ t.T("dl.setUp") }</a>
+		} else {
+			<p class="text-slate-400">{ t.T("dl.askAdmin") }</p>
+		}
+	</div>
+}
+
+templ Downloads(d DownloadsData) {
+	@Page(d.Layout, downloadsBody(d))
+}
+
+templ downloadsBody(d DownloadsData) {
+	{{ t := d.Layout.T }}
+	<div class="grid gap-4">
+		<div>
+			<h1 class="text-2xl font-semibold">{ t.T("nav.downloads") }</h1>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("dl.hint") }</p>
+		</div>
+		@downloadsFeedback(t, d.Feedback)
+		if !d.Overview.Health.Configured {
+			@needsServices(t)
+		}
+		@DownloadsLive(d)
+	</div>
+}
+
+// DownloadsLive is the part of the page that follows SABnzbd.
+templ DownloadsLive(d DownloadsData) {
+	{{ t := d.Layout.T }}
+	{{ v := d.Overview }}
+	<div id="downloads-live" class="grid gap-4" data-keep-open hx-get="/partials/downloads" hx-trigger="every 3s" hx-swap="outerHTML">
+		if v.WhatIf {
+			@whatIfBanner(t)
+		}
+		if v.Health.Configured {
+			@downloadsState(t, v)
+			<section class="grid gap-2" aria-labelledby="queue">
+				<h2 id="queue" class="text-lg font-semibold">{ t.T("dl.queue") } <span class="text-sm font-normal text-slate-500">{ strconv.Itoa(len(v.Jobs)) }</span></h2>
+				if len(v.Jobs) == 0 {
+					<p class="card text-sm text-slate-300">
+						if v.Health.At.IsZero() {
+							{ t.T("dl.unknown") }
+						} else {
+							{ t.T("dl.queueEmpty") }
+						}
+					</p>
+				}
+				<ul class="grid gap-2">
+					for _, j := range v.Jobs {
+						@queueJob(t, j, v.Health.Problem == "")
+					}
+				</ul>
+			</section>
+		}
+		if open := d.open(); len(open) > 0 {
+			<section class="grid gap-2" aria-labelledby="open">
+				<h2 id="open" class="text-lg font-semibold">{ t.T("dl.open") } <span class="text-sm font-normal text-slate-500">{ strconv.Itoa(len(open)) }</span></h2>
+				<ul class="grid gap-2">
+					for _, o := range open {
+						@openDownload(t, o)
+					}
+				</ul>
+			</section>
+		}
+		if len(v.History) > 0 {
+			<section class="grid gap-2" aria-labelledby="past">
+				<h2 id="past" class="text-lg font-semibold">{ t.T("dl.history") }</h2>
+				<ul class="card divide-y divide-slate-800 p-2 sm:p-4">
+					for _, e := range v.History {
+						@historyEntry(t, e)
+					}
+				</ul>
+			</section>
+		}
+		if ended := d.ended(); len(ended) > 0 {
+			<section class="grid gap-2" aria-labelledby="ended">
+				<h2 id="ended" class="text-lg font-semibold">{ t.T("dl.ended") }</h2>
+				<ul class="card divide-y divide-slate-800 p-2 sm:p-4">
+					for _, e := range ended {
+						<li class="grid gap-1 py-2 text-sm">
+							@downloadName(t, &e, releaseName(e))
+							<p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
+								@downloadBadge(t, e.State)
+								<span>{ sizeText(t, e.Size) }</span>
+								<span>{ FormatTimeValue(e.FinishedAt) }</span>
+							</p>
+						</li>
+					}
+				</ul>
+			</section>
+		}
+	</div>
+}
+
+templ downloadsState(t *i18n.Translator, v acquisition.Overview) {
+	<section class="card grid gap-4" aria-label="SABnzbd">
+		@serviceHealth(t, "SABnzbd", v.Health)
+		if !v.Health.At.IsZero() {
+			<dl class="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+				@downloadsNumber(t.T("dl.speed"), speedNow(t, v))
+				@downloadsNumber(t.T("dl.left"), sizeText(t, v.Left))
+				@downloadsNumber(t.T("dl.timeLeft"), orDash(leftText(t, v.TimeLeft)))
+				@downloadsNumber(t.T("dl.free"), sizeText(t, v.Free))
+			</dl>
+			if Can(ctx, domain.Download) && v.Health.Problem == "" {
+				<div class="flex flex-wrap items-start gap-2">
+					<form method="post" action="/downloads/control">
+						@MutationEpoch()
+						<input type="hidden" name="all" value="1"/>
+						if v.Paused {
+							<button class="btn-primary" type="submit" name="action" value="resume">{ t.T("dl.resumeAll") }</button>
+						} else {
+							<button class="btn-ghost" type="submit" name="action" value="pause">{ t.T("dl.pauseAll") }</button>
+						}
+					</form>
+					if len(v.Jobs) > 0 {
+						<details data-menu class="grid gap-2 text-sm">
+							<summary class="btn-ghost cursor-pointer">{ t.T("dl.more") }</summary>
+							<div class="mt-2 grid gap-3 rounded-lg border border-slate-800 p-3">
+								@priorityForm(t, "", "all", "1")
+								<form method="post" action="/downloads/control" class="grid justify-items-start gap-2">
+									@MutationEpoch()
+									<input type="hidden" name="all" value="1"/>
+									<label class="flex items-start gap-2">
+										<input type="checkbox" class="checkbox mt-0.5" name="sure" value="1" required/>
+										<span>{ t.T("dl.removeAllSure") }</span>
+									</label>
+									<button class="btn-ghost" type="submit" name="action" value="remove">{ t.T("dl.removeAll") }</button>
+								</form>
+							</div>
+						</details>
+					}
+				</div>
+			}
+		}
+	</section>
+}
+
+func speedNow(t *i18n.Translator, v acquisition.Overview) string {
+	switch {
+	case v.Paused:
+		return t.T("dl.job.paused")
+	case v.Health.Problem != "":
+		return "—"
+	default:
+		return speedText(t, v.Speed)
+	}
+}
+
+templ downloadsNumber(label, value string) {
+	<div class="rounded-lg bg-slate-900/60 p-3">
+		<dt class="text-xs text-slate-400">{ label }</dt>
+		<dd class="text-xl font-semibold">{ value }</dd>
+	</div>
+}
+
+templ priorityForm(t *i18n.Translator, current, field, value string) {
+	<form method="post" action="/downloads/control" class="grid gap-1">
+		@MutationEpoch()
+		<input type="hidden" name={ field } value={ value }/>
+		<input type="hidden" name="action" value="priority"/>
+		<span class="text-xs text-slate-400">{ t.T("dl.priority") }</span>
+		<span class="flex flex-wrap gap-1">
+			for _, p := range jobPriorities {
+				<button class={ "chip", templ.KV("chip-active", p == current) } type="submit" name="priority" value={ p } aria-pressed={ boolAttr(p == current) }>{ priorityText(t, p) }</button>
+			}
+		</span>
+	</form>
+}
+
+templ downloadBadge(t *i18n.Translator, s domain.DownloadState) {
+	<span class={ "badge", stateColor(s) }>{ t.T("dl.state." + string(s)) }</span>
+}
+
+// downloadName leads to the title. Jobs of other programs only have a name.
+templ downloadName(t *i18n.Translator, d *acquisition.Download, name string) {
+	<div class="min-w-0">
+		if d != nil {
+			<a class="break-words font-medium text-slate-100 hover:underline" href={ templ.SafeURL(media.TitlePath(d.Title.Kind, d.Title.TMDBID)) }>{ titleText(d.Title) }</a>
+			if scope := scopeText(t, d.Title.Kind, d.Scope); scope != "" {
+				<span class="text-sm text-slate-400">{ scope }</span>
+			}
+			<p class="text-xs text-slate-500 [overflow-wrap:anywhere]">{ name }</p>
+		} else {
+			<p class="font-medium text-slate-200 [overflow-wrap:anywhere]">{ name }</p>
+			<p class="text-xs text-slate-500">{ t.T("dl.foreign") }</p>
+		}
+	</div>
+}
+
+templ queueJob(t *i18n.Translator, j acquisition.JobView, reachable bool) {
+	<li class="card grid gap-2 p-3" data-job={ j.ID }>
+		<div class="flex flex-wrap items-start justify-between gap-2">
+			@downloadName(t, j.Download, j.Name)
+			<span class="flex flex-wrap items-center gap-1">
+				if j.Priority != "" && j.Priority != "normal" {
+					<span class="badge">{ priorityText(t, j.Priority) }</span>
+				}
+				<span class={ "badge", templ.KV("bg-sky-500/20 text-sky-200", j.Status == "downloading"), templ.KV("bg-amber-500/20 text-amber-200", j.Status == "paused") }>{ jobState(t, j.Status) }</span>
+			</span>
+		</div>
+		<progress class="progress" max="100" value={ strconv.Itoa(j.Percent()) } aria-label={ t.T("dl.progress") }></progress>
+		<p class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-400">
+			<span>{ strconv.Itoa(j.Percent()) } %</span>
+			<span>{ t.T("dl.leftOf", sizeText(t, j.Left), sizeText(t, j.Size)) }</span>
+			if j.Files > 0 {
+				<span>{ t.T("dl.filesLeft", j.FilesLeft, j.Files) }</span>
+			}
+			if left := leftText(t, j.TimeLeft); left != "" {
+				<span>{ t.T("scan.remaining", left) }</span>
+			}
+			if j.Category != "" && j.Category != "*" {
+				<span>{ t.T("dl.category", j.Category) }</span>
+			}
+			if j.Download != nil && Can(ctx, domain.Download) {
+				if who := byWhom(t, *j.Download); who != "" {
+					<span>{ who }</span>
+				}
+			}
+		</p>
+		if j.Missing > 0 {
+			<p class="text-xs text-amber-200">{ t.T("dl.missing", sizeText(t, j.Missing)) }</p>
+		}
+		if Can(ctx, domain.Download) && reachable {
+			<div class="flex flex-wrap items-start gap-2">
+				<form method="post" action="/downloads/control">
+					@MutationEpoch()
+					<input type="hidden" name="job" value={ j.ID }/>
+					if j.Status == "paused" {
+						<button class="btn-ghost" type="submit" name="action" value="resume">{ t.T("dl.resume") }</button>
+					} else {
+						<button class="btn-ghost" type="submit" name="action" value="pause">{ t.T("dl.pause") }</button>
+					}
+				</form>
+				<details data-menu class="grid text-sm">
+					<summary class="btn-ghost cursor-pointer">{ t.T("dl.more") }</summary>
+					<div class="mt-2 grid gap-3 rounded-lg border border-slate-800 p-3">
+						@priorityForm(t, j.Priority, "job", j.ID)
+						@removeForms(t, j.ID, "dl.remove", "dl.removeHint")
+					</div>
+				</details>
+			</div>
+		}
+	</li>
+}
+
+// removeForms offers to take a job off a list, alone or with its files.
+templ removeForms(t *i18n.Translator, job, label, hint string) {
+	<div class="grid gap-1">
+		<div class="flex flex-wrap gap-2">
+			<form method="post" action="/downloads/control">
+				@MutationEpoch()
+				<input type="hidden" name="job" value={ job }/>
+				<button class="btn-ghost" type="submit" name="action" value="remove">{ t.T(label) }</button>
+			</form>
+			if Can(ctx, domain.Delete) {
+				<form method="post" action="/downloads/removal">
+					@MutationEpoch()
+					<button class="btn-ghost text-rose-300" type="submit" name="job" value={ job }>{ t.T("dl.delete") }</button>
+				</form>
+			}
+		</div>
+		<p class="text-xs text-slate-500">{ t.T(hint) }</p>
+	</div>
+}
+
+// openDownload shows a download SABnzbd does not have, or does not have any more.
+templ openDownload(t *i18n.Translator, d acquisition.Download) {
+	<li class="card grid gap-2 p-3" data-download={ strconv.FormatInt(d.ID, 10) }>
+		<div class="flex flex-wrap items-start justify-between gap-2">
+			@downloadName(t, &d, releaseName(d))
+			@downloadBadge(t, d.State)
+		</div>
+		if d.Problem != "" {
+			<p class={ "text-sm", templ.KV("text-rose-200", d.State == domain.DownloadFailed), templ.KV("text-amber-200", d.State != domain.DownloadFailed) }>{ t.T("dl.problem." + d.Problem) }</p>
+		} else if stateHint(d.State) {
+			<p class="text-sm text-slate-400">{ t.T("dl.stateHint." + string(d.State)) }</p>
+		}
+		if d.Message != "" {
+			<p class="text-xs text-slate-400 [overflow-wrap:anywhere]">{ t.T("dl.says", d.Message) }</p>
+		}
+		<p class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-400">
+			<span>{ sizeText(t, d.Size) }</span>
+			<span>{ FormatTimeValue(d.CreatedAt) }</span>
+			if Can(ctx, domain.Download) {
+				if who := byWhom(t, d); who != "" {
+					<span>{ who }</span>
+				}
+			}
+		</p>
+		if Can(ctx, domain.Download) {
+			<div class="flex flex-wrap gap-2">
+				if d.State == domain.DownloadWaiting || d.State == domain.DownloadUnclear {
+					<form method="post" action={ templ.SafeURL("/downloads/" + strconv.FormatInt(d.ID, 10) + "/retry") }>
+						@MutationEpoch()
+						<button class="btn-ghost" type="submit">{ t.T("dl.retry") }</button>
+					</form>
+					<form method="post" action="/downloads/control">
+						@MutationEpoch()
+						<input type="hidden" name="download" value={ strconv.FormatInt(d.ID, 10) }/>
+						<button class="btn-ghost" type="submit" name="action" value="remove">{ t.T("dl.discard") }</button>
+					</form>
+				} else if d.State == domain.DownloadFailed {
+					@searchForm(t, d.Title.Kind, d.Title.TMDBID, d.Scope, d.Purpose, d.FileID, t.T("dl.searchAgain"), "btn-ghost")
+				}
+			</div>
+		}
+	</li>
+}
+
+templ historyEntry(t *i18n.Translator, e acquisition.EntryView) {
+	<li class="grid gap-1 py-2 text-sm" data-entry={ e.ID }>
+		<div class="flex flex-wrap items-start justify-between gap-2">
+			@downloadName(t, e.Download, e.Name)
+			<span class={ "badge", templ.KV("bg-emerald-500/20 text-emerald-200", e.Status == "completed"), templ.KV("bg-rose-500/20 text-rose-200", e.Status == "failed"), templ.KV("bg-sky-500/20 text-sky-200", e.Status != "completed" && e.Status != "failed") }>{ jobState(t, e.Status) }</span>
+		</div>
+		if e.Failure != "" {
+			<p class="text-xs text-rose-200 [overflow-wrap:anywhere]">{ t.T("dl.says", e.Failure) }</p>
+		}
+		<p class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-400">
+			<span>{ sizeText(t, e.Size) }</span>
+			if !e.Completed.IsZero() {
+				<span>{ FormatTimeValue(e.Completed) }</span>
+			}
+			if e.Storage != "" {
+				<span class="[overflow-wrap:anywhere]">{ e.Storage }</span>
+			}
+		</p>
+		if Can(ctx, domain.Download) && (e.Status == "completed" || e.Status == "failed") {
+			<details data-menu class="text-sm">
+				<summary class="cursor-pointer text-xs text-slate-400">{ t.T("dl.more") }</summary>
+				<div class="mt-2">
+					@removeForms(t, e.ID, "dl.forget", "dl.forgetHint")
+				</div>
+			</details>
+		}
+	</li>
+}
+
+templ Removal(d RemovalData) {
+	@Page(d.Layout, removalBody(d))
+}
+
+templ removalBody(d RemovalData) {
+	{{ t := d.Layout.T }}
+	<div class="grid gap-4">
+		<h1 class="text-2xl font-semibold">{ t.T("dl.deleteTitle") }</h1>
+		if d.Removal.Reason != "" {
+			@whatIfBanner(t)
+		}
+		<ul class="card divide-y divide-slate-800">
+			for _, i := range d.Removal.Items {
+				<li class="grid gap-1 py-2 text-sm">
+					<p class="font-medium [overflow-wrap:anywhere]">{ i.Name }</p>
+					<p class="text-slate-400">
+						if i.Kept {
+							{ t.T("dl.deleteKept") }
+						} else if i.Loaded > 0 {
+							{ t.T("dl.deleteLoaded", sizeText(t, i.Loaded)) }
+						} else {
+							{ t.T("dl.deleteNothing") }
+						}
+					</p>
+				</li>
+			}
+		</ul>
+		<p class="text-sm text-slate-400">{ t.T("dl.deleteHint") }</p>
+		<div class="flex flex-wrap gap-2">
+			<form method="post" action="/downloads/removal/execute">
+				@MutationEpoch()
+				<input type="hidden" name="plan" value={ d.Removal.ID }/>
+				<button class="btn-danger" type="submit">
+					if d.Removal.Reason != "" {
+						{ t.T("dl.deletePreview") }
+					} else {
+						{ t.T("dl.deleteNow") }
+					}
+				</button>
+			</form>
+			<a class="btn-ghost" href="/downloads">{ t.T("dl.keep") }</a>
+		</div>
+	</div>
+}
+
+// titleDownloads shows on the page of a title what is being loaded, and searches.
+templ titleDownloads(d TitleData) {
+	{{ t := d.Layout.T }}
+	{{ v := d.Detail.Title }}
+	if d.Loading || len(d.Downloads) > 0 {
+		<section id="downloads" class="card grid scroll-mt-24 gap-3" aria-labelledby="title-downloads">
+			<h2 id="title-downloads" class="font-semibold">{ t.T("nav.downloads") }</h2>
+			if d.Loading && Can(ctx, domain.Download) {
+				<div class="flex flex-wrap gap-2">
+					if !d.present() {
+						@searchForm(t, v.Kind, v.TMDBID, domain.Scope{}, domain.PurposeMissing, 0, t.T("rel.search.missing"), "btn-primary")
+					} else {
+						if v.Kind == media.MediaSeries {
+							@searchForm(t, v.Kind, v.TMDBID, domain.Scope{}, domain.PurposeMissing, 0, t.T("rel.search.whole"), "btn-ghost")
+						}
+						if len(d.Files.Rows) > 0 {
+							@searchForm(t, v.Kind, v.TMDBID, domain.Scope{}, domain.PurposeSmaller, 0, t.T("rel.search.smaller"), "btn-ghost")
+							@searchForm(t, v.Kind, v.TMDBID, domain.Scope{}, domain.PurposeBetter, 0, t.T("rel.search.better"), "btn-ghost")
+						}
+					}
+				</div>
+				<p class="text-xs text-slate-500">
+					if v.Kind == media.MediaSeries {
+						{ t.T("rel.searchHintSeries") }
+					} else {
+						{ t.T("rel.searchHint") }
+					}
+				</p>
+			}
+			<ul class="grid gap-1 text-sm">
+				for _, x := range d.Downloads {
+					<li class="flex flex-wrap items-center gap-2">
+						@downloadBadge(t, x.State)
+						if scope := scopeText(t, x.Title.Kind, x.Scope); scope != "" {
+							<span>{ scope }</span>
+						}
+						<span class="text-xs text-slate-500 [overflow-wrap:anywhere]">{ releaseName(x) }</span>
+						<a class="text-xs text-indigo-300 hover:underline" href="/downloads">{ t.T("nav.downloads") } →</a>
+					</li>
+				}
+			</ul>
+		</section>
+	}
+}

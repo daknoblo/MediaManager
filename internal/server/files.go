@@ -151,7 +151,7 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 		s.filesFailed(w, r, err)
 		return
 	}
-	s.render(w, r, web.File(web.FileData{Layout: s.layout(r, web.NavFiles), Detail: detail, Feedback: feedback(r.URL.Query())}))
+	s.render(w, r, web.File(web.FileData{Layout: s.layout(r, web.NavFiles), Loading: s.searchable(r), Detail: detail, Feedback: feedback(r.URL.Query())}))
 }
 
 func (s *Server) handleFileReview(w http.ResponseWriter, r *http.Request) {

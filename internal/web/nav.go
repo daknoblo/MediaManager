@@ -43,6 +43,10 @@ var navAreas = []navArea{
 		{id: NavStats, href: "/stats", label: "nav.stats", need: domain.LibraryView},
 		{id: NavCollection, href: "/collection", label: "sources.collection"},
 	}},
+	{"downloads", "nav.downloads", []navItem{
+		{id: NavDownloads, href: "/downloads", label: "nav.downloads", need: domain.LibraryView},
+		{id: NavReleases, href: "/releases", label: "nav.releases", need: domain.Download},
+	}},
 	{"admin", "nav.admin", []navItem{
 		{id: NavLogs, href: "/logs", label: "nav.logs", need: domain.LibraryView},
 		{id: NavUsers, href: "/users", label: "nav.users", need: domain.Users},

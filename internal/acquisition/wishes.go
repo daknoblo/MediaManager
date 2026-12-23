@@ -16,6 +16,7 @@ import (
 type Stage struct {
 	Code    string
 	Percent int
+	Search  int64 // that found something, only for those who choose
 }
 
 // Stages of an approved wish.
@@ -200,7 +201,7 @@ func (s *Service) stages(ctx context.Context, list []wishes.Stored) (map[int64]S
 				}
 				goal := s.goal(ctx, q, profile, nil)
 				if slices.ContainsFunc(hits, func(h store.Hit) bool { return goal.Assess(h.Name, h.Size, h.ByID).Fits }) {
-					stage.Code = StageFound
+					stage.Code, stage.Search = StageFound, q.ID
 				}
 			}
 		}

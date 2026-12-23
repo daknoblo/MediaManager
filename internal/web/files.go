@@ -14,6 +14,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/quality"
+	"github.com/daknoblo/MediaManager/internal/releases"
 )
 
 // Feedback says how the last change went.
@@ -61,6 +62,7 @@ func (d FilesData) filtered() bool {
 // FileData is the model of one file.
 type FileData struct {
 	Layout   Layout
+	Loading  bool // searching for releases is set up
 	Detail   inventory.FileDetail
 	Feedback Feedback
 }
@@ -296,12 +298,18 @@ func techBadges(f *domain.File) []string {
 	return out
 }
 
+// sizeNotes are the codes of notes about a number of bytes.
+var sizeNotes = []string{releases.Smaller, releases.Larger, releases.NotSmaller, releases.HardlySmall}
+
 func noteText(t *i18n.Translator, n quality.Note) string {
 	args := make([]any, len(n.Args))
 	for i, a := range n.Args {
 		args[i] = a
 		s, ok := a.(string)
 		if !ok {
+			if bytes, isBytes := a.(int64); isBytes && slices.Contains(sizeNotes, n.Code) {
+				args[i] = sizeText(t, bytes)
+			}
 			if v, isLines := a.(int); isLines && strings.HasSuffix(n.Code, "Height") {
 				args[i] = linesText(v)
 			}

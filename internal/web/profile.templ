@@ -14,6 +14,7 @@ type ProfileData struct {
 	Service   string // the AI service, empty if none is set up
 	ServiceID string // identifies it for the consent
 	Consent   bool   // to send titles there
+	Tokens    TokensData
 }
 
 // AuditData is the model of the audit log page.
@@ -66,9 +67,7 @@ templ profileBody(d ProfileData) {
 			if len(grantedPermissions(v.User.Role)) > 0 {
 				<ul class="list-inside list-disc text-slate-400">
 					for _, p := range grantedPermissions(v.User.Role) {
-						if !PermissionPlanned(p) {
-							<li>{ d.Layout.T.T(PermissionKey(p)) }</li>
-						}
+						<li>{ d.Layout.T.T(PermissionKey(p)) }</li>
 					}
 				</ul>
 			}
@@ -101,6 +100,7 @@ templ profileBody(d ProfileData) {
 				}
 			}
 		</section>
+		@profileTokens(d.Layout.T, d.Tokens)
 		if v.Emergency {
 			<form method="post" action="/auth/logout" class="card grid gap-3">
 				@MutationEpoch()
@@ -144,7 +144,7 @@ templ auditBody(d AuditData) {
 								{ auditObject(e) }
 							</td>
 							<td class="px-3 py-2" data-label={ d.Layout.T.T("audit.outcome") }>
-								<span class={ "badge", templ.KV("bg-rose-500/20 text-rose-200", e.Outcome != "ok") }>{ d.Layout.T.T("audit.outcome." + e.Outcome) }</span>
+								<span class={ "badge", templ.KV("bg-violet-500/20 text-violet-200", e.Outcome == "preview"), templ.KV("bg-rose-500/20 text-rose-200", e.Outcome != "ok" && e.Outcome != "preview") }>{ d.Layout.T.T("audit.outcome." + e.Outcome) }</span>
 							</td>
 						</tr>
 					}

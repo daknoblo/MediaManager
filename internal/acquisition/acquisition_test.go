@@ -273,7 +273,7 @@ func TestAConfirmedReleaseIsLoadedAndFollowed(t *testing.T) {
 		t.Fatalf("%+v", d)
 	}
 	view, err := f.Overview(t.Context(), f.viewer, true)
-	if err != nil || len(view.Jobs) != 1 || view.Jobs[0].Download == nil || view.Speed != 2<<20 || view.Left != 250<<20 || view.TimeLeft != 10*time.Minute || !view.Health.OK() {
+	if err != nil || len(view.Jobs) != 1 || view.Jobs[0].Download == nil || view.Speed != 12<<20 || view.Left != 250<<20 || view.TimeLeft != 10*time.Minute || !view.Health.OK() {
 		t.Fatalf("%+v, %v", view, err)
 	}
 	f.sab.Finish("Extracting", "", "")

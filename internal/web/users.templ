@@ -5,7 +5,6 @@ import (
 	"strconv"
 
 	"github.com/daknoblo/MediaManager/internal/domain"
-	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/history"
 )
 
@@ -19,6 +18,7 @@ type UsersData struct {
 	// Links to accounts of media servers, by user, only for administrators.
 	Administrator bool
 	Links         map[int64][]history.ServerLink
+	Tokens        []domain.Token // of everybody
 }
 
 func userName(u domain.User) string {
@@ -76,6 +76,7 @@ templ usersBody(d UsersData) {
 			</form>
 		</details>
 	</section>
+	@allTokens(t, d.Tokens, d.Users)
 	<section class="card mt-4 grid gap-3 p-3 sm:p-4" aria-labelledby="roles-heading">
 		<div>
 			<h2 id="roles-heading" class="text-lg font-semibold">{ t.T("users.roles") }</h2>
@@ -185,7 +186,7 @@ templ roleMatrix(d UsersData) {
 				<tr>
 					<th scope="col" class="px-2 py-1.5 text-left font-medium">{ t.T("users.role") }</th>
 					for _, p := range domain.Permissions {
-						<th scope="col" class={ "px-2 py-1.5 text-center font-medium", templ.KV("text-slate-600", PermissionPlanned(p)) } title={ permissionTitle(t, p) }>{ t.T("perm.short." + string(p)) }</th>
+						<th scope="col" class="px-2 py-1.5 text-center font-medium" title={ t.T(PermissionKey(p)) }>{ t.T("perm.short." + string(p)) }</th>
 					}
 				</tr>
 			</thead>
@@ -212,14 +213,6 @@ templ roleMatrix(d UsersData) {
 			</tbody>
 		</table>
 	</div>
-}
-
-func permissionTitle(t *i18n.Translator, p domain.Permission) string {
-	title := t.T(PermissionKey(p))
-	if PermissionPlanned(p) {
-		title += " (" + t.T("perm.planned") + ")"
-	}
-	return title
 }
 
 templ roleEditor(d UsersData, r domain.Role) {
@@ -256,9 +249,6 @@ templ permissionBoxes(d UsersData, r domain.Role, disabled bool) {
 				<input type="checkbox" class="checkbox mt-0.5" name="permission" value={ string(p) } checked?={ slices.Contains(r.Permissions, p) }/>
 				<span>
 					<span class="text-slate-200">{ d.Layout.T.T(PermissionKey(p)) }</span>
-					if PermissionPlanned(p) {
-						<span class="ml-1 text-xs text-slate-500">({ d.Layout.T.T("perm.planned") })</span>
-					}
 				</span>
 			</label>
 		}

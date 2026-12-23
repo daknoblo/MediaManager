@@ -103,6 +103,7 @@ templ titleBody(d TitleData) {
 			@titleLibrary(t, *d.Library, d.onlyHidden())
 			@titleFiles(t, d.Files)
 		}
+		@titleDownloads(d)
 		if d.Library != nil || Can(ctx, domain.Download) {
 			<section class="card grid gap-2" aria-labelledby="shared-collection">
 				<h2 id="shared-collection" class="font-semibold">{ t.T("sources.collection") }</h2>
@@ -273,6 +274,15 @@ templ titleSeasons(d TitleData) {
 						</span>
 					</a>
 					if sn.Number == d.Season {
+						if d.Loading && sn.Number > 0 && Can(ctx, domain.Download) {
+							<div class="flex flex-wrap gap-2 py-1">
+								@searchForm(t, v.Kind, v.TMDBID, domain.Scope{Season: sn.Number}, domain.PurposeMissing, 0, t.T("rel.search.season"), "btn-ghost text-xs")
+								if owned, ok := d.ownedEpisodes(sn.Number); ok && owned > 0 && len(d.Files.Rows) > 0 {
+									@searchForm(t, v.Kind, v.TMDBID, domain.Scope{Season: sn.Number}, domain.PurposeSmaller, 0, t.T("rel.search.smaller"), "btn-ghost text-xs")
+									@searchForm(t, v.Kind, v.TMDBID, domain.Scope{Season: sn.Number}, domain.PurposeBetter, 0, t.T("rel.search.better"), "btn-ghost text-xs")
+								}
+							</div>
+						}
 						@titleEpisodes(d)
 					}
 				</div>
@@ -296,7 +306,10 @@ templ titleEpisodes(d TitleData) {
 							<span class="text-emerald-300" title={ t.T("title.lastSeen", shortDate(t, day)) }>✓<span class="sr-only">{ t.T("watch.watched") }</span></span>
 						}
 					</span>
-					<span class="text-xs text-slate-500">
+					<span class="flex items-center gap-2 text-xs text-slate-500">
+						if d.Loading && Can(ctx, domain.Download) {
+							@searchForm(t, d.Detail.Title.Kind, d.Detail.Title.TMDBID, domain.Scope{Season: ep.Season, Episode: ep.Number}, "", 0, t.T("rel.search.episode"), "text-indigo-300 hover:underline")
+						}
 						if ep.AirDate != "" {
 							{ fullDate(t, ep.AirDate) }
 						} else {

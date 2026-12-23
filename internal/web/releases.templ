@@ -1,0 +1,360 @@
+package web
+
+import (
+	"strconv"
+
+	"github.com/daknoblo/MediaManager/internal/acquisition"
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/i18n"
+	"github.com/daknoblo/MediaManager/internal/media"
+)
+
+// searchForm starts a search for releases with one button.
+templ searchForm(t *i18n.Translator, kind string, id int64, scope domain.Scope, purpose domain.Purpose, file int64, label, class string) {
+	<form method="post" action="/releases">
+		@MutationEpoch()
+		<input type="hidden" name="kind" value={ kindParam(kind) }/>
+		<input type="hidden" name="id" value={ strconv.FormatInt(id, 10) }/>
+		if scope.Season > 0 {
+			<input type="hidden" name="season" value={ strconv.Itoa(scope.Season) }/>
+		}
+		if scope.Episode > 0 {
+			<input type="hidden" name="episode" value={ strconv.Itoa(scope.Episode) }/>
+		}
+		if file > 0 {
+			<input type="hidden" name="file" value={ strconv.FormatInt(file, 10) }/>
+		}
+		<button class={ class } type="submit" name="purpose" value={ string(purpose) }>{ label }</button>
+	</form>
+}
+
+templ Releases(d ReleasesData) {
+	@Page(d.Layout, releasesBody(d))
+}
+
+templ releasesBody(d ReleasesData) {
+	{{ t := d.Layout.T }}
+	<div class="grid gap-4">
+		<div>
+			<h1 class="text-2xl font-semibold">{ t.T("nav.releases") }</h1>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("rel.hint") }</p>
+		</div>
+		@downloadsFeedback(t, d.Feedback)
+		if !d.Health.Configured {
+			@needsServices(t)
+		} else {
+			<section class="card grid gap-3" aria-label="Prowlarr">
+				@serviceHealth(t, "Prowlarr", d.Health)
+				@indexerTable(t, d.Indexers)
+			</section>
+		}
+		<section class="grid gap-2" aria-labelledby="searches">
+			<h2 id="searches" class="text-lg font-semibold">{ t.T("rel.recent") }</h2>
+			if len(d.Searches) == 0 {
+				<div class="card grid justify-items-start gap-3 text-sm text-slate-300">
+					<p>{ t.T("rel.none") }</p>
+					<div class="flex flex-wrap gap-2">
+						<a class="btn-primary" href="/gaps">{ t.T("nav.gaps") }</a>
+						<a class="btn-ghost" href="/library">{ t.T("nav.titles") }</a>
+						<a class="btn-ghost" href="/discover">{ t.T("nav.discover") }</a>
+					</div>
+				</div>
+			} else {
+				<ul class="card divide-y divide-slate-800 p-2 sm:p-4">
+					for _, q := range d.Searches {
+						<li class="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+							<div class="min-w-0">
+								<a class="break-words font-medium hover:underline" href={ templ.SafeURL(releasePath(q.ID)) }>{ titleText(q.Title) }</a>
+								<span class="text-slate-400">{ scopeText(t, q.Title.Kind, q.Scope) }</span>
+								<p class="text-xs text-slate-500">
+									{ t.T("rel.purpose." + string(q.Purpose)) } · { t.T("rel.origin." + q.Origin) } · { FormatTimeValue(q.CreatedAt) }
+								</p>
+							</div>
+							<span class="flex flex-wrap items-center gap-1">
+								if q.State == domain.SearchDone {
+									<span class={ "badge", templ.KV("bg-emerald-500/20 text-emerald-200", q.Found > 0) }>{ plural(t, "rel.found", q.Found) }</span>
+								} else {
+									@searchBadge(t, q.State)
+								}
+							</span>
+						</li>
+					}
+				</ul>
+			}
+		</section>
+	</div>
+}
+
+templ searchBadge(t *i18n.Translator, s domain.SearchState) {
+	<span class={ "badge", templ.KV("bg-sky-500/20 text-sky-200", s.Open()), templ.KV("bg-rose-500/20 text-rose-200", s == domain.SearchFailed) }>{ t.T("rel.state." + string(s)) }</span>
+}
+
+// indexerTable shows how much of their limits the indexers have left.
+templ indexerTable(t *i18n.Translator, list []acquisition.IndexerState) {
+	if len(list) == 0 {
+		<p class="text-sm text-slate-400">{ t.T("svc.noIndexers") }</p>
+	} else {
+		<div class="overflow-x-auto">
+			<table class="table-cards w-full text-left text-sm">
+				<thead class="text-xs uppercase tracking-wide text-slate-500">
+					<tr>
+						<th class="px-2 py-1.5">{ t.T("svc.indexer") }</th>
+						<th class="px-2 py-1.5">{ t.T("svc.queries") }</th>
+						<th class="px-2 py-1.5">{ t.T("svc.grabs") }</th>
+						<th class="px-2 py-1.5">{ t.T("svc.period") }</th>
+						<th class="px-2 py-1.5">{ t.T("svc.search") }</th>
+					</tr>
+				</thead>
+				<tbody class="divide-y divide-slate-800">
+					for _, ix := range list {
+						<tr>
+							<td class="px-2 py-1.5">
+								<span class="font-medium">{ ix.Name }</span>
+								if !ix.Enabled {
+									<span class="badge">{ t.T("svc.off") }</span>
+								} else if !ix.Usable(timeNow()) {
+									<span class="badge bg-amber-500/20 text-amber-200">
+										if ix.Search {
+											{ t.T("svc.blocked", FormatTimeValue(ix.Blocked)) }
+										} else {
+											{ t.T("svc.noSearch") }
+										}
+									</span>
+								}
+							</td>
+							<td class="px-2 py-1.5" data-label={ t.T("svc.queries") }>{ used(t, ix.Used.Queries, ix.QueryLimit) }</td>
+							<td class={ "px-2 py-1.5", templ.KV("text-amber-200", !ix.Grabs()) } data-label={ t.T("svc.grabs") }>{ used(t, ix.Used.Grabs, ix.GrabLimit) }</td>
+							<td class="px-2 py-1.5" data-label={ t.T("svc.period") }>{ windowText(t, ix.Window) }</td>
+							<td class="px-2 py-1.5" data-label={ t.T("svc.search") }>
+								if len(ix.MovieIDs)+len(ix.SeriesIDs) > 0 {
+									{ t.T("svc.byID") }
+								} else {
+									{ t.T("svc.byName") }
+								}
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+		<p class="text-xs text-slate-500">{ t.T("svc.sharedHint") }</p>
+	}
+}
+
+templ Release(d ReleaseData) {
+	@Page(d.Layout, releaseBody(d))
+}
+
+templ releaseBody(d ReleaseData) {
+	{{ t := d.Layout.T }}
+	{{ r := d.Result }}
+	<div class="grid gap-4">
+		<a class="justify-self-start text-sm text-slate-400 hover:text-slate-200" href="/releases">← { t.T("nav.releases") }</a>
+		<div class="flex items-start gap-4">
+			<div class="w-16 shrink-0">
+				@poster(r.Title.Poster, r.Title.Kind, "")
+			</div>
+			<div class="min-w-0">
+				<h1 class="text-2xl font-semibold"><a class="hover:underline" href={ templ.SafeURL(media.TitlePath(r.Title.Kind, r.Title.TMDBID)) }>{ titleText(r.Title) }</a></h1>
+				<p class="text-sm text-slate-400">
+					if scope := scopeText(t, r.Title.Kind, r.Scope); scope != "" {
+						{ scope } ·
+					}
+					{ t.T("rel.purposeHint." + string(r.Purpose)) }
+				</p>
+				<p class="mt-1 text-xs text-slate-500">{ profileText(t, r.Profile) }</p>
+			</div>
+		</div>
+		@downloadsFeedback(t, d.Feedback)
+		@ReleaseResult(d)
+	</div>
+}
+
+// ReleaseResult is the part of the page that changes while a search is running.
+templ ReleaseResult(d ReleaseData) {
+	{{ t := d.Layout.T }}
+	{{ r := d.Result }}
+	<div id="release-result" class="grid gap-4"
+		if r.State.Open() {
+			hx-get={ "/partials" + releasePath(r.ID) } hx-trigger="every 2s" hx-swap="outerHTML"
+		}
+	>
+		if r.WhatIf {
+			@whatIfBanner(t)
+		}
+		<section class="card grid gap-3" aria-label={ t.T("rel.progress") }>
+			<div class="flex flex-wrap items-center justify-between gap-2 text-sm">
+				<p role="status" class="flex flex-wrap items-center gap-2">
+					if r.State == domain.SearchQueued || r.State == domain.SearchRunning {
+						<span class="status-dot status-dot-running"></span>
+						<span>{ t.T("rel.searching") }</span>
+					} else if r.State == domain.SearchWaiting {
+						<span class="text-amber-200">{ t.T("rel.problem." + r.Problem) } { t.T("rel.goesOn") }</span>
+					} else if r.State == domain.SearchDone {
+						<span>
+							{ plural(t, "rel.found", len(r.Offers)) }, { plural(t, "rel.fitting", r.Fitting) }
+							<span class="text-slate-500">· { FormatTimeValue(r.FinishedAt) }</span>
+						</span>
+					} else {
+						@searchBadge(t, r.State)
+					}
+				</p>
+				<div class="flex flex-wrap gap-2">
+					if r.State.Open() {
+						<form method="post" action={ templ.SafeURL(releasePath(r.ID) + "/cancel") }>
+							@MutationEpoch()
+							<button class="btn-ghost" type="submit">{ t.T("scan.cancel") }</button>
+						</form>
+					} else {
+						<form method="post" action="/releases">
+							@MutationEpoch()
+							<input type="hidden" name="kind" value={ kindParam(r.Title.Kind) }/>
+							<input type="hidden" name="id" value={ strconv.FormatInt(r.Title.TMDBID, 10) }/>
+							<input type="hidden" name="season" value={ strconv.Itoa(r.Scope.Season) }/>
+							<input type="hidden" name="episode" value={ strconv.Itoa(r.Scope.Episode) }/>
+							<input type="hidden" name="file" value={ strconv.FormatInt(r.FileID, 10) }/>
+							<input type="hidden" name="purpose" value={ string(r.Purpose) }/>
+							<button class="btn-ghost" type="submit" name="again" value="1">{ t.T("rel.again") }</button>
+						</form>
+					}
+				</div>
+			</div>
+			if r.State == domain.SearchDone && r.Problem != "" {
+				<p class="text-sm text-amber-200">{ t.T("rel.problem." + r.Problem) }</p>
+			}
+			if r.State == domain.SearchDone && !r.Usable && len(r.Offers) > 0 {
+				<p class="text-sm text-amber-200">{ t.T("rel.tooOld") }</p>
+			}
+			if len(r.Report) > 0 {
+				<details class="text-sm text-slate-400">
+					<summary class="cursor-pointer">{ t.T("rel.asked") }</summary>
+					<ul class="mt-1 grid gap-0.5">
+						for _, s := range r.Report {
+							<li>
+								{ s.Indexer }:
+								if s.Skipped != "" {
+									{ t.T("rel.skipped." + s.Skipped) }
+								} else {
+									{ plural(t, "rel.found", s.Found) },
+									if s.ByID {
+										{ t.T("svc.byID") }
+									} else {
+										{ t.T("svc.byName") }
+									}
+								}
+							</li>
+						}
+					</ul>
+				</details>
+			}
+			if r.Active != nil {
+				<p class="flex flex-wrap items-center gap-2 text-sm">
+					@downloadBadge(t, r.Active.State)
+					<span>{ t.T("rel.active") }</span>
+					<a class="text-indigo-300 hover:underline" href="/downloads">{ t.T("nav.downloads") } →</a>
+				</p>
+			}
+		</section>
+		if len(r.Have) > 0 {
+			<section class="card grid gap-2" aria-labelledby="have">
+				<h2 id="have" class="font-semibold">{ t.T("rel.have") }</h2>
+				<ul class="grid gap-1 text-sm">
+					for i, f := range r.Have {
+						if i < 5 {
+							<li class="flex flex-wrap items-center gap-2">
+								<span class="font-medium">{ sizeText(t, f.Size) }</span>
+								@fileTech(t, f)
+								<a class="text-xs text-slate-400 [overflow-wrap:anywhere] hover:underline" href={ templ.SafeURL(filePath(f.ID)) }>{ baseName(f.Path) }</a>
+							</li>
+						}
+					}
+				</ul>
+				if len(r.Have) > 5 {
+					<p class="text-xs text-slate-500">{ t.T("check.more", len(r.Have)-5) }</p>
+				}
+			</section>
+		}
+		if len(r.Offers) > 0 {
+			<section class="grid gap-2" aria-labelledby="releases">
+				<h2 id="releases" class="text-lg font-semibold">{ t.T("rel.offers") }</h2>
+				if r.Fitting == 0 {
+					<p class="card text-sm text-amber-200">{ t.T("rel.nothingFits") }</p>
+				}
+				<ul class="grid gap-2">
+					for _, o := range d.offers() {
+						@offer(d, o)
+					}
+				</ul>
+				if hidden := len(r.Offers) - len(d.offers()); hidden > 0 {
+					<a class="btn-ghost justify-self-start" href={ templ.SafeURL(releasePath(r.ID) + "?all=1") }>{ plural(t, "rel.showAll", hidden) }</a>
+				} else if d.All && r.Fitting > 0 {
+					<a class="btn-ghost justify-self-start" href={ templ.SafeURL(releasePath(r.ID)) }>{ t.T("rel.onlyFitting") }</a>
+				}
+			</section>
+		}
+	</div>
+}
+
+templ offer(d ReleaseData, o acquisition.Offer) {
+	{{ t := d.Layout.T }}
+	<li class={ "grid gap-2 rounded-lg border p-3 text-sm", templ.KV("border-emerald-500/50 bg-emerald-500/10", o.Fits), templ.KV("border-slate-800 bg-slate-900/40", !o.Fits) } data-release={ strconv.FormatInt(o.ID, 10) }>
+		<div class="flex flex-wrap items-center gap-2">
+			if o.Fits {
+				<span class="badge bg-emerald-500/20 text-emerald-200">{ t.T("rel.fits") }</span>
+			} else {
+				<span class="badge">{ t.T("rel.fitsNot") }</span>
+			}
+			<span class="font-medium">{ sizeText(t, o.Size) }</span>
+			for _, b := range releaseBadges(o) {
+				<span class="badge">{ b }</span>
+			}
+			<span class="text-xs text-slate-500">
+				{ o.Indexer }
+				if !o.Published.IsZero() {
+					· { shortDate(t, o.Published.Format("2006-01-02")) }
+				}
+			</span>
+		</div>
+		<p class="text-xs text-slate-300 [overflow-wrap:anywhere]">{ o.Clean }</p>
+		<ul class="text-xs">
+			for _, n := range o.Against {
+				<li class="text-amber-200">{ noteText(t, n) }</li>
+			}
+			for _, n := range o.For {
+				<li class="text-emerald-200">{ noteText(t, n) }</li>
+			}
+			for _, n := range o.Hints {
+				<li class="text-sky-200">{ noteText(t, n) }</li>
+			}
+		</ul>
+		if o.Download != nil {
+			<p class="flex flex-wrap items-center gap-2">
+				@downloadBadge(t, o.Download.State)
+				<a class="text-indigo-300 hover:underline" href="/downloads">{ t.T("nav.downloads") } →</a>
+			</p>
+		}
+		if !o.Grabs {
+			<p class="text-xs text-amber-200">{ t.T("rel.noGrabs") }</p>
+		}
+		if d.Result.Usable && o.Grabs && (o.Download == nil || !o.Download.State.Active()) && d.Result.Active == nil {
+			<form method="post" action="/downloads" class="flex flex-wrap items-center gap-2">
+				@MutationEpoch()
+				<input type="hidden" name="release" value={ strconv.FormatInt(o.ID, 10) }/>
+				<input type="hidden" name="search" value={ strconv.FormatInt(d.Result.ID, 10) }/>
+				if o.Download != nil && o.Download.State == domain.DownloadDone {
+					<label class="flex items-center gap-2 text-xs">
+						<input type="checkbox" class="checkbox" name="again" value="1" required/>
+						<span>{ t.T("rel.loadAgain") }</span>
+					</label>
+				}
+				<button class={ templ.KV("btn-primary", o.Fits), templ.KV("btn-ghost", !o.Fits) } type="submit">
+					if d.Result.WhatIf {
+						{ t.T("rel.loadPreview") }
+					} else {
+						{ t.T("rel.load") }
+					}
+				</button>
+			</form>
+		}
+	</li>
+}

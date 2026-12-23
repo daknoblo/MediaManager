@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"github.com/daknoblo/MediaManager/internal/acquisition"
 	"slices"
 	"strings"
 
@@ -157,6 +158,7 @@ type WishesData struct {
 	Mine     []wishes.Wish
 	Requests []wishes.Request
 	State    domain.WishState // of the requests
+	Stages   map[int64]acquisition.Stage
 }
 
 func wishScope(t *i18n.Translator, w wishes.Stored) string {

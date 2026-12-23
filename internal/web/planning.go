@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"fmt"
+	"github.com/daknoblo/MediaManager/internal/acquisition"
 	"net/url"
 	"slices"
 	"strconv"
@@ -373,7 +374,12 @@ type TitleData struct {
 	Back    string
 	Region  string
 
+	// Loading is set if somebody can search for releases here.
+	Loading   bool
+	Downloads []acquisition.Download
+
 	Wishes     []wishes.Stored // own active wishes for the title
+	Stages     map[int64]acquisition.Stage
 	WishNotice WishNotice
 }
 
@@ -482,7 +488,8 @@ type StartData struct {
 	Requests    int // wishes waiting for a decision of the viewer
 	Decisions   int // new decisions about own wishes
 
-	Files inventory.Totals // only for accounts that may see the library
+	Files     inventory.Totals // only for accounts that may see the library
+	Downloads *acquisition.Totals
 }
 
 type statusesKey struct{}
@@ -504,3 +511,6 @@ func titleHref(ctx context.Context, address string) string {
 	}
 	return address
 }
+
+// present reports whether the viewer knows that something of the title is there.
+func (d TitleData) present() bool { return d.Detail.Owned || len(d.Files.Rows) > 0 }

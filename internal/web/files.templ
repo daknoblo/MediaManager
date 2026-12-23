@@ -444,6 +444,16 @@ templ fileBody(d FileData) {
 				</div>
 			}
 		</section>
+		if d.Loading && f.Match.Assigned() && f.Name.Kind.Main() && Can(ctx, domain.Download) {
+			<section class="card grid gap-2" aria-labelledby="replace">
+				<h2 id="replace" class="font-semibold">{ t.T("rel.replace") }</h2>
+				<p class="text-sm text-slate-400">{ t.T("rel.replaceHint") }</p>
+				<div class="flex flex-wrap gap-2">
+					@searchForm(t, f.TitleKind, f.TMDBID, fileScope(f), domain.PurposeSmaller, f.ID, t.T("rel.search.smaller"), "btn-ghost")
+					@searchForm(t, f.TitleKind, f.TMDBID, fileScope(f), domain.PurposeBetter, f.ID, t.T("rel.search.better"), "btn-ghost")
+				</div>
+			</section>
+		}
 		if d.Detail.Group != nil {
 			<section id="versions" class="grid scroll-mt-24 gap-2">
 				<h2 class="text-lg font-semibold">{ t.T("nav.versions") }</h2>

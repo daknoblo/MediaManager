@@ -9,6 +9,7 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/audit"
 	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 // TokenPrefix marks tokens of MediaManager, so that tools looking for leaked secrets
@@ -22,6 +23,9 @@ const (
 
 // ErrTokenLocked reports a known token whose owner may not sign in.
 var ErrTokenLocked = errors.New("auth: the account behind the token is not active")
+
+// ErrTooMany reports that an account has as many tokens as allowed.
+var ErrTooMany = store.ErrListFull
 
 // TokenRoles returns the roles somebody can give an own token. The permissions of the
 // owner are the limit in any case, so this only keeps names of other roles from people

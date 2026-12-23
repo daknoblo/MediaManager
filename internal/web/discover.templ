@@ -1,6 +1,7 @@
 package web
 
 import (
+	"github.com/daknoblo/MediaManager/internal/acquisition"
 	"strconv"
 
 	"github.com/daknoblo/MediaManager/internal/domain"
@@ -266,6 +267,9 @@ templ startBody(d StartData) {
 		if d.Status != nil {
 			@libraryStatus(t, *d.Status)
 		}
+		if d.Downloads != nil && d.Downloads.Configured {
+			@startDownloads(t, *d.Downloads)
+		}
 		@startNews(t, d)
 		<div class="grid gap-4 lg:grid-cols-2">
 			<section class="card grid content-start gap-3">
@@ -335,6 +339,23 @@ templ startBody(d StartData) {
 			@startTile("/library", t.T("nav.titles"), t.T("start.titles"))
 		</div>
 	</div>
+}
+
+templ startDownloads(t *i18n.Translator, v acquisition.Totals) {
+	<a href="/downloads" class="card flex flex-wrap items-center gap-x-4 gap-y-1 p-3 text-sm hover:border-slate-600" data-downloads>
+		<span class="font-semibold">{ t.T("nav.downloads") }</span>
+		if v.Problem != "" {
+			<span class="text-rose-200">SABnzbd: { t.T("svc.problem." + v.Problem) }</span>
+		} else if v.Active == 0 {
+			<span class="text-slate-400">{ t.T("dl.nothing") }</span>
+		} else {
+			<span>{ plural(t, "dl.active", v.Active) }</span>
+			<span class="text-slate-400">{ speedText(t, v.Speed) }</span>
+		}
+		if v.Attention > 0 {
+			<span class="badge bg-amber-500/20 text-amber-200">{ plural(t, "dl.attention", v.Attention) }</span>
+		}
+	</a>
 }
 
 // startNews lists what waits for the person.
