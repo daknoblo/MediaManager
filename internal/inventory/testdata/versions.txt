@@ -1,0 +1,42 @@
+# An invented inventory. Files with the same letter are versions of each other, * marks
+# the suggestion, - is no version of anything.
+#
+# group | title | role | path | GB | picture | codec | range | minutes | audio
+A* | 1 | movies | Tidewater (1999)/Tidewater.1999.1080p.WEB.x265.mkv | 4.3 | 1920x1080 | hevc | sdr | 93 | de,en
+A | 1 | movies | Tidewater (1999)/Tidewater.1999.1080p.BluRay.x264.mkv | 11.7 | 1920x1080 | h264 | sdr | 93 | de,en
+- | 1 | movies | Tidewater (1999)/Tidewater.1999.1080p-sample.mkv | 0.1 | 1920x1080 | h264 | sdr | 1 | en
+- | 1 | movies | Tidewater (1999)/Tidewater (1999)-trailer.mp4 | 0.1 | 1920x1080 | h264 | sdr | 2 | en
+- | 1 | movies | Tidewater (1999)/Extras/Tidewater (1999).mkv | 0.8 | 1920x1080 | h264 | sdr | 20 | en
+B* | 2 | movies | Midnight in Vienna (2000)/Midnight in Vienna (2000) 1080p x265.mkv | 3.1 | 1920x1080 | hevc | sdr | 94 | de
+B | 2 | movies | Midnight in Vienna (2000)/Midnight in Vienna (2000) 1080p.mkv | 7.9 | 1920x1080 | h264 | sdr | 94 | de
+- | 2 | movies | Midnight in Vienna (2000)/Midnight in Vienna (2000) Director's Cut 1080p.mkv | 8.8 | 1920x1080 | h264 | sdr | 121 | de
+- | 3 | movies | Salt and Static (2001)/Salt and Static (2001) CD1.avi | 0.7 | 720x400 | mpeg4 | sdr | 48 | en
+- | 3 | movies | Salt and Static (2001)/Salt and Static (2001) CD2.avi | 0.7 | 720x400 | mpeg4 | sdr | 47 | en
+- | 4 | movies | The Long Thaw Part 1 (2010).mkv | 6.0 | 1920x1080 | h264 | sdr | 120 | en
+- | 5 | movies | The Long Thaw Part 2 (2011).mkv | 6.1 | 1920x1080 | h264 | sdr | 124 | en
+C* | 6 | movies | Ashfall (2012)/Ashfall (2012) 2160p.mkv | 15.0 | 3840x1600 | hevc | pq | 110 | en
+C | 6 | movies | Ashfall (2012)/Ashfall (2012) 2160p Remux.mkv | 60.0 | 3840x2160 | hevc | pq | 110 | en
+D | 7 | movies | Rook (2010)/Rook (2010) 1080p.mkv | 8.1 | 1920x1080 | h264 | sdr | 101 | en
+D* | 7 | movies | Rook (2010)/Rook (2010) 1080p cropped.mkv | 3.0 | 1916x800 | hevc | sdr | 101 | en
+E* | 8 | movies | Winterlight (2011)/Winterlight (2011) 1080p HDR.mkv | 6.0 | 1920x1080 | hevc | pq | 99 | en
+E | 8 | movies | Winterlight (2011)/Winterlight (2011) 1080p.mkv | 4.0 | 1920x1080 | h264 | sdr | 99 | en
+F | 9 | movies | Glasshouse (2004)/Glasshouse (2004) 720p.mkv | 3.2 | 1280x720 | h264 | sdr | 98 | en
+F | 9 | movies | Glasshouse (2004)/Glasshouse (2004) 1080p.mkv | 6.2 | 1920x1080 | h264 | sdr | 112 | en
+G* | 10 | movies | Foxglove (2006)/Foxglove.2006.1080p.x265.mkv | 3.0 | 1920x1080 | hevc | sdr | 100 | en
+G | 10 | docs | Foxglove (2006)/Foxglove.2006.1080p.mkv | 8.1 | 1920x1080 | h264 | sdr | 100 | en
+H | 11 | movies | Kite Season (2003)/Kite Season (2003) 1080p.mkv | 6.4 | 1920x1080 | h264 | sdr | 97 | en
+H | 11 | movies | Kite Season (2003)/Kite Season (2003) 720p.mkv | 2.4 | unread | | | |
+- | 12 | movies | Harbour (1990).mkv | 4.0 | 1920x1080 | h264 | sdr | 90 | en
+- | 13 | movies | Harbour (2013).mkv | 4.4 | 1920x1080 | h264 | sdr | 104 | en
+K* | 14 | movies | Der letzte Zug (2002)/Der letzte Zug (2002) 1080p x265.mkv | 3.3 | 1920x1080 | hevc | sdr | 96 | de
+K | 14 | movies | The Last Train (2002)/The Last Train (2002) 1080p.mkv | 7.0 | 1920x1080 | h264 | sdr | 96 | en
+L* | 15 | movies | Anvil (2008)/Anvil (2008) 1080p.mkv | 5.0 | 1920x1080 | h264 | sdr | 102 | de,en
+L | 15 | movies | Anvil (2008)/Anvil (2008) 1080p copy.mkv | 4.9 | 1920x1080 | h264 | sdr | 102 | en
+- | 15 | download | Anvil.2008.1080p.WEB.x265-GROUP/Anvil.2008.1080p.WEB.x265-GROUP.mkv | 2.0 | 1920x1080 | hevc | sdr | 102 | en
+I | 20 | series | Neon Harbour/Season 1/Neon Harbour S01E01 720p.mkv | 0.9 | 1280x720 | h264 | sdr | 42 | en
+I* | 20 | series | Neon Harbour/Season 1/Neon Harbour S01E01 1080p.mkv | 2.6 | 1920x1080 | h264 | sdr | 42 | en
+- | 20 | series | Neon Harbour/Season 1/Neon Harbour S01E02.mkv | 2.6 | 1920x1080 | h264 | sdr | 42 | en
+- | 20 | series | Neon Harbour/Season 1/Neon Harbour S01E02-E03.mkv | 5.1 | 1920x1080 | h264 | sdr | 84 | en
+J | 20 | series | Neon Harbour/Season 1/Neon Harbour 1x04.mkv | 2.6 | 1920x1080 | h264 | sdr | 42 | en
+J* | 20 | series | Neon Harbour/Season 1/Neon Harbour S01E04 1080p x265.mkv | 0.9 | 1920x1080 | hevc | sdr | 42 | en
+- | 20 | series | Neon Harbour/Specials/Neon Harbour S00E01.mkv | 0.8 | 1920x1080 | h264 | sdr | 21 | en
