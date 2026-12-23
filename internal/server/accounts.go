@@ -105,6 +105,7 @@ var userErrors = []struct {
 	{store.ErrBuiltinRole, "builtin"},
 	{store.ErrNotFound, "notFound"},
 	{auth.ErrInvalidInput, "invalid"},
+	{auth.ErrEscalation, "escalation"},
 }
 
 func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request) {
@@ -155,9 +156,11 @@ func (s *Server) finishUserChange(w http.ResponseWriter, r *http.Request, err er
 		if code == "failed" {
 			s.log.Error("account change failed", "err", err)
 		}
-		markAudited(r)
-		s.access.Audit.Record(r.Context(), auth.ActorFrom(r.Context()),
-			audit.Event{Action: "user.change", ObjectID: r.PathValue("id"), Outcome: audit.Rejected, Detail: code})
+		outcome := audit.Rejected
+		if code == "failed" {
+			outcome = audit.Failed
+		}
+		noteOutcome(r, outcome, code)
 		http.Redirect(w, r, "/users?error="+code, http.StatusSeeOther)
 	}
 }

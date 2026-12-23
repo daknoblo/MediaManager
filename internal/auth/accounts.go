@@ -29,6 +29,8 @@ const (
 var (
 	// ErrForbidden means the actor lacks the permission.
 	ErrForbidden = errors.New("auth: not permitted")
+	// ErrEscalation means the change concerns rights the actor does not hold.
+	ErrEscalation = errors.New("auth: only own permissions can be managed")
 	// ErrInvalidInput means a name, address or permission is unusable.
 	ErrInvalidInput = errors.New("auth: invalid input")
 )
@@ -192,6 +194,40 @@ func require(actor domain.Actor) error {
 	return nil
 }
 
+// mayManage keeps account managers from touching rights beyond their own;
+// otherwise the permission to manage users would silently be full access.
+func mayManage(actor domain.Actor, perms []domain.Permission) error {
+	for _, p := range perms {
+		if !actor.Can(p) {
+			return ErrEscalation
+		}
+	}
+	return nil
+}
+
+func (a *Accounts) mayAssign(ctx context.Context, actor domain.Actor, roleID *int64) error {
+	if roleID == nil {
+		return nil
+	}
+	roles, err := a.store.Roles(ctx)
+	if err != nil {
+		return err
+	}
+	for _, r := range roles {
+		if r.ID == *roleID {
+			return mayManage(actor, r.Permissions)
+		}
+	}
+	return store.ErrNotFound
+}
+
+func mayManageUser(actor domain.Actor, u domain.User) error {
+	if u.Role == nil {
+		return nil
+	}
+	return mayManage(actor, u.Role.Permissions)
+}
+
 // Users lists every account.
 func (a *Accounts) Users(ctx context.Context, actor domain.Actor) ([]domain.User, error) {
 	if err := require(actor); err != nil {
@@ -228,6 +264,9 @@ func (a *Accounts) AddUser(ctx context.Context, actor domain.Actor, email, name 
 	if name, err = cleanName(name, 100); err != nil {
 		return err
 	}
+	if err := a.mayAssign(ctx, actor, roleID); err != nil {
+		return err
+	}
 	id, err := a.store.CreateUser(ctx, email, name, roleID)
 	if err != nil {
 		return err
@@ -249,6 +288,9 @@ func (a *Accounts) UpdateUser(ctx context.Context, actor domain.Actor, id int64,
 	if err != nil {
 		return err
 	}
+	if err := errors.Join(mayManageUser(actor, user), a.mayAssign(ctx, actor, change.RoleID)); err != nil {
+		return err
+	}
 	if err := a.store.UpdateUser(ctx, id, change); err != nil {
 		return err
 	}
@@ -267,6 +309,9 @@ func (a *Accounts) DeleteUser(ctx context.Context, actor domain.Actor, id int64)
 	}
 	user, err := a.store.UserByID(ctx, id)
 	if err != nil {
+		return err
+	}
+	if err := mayManageUser(actor, user); err != nil {
 		return err
 	}
 	if err := a.store.DeleteUser(ctx, id); err != nil {
@@ -297,6 +342,9 @@ func (a *Accounts) CreateRole(ctx context.Context, actor domain.Actor, name stri
 	if err != nil {
 		return err
 	}
+	if err := mayManage(actor, perms); err != nil {
+		return err
+	}
 	id, err := a.store.CreateRole(ctx, name, perms)
 	if err != nil {
 		return err
@@ -312,6 +360,9 @@ func (a *Accounts) UpdateRole(ctx context.Context, actor domain.Actor, id int64,
 	}
 	name, perms, err := roleInput(name, perms)
 	if err != nil {
+		return err
+	}
+	if err := errors.Join(mayManage(actor, perms), a.mayAssign(ctx, actor, &id)); err != nil {
 		return err
 	}
 	if err := a.store.UpdateRole(ctx, id, name, perms); err != nil {

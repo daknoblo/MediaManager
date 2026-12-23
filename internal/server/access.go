@@ -27,12 +27,26 @@ func (s *Server) WithAccess(a *Access) *Server {
 
 const accessSignOutURL = "/cdn-cgi/access/logout"
 
-type auditedKey struct{}
+type auditNoteKey struct{}
+
+// auditNote lets a handler refine what the guard records about its request.
+type auditNote struct {
+	recorded        bool // a service already wrote the entry
+	outcome, detail string
+}
 
 // markAudited tells the guard that a service already recorded the operation.
 func markAudited(r *http.Request) {
-	if done, ok := r.Context().Value(auditedKey{}).(*bool); ok {
-		*done = true
+	if note, ok := r.Context().Value(auditNoteKey{}).(*auditNote); ok {
+		note.recorded = true
+	}
+}
+
+// noteOutcome reports a failure the response status does not show, such as a
+// form rendered again with an error. The first report wins.
+func noteOutcome(r *http.Request, outcome, detail string) {
+	if note, ok := r.Context().Value(auditNoteKey{}).(*auditNote); ok && note.outcome == "" {
+		note.outcome, note.detail = outcome, detail
 	}
 }
 
@@ -65,8 +79,9 @@ func (s *Server) guard(rt route) http.Handler {
 		}
 		if denied != "" {
 			if r.Method == http.MethodPost {
-				s.record(r, actor, rt, audit.Rejected, denied)
+				_ = r.ParseForm() // names the object of the rejected operation
 			}
+			s.record(r, actor, rt, audit.Rejected, denied)
 			s.deny(w, r, user, denied)
 			return
 		}
@@ -80,8 +95,9 @@ func (s *Server) guard(rt route) http.Handler {
 				viewer.Waiting = n
 			}
 		}
-		done := false
-		ctx := context.WithValue(r.Context(), auditedKey{}, &done)
+		w.Header().Set("Cache-Control", "private, no-cache")
+		note := &auditNote{}
+		ctx := context.WithValue(r.Context(), auditNoteKey{}, note)
 		ctx = auth.WithActor(web.WithViewer(ctx, viewer), actor)
 		r = r.WithContext(ctx)
 		if rt.action == "" {
@@ -90,16 +106,20 @@ func (s *Server) guard(rt route) http.Handler {
 		}
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
-		if !done {
-			outcome := audit.OK
+		if note.recorded {
+			return
+		}
+		if note.outcome == "" {
 			switch {
 			case rec.status >= 500:
-				outcome = audit.Failed
+				note.outcome = audit.Failed
 			case rec.status >= 400:
-				outcome = audit.Rejected
+				note.outcome = audit.Rejected
+			default:
+				note.outcome = audit.OK
 			}
-			s.record(r, actor, rt, outcome, "")
 		}
+		s.record(r, actor, rt, note.outcome, note.detail)
 	})
 }
 
@@ -152,10 +172,10 @@ func (s *Server) refuse(w http.ResponseWriter, r *http.Request, err error) {
 		s.log.Warn("service token refused on the web interface", "path", r.URL.Path)
 		s.access.Audit.Record(r.Context(), domain.Actor{Type: domain.ActorService, Label: service.ClientID},
 			audit.Event{Action: "auth.service_token", Outcome: audit.Rejected})
-	case errors.Is(err, auth.ErrNoCredentials), errors.Is(err, auth.ErrInvalidToken):
-		if errors.Is(err, auth.ErrInvalidToken) {
-			s.log.Warn("Access token rejected", "err", err)
-		}
+	case errors.Is(err, auth.ErrInvalidToken):
+		d.Title, d.Message = t.T("notice.token.title"), t.T("notice.token.message")
+		s.log.Warn("Access token rejected", "err", err)
+	case errors.Is(err, auth.ErrNoCredentials):
 		d.Title, d.Message = t.T("notice.signin.title"), t.T("notice.signin.message")
 	default:
 		status = http.StatusInternalServerError

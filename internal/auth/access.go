@@ -93,7 +93,8 @@ func NewDev(email string) Authenticator { return devAuthenticator{email} }
 
 func (d devAuthenticator) Authenticate(r *http.Request) (Identity, error) {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil || !isLoopback(host) {
+	// A tunnel on the same machine also connects from the loopback address.
+	if err != nil || !isLoopback(host) || ViaCloudflare(r) {
 		return Identity{}, ErrNoCredentials
 	}
 	return Identity{Email: d.email}, nil

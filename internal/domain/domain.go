@@ -63,9 +63,11 @@ type Role struct {
 	Users       int
 }
 
-// Has reports whether the role grants p.
+// Has reports whether the role grants p. Unknown permissions are never granted,
+// not even to administrators, so that a missing declaration stays locked.
 func (r Role) Has(p Permission) bool {
-	return r.Builtin == BuiltinAdmin || slices.Contains(r.Permissions, p)
+	return slices.Contains(Permissions, p) &&
+		(r.Builtin == BuiltinAdmin || slices.Contains(r.Permissions, p))
 }
 
 // User is an account. An account without a role is waiting for approval and

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/daknoblo/MediaManager/internal/activity"
+	"github.com/daknoblo/MediaManager/internal/audit"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/source"
@@ -117,6 +118,7 @@ func (s *Server) handleAddSource(w http.ResponseWriter, r *http.Request) {
 	if err := s.refreshSourceLibraries(r.Context(), saved); err != nil {
 		s.log.Warn("initial library discovery failed", "sourceId", src.ID, "err", err)
 		r.SetPathValue("id", src.ID)
+		noteOutcome(r, audit.Failed, "")
 		s.renderSources(w, r, s.translator(r).T("sources.addedLibrariesFailed"), true)
 		return
 	}
@@ -297,6 +299,7 @@ func (s *Server) handleSourceLibraries(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.refreshSourceLibraries(r.Context(), src); err != nil {
 		s.log.Warn("library refresh failed", "sourceId", src.ID, "err", err)
+		noteOutcome(r, audit.Failed, "")
 		s.renderSources(w, r, s.translator(r).T("sources.librariesFailed"), true)
 		return
 	}
@@ -368,6 +371,7 @@ func (s *Server) handleTestSource(w http.ResponseWriter, r *http.Request) {
 		err = adapter.(source.Tester).Test(r.Context())
 	}
 	if err != nil {
+		noteOutcome(r, audit.Failed, "")
 		s.renderSources(w, r, s.translator(r).T("sources.connectionError"), true)
 		return
 	}

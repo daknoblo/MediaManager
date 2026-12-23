@@ -297,9 +297,13 @@ func (s *Store) UpdateUser(ctx context.Context, id int64, change UserChange) err
 				return errors.Join(err, ErrNotFound)
 			}
 			if change.Disabled || change.RoleID == nil {
-				_, err = q.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, id)
+				for _, table := range []string{"sessions", "login_links"} {
+					if _, err := q.ExecContext(ctx, `DELETE FROM `+table+` WHERE user_id = ?`, id); err != nil {
+						return err
+					}
+				}
 			}
-			return err
+			return nil
 		})
 	})
 }
@@ -345,10 +349,16 @@ const expiryLayout = "2006-01-02T15:04:05.000Z"
 
 func expiry(t time.Time) string { return t.UTC().Format(expiryLayout) }
 
-// CreateLoginLink stores a one-time sign-in token hash.
+// CreateLoginLink stores a one-time sign-in token hash. It replaces an earlier
+// link of the same account.
 func (s *Store) CreateLoginLink(ctx context.Context, hash string, userID int64, expires time.Time) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO login_links(token_hash, user_id, expires_at) VALUES(?, ?, ?)`, hash, userID, expiry(expires))
-	return err
+	return s.tx(ctx, func(q querier) error {
+		if _, err := q.ExecContext(ctx, `DELETE FROM login_links WHERE user_id = ?`, userID); err != nil {
+			return err
+		}
+		_, err := q.ExecContext(ctx, `INSERT INTO login_links(token_hash, user_id, expires_at) VALUES(?, ?, ?)`, hash, userID, expiry(expires))
+		return err
+	})
 }
 
 // ConsumeLoginLink removes a link and returns its user while it is valid.
@@ -399,13 +409,21 @@ type AuditEntry struct {
 	Detail     string
 }
 
+// auditKept bounds the audit log; the oldest entries are dropped.
+const auditKept = 50_000
+
 // AppendAudit adds an entry to the audit log.
 func (s *Store) AppendAudit(ctx context.Context, e AuditEntry) error {
-	_, err := s.db.ExecContext(ctx,
+	res, err := s.db.ExecContext(ctx,
 		`INSERT INTO audit_log(at, actor_type, actor_id, action, object_type, object_id, outcome, detail) VALUES(?, ?, ?, ?, ?, ?, ?, ?)`,
 		e.At.UTC().Format(timeLayout), e.ActorType, e.ActorID, e.Action, e.ObjectType, e.ObjectID, e.Outcome, e.Detail)
 	if err != nil {
 		return fmt.Errorf("store: append audit: %w", err)
+	}
+	if id, err := res.LastInsertId(); err == nil && id > auditKept {
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM audit_log WHERE id <= ?`, id-auditKept); err != nil {
+			return fmt.Errorf("store: trim audit: %w", err)
+		}
 	}
 	return nil
 }

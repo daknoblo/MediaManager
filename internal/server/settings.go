@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/daknoblo/MediaManager/internal/ai"
+	"github.com/daknoblo/MediaManager/internal/audit"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/connectors/tmdb"
 	"github.com/daknoblo/MediaManager/internal/i18n"
@@ -38,6 +39,9 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, message 
 }
 
 func (s *Server) renderSettingsDraft(w http.ResponseWriter, r *http.Request, message string, isErr bool, checks map[string]web.ConnCheck, draft *config.Settings) {
+	if isErr {
+		noteOutcome(r, audit.Rejected, "")
+	}
 	cur := s.cfg.Get()
 	cacheEntries, err := s.store.TMDBCacheCount(r.Context())
 	if err != nil {
@@ -175,6 +179,7 @@ func (s *Server) settingsResponse(w http.ResponseWriter, r *http.Request, t *i18
 	}
 	switch {
 	case res.Err != nil:
+		noteOutcome(r, audit.Rejected, "")
 		fb.SaveState = web.SaveFailed
 		fb.SaveMessage = t.T("settings.saveError", res.Err.Error())
 	case len(res.Pending) > 0:

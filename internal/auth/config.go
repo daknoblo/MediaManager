@@ -127,9 +127,16 @@ func teamURL(value string) (string, error) {
 	return "https://" + host, nil
 }
 
-// NormalizeEmail validates a bare address and lower-cases it.
+// NormalizeEmail validates a bare address and lower-cases it. Only ASCII letters
+// are folded: Unicode folding maps look-alikes such as the Kelvin sign to plain
+// letters and would let two different addresses share one account.
 func NormalizeEmail(value string) (string, error) {
-	value = strings.ToLower(strings.TrimSpace(value))
+	value = strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, strings.TrimSpace(value))
 	addr, err := mail.ParseAddress(value)
 	if err != nil || addr.Address != value || len(value) > 254 {
 		return "", fmt.Errorf("invalid email address")

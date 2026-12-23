@@ -5,6 +5,7 @@ package audit
 import (
 	"context"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/daknoblo/MediaManager/internal/domain"
@@ -32,6 +33,33 @@ type Log struct {
 	store *store.Store
 	log   *slog.Logger
 	now   func() time.Time
+
+	mu       sync.Mutex
+	rejected map[string]time.Time
+}
+
+// repeatWindow collapses identical rejections, so a script that keeps knocking
+// cannot push real entries out of the log.
+const repeatWindow = 10 * time.Minute
+
+func (l *Log) repeated(actor domain.Actor, e Event) bool {
+	key := actor.Type + "\x00" + actor.Label + "\x00" + e.Action + "\x00" + e.Detail
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	for k, at := range l.rejected {
+		if now.Sub(at) >= repeatWindow {
+			delete(l.rejected, k)
+		}
+	}
+	if _, found := l.rejected[key]; found {
+		return true
+	}
+	if l.rejected == nil {
+		l.rejected = map[string]time.Time{}
+	}
+	l.rejected[key] = now
+	return false
 }
 
 // New builds an audit log on top of the store.
@@ -50,6 +78,9 @@ func (l *Log) Record(ctx context.Context, actor domain.Actor, e Event) {
 	}
 	if e.Outcome == "" {
 		e.Outcome = OK
+	}
+	if e.Outcome == Rejected && l.repeated(actor, e) {
+		return
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
