@@ -49,6 +49,7 @@ func carryResolutions(snapshot *media.Snapshot, resolved []media.Item) media.Sna
 // fingerprint-bound snapshot. It neither refreshes inventory nor changes its
 // success/attempt timestamps, and does not retain an unbounded alias history.
 func (s *Store) RememberSourceResolutions(ctx context.Context, id, fingerprint string, resolved []media.Item) error {
+	defer s.inventory.Add(1)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

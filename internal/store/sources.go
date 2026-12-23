@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/daknoblo/MediaManager/internal/media"
@@ -13,6 +14,15 @@ import (
 
 var ErrCatalogChanged = errors.New("catalog changed during computation")
 
+// titleType converts a kind of the title model into the type of an item.
+func titleType(kind string) string {
+	if kind == media.MediaSeries {
+		return media.Series
+	}
+	return media.Movie
+}
+
+// VirtualEntries returns the shared virtual collection with its revision.
 func (s *Store) VirtualEntries(ctx context.Context) ([]media.VirtualEntry, int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -23,7 +33,7 @@ func (s *Store) VirtualEntries(ctx context.Context) ([]media.VirtualEntry, int64
 	if err := tx.QueryRowContext(ctx, `SELECT revision FROM catalog_revision WHERE id=1`).Scan(&revision); err != nil {
 		return nil, 0, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT media_type,tmdb_id,title,year,poster,added_at FROM virtual_entries ORDER BY added_at,title`)
+	rows, err := tx.QueryContext(ctx, `SELECT kind,tmdb_id,name,year,poster,COALESCE(monitored_at,'') FROM titles WHERE monitored=1 ORDER BY monitored_at,name`)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -36,6 +46,7 @@ func (s *Store) VirtualEntries(ctx context.Context) ([]media.VirtualEntry, int64
 			return nil, 0, err
 		}
 		v.AddedAt, _ = time.Parse(timeLayout, added)
+		v.Type = titleType(v.Type)
 		out = append(out, v)
 	}
 	err = rows.Err()
@@ -46,7 +57,9 @@ func (s *Store) VirtualEntries(ctx context.Context) ([]media.VirtualEntry, int64
 	return out, revision, tx.Commit()
 }
 
+// MutateVirtual adds a title to the shared virtual collection or removes it.
 func (s *Store) MutateVirtual(ctx context.Context, v media.VirtualEntry, remove bool) error {
+	defer s.inventory.Add(1)
 	if (v.Type != media.Movie && v.Type != media.Series) || v.TMDBID <= 0 {
 		return errors.New("invalid media identity")
 	}
@@ -58,11 +71,17 @@ func (s *Store) MutateVirtual(ctx context.Context, v media.VirtualEntry, remove 
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	kind := strings.ToLower(v.Type)
 	var result sql.Result
 	if remove {
-		result, err = tx.ExecContext(ctx, `DELETE FROM virtual_entries WHERE media_type=? AND tmdb_id=?`, v.Type, v.TMDBID)
+		result, err = tx.ExecContext(ctx, `UPDATE titles SET monitored=0, monitored_at=NULL WHERE kind=? AND tmdb_id=? AND monitored=1`, kind, v.TMDBID)
 	} else {
-		result, err = tx.ExecContext(ctx, `INSERT INTO virtual_entries(media_type,tmdb_id,title,year,poster,added_at) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING`, v.Type, v.TMDBID, v.Title, v.Year, v.Poster, time.Now().UTC().Format(timeLayout))
+		var id int64
+		id, err = ensureTitle(ctx, tx, media.Title{Kind: kind, TMDBID: v.TMDBID, Name: v.Title, Year: v.Year, Poster: v.Poster})
+		if err != nil {
+			return err
+		}
+		result, err = tx.ExecContext(ctx, `UPDATE titles SET monitored=1, monitored_at=? WHERE id=? AND monitored=0`, time.Now().UTC().Format(timeLayout), id)
 	}
 	if err != nil {
 		return err
@@ -117,6 +136,7 @@ func (s *Store) SourceSnapshot(ctx context.Context, id, fingerprint string) (Sou
 // SaveSourceAttempt never replaces a good same-identity snapshot on failure.
 // A changed identity invalidates the old payload even if its first fetch fails.
 func (s *Store) SaveSourceAttempt(ctx context.Context, id, fingerprint string, snapshot *media.Snapshot, message string) error {
+	defer s.inventory.Add(1)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

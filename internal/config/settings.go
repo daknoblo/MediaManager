@@ -101,12 +101,12 @@ func Defaults() Settings {
 		LogLevel: LogLevelInfo,
 		TMDB: TMDBSettings{
 			Language: "en-US",
-			Region:   "US",
+			Region:   "DE",
 		},
 		Scan: ScanSettings{
 			IntervalMinutes:  60,
 			RunOnStart:       true,
-			TMDBRateLimitRPS: 1,
+			TMDBRateLimitRPS: 5,
 			IncludeSpecials:  false,
 		},
 		Cache: CacheSettings{

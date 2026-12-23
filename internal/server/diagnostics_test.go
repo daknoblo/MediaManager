@@ -200,7 +200,7 @@ func TestHealthPollingUsesCachedWarningsNotCatalogOrInventory(t *testing.T) {
 	defer func() { _ = db.Close() }()
 	// These would fail if the poll loads catalog/virtual inventory or re-parses
 	// the full source snapshot rather than using its unchanged summary token.
-	if _, err := db.Exec(`DROP TABLE virtual_entries; UPDATE source_snapshots SET snapshot_json='not-json'`); err != nil {
+	if _, err := db.Exec(`DROP TABLE titles; UPDATE source_snapshots SET snapshot_json='not-json'`); err != nil {
 		t.Fatal(err)
 	}
 	// A different run changes the aggregate version but must not force an

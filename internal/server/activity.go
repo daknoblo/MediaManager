@@ -18,7 +18,7 @@ func (s *Server) activityViews(ctx context.Context) []web.ActivityView {
 		case activity.Scan:
 			views[i].CanStart = configured && s.sched != nil && !s.sched.Busy()
 		case activity.Cache:
-			views[i].CanStart = configured && s.refresher != nil && !s.refresher.Busy()
+			views[i].CanStart = configured && s.refresher != nil && !s.refresher.Busy(ctx)
 		case activity.Suggestions:
 			views[i].CanStart = configured && s.suggest != nil && !s.suggest.Running()
 		}
@@ -54,7 +54,7 @@ func (s *Server) handleStartActivity(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, s.translator(r).T("activity.startUnavailable"), http.StatusServiceUnavailable)
 			return
 		}
-		if err := s.refresher.Trigger(); err != nil {
+		if err := s.refresher.Trigger(r.Context()); err != nil {
 			s.log.Warn("manual cache refresh rejected", "err", err)
 			http.Error(w, s.translator(r).T("activity.startBusy"), http.StatusConflict)
 			return

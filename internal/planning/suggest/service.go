@@ -22,7 +22,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/source"
 	"github.com/daknoblo/MediaManager/internal/store"
-	"github.com/daknoblo/MediaManager/internal/tmdbcache"
+	"github.com/daknoblo/MediaManager/internal/titles"
 )
 
 const (
@@ -241,8 +241,7 @@ func (s *Service) build(ctx context.Context) *Result {
 	}
 	res.AIEnabled = settings.AI.Enabled && settings.AI.Endpoint != "" && settings.AI.APIKey != ""
 
-	td := tmdb.New(settings.TMDB.APIKey, settings.TMDB.Language, settings.TMDB.Region, settings.Scan.TMDBRateLimitRPS).
-		WithCache(tmdbcache.New(s.store))
+	td := titles.Client(settings, s.store)
 
 	ownedTV := map[int64]bool{}
 	ownedMovie := map[int64]bool{}

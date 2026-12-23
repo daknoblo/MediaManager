@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/daknoblo/MediaManager/internal/media"
 )
 
 // openAt builds a database that has applied only the migrations up to version.
@@ -57,6 +59,59 @@ func TestOpenUpgradesFromEveryVersionAndBacksUp(t *testing.T) {
 		if err != nil || len(backups) != 1 {
 			t.Fatalf("upgrade from %d: backups %v, %v", version, backups, err)
 		}
+	}
+}
+
+// A database of the first stage keeps its virtual collection, accounts and
+// inventory, and the collection moves to the title model.
+func TestUpgradeFromTheFirstStageKeepsData(t *testing.T) {
+	all, err := loadMigrations(migrationsFS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "mediamanager.db")
+	openAt(t, path, all, 13)
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+        INSERT INTO virtual_entries VALUES('Movie', 5, 'Tracked movie', 2010, '/m.jpg', '2026-01-02T03:04:05Z'), ('Series', 5, 'Tracked series', 2015, '', '2026-01-01T03:04:05Z');
+        UPDATE catalog_revision SET revision = 7;
+        INSERT INTO users(email, name, role_id, created_at) SELECT 'admin@example.com', 'Admin', id, '2026-01-01T00:00:00Z' FROM roles WHERE builtin = 'admin';
+        INSERT INTO tmdb_cache(cache_key, payload, fetched_at, last_used_at) VALUES('/movie/5?language=de-DE', '{"id":5}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+        INSERT INTO source_snapshots VALUES('home', 'print', '{"items":[],"libraries":[]}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '');`); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	ctx := t.Context()
+	entries, revision, err := s.VirtualEntries(ctx)
+	if err != nil || revision != 7 || len(entries) != 2 {
+		t.Fatalf("%+v, revision %d, %v", entries, revision, err)
+	}
+	if first, second := entries[0], entries[1]; first.Type != media.Series || first.TMDBID != 5 || first.Title != "Tracked series" || first.AddedAt.Year() != 2026 ||
+		second.Type != media.Movie || second.Year != 2010 || second.Poster != "/m.jpg" {
+		t.Fatalf("collection changed: %+v", entries)
+	}
+	if users, err := s.Users(ctx); err != nil || len(users) != 1 || users[0].Role == nil {
+		t.Fatalf("accounts %+v, %v", users, err)
+	}
+	if snapshot, err := s.SourceSnapshot(ctx, "home", "print"); err != nil || snapshot.Snapshot == nil {
+		t.Fatalf("inventory %+v, %v", snapshot, err)
+	}
+	if payload, fresh, err := s.TMDBCacheGet(ctx, "/movie/5?language=de-DE"); err != nil || len(payload) == 0 || fresh {
+		t.Fatalf("old responses must stay usable but count as expired: %q, %v, %v", payload, fresh, err)
+	}
+	if err := s.MutateVirtual(ctx, media.VirtualEntry{Type: media.Movie, TMDBID: 5}, true); err != nil {
+		t.Fatal(err)
+	}
+	if entries, _, err := s.VirtualEntries(ctx); err != nil || len(entries) != 1 {
+		t.Fatalf("after removal: %+v, %v", entries, err)
 	}
 }
 

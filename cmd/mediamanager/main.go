@@ -34,6 +34,8 @@ import (
 	"github.com/daknoblo/MediaManager/internal/scheduler"
 	"github.com/daknoblo/MediaManager/internal/server"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/tasks"
+	"github.com/daknoblo/MediaManager/internal/titles"
 	"github.com/daknoblo/MediaManager/internal/version"
 )
 
@@ -147,7 +149,9 @@ func run() error {
 	sched := scheduler.New(cfg, st, logger, activities)
 	suggestSvc := suggest.New(cfg, st, logger, activities)
 	defer suggestSvc.Close()
-	ref := refresher.New(cfg, st, logger, activities)
+	model := titles.New(cfg, st, logger)
+	queue := tasks.New(st, cfg.Gate(), logger)
+	ref := refresher.New(cfg, st, model, queue, logger, activities)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -155,12 +159,12 @@ func run() error {
 	var workers sync.WaitGroup
 	workers.Add(3)
 	go func() { defer workers.Done(); sched.Run(ctx) }()
-	go func() { defer workers.Done(); ref.Run(ctx) }()
+	go func() { defer workers.Done(); queue.Run(ctx) }()
 	go func() { defer workers.Done(); suggestSvc.Run(ctx) }()
 	defer func() { stop(); workers.Wait() }()
 
 	services := server.Services{
-		Library:   library.New(cfg, st, logger),
+		Library:   library.New(cfg, st, model, logger),
 		Resets:    reset.New(cfg, st),
 		Scheduler: sched,
 		Suggest:   suggestSvc,

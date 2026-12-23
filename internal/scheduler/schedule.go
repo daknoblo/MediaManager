@@ -68,11 +68,22 @@ func (s *Scheduler) syncSchedule(timer scheduleTimer, schedule *scanSchedule, no
 		}
 		entry, exists := s.sourceSchedules[src.ID]
 		if !exists || entry.minutes != minutes || rearm[src.ID] {
+			known := exists
 			entry = sourceSchedule{minutes: minutes, deadline: now.Add(time.Duration(minutes) * time.Minute)}
+			// After a restart the deadline of the last process still applies.
+			if saved, ok := s.savedDeadline(src.ID, minutes); ok && !known && !rearm[src.ID] && saved.Before(entry.deadline) {
+				entry.deadline = saved
+			}
+			s.saveDeadline(src.ID, &entry)
 		}
 		next[src.ID] = entry
 		if deadline.IsZero() || entry.deadline.Before(deadline) {
 			deadline = entry.deadline
+		}
+	}
+	for id := range s.sourceSchedules {
+		if _, kept := next[id]; !kept {
+			s.saveDeadline(id, nil)
 		}
 	}
 	s.sourceSchedules = next

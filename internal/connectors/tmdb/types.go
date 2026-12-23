@@ -38,6 +38,54 @@ type Movie struct {
 	ProductionCountries []Country      `json:"production_countries"`
 	Genres              []Genre        `json:"genres"`
 	BelongsToCollection *CollectionRef `json:"belongs_to_collection"`
+	OriginalTitle       string         `json:"original_title"`
+	Overview            string         `json:"overview"`
+	Status              string         `json:"status"`
+	VoteCount           int            `json:"vote_count"`
+	Providers           Offers         `json:"watch/providers"`
+	Releases            Releases       `json:"release_dates"`
+}
+
+// Offers lists where a title can be watched, per country. TMDB receives this
+// data from JustWatch.
+type Offers struct {
+	Results map[string]RegionOffers `json:"results"`
+}
+
+// RegionOffers groups the providers of one country by kind of offer.
+type RegionOffers struct {
+	Flatrate []Provider `json:"flatrate"`
+	Free     []Provider `json:"free"`
+	Ads      []Provider `json:"ads"`
+	Rent     []Provider `json:"rent"`
+	Buy      []Provider `json:"buy"`
+}
+
+// Provider is a streaming service or shop.
+type Provider struct {
+	ID       int64  `json:"provider_id"`
+	Name     string `json:"provider_name"`
+	LogoPath string `json:"logo_path"`
+	Priority int    `json:"display_priority"`
+}
+
+// Kinds of releases in Releases.
+const (
+	ReleaseTheatricalLimited = 2
+	ReleaseTheatrical        = 3
+	ReleaseDigital           = 4
+	ReleasePhysical          = 5
+)
+
+// Releases lists the release dates of a movie per country.
+type Releases struct {
+	Results []struct {
+		Region string `json:"iso_3166_1"`
+		Dates  []struct {
+			Type int    `json:"type"`
+			Date string `json:"release_date"`
+		} `json:"release_dates"`
+	} `json:"results"`
 }
 
 // CollectionPart is a single entry within a collection.
@@ -60,9 +108,12 @@ type Collection struct {
 
 // SeasonSummary is the per-season summary embedded in a TV show.
 type SeasonSummary struct {
+	ID           int64  `json:"id"`
 	SeasonNumber int    `json:"season_number"`
 	EpisodeCount int    `json:"episode_count"`
 	Name         string `json:"name"`
+	AirDate      string `json:"air_date"`
+	PosterPath   string `json:"poster_path"`
 }
 
 // TVShow is a subset of the /tv/{id} response.
@@ -83,11 +134,19 @@ type TVShow struct {
 	OriginCountry    []string        `json:"origin_country"`
 	Genres           []Genre         `json:"genres"`
 	Seasons          []SeasonSummary `json:"seasons"`
+	OriginalName     string          `json:"original_name"`
+	Overview         string          `json:"overview"`
+	VoteCount        int             `json:"vote_count"`
+	Providers        Offers          `json:"watch/providers"`
+	ExternalIDs      struct {
+		IMDbID string `json:"imdb_id"`
+	} `json:"external_ids"`
 }
 
 // Episode is a subset of an episode in a season response. It also models the
 // next_episode_to_air object of /tv/{id}, which carries a season number.
 type Episode struct {
+	ID            int64   `json:"id"`
 	SeasonNumber  int     `json:"season_number"`
 	EpisodeNumber int     `json:"episode_number"`
 	Name          string  `json:"name"`
@@ -142,6 +201,17 @@ type MediaResult struct {
 type mediaResponse struct {
 	Results []MediaResult `json:"results"`
 }
+
+// Page is one page of a long list. TMDB serves at most MaxPages of 20 titles.
+type Page struct {
+	Number       int           `json:"page"`
+	TotalPages   int           `json:"total_pages"`
+	TotalResults int           `json:"total_results"`
+	Results      []MediaResult `json:"results"`
+}
+
+// MaxPages is the last page TMDB serves for a list.
+const MaxPages = 500
 
 // DisplayTitle returns the movie title or TV name.
 func (m MediaResult) DisplayTitle() string {

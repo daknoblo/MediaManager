@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/daknoblo/MediaManager/internal/config"
@@ -14,7 +16,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/source"
 	"github.com/daknoblo/MediaManager/internal/store"
-	"github.com/daknoblo/MediaManager/internal/tmdbcache"
+	"github.com/daknoblo/MediaManager/internal/titles"
 )
 
 var (
@@ -26,22 +28,29 @@ var (
 
 // Service reads the inventory and changes the shared virtual collection.
 type Service struct {
-	cfg   *config.Manager
-	store *store.Store
-	log   *slog.Logger
+	cfg    *config.Manager
+	store  *store.Store
+	titles *titles.Service
+	log    *slog.Logger
+
+	mu     sync.Mutex
+	cached *inventory
+}
+
+// inventory is the combined catalog as of one version of the saved snapshots.
+type inventory struct {
+	version uint64
+	token   string
+	catalog media.Catalog
+	owned   map[string]bool
 }
 
 // New builds the service.
-func New(cfg *config.Manager, st *store.Store, log *slog.Logger) *Service {
+func New(cfg *config.Manager, st *store.Store, model *titles.Service, log *slog.Logger) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{cfg: cfg, store: st, log: log}
-}
-
-func (s *Service) tmdb() *tmdb.Client {
-	cfg := s.cfg.Get()
-	return tmdb.New(cfg.TMDB.APIKey, cfg.TMDB.Language, cfg.TMDB.Region, cfg.Scan.TMDBRateLimitRPS).WithCache(tmdbcache.New(s.store))
+	return &Service{cfg: cfg, store: st, titles: model, log: log}
 }
 
 // LatestRun returns the most recent comparison regardless of its status.
@@ -49,9 +58,48 @@ func (s *Service) LatestRun(ctx context.Context) (*media.ScanRun, error) {
 	return s.store.LatestRun(ctx)
 }
 
-// Catalog returns the current combined inventory.
+// Catalog returns the current combined inventory. It is shared between readers
+// and must not be changed.
 func (s *Service) Catalog(ctx context.Context) (media.Catalog, error) {
-	return source.Catalog(ctx, s.store, s.cfg.Get(), false, nil)
+	inv, err := s.inventory(ctx)
+	if err != nil {
+		return media.Catalog{}, err
+	}
+	return inv.catalog, nil
+}
+
+// inventory combines the saved snapshots once per change instead of once per
+// page: with a large library, decoding them dominates everything else.
+func (s *Service) inventory(ctx context.Context) (*inventory, error) {
+	settings := s.cfg.Get()
+	version, token := s.store.InventoryVersion(), settings.SourcesToken()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cached != nil && s.cached.version == version && s.cached.token == token {
+		return s.cached, nil
+	}
+	catalog, err := source.Catalog(ctx, s.store, settings, false, nil)
+	if err != nil {
+		return nil, err
+	}
+	owned := map[string]bool{}
+	for _, item := range catalog.Items {
+		if id := item.TMDBID(); id > 0 && !item.WatchOnly {
+			owned[media.Key(item.Type, id)] = true
+		}
+	}
+	s.cached = &inventory{version: version, token: token, catalog: catalog, owned: owned}
+	return s.cached, nil
+}
+
+// Owned returns the keys of all titles on a media server. It says nothing about
+// where they are or what is missing, so every account may know it.
+func (s *Service) Owned(ctx context.Context) (map[string]bool, error) {
+	inv, err := s.inventory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return inv.owned, nil
 }
 
 // Presentation returns the inventory and the published comparison that links
@@ -84,24 +132,11 @@ func (s *Service) Track(ctx context.Context, actor domain.Actor, kind string, id
 	if !actor.Can(domain.Download) {
 		return entry, ErrForbidden
 	}
-	td := s.tmdb()
-	var found int64
-	var err error
-	if kind == media.Movie {
-		var m tmdb.Movie
-		m, err = td.Movie(ctx, id)
-		found, entry.Title, entry.Year, entry.Poster = m.ID, m.Title, yearNumber(m.ReleaseDate), m.PosterPath
-	} else {
-		var tv tmdb.TVShow
-		tv, err = td.TV(ctx, id)
-		found, entry.Title, entry.Year, entry.Poster = tv.ID, tv.Name, yearNumber(tv.FirstAirDate), tv.PosterPath
-	}
+	t, err := s.titles.Details(ctx, strings.ToLower(kind), id)
 	if err != nil {
 		return entry, errors.Join(ErrLookup, err)
 	}
-	if found != id {
-		return entry, ErrLookup
-	}
+	entry.Title, entry.Year, entry.Poster = t.Name, t.Year, t.Poster
 	return entry, s.store.MutateVirtual(ctx, entry, false)
 }
 
@@ -118,7 +153,7 @@ func (s *Service) Search(ctx context.Context, actor domain.Actor, kind, query st
 	if !actor.Can(domain.Download) {
 		return nil, ErrForbidden
 	}
-	results, err := s.tmdb().SearchTitles(ctx, kind, query)
+	results, err := titles.Client(s.cfg.Get(), s.store).SearchTitles(ctx, kind, query)
 	if err != nil {
 		return nil, errors.Join(ErrLookup, err)
 	}
@@ -160,9 +195,14 @@ func (s *Service) Export(ctx context.Context) (media.SyncState, error) {
 	return state, err
 }
 
-// CachedResponses counts the locally stored TMDB responses.
-func (s *Service) CachedResponses(ctx context.Context) (int, error) {
-	return s.store.TMDBCacheCount(ctx)
+// StoredMetadata counts the titles, seasons and lists kept from TMDB.
+func (s *Service) StoredMetadata(ctx context.Context) (int, error) {
+	lists, err := s.store.TMDBCacheCount(ctx)
+	if err != nil {
+		return 0, err
+	}
+	entries, err := s.store.ModelEntries(ctx, time.Time{})
+	return lists + entries, err
 }
 
 // CheckTMDB verifies the TMDB credentials in settings.

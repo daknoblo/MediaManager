@@ -13,12 +13,12 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/activity"
 	"github.com/daknoblo/MediaManager/internal/config"
-	"github.com/daknoblo/MediaManager/internal/connectors/tmdb"
+	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/gaps"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/source"
 	"github.com/daknoblo/MediaManager/internal/store"
-	"github.com/daknoblo/MediaManager/internal/tmdbcache"
+	"github.com/daknoblo/MediaManager/internal/titles"
 )
 
 // State values for the scheduler.
@@ -182,6 +182,7 @@ func (s *Scheduler) Trigger() {
 	if s.running.Load() || !s.fullScanPending.CompareAndSwap(0, epoch+1) {
 		return
 	}
+	s.remember(keyFull, scanRequest{Full: true}) // before the worker can start it
 	select {
 	case s.triggerCh <- epoch:
 	default:
@@ -207,6 +208,7 @@ func (s *Scheduler) TriggerSource(id string) error {
 	if !src.Enabled {
 		return fmt.Errorf("source is disabled")
 	}
+	s.remember(keySource+id, scanRequest{Sources: []string{id}})
 	s.mu.Lock()
 	s.sourceRequests[id] = s.cfg.Gate().Epoch()
 	s.mu.Unlock()
@@ -248,6 +250,7 @@ func (s *Scheduler) Recompute() {
 	case s.scheduleCh <- struct{}{}:
 	default:
 	}
+	s.remember(keyRecompute, scanRequest{})
 	select {
 	case s.recomputeCh <- s.cfg.Gate().Epoch():
 	default:
@@ -257,6 +260,7 @@ func (s *Scheduler) Recompute() {
 // Run starts the scheduler loop and blocks until ctx is cancelled.
 func (s *Scheduler) Run(ctx context.Context) {
 	s.restoreStatus(ctx)
+	s.resume(ctx)
 	if s.cfg.Get().Scan.RunOnStart {
 		s.Trigger()
 	}
@@ -342,6 +346,7 @@ func (s *Scheduler) runSources(ctx context.Context, fullRefresh bool, refreshIDs
 		}
 	}
 	if !fullRefresh && len(refreshIDs) > 0 && len(selected) == 0 {
+		s.forget(ctx, scanRequest{Sources: refreshIDs})
 		return nil
 	}
 	refresh := fullRefresh || len(selected) > 0
@@ -361,6 +366,7 @@ func (s *Scheduler) runSources(ctx context.Context, fullRefresh bool, refreshIDs
 		run.Mode(activity.Recompute)
 	}
 	if settings.TMDB.APIKey == "" {
+		s.forget(ctx, scanRequest{Full: fullRefresh, Sources: refreshIDs})
 		outcome = activity.Waiting
 		s.setStatus(func(st *Status) {
 			st.State = StateIdle
@@ -371,6 +377,9 @@ func (s *Scheduler) runSources(ctx context.Context, fullRefresh bool, refreshIDs
 	}
 
 	started := time.Now()
+	task := s.begin(ctx, scanRequest{Full: fullRefresh, Sources: selected}, refreshIDs)
+	taskState, taskError := domain.TaskFailed, "scan failed"
+	defer func() { s.end(ctx, task, taskState, taskError) }()
 	runID, err := s.store.StartScanRun(ctx)
 	if err != nil {
 		s.setStatus(func(st *Status) { st.State = StateIdle; st.LastError = err.Error() })
@@ -394,8 +403,7 @@ func (s *Scheduler) runSources(ctx context.Context, fullRefresh bool, refreshIDs
 		refreshed = append(refreshed, src.ID)
 		return factory(src)
 	})
-	var td gaps.TMDBAPI = tmdb.New(settings.TMDB.APIKey, settings.TMDB.Language, settings.TMDB.Region, settings.Scan.TMDBRateLimitRPS).
-		WithCache(tmdbcache.New(s.store))
+	var td gaps.TMDBAPI = titles.New(s.cfg, s.store, s.log).Inventory(settings)
 	if s.tmdbFactory != nil {
 		td = s.tmdbFactory(settings)
 	}
@@ -422,6 +430,7 @@ func (s *Scheduler) runSources(ctx context.Context, fullRefresh bool, refreshIDs
 	}
 	if errors.Is(scanErr, store.ErrCatalogChanged) || errors.Is(scanErr, config.ErrSourcesChanged) {
 		outcome = activity.Cancelled
+		taskState, taskError = domain.TaskCancelled, "inventory changed meanwhile"
 		s.Recompute()
 	}
 	finished := time.Now()
@@ -449,6 +458,7 @@ func (s *Scheduler) runSources(ctx context.Context, fullRefresh bool, refreshIDs
 	}
 	warnings += len(result.Warnings)
 	outcome = activity.Completed
+	taskState, taskError = domain.TaskDone, ""
 
 	s.setStatus(func(st *Status) {
 		st.State = StateIdle

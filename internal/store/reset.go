@@ -42,11 +42,12 @@ func (s *Store) ResetData(ctx context.Context, scope ResetScope) (result ResetSt
 	}
 	defer func() { resultErr = errors.Join(resultErr, conn.Close()) }()
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM findings; DELETE FROM scan_runs; DELETE FROM kv; UPDATE catalog_revision SET revision=revision+1 WHERE id=1`); err != nil {
+	defer s.inventory.Add(1)
+	if _, err := tx.ExecContext(ctx, `DELETE FROM findings; DELETE FROM scan_runs; DELETE FROM kv; DELETE FROM tasks; DELETE FROM schedules; UPDATE catalog_revision SET revision=revision+1 WHERE id=1`); err != nil {
 		return ResetState{}, err
 	}
 	if scope == ResetMetadata || scope == ResetFactory {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM tmdb_cache`); err != nil {
+		if err := clearMetadata(ctx, tx); err != nil {
 			return ResetState{}, err
 		}
 	}
@@ -103,7 +104,7 @@ func (s *Store) ResetData(ctx context.Context, scope ResetScope) (result ResetSt
 		}
 	}
 	if scope == ResetFactory {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM virtual_entries; UPDATE reset_state SET factory_pending=1,factory_epoch=epoch+1 WHERE id=1`); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE titles SET monitored=0, monitored_at=NULL WHERE monitored=1; UPDATE reset_state SET factory_pending=1,factory_epoch=epoch+1 WHERE id=1`); err != nil {
 			return ResetState{}, err
 		}
 	}
@@ -118,6 +119,19 @@ func (s *Store) ResetData(ctx context.Context, scope ResetScope) (result ResetSt
 		return ResetState{}, err
 	}
 	return state, nil
+}
+
+// clearMetadata forgets everything requested from TMDB. Titles of the virtual
+// collection and of personal lists remain as placeholders and are requested
+// again.
+func clearMetadata(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `
+        DELETE FROM tmdb_cache;
+        DELETE FROM seasons; DELETE FROM title_releases; DELETE FROM title_providers; DELETE FROM collections;
+        DELETE FROM titles WHERE monitored = 0 AND id NOT IN (SELECT title_id FROM user_titles);
+        UPDATE titles SET language = '', region = '', genres = '[]', overview = '', next_episode = NULL,
+            fetched_at = NULL, expires_at = NULL, attempted_at = NULL, used_at = NULL, viewed_at = NULL`)
+	return err
 }
 
 // FinishFactoryReset is its own durable boundary: startup recovery uses a fresh

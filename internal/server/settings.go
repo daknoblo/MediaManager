@@ -42,7 +42,7 @@ func (s *Server) renderSettingsDraft(w http.ResponseWriter, r *http.Request, mes
 		noteOutcome(r, audit.Rejected, "")
 	}
 	cur := s.cfg.Get()
-	cacheEntries, err := s.library.CachedResponses(r.Context())
+	cacheEntries, err := s.library.StoredMetadata(r.Context())
 	if err != nil {
 		s.log.Error("settings cache count failed", "err", err)
 		message, isErr = s.translator(r).T("sources.storeError"), true

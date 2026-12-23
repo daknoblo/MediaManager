@@ -16,6 +16,8 @@ import (
 	"github.com/daknoblo/MediaManager/internal/reset"
 	"github.com/daknoblo/MediaManager/internal/scheduler"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/tasks"
+	"github.com/daknoblo/MediaManager/internal/titles"
 )
 
 func activityServer(t *testing.T) *Server {
@@ -26,7 +28,7 @@ func activityServer(t *testing.T) *Server {
 	s.sched = scheduler.New(s.cfg, testStore(s), s.log, s.activities)
 	s.suggest.Close()
 	s.suggest = suggest.New(s.cfg, testStore(s), s.log, s.activities)
-	s.WithRefresher(refresher.New(s.cfg, testStore(s), s.log, s.activities))
+	s.WithRefresher(refresher.New(s.cfg, testStore(s), titles.New(s.cfg, testStore(s), s.log), tasks.New(testStore(s), s.cfg.Gate(), s.log), s.log, s.activities))
 	testHandler(t, s)
 	return s
 }

@@ -6,13 +6,16 @@ import (
 	"net/http"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/daknoblo/MediaManager/internal/audit"
 	"github.com/daknoblo/MediaManager/internal/auth"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/library"
+	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/reset"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/titles"
 )
 
 // Handlers reach storage only through services, so tests keep their own handle.
@@ -31,7 +34,18 @@ func useStore(s *Server, st *store.Store) {
 }
 
 func testServices(cfg *config.Manager, st *store.Store, log *slog.Logger) Services {
-	return Services{Library: library.New(cfg, st, log), Resets: reset.New(cfg, st)}
+	return Services{Library: library.New(cfg, st, titles.New(cfg, st, log), log), Resets: reset.New(cfg, st)}
+}
+
+// knownTitle stores current details, so that no request to TMDB is needed.
+func knownTitle(t *testing.T, s *Server, title media.Title) {
+	t.Helper()
+	settings := s.cfg.Get()
+	title.Language, title.Region = settings.TMDB.Language, settings.TMDB.Region
+	title.FetchedAt, title.ExpiresAt = time.Now(), time.Now().Add(time.Hour)
+	if err := testStore(s).SaveTitle(t.Context(), title); err != nil {
+		t.Fatal(err)
+	}
 }
 
 const testAdmin = "admin@example.com"

@@ -1,302 +1,221 @@
-// Package refresher periodically re-fetches the oldest slice of the TMDB cache
-// so stored data stays current without re-loading everything on each scan.
+// Package refresher keeps the title model current: it requests outdated titles
+// again in small steps and removes what nobody needs any more.
 package refresher
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
-	"net/url"
-	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/daknoblo/MediaManager/internal/activity"
 	"github.com/daknoblo/MediaManager/internal/config"
-	"github.com/daknoblo/MediaManager/internal/connectors/tmdb"
+	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/maintenance"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/store"
-	"github.com/daknoblo/MediaManager/internal/tmdbcache"
+	"github.com/daknoblo/MediaManager/internal/tasks"
+	"github.com/daknoblo/MediaManager/internal/titles"
 )
 
-// Refresher incrementally refreshes cached TMDB responses in the background.
+// Task types of this package.
+const (
+	TaskRefresh = "metadata.refresh"
+	TaskCleanup = "metadata.cleanup"
+)
+
+// Lane is shared by all tasks that mainly wait for TMDB.
+const Lane = "tmdb"
+
+// Refresher refreshes and cleans up stored metadata as tasks.
 type Refresher struct {
 	cfg        *config.Manager
 	store      *store.Store
+	titles     *titles.Service
+	queue      *tasks.Queue
 	log        *slog.Logger
 	activities *activity.Tracker
-	triggerCh  chan int64
-	pending    atomic.Bool
-	working    atomic.Bool
 }
 
-// cleanupHour is the local hour of day (24h) at which the nightly orphan
-// cleanup runs.
+// cleanupHour is the local hour of day (24h) at which the nightly cleanup runs.
 const cleanupHour = 3
 
-// New creates a Refresher.
-func New(cfg *config.Manager, st *store.Store, log *slog.Logger, activities ...*activity.Tracker) *Refresher {
+type refreshPayload struct {
+	Manual bool `json:"manual,omitempty"`
+}
+
+// New creates a Refresher and registers its tasks.
+func New(cfg *config.Manager, st *store.Store, model *titles.Service, queue *tasks.Queue, log *slog.Logger, activities *activity.Tracker) *Refresher {
 	if log == nil {
 		log = slog.Default()
 	}
-	r := &Refresher{cfg: cfg, store: st, log: log, triggerCh: make(chan int64, 1)}
-	if len(activities) > 0 {
-		r.activities = activities[0]
-	}
+	r := &Refresher{cfg: cfg, store: st, titles: model, queue: queue, log: log, activities: activities}
+	// Both only make stored data more current, so they can be repeated. What an
+	// interrupted refresh already renewed is no longer due.
+	queue.Handle(TaskRefresh, tasks.Handler{Lane: Lane, MaxAttempts: 1, Run: func(ctx context.Context, t domain.Task) error {
+		var p refreshPayload
+		if err := json.Unmarshal(t.Payload, &p); err != nil {
+			return tasks.Permanent(err)
+		}
+		return r.refresh(ctx, p.Manual)
+	}})
+	queue.Handle(TaskCleanup, tasks.Handler{Lane: Lane, MaxAttempts: 3, Run: func(ctx context.Context, _ domain.Task) error {
+		return r.cleanup(ctx)
+	}})
+	queue.Plan(TaskRefresh, tasks.Timetable{Type: TaskRefresh, Every: func() time.Duration {
+		cache := cfg.Get().Cache
+		if !cache.RefreshEnabled {
+			return 0
+		}
+		return time.Duration(max(1, cache.RefreshIntervalMinutes)) * time.Minute
+	}})
+	queue.Plan(TaskCleanup, tasks.Timetable{Type: TaskCleanup, At: nextCleanup})
 	return r
 }
 
 // Trigger queues one manual batch, even when automatic refresh is disabled.
-// The worker owns its lifetime; no HTTP request or unjoined goroutine does.
-func (r *Refresher) Trigger() error {
-	release, err := r.cfg.Gate().Enter()
-	if err != nil {
-		return err
-	}
-	defer release()
+func (r *Refresher) Trigger(ctx context.Context) error {
 	if r.cfg.Get().TMDB.APIKey == "" {
 		return errors.New("TMDB must be configured")
 	}
-	if r.working.Load() || !r.pending.CompareAndSwap(false, true) {
+	if r.Busy(ctx) {
 		return maintenance.ErrBusy
 	}
-	select {
-	case r.triggerCh <- r.cfg.Gate().Epoch():
-		return nil
-	default:
-		r.pending.Store(false)
-		return maintenance.ErrBusy
-	}
+	_, err := r.queue.Enqueue(ctx, tasks.Request{Type: TaskRefresh, Key: TaskRefresh + ":manual", Payload: refreshPayload{Manual: true}, Priority: 1})
+	return err
 }
 
-func (r *Refresher) Busy() bool { return r.pending.Load() || r.working.Load() }
-
-func (r *Refresher) manual(ctx context.Context, epoch int64) {
-	defer r.pending.Store(false)
-	release, err := r.cfg.Gate().Enter()
-	if err != nil {
-		r.log.Info("manual cache refresh skipped during maintenance")
-		return
-	}
-	defer release()
-	if ctx.Err() != nil || epoch != r.cfg.Gate().Epoch() {
-		r.log.Info("queued cache refresh discarded after reset or shutdown")
-		return
-	}
-	r.refresh(ctx, true)
+// Busy reports whether a refresh or cleanup is running or about to.
+func (r *Refresher) Busy(ctx context.Context) bool {
+	return r.queue.Active(ctx, TaskRefresh) || r.queue.Active(ctx, TaskCleanup)
 }
 
-// Run blocks until ctx is cancelled, refreshing a batch of the oldest cache
-// entries on each configured interval and pruning orphaned entries once a night.
-// Intervals are re-read every tick so settings changes take effect without a
-// restart.
-func (r *Refresher) Run(ctx context.Context) {
-	refreshTimer := time.NewTimer(r.nextInterval())
-	defer refreshTimer.Stop()
-	cleanupTimer := time.NewTimer(untilNextCleanup(time.Now()))
-	defer cleanupTimer.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case epoch := <-r.triggerCh:
-			r.manual(ctx, epoch)
-		case due := <-refreshTimer.C:
-			r.scheduled(ctx, due, r.refreshBatch)
-			resetTimer(refreshTimer, r.nextInterval())
-		case due := <-cleanupTimer.C:
-			r.scheduled(ctx, due, r.cleanup)
-			resetTimer(cleanupTimer, untilNextCleanup(time.Now()))
-		}
-	}
-}
-
-func (r *Refresher) nextInterval() time.Duration {
-	m := r.cfg.Get().Cache.RefreshIntervalMinutes
-	if m <= 0 {
-		m = 1
-	}
-	return time.Duration(m) * time.Minute
-}
-
-func (r *Refresher) scheduled(ctx context.Context, due time.Time, work func(context.Context)) {
-	release, err := r.cfg.Gate().EnterScheduled(due)
-	if err != nil {
-		r.log.Info("scheduled cache work skipped after or during maintenance")
-		return
-	}
-	defer release()
-	work(ctx)
-}
-
-// untilNextCleanup returns the duration from now until the next cleanupHour.
-func untilNextCleanup(now time.Time) time.Duration {
+// nextCleanup returns the next cleanupHour after now in local time.
+func nextCleanup(now time.Time) time.Time {
 	next := time.Date(now.Year(), now.Month(), now.Day(), cleanupHour, 0, 0, 0, now.Location())
 	if !next.After(now) {
 		next = next.AddDate(0, 0, 1)
 	}
-	return next.Sub(now)
+	return next
 }
 
-func resetTimer(t *time.Timer, d time.Duration) {
-	if !t.Stop() {
-		select {
-		case <-t.C:
-		default:
-		}
+// usedSince is the oldest use that still counts as needed.
+func usedSince(cache config.CacheSettings) time.Time {
+	days := cache.CleanupMaxAgeDays
+	if days <= 0 {
+		days = 30
 	}
-	t.Reset(d)
+	return time.Now().AddDate(0, 0, -days)
 }
 
-// refreshBatch re-fetches the oldest RefreshPercent share of cache entries.
-func (r *Refresher) refreshBatch(ctx context.Context) {
-	r.refresh(ctx, false)
-}
-
-func (r *Refresher) refresh(ctx context.Context, manual bool) {
-	if !r.working.CompareAndSwap(false, true) {
-		r.log.Info("cache refresh already running")
-		return
-	}
-	defer r.working.Store(false)
-	release, err := r.cfg.Gate().Enter()
-	if err != nil {
-		r.log.Warn("cache refresh skipped during maintenance")
-		return
-	}
-	defer release()
+// refresh requests outdated entries again, at most the configured share of the
+// model per run. A manual run also renews entries that are still fresh.
+func (r *Refresher) refresh(ctx context.Context, manual bool) error {
 	settings := r.cfg.Get()
-	cache := settings.Cache
-	if !manual && !cache.RefreshEnabled {
-		return
-	}
 	run := r.activities.Start(activity.Cache)
-	ctx = activity.WithRun(ctx, run)
 	outcome := activity.Failed
 	defer func() { run.Finish(ctx, outcome, 0) }()
 	run.Phase(activity.Refresh, -1)
 	if settings.TMDB.APIKey == "" {
 		outcome = activity.Waiting
-		return
+		return nil
 	}
-
-	count, err := r.store.TMDBCacheCount(ctx)
+	since := usedSince(settings.Cache)
+	count, err := r.store.ModelEntries(ctx, since)
 	if err != nil {
 		run.Report(activity.Diagnostic{Reason: activity.StorageUnavailable, Severity: activity.Error})
-		r.log.Warn("refresher: count cache", "error", err)
-		return
+		return err
 	}
-	if count == 0 {
-		run.Phase(activity.Refresh, 0)
-		outcome = activity.Completed
-		return
-	}
-
-	pct := cache.RefreshPercent
-	switch {
-	case pct <= 0:
-		pct = 1
-	case pct > 100:
-		pct = 100
-	}
-	batch := count * pct / 100
-	if batch < 1 {
-		batch = 1
-	}
-
-	keys, err := r.store.TMDBCacheOldestKeys(ctx, batch)
+	batch := max(1, count*min(max(1, settings.Cache.RefreshPercent), 100)/100)
+	due, err := r.titles.Due(ctx, since, batch, manual)
 	if err != nil {
 		run.Report(activity.Diagnostic{Reason: activity.StorageUnavailable, Severity: activity.Error})
-		r.log.Warn("refresher: oldest keys", "error", err)
-		return
+		return err
 	}
-	if len(keys) == 0 {
-		run.Phase(activity.Refresh, 0)
-		outcome = activity.Completed
-		return
-	}
-	run.Phase(activity.Refresh, len(keys))
-
-	td := tmdb.New(settings.TMDB.APIKey, settings.TMDB.Language, settings.TMDB.Region, settings.Scan.TMDBRateLimitRPS).
-		WithCache(tmdbcache.New(r.store))
+	run.Phase(activity.Refresh, len(due))
 
 	var refreshed, failed int
-	for _, key := range keys {
+	for _, d := range due {
 		if ctx.Err() != nil {
-			return
+			return ctx.Err()
 		}
-		if err := td.RefreshKey(ctx, key); err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			path, query, _ := strings.Cut(key, "?")
-			title := ""
-			if parent, _ := media.TMDBTitlePaths(path); parent != "" {
-				params, _ := url.ParseQuery(query)
-				if lang := params.Get("language"); lang != "" {
-					parent += "?" + url.Values{"language": {lang}}.Encode()
-				}
-				var lookupErr error
-				title, lookupErr = r.store.TMDBCacheTitle(ctx, parent)
-				if lookupErr != nil {
-					r.log.Warn("refresher: title lookup failed", "path", path, "error", lookupErr)
-				}
-			}
-			run.Report(activity.Diagnostic{Reason: activity.CacheUnavailable, Severity: activity.Error, Query: key, Current: title})
-			run.Advance(true, false)
-			failed++
-			r.log.Warn("refresher: refresh failed", "path", path, "error", err)
-			if err := r.store.TMDBCacheRefreshFailed(ctx, key); err != nil {
-				r.log.Warn("refresher: record failed attempt", "path", path, "error", err)
-				run.Problem(activity.StorageUnavailable, activity.Error)
-				return
-			}
+		// Progress and logs name shared titles only. What a single person
+		// follows is nobody else's business.
+		work, path, label := ctx, "", ""
+		if d.Shared {
+			work, path, label = activity.WithRun(ctx, run), duePath(d), d.Name
+		}
+		err := r.titles.Refresh(work, d)
+		if err == nil {
+			refreshed++
+			run.Advance(false, false)
 			continue
 		}
-		refreshed++
-		run.Advance(false, false)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if errors.Is(err, titles.ErrRateLimited) {
+			// The rest stays due and is picked up by the next run.
+			r.log.Info("metadata refresh paused, TMDB asked for fewer requests")
+			run.Problem(activity.CacheUnavailable, activity.Warning)
+			outcome = activity.Completed
+			return nil
+		}
+		run.Report(activity.Diagnostic{Reason: activity.CacheUnavailable, Severity: activity.Error, Query: path, Current: label})
+		run.Advance(true, false)
+		failed++
+		r.log.Warn("metadata refresh failed", "path", path, "error", err)
+		if err := r.store.RefreshFailed(ctx, d); err != nil {
+			run.Problem(activity.StorageUnavailable, activity.Error)
+			return err
+		}
 	}
 	outcome = activity.Completed
-	r.log.Info("tmdb cache refreshed", "refreshed", refreshed, "failed", failed, "total", count)
+	if len(due) > 0 {
+		r.log.Info("metadata refreshed", "refreshed", refreshed, "failed", failed, "total", count)
+	}
+	return nil
 }
 
-// cleanup removes cache entries that have not been used by a scan or suggestion
-// for the configured number of days.
-func (r *Refresher) cleanup(ctx context.Context) {
-	if !r.working.CompareAndSwap(false, true) {
-		r.log.Info("cache maintenance already running")
-		return
+func duePath(d store.Due) string {
+	switch {
+	case d.Kind == store.DueCollection:
+		return fmt.Sprintf("/collection/%d", d.TMDBID)
+	case d.Kind == store.DueSeason:
+		return fmt.Sprintf("/tv/%d/season/%d", d.TMDBID, d.Season)
+	case d.Media == media.MediaMovie:
+		return fmt.Sprintf("/movie/%d", d.TMDBID)
+	default:
+		return fmt.Sprintf("/tv/%d", d.TMDBID)
 	}
-	defer r.working.Store(false)
-	release, err := r.cfg.Gate().Enter()
-	if err != nil {
-		r.log.Warn("cache cleanup skipped during maintenance")
-		return
-	}
-	defer release()
+}
+
+// cleanup removes titles and cached lists nobody has used for the configured
+// number of days. Titles on somebody's list stay.
+func (r *Refresher) cleanup(ctx context.Context) error {
 	cache := r.cfg.Get().Cache
 	if !cache.CleanupEnabled {
-		return
+		return nil
 	}
 	run := r.activities.Start(activity.Cache)
 	outcome := activity.Failed
 	defer func() { run.Finish(ctx, outcome, 0) }()
 	run.Phase(activity.Cleanup, -1)
-	days := cache.CleanupMaxAgeDays
-	if days <= 0 {
-		days = 30
+	cutoff := usedSince(cache)
+	lists, err := r.store.TMDBCachePrune(ctx, cutoff)
+	var removed int64
+	if err == nil {
+		removed, err = r.store.PruneTitles(ctx, cutoff)
 	}
-	cutoff := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
-	n, err := r.store.TMDBCachePruneUnusedBefore(ctx, cutoff)
 	if err != nil {
 		run.Report(activity.Diagnostic{Reason: activity.StorageUnavailable, Severity: activity.Error})
-		r.log.Warn("refresher: cleanup", "error", err)
-		return
+		return err
 	}
-	if n > 0 {
-		r.log.Info("tmdb cache cleanup", "removed", n, "olderThanDays", days)
+	if lists+removed > 0 {
+		r.log.Info("metadata cleaned up", "titles", removed, "lists", lists)
 	}
 	outcome = activity.Completed
+	return nil
 }

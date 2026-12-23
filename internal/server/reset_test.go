@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/daknoblo/MediaManager/internal/activity"
 	"github.com/daknoblo/MediaManager/internal/logbuf"
@@ -31,7 +32,7 @@ func resetForm(s *Server, scope string) url.Values {
 func TestResetValidationCSRFAndBusyDoNotMutate(t *testing.T) {
 	s := featureServer(t)
 	ctx := context.Background()
-	if err := testStore(s).TMDBCachePut(ctx, "/movie/7", []byte(`{}`)); err != nil {
+	if err := testStore(s).TMDBCachePut(ctx, "/movie/7", []byte(`{}`), time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	for _, field := range []string{"scope", "confirm", "confirmation", "_epoch"} {

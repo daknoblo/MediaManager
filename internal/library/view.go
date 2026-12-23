@@ -9,7 +9,6 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/media"
-	"github.com/daknoblo/MediaManager/internal/source"
 )
 
 // View is one consistent reading of the inventory and the latest comparison.
@@ -26,7 +25,7 @@ func (s *Service) View(ctx context.Context) *View {
 	v := &View{Settings: s.cfg.Get()}
 	v.Saved, v.Err = s.store.LatestSuccessfulRun(ctx)
 	if v.Err == nil {
-		v.Catalog, v.Err = source.Catalog(ctx, s.store, v.Settings, false, nil)
+		v.Catalog, v.Err = s.Catalog(ctx)
 	}
 	if v.Err == nil {
 		v.Run = v.Saved
@@ -48,12 +47,11 @@ func (s *Service) CurrentRun(ctx context.Context) (*media.ScanRun, error) {
 	if err != nil || run == nil || run.Metadata.Basis == "" {
 		return run, err
 	}
-	settings := s.cfg.Get()
-	catalog, err := source.Catalog(ctx, s.store, settings, false, nil)
+	catalog, err := s.Catalog(ctx)
 	if err != nil {
 		return nil, err
 	}
-	overlayMembership(run, settings, catalog)
+	overlayMembership(run, s.cfg.Get(), catalog)
 	return run, nil
 }
 

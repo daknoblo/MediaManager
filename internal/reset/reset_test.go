@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/maintenance"
@@ -50,7 +51,7 @@ func fixture(t *testing.T) (*config.Manager, *store.Store) {
 	if err := st.MutateVirtual(ctx, media.VirtualEntry{Type: media.Movie, TMDBID: 9, Title: "Membership title", Poster: "/poster.jpg"}, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.TMDBCachePut(ctx, "/movie/7?language=en-US", []byte(`{"title":"Downloaded"}`)); err != nil {
+	if err := st.TMDBCachePut(ctx, "/movie/7?language=en-US", []byte(`{"title":"Downloaded"}`), time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	id, err := st.StartScanRun(ctx)

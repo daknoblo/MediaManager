@@ -16,10 +16,7 @@ import (
 
 func TestAsyncWatchAddReturnsSavedControlsWithoutRedirect(t *testing.T) {
 	s := featureServer(t)
-	ctx := context.Background()
-	if err := testStore(s).TMDBCachePut(ctx, "/tv/42?language=en-US", []byte(`{"id":42,"name":"Verified <series>","first_air_date":"2020-01-01"}`)); err != nil {
-		t.Fatal(err)
-	}
+	knownTitle(t, s, media.Title{Kind: media.MediaSeries, TMDBID: 42, Name: "Verified <series>", ReleaseDate: "2020-01-01", Year: 2020})
 	for _, locale := range []string{"en", "de"} {
 		setTestLocale(t, s, locale)
 		form := url.Values{"kind": {media.Series}, "id": {"42"}, "title": {"Untrusted title"}, "_epoch": {s.cfg.Gate().Token()}}
