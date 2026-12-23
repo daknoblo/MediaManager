@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/daknoblo/MediaManager/internal/activity"
 	"github.com/daknoblo/MediaManager/internal/config"
@@ -19,6 +20,13 @@ type Adapter interface {
 }
 
 type Tester interface{ Test(context.Context) error }
+
+// Viewers is implemented by servers that know what each of their users has
+// watched.
+type Viewers interface {
+	Accounts(context.Context) ([]media.Account, error)
+	Watched(ctx context.Context, account string) ([]media.Watched, error)
+}
 
 type Factory func(config.Source) (Adapter, error)
 
@@ -54,6 +62,51 @@ func (a *jellyfinAdapter) Libraries(ctx context.Context) ([]media.Library, error
 	out := []media.Library{}
 	for _, l := range libs {
 		out = append(out, media.Library{ID: l.ID, Name: l.Name, Type: l.CollectionType})
+	}
+	return out, nil
+}
+
+func (a *jellyfinAdapter) Accounts(ctx context.Context) ([]media.Account, error) {
+	users, err := a.client.Users(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]media.Account, 0, len(users))
+	for _, u := range users {
+		out = append(out, media.Account{ID: u.ID, Name: u.Name})
+	}
+	return out, nil
+}
+
+func (a *jellyfinAdapter) Watched(ctx context.Context, account string) ([]media.Watched, error) {
+	items, err := a.client.Watched(ctx, account)
+	if err != nil {
+		return nil, err
+	}
+	var out []media.Watched
+	for _, it := range items {
+		if virtualPlaceholder(it) {
+			continue
+		}
+		w := media.Watched{ItemID: it.ID}
+		if at, err := time.Parse(time.RFC3339Nano, it.UserData.LastPlayedDate); err == nil {
+			w.Date = at.Local().Format(time.DateOnly)
+		}
+		if it.Type != "Episode" {
+			out = append(out, w)
+			continue
+		}
+		if it.IndexNumber == nil || it.ParentIndexNumber == nil || *it.IndexNumber < 1 || *it.ParentIndexNumber < 0 {
+			continue
+		}
+		end := *it.IndexNumber
+		if it.IndexNumberEnd != nil && *it.IndexNumberEnd > end && *it.IndexNumberEnd-end < maxEpisodeRange {
+			end = *it.IndexNumberEnd
+		}
+		w.ItemID, w.Season = it.SeriesID, *it.ParentIndexNumber
+		for w.Number = *it.IndexNumber; w.Number <= end; w.Number++ {
+			out = append(out, w)
+		}
 	}
 	return out, nil
 }

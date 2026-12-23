@@ -39,6 +39,10 @@ type Item struct {
 	IsMissing         bool              `json:"IsMissing"`
 	IsVirtualItem     bool              `json:"IsVirtualItem"`
 	LocationType      string            `json:"LocationType"`
+	UserData          struct {
+		Played         bool   `json:"Played"`
+		LastPlayedDate string `json:"LastPlayedDate"`
+	} `json:"UserData"`
 }
 
 // itemsResult is the common envelope returned by item queries.

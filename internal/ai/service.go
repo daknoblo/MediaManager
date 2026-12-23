@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/url"
 	"strings"
@@ -321,9 +320,4 @@ func (s *Service) discover() <-chan struct{} {
 		close(done)
 	}()
 	return done
-}
-
-// Fingerprint identifies the configuration, for results that depend on it.
-func (s *Service) Fingerprint() string {
-	return fmt.Sprintf("%s %s", s.DestinationID(), s.choice(Suggestions, s.cfg.Get().AI))
 }

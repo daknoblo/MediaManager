@@ -42,6 +42,7 @@ type inventory struct {
 	token   string
 	catalog media.Catalog
 	owned   map[string]bool
+	items   map[string]int // position in the catalog
 }
 
 // New builds the service.
@@ -81,13 +82,14 @@ func (s *Service) inventory(ctx context.Context) (*inventory, error) {
 	if err != nil {
 		return nil, err
 	}
-	owned := map[string]bool{}
-	for _, item := range catalog.Items {
+	owned, items := map[string]bool{}, map[string]int{}
+	for i, item := range catalog.Items {
 		if id := item.TMDBID(); id > 0 && !item.WatchOnly {
 			owned[media.Key(item.Type, id)] = true
+			items[media.Key(item.Type, id)] = i
 		}
 	}
-	s.cached = &inventory{version: version, token: token, catalog: catalog, owned: owned}
+	s.cached = &inventory{version: version, token: token, catalog: catalog, owned: owned, items: items}
 	return s.cached, nil
 }
 
@@ -99,6 +101,32 @@ func (s *Service) Owned(ctx context.Context) (map[string]bool, error) {
 		return nil, err
 	}
 	return inv.owned, nil
+}
+
+// Presence says how much of a title is on a media server.
+type Presence struct {
+	Owned    bool
+	Episodes map[int]int // by season
+}
+
+// Presence returns how much of a title is there. It is meant for people who wish
+// for titles and those who decide about it: they need to know what is missing.
+func (s *Service) Presence(ctx context.Context, kind string, id int64) (Presence, error) {
+	inv, err := s.inventory(ctx)
+	if err != nil {
+		return Presence{}, err
+	}
+	i, ok := inv.items[media.Key(kind, id)]
+	if !ok {
+		return Presence{}, nil
+	}
+	p := Presence{Owned: true, Episodes: map[int]int{}}
+	for _, e := range inv.catalog.Items[i].Episodes {
+		if e.ParentIndexNumber != nil {
+			p.Episodes[*e.ParentIndexNumber]++
+		}
+	}
+	return p, nil
 }
 
 // Presentation returns the inventory and the published comparison that links

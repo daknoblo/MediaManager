@@ -34,6 +34,12 @@ func (s *Store) SetUserTitle(ctx context.Context, userID int64, title media.Titl
 			if err != nil {
 				return fmt.Errorf("store: remove from list: %w", err)
 			}
+			// The history must not put it back until more is watched.
+			if _, err := q.ExecContext(ctx, `INSERT INTO user_settings(user_id, key, value) SELECT ?1, '`+removedPrefix+`' || t.id, ?4 FROM titles t
+                WHERE t.kind = ?2 AND t.tmdb_id = ?3 AND EXISTS (SELECT 1 FROM watch_events e WHERE e.user_id = ?1 AND e.title_id = t.id)
+                ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value`, userID, title.Kind, title.TMDBID, time.Now().Format(time.DateOnly)); err != nil {
+				return fmt.Errorf("store: remember removal: %w", err)
+			}
 			return nil
 		}
 		id, err := ensureTitle(ctx, q, title)

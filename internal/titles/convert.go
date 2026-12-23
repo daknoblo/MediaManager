@@ -24,7 +24,8 @@ func genres(in []tmdb.Genre) []media.Genre {
 	return out
 }
 
-func offers(in tmdb.Offers, region string) []media.Offer {
+// Offers returns who has a title in one region.
+func Offers(in tmdb.Offers, region string) []media.Offer {
 	r, ok := in.Results[region]
 	if !ok {
 		return nil
@@ -85,7 +86,7 @@ func fromMovie(m tmdb.Movie, region string) media.Title {
 		Kind: media.MediaMovie, TMDBID: m.ID, IMDbID: m.IMDbID, Name: m.Title, OriginalName: m.OriginalTitle,
 		Year: year(m.ReleaseDate), ReleaseDate: trimDate(m.ReleaseDate), Status: m.Status, Poster: m.PosterPath, Overview: m.Overview,
 		Runtime: m.Runtime, Rating: m.VoteAverage, Votes: m.VoteCount, Genres: genres(m.Genres), OriginalLanguage: m.OriginalLanguage,
-		Offers: offers(m.Providers, region), Releases: releases(m.Releases, region),
+		Offers: Offers(m.Providers, region), Releases: releases(m.Releases, region),
 	}
 	if len(m.ProductionCountries) > 0 {
 		t.Country = m.ProductionCountries[0].Code
@@ -128,7 +129,7 @@ func fromSeries(tv tmdb.TVShow, region string) media.Title {
 		Year: year(tv.FirstAirDate), ReleaseDate: trimDate(tv.FirstAirDate), LastAirDate: trimDate(tv.LastAirDate), Status: tv.Status,
 		InProduction: tv.InProduction, Poster: tv.PosterPath, Overview: tv.Overview, Runtime: average(tv.EpisodeRunTime),
 		Rating: tv.VoteAverage, Votes: tv.VoteCount, Genres: genres(tv.Genres), OriginalLanguage: tv.OriginalLanguage,
-		Offers: offers(tv.Providers, region),
+		Offers: Offers(tv.Providers, region),
 	}
 	if len(tv.OriginCountry) > 0 {
 		t.Country = tv.OriginCountry[0]

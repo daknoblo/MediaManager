@@ -193,9 +193,14 @@ type MediaResult struct {
 	ReleaseDate  string  `json:"release_date"`
 	FirstAirDate string  `json:"first_air_date"`
 	VoteAverage  float64 `json:"vote_average"`
+	VoteCount    int     `json:"vote_count"`
 	Popularity   float64 `json:"popularity"`
 	Overview     string  `json:"overview"`
 	PosterPath   string  `json:"poster_path"`
+
+	OriginalTitle string `json:"original_title"`
+	OriginalName  string `json:"original_name"`
+	GenreIDs      []int  `json:"genre_ids"`
 }
 
 type mediaResponse struct {
@@ -221,12 +226,25 @@ func (m MediaResult) DisplayTitle() string {
 	return m.Title
 }
 
+// Date returns the first release, ISO 8601, if available.
+func (m MediaResult) Date() string {
+	if m.ReleaseDate != "" {
+		return m.ReleaseDate
+	}
+	return m.FirstAirDate
+}
+
+// Original returns the title in the original language.
+func (m MediaResult) Original() string {
+	if m.OriginalName != "" {
+		return m.OriginalName
+	}
+	return m.OriginalTitle
+}
+
 // Year returns the 4-digit release/first-air year, if available.
 func (m MediaResult) Year() string {
-	d := m.ReleaseDate
-	if d == "" {
-		d = m.FirstAirDate
-	}
+	d := m.Date()
 	if len(d) >= 4 {
 		return d[:4]
 	}

@@ -251,11 +251,15 @@ func (s *Service) personalize(ctx context.Context, actor domain.Actor, r Result)
 	if err != nil {
 		return r, err
 	}
+	seen, err := s.store.SeenKeys(ctx, actor.UserID)
+	if err != nil {
+		return r, err
+	}
 	kept := r.Titles[:0]
 	for _, t := range r.Titles {
 		key := media.Key(t.Kind, t.TMDBID)
 		t.Status, t.Owned = statuses[key], owned[key]
-		if (r.Filter.HideOwned && t.Owned) || (r.Filter.HideWatched && t.Status == domain.StatusWatched) ||
+		if (r.Filter.HideOwned && t.Owned) || (r.Filter.HideWatched && (t.Status == domain.StatusWatched || (t.Status == "" && seen[key]))) ||
 			(r.Filter.HideAbandoned && t.Status == domain.StatusDropped) {
 			r.Hidden++
 			continue

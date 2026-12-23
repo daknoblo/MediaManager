@@ -47,7 +47,8 @@ func (s *Store) ResetData(ctx context.Context, scope ResetScope) (result ResetSt
 		return ResetState{}, err
 	}
 	if scope == ResetFactory {
-		if _, err := tx.ExecContext(ctx, `UPDATE titles SET monitored=0, monitored_at=NULL WHERE monitored=1`); err != nil {
+		// The media servers are gone, so nobody has an account there any more.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM media_server_users; UPDATE titles SET monitored=0, monitored_at=NULL WHERE monitored=1`); err != nil {
 			return ResetState{}, err
 		}
 	}
@@ -127,13 +128,13 @@ func (s *Store) ResetData(ctx context.Context, scope ResetScope) (result ResetSt
 }
 
 // clearMetadata forgets everything requested from TMDB. Titles of the virtual
-// collection and of personal lists remain as placeholders and are requested
-// again.
+// collection and those that belong to somebody remain as placeholders and are
+// requested again.
 func clearMetadata(ctx context.Context, tx *sql.Tx) error {
 	_, err := tx.ExecContext(ctx, `
         DELETE FROM tmdb_cache;
         DELETE FROM seasons; DELETE FROM title_releases; DELETE FROM title_providers; DELETE FROM collections;
-        DELETE FROM titles WHERE monitored = 0 AND id NOT IN (SELECT title_id FROM user_titles);
+        DELETE FROM titles AS t WHERE t.monitored = 0 AND NOT `+personal+`;
         UPDATE titles SET language = '', region = '', genres = '[]', overview = '', next_episode = NULL,
             fetched_at = NULL, expires_at = NULL, attempted_at = NULL, used_at = NULL, viewed_at = NULL`)
 	return err

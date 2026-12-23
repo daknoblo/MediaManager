@@ -146,15 +146,25 @@ func (s *Service) Providers(ctx context.Context, actor domain.Actor) (groups []P
 		}
 		return nil, true, nil
 	}
-	choices, err := s.store.UserProviders(ctx, actor.UserID)
+	groups, err = s.groups(ctx, actor.UserID)
+	return groups, false, err
+}
+
+// groups returns the known services of the region with the choice of one person.
+func (s *Service) groups(ctx context.Context, userID int64) ([]ProviderGroup, error) {
+	providers, err := s.store.Providers(ctx, s.Region())
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
-	groups = groupProviders(providers)
+	choices, err := s.store.UserProviders(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	groups := groupProviders(providers)
 	for i := range groups {
 		groups[i].ProviderChoice = choices[groups[i].Key]
 	}
-	return groups, false, nil
+	return groups, nil
 }
 
 // SetProviders stores the own choice for the groups that were shown.
@@ -236,7 +246,7 @@ func (s *Service) offers(ctx context.Context, actor domain.Actor, t *media.Title
 		if !ok {
 			continue // listed for the title before the weekly refresh knows it
 		}
-		out = append(out, Offer{Kind: o.Kind, Provider: p, Subscribed: choices[p.GroupKey()].Subscribed})
+		out = append(out, Offer{Kind: o.Kind, Provider: p, Subscribed: choices[p.GroupKey()].Subscribed, Wanted: choices[p.GroupKey()].Wanted})
 	}
 	slices.SortStableFunc(out, func(a, b Offer) int { return cmp.Compare(a.Provider.Priority, b.Provider.Priority) })
 	return out, false, nil

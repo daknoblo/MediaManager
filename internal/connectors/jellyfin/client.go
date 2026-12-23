@@ -208,3 +208,34 @@ func (c *Client) Episodes(ctx context.Context, userID, seriesID string) ([]Item,
 		}
 	}
 }
+
+// Watched returns the movies and episodes a user has marked as played.
+func (c *Client) Watched(ctx context.Context, userID string) ([]Item, error) {
+	if userID == "" {
+		return nil, fmt.Errorf("jellyfin: no user given")
+	}
+	q := url.Values{
+		"userId": {userID}, "Recursive": {"true"}, "IncludeItemTypes": {"Movie,Episode"}, "IsPlayed": {"true"}, "Fields": {"ProviderIds"},
+		"EnableUserData": {"true"}, "EnableImages": {"false"}, "SortBy": {"DateCreated"}, "Limit": {strconv.Itoa(pageSize)},
+	}
+	var all []Item
+	for start := 0; ; {
+		q.Set("StartIndex", strconv.Itoa(start))
+		var res itemsResult
+		if err := c.get(ctx, "/Items", q, &res); err != nil {
+			return nil, err
+		}
+		for _, item := range res.Items {
+			if item.UserData.Played {
+				all = append(all, item)
+			}
+		}
+		start += len(res.Items)
+		if len(res.Items) == 0 && start < res.TotalRecordCount {
+			return nil, fmt.Errorf("jellyfin: incomplete list of watched items")
+		}
+		if len(res.Items) == 0 || start >= res.TotalRecordCount {
+			return all, nil
+		}
+	}
+}

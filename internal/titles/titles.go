@@ -38,6 +38,12 @@ var (
 	ErrNotConfigured = errors.New("TMDB is not configured")
 )
 
+// ClientFor returns a TMDB client that answers in another language and keeps
+// nothing.
+func ClientFor(settings config.Settings, language string) *tmdb.Client {
+	return tmdb.New(settings.TMDB.APIKey, language, settings.TMDB.Region, settings.Scan.TMDBRateLimitRPS)
+}
+
 // API is the part of the TMDB client the title model needs.
 type API interface {
 	Movie(ctx context.Context, id int64) (tmdb.Movie, error)
@@ -121,6 +127,17 @@ func (s *Service) Details(ctx context.Context, kind string, id int64) (*media.Ti
 		return nil, err
 	}
 	return s.store.Title(ctx, kind, id, store.UsePersonal)
+}
+
+// Load makes sure that current details of a title are stored. It is meant for
+// background work and does not note who needs them.
+func (s *Service) Load(ctx context.Context, kind string, id int64) error {
+	settings := s.cfg.Get()
+	stored, err := s.store.Title(ctx, kind, id, store.UseNone)
+	if err != nil || s.fresh(stored, settings) {
+		return err
+	}
+	return s.fetchTitle(ctx, settings, kind, id)
 }
 
 // Fetch asks TMDB about a title, whatever is stored about it.

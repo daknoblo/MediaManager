@@ -395,19 +395,24 @@ type Due struct {
 	Shared bool
 }
 
+// personal selects titles that belong to somebody: on a list, in a history, rated
+// or wished for.
+const personal = `(EXISTS (SELECT 1 FROM user_titles u WHERE u.title_id = t.id) OR EXISTS (SELECT 1 FROM watch_events e WHERE e.title_id = t.id)
+    OR EXISTS (SELECT 1 FROM import_titles m WHERE m.title_id = t.id) OR EXISTS (SELECT 1 FROM user_ratings r WHERE r.title_id = t.id)
+    OR EXISTS (SELECT 1 FROM wishes w WHERE w.title_id = t.id))`
+
 // maintained selects titles kept current in the background: the inventory, the
-// shared virtual collection and personal lists. inUse adds recently opened
+// shared virtual collection and personal titles. inUse adds recently opened
 // pages; those are renewed when somebody opens them again.
 const (
-	maintained = `(t.monitored = 1 OR COALESCE(t.used_at, '') >= ?1
-    OR EXISTS (SELECT 1 FROM user_titles u WHERE u.title_id = t.id))`
-	inUse = `(` + maintained + ` OR COALESCE(t.viewed_at, '') >= ?1)`
+	maintained = `(t.monitored = 1 OR COALESCE(t.used_at, '') >= ?1 OR ` + personal + `)`
+	inUse      = `(` + maintained + ` OR COALESCE(t.viewed_at, '') >= ?1)`
 )
 
 const modelEntries = `
     SELECT 'title' AS entry, t.kind AS kind, t.tmdb_id AS tmdb_id, 0 AS season, t.name AS name,
         t.monitored = 1 OR COALESCE(t.used_at, '') >= ?1 AS shared, COALESCE(t.expires_at, '') AS expires, COALESCE(t.attempted_at, '') AS attempted
-    FROM titles t WHERE ` + maintained + ` AND (t.fetched_at IS NOT NULL OR t.monitored = 1 OR EXISTS (SELECT 1 FROM user_titles u WHERE u.title_id = t.id))
+    FROM titles t WHERE ` + maintained + ` AND (t.fetched_at IS NOT NULL OR t.monitored = 1 OR ` + personal + `)
     UNION ALL
     SELECT 'season', 'series', t.tmdb_id, s.number, t.name, t.monitored = 1 OR COALESCE(t.used_at, '') >= ?1,
         COALESCE(s.expires_at, ''), COALESCE(s.attempted_at, '')

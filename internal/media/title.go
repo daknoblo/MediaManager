@@ -114,6 +114,17 @@ type Offer struct {
 	Kind       string
 }
 
+// Account is a user of a media server.
+type Account struct{ ID, Name string }
+
+// Watched is a movie or an episode somebody has watched on a media server.
+type Watched struct {
+	ItemID string // of the movie or series on the server
+	Season int    // 0 for movies and specials
+	Number int    // 0 for movies
+	Date   string // ISO 8601, empty if unknown
+}
+
 // TitlePath is the address of a title's page.
 func TitlePath(kind string, id int64) string {
 	path := "movie"

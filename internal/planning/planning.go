@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/daknoblo/MediaManager/internal/ai"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/connectors/tmdb"
 	"github.com/daknoblo/MediaManager/internal/domain"
@@ -69,10 +70,12 @@ type Service struct {
 	log     *slog.Logger
 	now     func() time.Time
 	client  func(config.Settings) *tmdb.Client
+	ai      *ai.Service
 
-	mu     sync.Mutex
-	opened map[int64]map[string]time.Time
-	fetch  int
+	mu      sync.Mutex
+	opened  map[int64]map[string]time.Time
+	fetch   int
+	askedAI map[int64]time.Time // when somebody last caused a request to a model
 }
 
 type followPayload struct {
@@ -107,6 +110,7 @@ func New(cfg *config.Manager, st *store.Store, model *titles.Service, lib *libra
 		}
 		return providersInterval
 	}})
+	s.registerSuggestions()
 	return s
 }
 
@@ -288,8 +292,7 @@ func (s *Service) stored(ctx context.Context, actor domain.Actor, kind string, i
 	if err != nil || shared {
 		return t, err
 	}
-	own, err := s.store.UserStatuses(ctx, actor.UserID)
-	if err != nil || own[t.Key()] == "" {
+	if own, err := s.store.HasTitle(ctx, actor.UserID, kind, id); err != nil || !own {
 		return nil, err
 	}
 	return t, nil
@@ -386,6 +389,26 @@ type Detail struct {
 	OffersPending bool
 	// Parts are the movies of the same collection.
 	Parts []Part
+	// Rating is what the person thinks of the title.
+	Rating domain.Rating
+	// Seen holds the day each episode was last watched, by season and number. A
+	// movie has the entry 0, 0.
+	Seen map[[2]int]string
+	// LastSeen is the last day anything of it was watched. Unknown days are
+	// empty, so SeenAny tells whether there is any.
+	LastSeen string
+	SeenAny  bool
+}
+
+// SeenIn counts the watched episodes of a season.
+func (d Detail) SeenIn(season int) int {
+	n := 0
+	for key := range d.Seen {
+		if key[0] == season && key[1] > 0 {
+			n++
+		}
+	}
+	return n
 }
 
 // Part is a movie of a collection.
@@ -400,6 +423,7 @@ type Offer struct {
 	Kind       string
 	Provider   domain.Provider
 	Subscribed bool // by the acting person
+	Wanted     bool // chosen by the acting person
 }
 
 // Title returns the page of one title. season selects the episodes to show; a
@@ -425,6 +449,22 @@ func (s *Service) Title(ctx context.Context, actor domain.Actor, kind string, id
 		return d, err
 	}
 	d.Status, d.Owned = statuses[t.Key()], owned[t.Key()]
+	ratings, err := s.store.Ratings(ctx, actor.UserID)
+	if err != nil {
+		return d, err
+	}
+	d.Rating = ratings[t.Key()]
+	events, err := s.store.WatchEvents(ctx, actor.UserID, kind, id)
+	if err != nil {
+		return d, err
+	}
+	d.Seen, d.SeenAny = map[[2]int]string{}, len(events) > 0
+	for _, e := range events { // newest first
+		d.LastSeen = max(d.LastSeen, e.Date)
+		if key := [2]int{e.Season, e.Number}; e.Known {
+			d.Seen[key] = max(d.Seen[key], e.Date)
+		}
+	}
 	if d.Offers, d.OffersPending, err = s.offers(ctx, actor, t); err != nil {
 		return d, err
 	}
