@@ -789,6 +789,84 @@ func TestHiddenFoldersExistForAdministratorsOnly(t *testing.T) {
 	}
 }
 
+// A folder that was hidden or removed while the answer got lost must not stay
+// known to others.
+func TestHidingAFolderIsFinishedLater(t *testing.T) {
+	for name, finish := range map[string]func(f *fixture, id int64) error{
+		"again": func(f *fixture, id int64) error {
+			return f.UpdateFolder(t.Context(), f.admin, id, domain.RoleMovies, true)
+		},
+		"restart": func(f *fixture, _ int64) error { return f.Refresh(t.Context()) },
+		"nobody waits": func(f *fixture, _ int64) error {
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			return f.publish(ctx)
+		},
+		"removed": func(f *fixture, id int64) error {
+			if err := f.store.RemoveFolder(t.Context(), id); err != nil {
+				return err
+			}
+			if err := f.RemoveFolder(t.Context(), f.admin, id); !errors.Is(err, domain.ErrNotFound) {
+				return fmt.Errorf("removed twice: %w", err)
+			}
+			return nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.put("Filme/The Cartographer (2011).mkv", 900, "1080 100 h264 de")
+			id := f.folder("Filme", domain.RoleMovies, false)
+			f.read(id)
+			if err := f.store.UpdateFolder(t.Context(), id, domain.RoleMovies, true); err != nil {
+				t.Fatal(err)
+			}
+			if err := finish(f, id); err != nil {
+				t.Fatal(err)
+			}
+			if owned, err := f.lib.Owned(t.Context()); err != nil || len(owned) != 0 {
+				t.Errorf("%v, %v", owned, err)
+			}
+		})
+	}
+}
+
+// A drive that is mounted inside a media folder can be missing as well.
+func TestAnEmptyMountPointInsideAFolderKeepsItsFiles(t *testing.T) {
+	f := newFixture(t)
+	for i := range 3 {
+		f.put(fmt.Sprintf("Filme/Platte A/Titel %d (2001)/Titel %d (2001).mkv", i, i), 10, "")
+	}
+	for i := range 9 {
+		f.put(fmt.Sprintf("Filme/Platte B/Werk %d (2002)/Werk %d (2002).mkv", i, i), 10, "")
+	}
+	id := f.folder("Filme", domain.RoleMovies, false)
+	f.read(id)
+	for i := range 3 {
+		f.remove(fmt.Sprintf("Filme/Platte A/Titel %d (2001)", i))
+	}
+	f.read(id)
+	if state := f.state(id); state.Files != 12 || state.Unconfirmed != 3 || state.Problem != domain.ProblemPartial {
+		t.Fatalf("%+v", state)
+	}
+}
+
+// Names the file system cannot open are the fault of the name, not of the drive.
+func TestStrangeNamesDoNotStopAScan(t *testing.T) {
+	f := newFixture(t)
+	for i := range 6 {
+		f.put(fmt.Sprintf(`Filme/Back\\slash %d (2001).mkv`, i), 10, "")
+	}
+	f.put("Filme/The Cartographer (2011).mkv", 900, "1080 100 h264 de")
+	id := f.folder("Filme", domain.RoleMovies, false)
+	f.read(id)
+	if state := f.state(id); state.Problem != "" || f.find("Filme/The Cartographer (2011).mkv").Probe != domain.ProbeOK {
+		t.Fatalf("%+v", state)
+	}
+	if file := f.find(`Filme/Back\\slash 0 (2001).mkv`); file.Probe != domain.ProbeFailed || file.ProbeError != "name" {
+		t.Errorf("%+v", file)
+	}
+}
+
 func TestAPersonAssignsUnclearFiles(t *testing.T) {
 	f := newFixture(t)
 	f.put("Serien/Eiswelten Spezial/S01E01.mkv", 100, "")

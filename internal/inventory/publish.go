@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/media"
@@ -17,7 +18,14 @@ import (
 //
 // Only what everybody may know is published: folders for administrators and for
 // other files are left out, and so are downloads, which are not sorted yet.
+//
+// Once a folder is hidden this must not fail to happen, so it does not depend on
+// whether somebody still waits for the answer.
 func (s *Service) publish(ctx context.Context) error {
+	ctx, cancel := settled(ctx)
+	defer cancel()
+	s.publishing.Lock()
+	defer s.publishing.Unlock()
 	folders, err := s.store.Folders(ctx)
 	if err != nil {
 		return err
@@ -93,6 +101,14 @@ func (s *Service) publish(ctx context.Context) error {
 		s.changed()
 	}
 	return nil
+}
+
+// Refresh publishes what an earlier process may have left undone.
+func (s *Service) Refresh(ctx context.Context) error { return s.publish(ctx) }
+
+// settled returns a context for what has to follow a stored change.
+func settled(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 }
 
 func libraryID(folder int64) string {

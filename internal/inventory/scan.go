@@ -110,7 +110,7 @@ func (s *Service) list(ctx context.Context, folder domain.Folder) (string, error
 	seen := map[int64]bool{}
 	found := 0
 	doubtful := map[string]bool{} // directories and files nothing is known about
-	emptied := map[string]int{}   // directories with nothing in them, and files known there
+	emptied := map[string]*loss{} // directories with nothing in them
 	code, broken := "", 0
 	var batch []store.SeenFile
 	flush := func() error {
@@ -122,7 +122,7 @@ func (s *Service) list(ctx context.Context, folder domain.Folder) (string, error
 	walkErr := s.disk.Walk(ctx, folder.Path, skip, func(l disk.Listing) error {
 		dir := strings.TrimPrefix(strings.TrimPrefix(l.Path, folder.Path), "/")
 		if l.Err == nil && l.Empty {
-			emptied[dir] = 0
+			emptied[dir] = &loss{places: map[string]bool{}}
 		}
 		if l.Err != nil {
 			doubtful[dir] = true
@@ -175,16 +175,22 @@ func (s *Service) list(ctx context.Context, folder domain.Folder) (string, error
 		code = problem(walkErr)
 	}
 
-	// Somebody who deletes a movie often leaves its directory behind. More files in
-	// an empty directory are suspicious, and the folder itself is never empty for
-	// that reason.
+	// Somebody who deletes a movie often leaves its directory behind. More files, or
+	// several directories, that are gone from an empty one look like a drive that is
+	// not mounted there, and the folder itself is never empty for that reason.
 	for _, k := range known {
-		if n, ok := emptied[parent(k.Path)]; ok && k.State != store.FileGone {
-			emptied[parent(k.Path)] = n + 1
+		if k.State == store.FileGone {
+			continue
+		}
+		for at := parent(k.Path); at != ""; at = parent(at) {
+			if l := emptied[at]; l != nil {
+				l.files++
+				l.places[parent(k.Path)] = true
+			}
 		}
 	}
-	for dir, n := range emptied {
-		if dir == "" || n >= suspiciousLoss {
+	for dir, l := range emptied {
+		if dir == "" || l.files >= suspiciousLoss || len(l.places) > 1 {
 			doubtful[dir] = true
 		}
 	}
@@ -212,6 +218,12 @@ func (s *Service) list(ctx context.Context, folder domain.Folder) (string, error
 		code = domain.ProblemPartial
 	}
 	return code, s.store.ConcludeScan(ctx, folder.ID, gone, unsure, code)
+}
+
+// loss is what used to be somewhere below a directory that is empty now.
+type loss struct {
+	files  int
+	places map[string]bool // directories the files were in
 }
 
 func isDiskError(err error) bool {
@@ -332,6 +344,8 @@ func (s *Service) examineOne(ctx context.Context, folder domain.Folder, f store.
 		return false, tasks.Permanent(err)
 	case errors.Is(err, disk.ErrMissing):
 		return false, nil
+	case errors.Is(err, disk.ErrPath):
+		state, reason = domain.ProbeFailed, "name"
 	case errors.Is(err, disk.ErrDenied), errors.Is(err, disk.ErrLink):
 		state, reason = domain.ProbeRetry, problem(err)
 	default:

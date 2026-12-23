@@ -113,6 +113,12 @@ docker run --rm -v "$media:/data" --entrypoint sh "$image" -c '
   video 640x360 libx264 yuv420p "/data/films/Kite Season (2012)/Kite.Season.2012.mkv"
   echo "no video" > "/data/films/Kite Season (2012)/Broken.2012.mkv"
   cp "/data/films/Kite Season (2012)/Kite.Season.2012.mkv" /data/private/Secret.mkv
+  ffmpeg -v error -i /data/private/Secret.mkv -an -c copy -movflags frag_keyframe+empty_moov+default_base_moof -f mp4 /data/private/Secret.mp4
+  cat > "/data/films/Playlist (2014).mkv" <<XML
+<?xml version="1.0"?>
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT20S" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011">
+<Period><AdaptationSet mimeType="video/mp4"><Representation id="1" bandwidth="1" width="640" height="360" codecs="avc1.42c00d"><BaseURL>file:///data/private/Secret.mp4</BaseURL></Representation></AdaptationSet></Period></MPD>
+XML
   chown -R 1000:1000 /data
   find /data -type d -exec chmod 770 {} + && find /data -type f -exec chmod 660 {} +'
 before=$(media_state)
@@ -129,7 +135,8 @@ scanned
 files=$(page /files)
 grep -q HEVC <<<"$files" || fail "the scan did not read the technical details"
 grep -q 'H\.264' <<<"$files" || fail "the scan did not read every video"
-[ "$(count_files)" = 5 ] || fail "the scan found another number of files"
+[ "$(count_files)" = 7 ] || fail "the scan found another number of files"
+grep -q 'file.failed.invalid\|damaged or not a video\|besch' <<<"$(page "/files?q=Playlist")" || fail "ffprobe followed a playlist to another file"
 grep -q Secret <<<"$(docker logs "$name" 2>&1)" && fail "the log names a file of a private folder"
 if docker exec -u 1000:1000 "$name" sh -c 'touch /data/films/x' 2>/dev/null; then fail "/data is writable"; fi
 [ "$(media_state)" = "$before" ] || fail "the media changed"
@@ -153,7 +160,7 @@ runs_as 65532
 all_owned "the way back" 65532 65532
 sign_in
 grep -q '/data:ro' <<<"$(page /folders)" || fail "the page does not explain how to mount the media"
-[ "$(count_files)" = 5 ] || fail "files count as gone while nothing is mounted"
+[ "$(count_files)" = 7 ] || fail "files count as gone while nothing is mounted"
 
 echo "== development mode never starts in the image"
 if docker run --rm -e MM_AUTH_MODE=dev "$image" >/dev/null 2>&1; then

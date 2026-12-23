@@ -1246,6 +1246,7 @@
   "file.forced": "erzwungen",
   "file.unknown": "unbekannt",
   "file.failed.invalid": "beschädigt oder kein Video",
+  "file.failed.name": "unlesbare Zeichen im Namen",
   "file.failed.noVideo": "keine Videospur",
   "file.retry": "war nicht lesbar, neuer Versuch beim nächsten Einlesen",
   "file.pending": "noch nicht untersucht",

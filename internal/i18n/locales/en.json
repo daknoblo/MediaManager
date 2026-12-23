@@ -1246,6 +1246,7 @@
   "file.forced": "forced",
   "file.unknown": "unknown",
   "file.failed.invalid": "damaged or not a video",
+  "file.failed.name": "unreadable characters in the name",
   "file.failed.noVideo": "no video track",
   "file.retry": "was not readable, will be tried again in the next scan",
   "file.pending": "not examined yet",

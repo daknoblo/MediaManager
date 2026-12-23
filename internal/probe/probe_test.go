@@ -105,7 +105,7 @@ echo '{"streams":[{"codec_type":"video","width":1280,"height":720}]}'`)
 			t.Errorf("%q reached the tool:\n%s", forbidden, seen)
 		}
 	}
-	for _, wanted := range []string{"-protocol_whitelist file", "content"} {
+	for _, wanted := range []string{"-protocol_whitelist file", "-format_whitelist matroska,", "content"} {
 		if !strings.Contains(string(seen), wanted) {
 			t.Errorf("%q is missing:\n%s", wanted, seen)
 		}

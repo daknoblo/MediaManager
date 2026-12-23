@@ -131,6 +131,17 @@ func TestIdentify(t *testing.T) {
 	}
 }
 
+func TestDataAndMediaStayApart(t *testing.T) {
+	for _, c := range []struct {
+		data, media string
+		ok          bool
+	}{{"/appdata", "/data", true}, {"/data-old", "/data", true}, {"/data", "/data", false}, {"/data/app/", "/data", false}, {"/srv", "/srv/media/", false}, {"/srv/app/../media", "/srv/media", false}} {
+		if err := apart(c.data, c.media); (err == nil) != c.ok {
+			t.Errorf("%s and %s: %v", c.data, c.media, err)
+		}
+	}
+}
+
 func TestOwnerFollowsNoLink(t *testing.T) {
 	dir := t.TempDir()
 	if got, err := owner(dir); err != nil || got.uid != os.Geteuid() {

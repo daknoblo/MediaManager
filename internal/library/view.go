@@ -102,6 +102,7 @@ func overlayMembership(run *media.ScanRun, settings config.Settings, catalog med
 		}
 		m.TMDBID, m.CatalogID = item.TMDBID(), item.ID
 		m.References, m.WatchOnly = item.References, item.WatchOnly
+		m.LibraryID, m.LibraryName = currentLibrary(m.LibraryID, m.LibraryName, m.References)
 		m.Unconfirmed = m.Unconfirmed || unconfirmed || run.Metadata.Pending || item.Stale() || item.Incomplete
 		if m.Type == media.MediaSeries {
 			oldEpisodes := m.Episodes
@@ -264,6 +265,20 @@ func sameMemberships(a, b []media.Reference) bool {
 	return true
 }
 
+// currentLibrary replaces the library a comparison has stored if the title is no
+// longer there. The name of a media folder may have become a secret.
+func currentLibrary(id, name string, refs []media.Reference) (string, string) {
+	if !strings.HasPrefix(id, media.Disk+"/") || slices.ContainsFunc(refs, func(r media.Reference) bool { return r.LibraryID == id }) {
+		return id, name
+	}
+	for _, r := range refs {
+		if r.LibraryID != "" {
+			return r.LibraryID, r.LibraryName
+		}
+	}
+	return "", ""
+}
+
 // Findings returns the gaps of run with their current memberships.
 func (s *Service) Findings(ctx context.Context, run *media.ScanRun) ([]media.Finding, error) {
 	fs, err := s.store.FindingsForRun(ctx, run.ID)
@@ -295,6 +310,7 @@ func (s *Service) Findings(ctx context.Context, run *media.ScanRun) ([]media.Fin
 		}
 		f.WatchOnly = watchOnly
 		f.Unconfirmed = unconfirmed
+		f.LibraryID, f.LibraryName = currentLibrary(f.LibraryID, f.LibraryName, refs)
 		if f.Kind == media.KindMissingCollection {
 			f.ContextReferences = refs
 		} else {

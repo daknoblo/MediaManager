@@ -176,6 +176,15 @@ func prepare(dir string, uid, gid int) (result error) {
 	})
 }
 
+// apart makes sure that preparing the data directory cannot touch any media.
+func apart(dataDir, mediaDir string) error {
+	data, media := filepath.Clean(dataDir)+"/", filepath.Clean(mediaDir)+"/"
+	if strings.HasPrefix(data, media) || strings.HasPrefix(media, data) {
+		return fmt.Errorf("MM_DATA_DIR (%s) and MM_MEDIA_DIR (%s) must not contain each other", dataDir, mediaDir)
+	}
+	return nil
+}
+
 func main() {
 	log.SetFlags(0)
 	log.SetPrefix("container-init: ")
@@ -185,9 +194,12 @@ func main() {
 		probe := len(os.Args) == 2 && strings.TrimLeft(os.Args[1], "-") == "healthcheck"
 		run := identity{appID, appID}
 		if !probe {
-			dir := directory("MM_DATA_DIR", "/appdata")
+			dir, media := directory("MM_DATA_DIR", "/appdata"), directory("MM_MEDIA_DIR", "/data")
+			if err := apart(dir, media); err != nil {
+				log.Fatal(err)
+			}
 			var err error
-			if run, err = identify(os.Getenv, owner, dir, directory("MM_MEDIA_DIR", "/data")); err != nil {
+			if run, err = identify(os.Getenv, owner, dir, media); err != nil {
 				log.Fatal(err)
 			}
 			if err := prepare(dir, run.uid, run.gid); err != nil {

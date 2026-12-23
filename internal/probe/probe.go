@@ -25,7 +25,7 @@ import (
 )
 
 // Version changes whenever files have to be examined again.
-const Version = 1
+const Version = 2
 
 // Reasons a file could not be examined.
 var (
@@ -80,13 +80,18 @@ func (p *Prober) Probe(ctx context.Context, f *os.File) (domain.Technical, error
 	return tech, err
 }
 
+// containers are the formats ffprobe may read, all of them for files with a known
+// extension. Without this list it would follow a playlist that calls itself a
+// movie to any other file.
+const containers = "matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,avi,mpegts,mpeg,mpegvideo,m4v,asf,flv,live_flv,ogg,mxf,h264,hevc"
+
 const entries = "stream=codec_type,codec_name,profile,width,height,color_transfer,color_primaries,bit_rate,avg_frame_rate,bits_per_raw_sample,pix_fmt,field_order,channels,channel_layout" +
 	":stream_disposition=attached_pic,timed_thumbnails,still_image,forced:stream_tags=language,BPS,BPS-eng:format=duration,bit_rate:stream_side_data=side_data_type"
 
 func (p *Prober) run(ctx context.Context, f *os.File, bytesLimit, timeLimit string) (domain.Technical, error) {
 	running, stop := context.WithCancel(ctx)
 	defer stop()
-	cmd := exec.CommandContext(running, p.tool, "-v", "error", "-hide_banner", "-protocol_whitelist", "file", "-probesize", bytesLimit, "-analyzeduration", timeLimit,
+	cmd := exec.CommandContext(running, p.tool, "-v", "error", "-hide_banner", "-protocol_whitelist", "file", "-format_whitelist", containers, "-probesize", bytesLimit, "-analyzeduration", timeLimit,
 		"-show_entries", entries, "-of", "json", "file:/dev/fd/3")
 	cmd.ExtraFiles = []*os.File{f}
 	cmd.Env = []string{} // it holds credentials

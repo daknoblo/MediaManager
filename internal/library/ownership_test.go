@@ -56,3 +56,16 @@ func TestCollectionOwnershipRequiresVerifiedCurrentInventory(t *testing.T) {
 		})
 	}
 }
+
+func TestHiddenMediaFoldersLoseTheirNameInOldResults(t *testing.T) {
+	refs := []media.Reference{{ID: media.Virtual}, {LibraryID: "disk/2", LibraryName: "open"}}
+	for _, c := range []struct {
+		id, name string
+		refs     []media.Reference
+		want     string
+	}{{"disk/1", "secret", refs, "open"}, {"disk/2", "open", refs, "open"}, {"disk/1", "secret", refs[:1], ""}, {"home/1", "Movies", refs, "Movies"}} {
+		if _, got := currentLibrary(c.id, c.name, c.refs); got != c.want {
+			t.Errorf("%s: %q, want %q", c.id, got, c.want)
+		}
+	}
+}

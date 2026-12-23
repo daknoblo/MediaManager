@@ -166,6 +166,9 @@ func run() error {
 
 	files := inventory.New(cfg, st, disk.New(envDefault("MM_MEDIA_DIR", "/data")), probe.New(), model, lib, language, queue, logger, sched.Recompute)
 	lib.WithFiles(files)
+	if err := files.Refresh(context.Background()); err != nil {
+		return err
+	}
 
 	services := server.Services{
 		Files:     files,

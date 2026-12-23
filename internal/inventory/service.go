@@ -98,6 +98,8 @@ type Service struct {
 	finders func(config.Settings) []finder
 	now     func() time.Time
 
+	publishing sync.Mutex // one snapshot after the other, so that the newest stays
+
 	mu       sync.Mutex
 	progress *Progress
 	views    map[bool]*view // by whether hidden folders are part of it
@@ -356,7 +358,7 @@ func (s *Service) UpdateFolder(ctx context.Context, actor domain.Actor, id int64
 		adminOnly = true
 	}
 	if role == old.Role && adminOnly == old.AdminOnly {
-		return nil
+		return s.publish(ctx) // in case an earlier attempt ended before
 	}
 	// A running scan still works with the old values.
 	if err := s.stop(ctx, id); err != nil {
@@ -370,6 +372,8 @@ func (s *Service) UpdateFolder(ctx context.Context, actor domain.Actor, id int64
 		return err
 	}
 	old.Role, old.AdminOnly = role, adminOnly
+	ctx, cancel := settled(ctx)
+	defer cancel()
 	return s.enqueue(ctx, *old, false)
 }
 
@@ -381,11 +385,15 @@ func (s *Service) RemoveFolder(ctx context.Context, actor domain.Actor, id int64
 	if err := s.stop(ctx, id); err != nil {
 		return err
 	}
-	if err := s.store.RemoveFolder(ctx, id); err != nil {
+	err := s.store.RemoveFolder(ctx, id)
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
 		return err
 	}
 	s.forget()
-	return s.publish(ctx)
+	if failed := s.publish(ctx); failed != nil {
+		return failed
+	}
+	return err // or it was gone already
 }
 
 // AcceptMissing tells that files a scan could not find are really gone.
