@@ -79,9 +79,12 @@ type FileName struct {
 	Year     int      `json:"year,omitempty"`
 	AltTitle string   `json:"altTitle,omitempty"` // a second reading of the title
 	AltYear  int      `json:"altYear,omitempty"`
-	Season   int      `json:"season,omitempty"` // -1 if unknown
-	Episodes []int    `json:"episodes,omitempty"`
-	Edition  string   `json:"edition,omitempty"` // codes of cuts, joined by "+"
+	// The years the file itself and its directory speak of, to compare them with a title.
+	OwnYear   int    `json:"ownYear,omitempty"`
+	AboveYear int    `json:"aboveYear,omitempty"`
+	Season    int    `json:"season,omitempty"` // -1 if unknown
+	Episodes  []int  `json:"episodes,omitempty"`
+	Edition   string `json:"edition,omitempty"` // codes of cuts, joined by "+"
 	// Part numbers the files a movie is split into. MaybePart is a number that
 	// belongs to the title just as well.
 	Part      int    `json:"part,omitempty"`
@@ -99,6 +102,7 @@ const (
 	DoubtDate      = "date"      // a date instead of a number
 	DoubtUnknown   = "unknown"   // TMDB does not know the title
 	DoubtAmbiguous = "ambiguous" // several titles fit
+	DoubtYear      = "otherYear" // what fits otherwise is from another year
 )
 
 // FileMatch is the state of the assignment to a title.
