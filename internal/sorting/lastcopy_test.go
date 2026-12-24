@@ -81,19 +81,19 @@ func TestTheLastCopyIsNeverAVersion(t *testing.T) {
 	})
 	t.Run("a language model has guessed", func(t *testing.T) {
 		f := begin(t)
-		f.put("in/a.mkv", "1080 100 h264", 40_000)
+		f.put("in/Glasshouse.mkv", "1080 100 h264", 40_000)
 		f.scan()
-		v := f.known("in/a.mkv")
+		v := f.known("in/Glasshouse.mkv")
 		folders, err := f.st.Folders(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
-		f.move("in/a.mkv", "films/Glasshouse/a.mkv")
-		d := store.SortDecision{FolderID: v.FolderID, Source: "in/a.mkv", Size: v.Size, ModTime: v.ModTime.UnixNano(), Title: []byte(`{"titleKind":"movie","tmdbId":2,"title":"Glasshouse","year":2015,"guessed":true}`)}
-		if err := f.arrived(t.Context(), d, "films/Glasshouse/a.mkv", nil, folders); err != nil {
+		f.move("in/Glasshouse.mkv", "films/Glasshouse/Glasshouse.mkv")
+		d := store.SortDecision{FolderID: v.FolderID, Source: "in/Glasshouse.mkv", Size: v.Size, ModTime: v.ModTime.UnixNano(), Title: []byte(`{"titleKind":"movie","tmdbId":2,"title":"Glasshouse","year":2015,"guessed":true}`)}
+		if err := f.arrived(t.Context(), d, "films/Glasshouse/Glasshouse.mkv", nil, folders); err != nil {
 			t.Fatal(err)
 		}
-		if v := f.known("films/Glasshouse/a.mkv"); v.TMDBID != 0 {
+		if v := f.known("films/Glasshouse/Glasshouse.mkv"); v.TMDBID != 0 {
 			t.Errorf("the guess counts as found: %d", v.TMDBID)
 		}
 	})
