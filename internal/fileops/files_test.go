@@ -4,6 +4,7 @@ package fileops
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -1432,5 +1433,64 @@ func TestWhatCameWithAVideoWaitsForIt(t *testing.T) {
 	l.finish(id)
 	if p := l.plan(id); p.State != domain.PlanDone {
 		t.Fatalf("%+v", p.Steps)
+	}
+}
+
+// A movie and its remake are often called the same. Whoever takes one for a version of the
+// other, neither is a reason for the other to go.
+func TestAFileOfAnotherYearIsNoReason(t *testing.T) {
+	const remake = place + "/Glasshouse.2004.1080p.mkv"
+	l := newLibrary(t)
+	l.usual()
+	l.put(remake, 90)
+	late := place + "/late.mkv" // the name it came with counts
+	l.put("downloads/Glasshouse.2004.1080p-GRP/late.mkv", 80)
+	for name, steps := range map[string][]domain.Step{
+		"a version":          {remove(old, -1, remake)},
+		"one of several":     {remove(old, -1, movie, remake)},
+		"a replacement":      {move("downloads/Glasshouse.2004.1080p-GRP/late.mkv", late), remove(old, 0, late)},
+		"a discarded remake": {remove(remake, -1, old)},
+	} {
+		if _, _, err := l.Propose(t.Context(), l.person, domain.PlanVersions, "", steps); !errors.Is(err, ErrPlan) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+
+	// A plan from before is looked at once more, before and in the middle of the deletion.
+	before := l.content()
+	outdated := func(id string) {
+		t.Helper()
+		db, err := sql.Open("sqlite", "file:"+l.st.Path())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = db.Close() }()
+		if _, err := db.Exec(`UPDATE file_steps SET survivors = replace(survivors, ?, ?) WHERE plan_id = ?`, movie, remake, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, begun := range []bool{false, true} {
+		id := l.confirm(remove(old, -1, movie))
+		if begun {
+			l.drive.fault = func(op, at string, after bool) error {
+				if after && (op == "rename" || op == "hide") {
+					panic(crash{})
+				}
+				return nil
+			}
+			if _, crashed := l.attempt(id); !crashed {
+				t.Fatal("it was not interrupted")
+			}
+			l.drive.fault = nil
+			l.start()
+		}
+		outdated(id)
+		l.finish(id)
+		if s := l.plan(id).Steps[0]; s.State != domain.StepFailed || s.Problem != domain.StopYear {
+			t.Fatalf("begun %v: %+v", begun, s)
+		}
+		if !maps.Equal(before, l.content()) {
+			t.Fatalf("begun %v: %v", begun, slices.Sorted(maps.Keys(l.content())))
+		}
 	}
 }

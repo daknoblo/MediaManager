@@ -36,6 +36,7 @@ const (
 	StopChanged     = "changed"     // the file is different from what was shown
 	StopExists      = "exists"      // something of this name is at the target
 	StopLast        = "last"        // it would have been the last version
+	StopYear        = "otherYear"   // the names speak of different years
 	StopUnsupported = "unsupported" // the drive cannot move without the risk of overwriting
 	StopReadOnly    = "readOnly"    // the media are mounted for reading only
 	StopFull        = "full"        // no space left

@@ -245,6 +245,20 @@ func remains(steps []domain.Step, s domain.Step) bool {
 	})
 }
 
+// disputed reports whether a file would go because of one that is from another year, as the
+// names say. A movie and its remake are no versions of each other, whatever they were
+// taken for. A file that was just moved is asked for the name it came with as well.
+func disputed(steps []domain.Step, s domain.Step) bool {
+	if s.Kind != domain.StepDelete || s.Rule != "" {
+		return false
+	}
+	return slices.ContainsFunc(s.Survivors, func(v domain.Survivor) bool {
+		return naming.Contradict(s.Source, v.Path) || slices.ContainsFunc(steps, func(o domain.Step) bool {
+			return o.Kind == domain.StepMove && strings.EqualFold(o.Target, v.Path) && naming.Contradict(s.Source, o.Source)
+		})
+	})
+}
+
 // Propose looks at everything a plan concerns and stores it for confirmation. Nothing is
 // changed. The reason is set if confirming it would change nothing either.
 func (f *Files) Propose(ctx context.Context, actor domain.Actor, kind domain.PlanKind, ref string, steps []domain.Step) (p domain.Plan, reason string, err error) {
@@ -320,6 +334,9 @@ func (f *Files) Propose(ctx context.Context, actor domain.Actor, kind domain.Pla
 				return p, "", err
 			}
 			_, v.Moved = made(v.Path)
+		}
+		if disputed(p.Steps, *s) {
+			return p, "", ErrPlan
 		}
 		if !automatic(actor, *s, home(folders, s.Source)) {
 			return p, "", ErrPlan
@@ -545,6 +562,13 @@ func (f *Files) step(ctx context.Context, p domain.Plan, s *domain.Step, who dom
 	}
 	if s.Rule != "" && !begun && !remains(p.Steps, *s) {
 		return stop(domain.StopRule)
+	}
+	if disputed(p.Steps, *s) {
+		if !begun {
+			return stop(domain.StopYear)
+		}
+		r := &runner{d: f.drive, settle: f.settle, save: f.save}
+		return r.back(ctx, s, domain.StopYear)
 	}
 	folders, err := f.store.Folders(ctx)
 	if err != nil {
