@@ -238,7 +238,7 @@ func byYear(files []*domain.File) [][]*domain.File {
 	some := func(f *domain.File, in []*domain.File, apart func(a, b *domain.File) bool) bool {
 		return slices.ContainsFunc(in, func(o *domain.File) bool { return apart(f, o) })
 	}
-	named := func(a, b *domain.File) bool { return naming.Contradict(a.Folder+"/"+a.Path, b.Folder+"/"+b.Path) }
+	named := func(a, b *domain.File) bool { return naming.Apart(Places(a), Places(b)) }
 	disputed := slices.ContainsFunc(files, func(f *domain.File) bool { return some(f, files, named) })
 	var sets [][]*domain.File
 	for _, f := range files {
@@ -259,10 +259,18 @@ func byYear(files []*domain.File) [][]*domain.File {
 // assigned to: their names speak of different years, or only one of them speaks of another
 // year than their title.
 func Contradict(a, b *domain.File) bool {
-	foreign := func(f *domain.File) bool {
-		return naming.Foreign(f.Path, f.TitleYear, f.TitleName, f.TitleOriginal)
-	}
-	return naming.Contradict(a.Folder+"/"+a.Path, b.Folder+"/"+b.Path) || foreign(a) != foreign(b)
+	return naming.Apart(Places(a), Places(b)) || Foreign(a) != Foreign(b)
+}
+
+// Places returns where a file is and where it was before it was sorted. A download often has
+// its year only in the name of its directory, which the library replaces by that of the title.
+func Places(f *domain.File) []string { return append([]string{f.Folder + "/" + f.Path}, f.Origins...) }
+
+// Foreign reports whether a file speaks of another year than its title, or did before.
+func Foreign(f *domain.File) bool {
+	return slices.ContainsFunc(append([]string{f.Path}, f.Origins...), func(at string) bool {
+		return naming.Foreign(at, f.TitleYear, f.TitleName, f.TitleOriginal)
+	})
 }
 
 func grouped(list []*domain.File, profile quality.Profile) *Group {

@@ -186,6 +186,9 @@ type File struct {
 	// Confirmed is false if the last scan could not tell whether the file is
 	// still there.
 	Confirmed bool
+	// Origins are the paths the file had before it was sorted, below the root. They are
+	// only good for telling files apart and are never shown: they can be in hidden folders.
+	Origins []string
 
 	Name   FileName
 	Parser int // version of what read the name

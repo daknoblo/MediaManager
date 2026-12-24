@@ -81,7 +81,9 @@ comparable.
 *Replace* is not offered if the old file has something the new one lacks, such as a
 second episode, or if the new one could not be examined or is clearly too short, and
 *Discard* not in the opposite case. If the names of the two files say different years,
-neither is offered: they are probably two movies with the same name. *Replace* and *Discard* need the permission *Delete* and a confirmation.
+neither is offered: they are probably two movies with the same name. MediaManager also
+remembers the name a file had as a download, whoever sorted it, so the year is not
+forgotten if you keep both. *Replace* and *Discard* need the permission *Delete* and a confirmation.
 
 ## Automation
 

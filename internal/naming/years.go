@@ -174,6 +174,13 @@ func Contradict(a, b string) bool {
 	return len(one.all) > 0 && len(two.all) > 0 && !slices.ContainsFunc(one.all, func(y int) bool { return !missing([]int{y}, two.all) })
 }
 
+// Apart is Contradict for files that had several places: one contradiction is enough.
+func Apart(a, b []string) bool {
+	return slices.ContainsFunc(a, func(x string) bool {
+		return slices.ContainsFunc(b, func(y string) bool { return Contradict(x, y) })
+	})
+}
+
 // Foreign reports whether the place of a file speaks of another year than its title. Such
 // a file can be right, but it is no version of one that does not.
 func Foreign(file string, year int, names ...string) bool {

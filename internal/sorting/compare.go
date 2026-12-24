@@ -140,6 +140,9 @@ func (s *Service) settle(ctx context.Context) error {
 		}
 		if found != "" {
 			dirs[d.Item] = append(dirs[d.Item], path.Dir(found))
+			if err := s.store.CameFrom(ctx, found, d.Size, d.Source); err != nil {
+				return err
+			}
 		}
 		if err := settle(d); err != nil {
 			return err

@@ -247,29 +247,33 @@ func remains(steps []domain.Step, s domain.Step) bool {
 
 // disputed reports whether a file would go because of one that is from another year, as the
 // names say. A movie and its remake are no versions of each other, whatever they were
-// taken for. A file that was just moved is asked for the name it came with as well.
-func disputed(folders []domain.Folder, steps []domain.Step, s domain.Step) bool {
+// taken for. A file that was moved is asked for the names it had before as well, whenever
+// that was.
+func disputed(folders []domain.Folder, origins store.Origins, steps []domain.Step, s domain.Step) bool {
 	if s.Kind != domain.StepDelete || s.Rule != "" {
 		return false
 	}
-	source, note := s.Source, s.Note
+	source, note, size := s.Source, s.Note, s.Stamp.Size
 	if s.Needs >= 0 && !naming.Video(source) && steps[s.Needs].Kind == domain.StepDelete {
-		source, note = steps[s.Needs].Source, steps[s.Needs].Note // it goes because its video does
+		source, note, size = steps[s.Needs].Source, steps[s.Needs].Note, steps[s.Needs].Stamp.Size // it goes because its video does
 	}
-	foreign := func(at string) bool {
-		if h := home(folders, at); h != nil {
-			at = strings.TrimPrefix(at, h.Path+"/")
-		}
-		return naming.Foreign(at, note.Year, note.Title, note.Original)
+	foreign := func(places []string) bool {
+		return slices.ContainsFunc(places, func(at string) bool {
+			if h := home(folders, at); h != nil {
+				at = strings.TrimPrefix(at, h.Path+"/")
+			}
+			return naming.Foreign(at, note.Year, note.Title, note.Original)
+		})
 	}
+	goes := append([]string{source}, origins.Of(source, size)...)
 	return slices.ContainsFunc(s.Survivors, func(v domain.Survivor) bool {
-		came := v.Path
+		stays := append([]string{v.Path}, origins.Of(v.Path, v.Stamp.Size)...)
 		for _, o := range steps {
 			if o.Kind == domain.StepMove && strings.EqualFold(o.Target, v.Path) {
-				came = o.Source
+				stays = append(append(stays, o.Source), origins.Of(o.Source, o.Stamp.Size)...)
 			}
 		}
-		return naming.Contradict(source, v.Path) || naming.Contradict(source, came) || foreign(source) != foreign(came)
+		return naming.Apart(goes, stays) || foreign(goes) != foreign(stays)
 	})
 }
 
@@ -284,6 +288,10 @@ func (f *Files) Propose(ctx context.Context, actor domain.Actor, kind domain.Pla
 		return p, "", err
 	}
 	folders, err := f.store.Folders(ctx)
+	if err != nil {
+		return p, "", err
+	}
+	origins, err := f.store.Origins(ctx)
 	if err != nil {
 		return p, "", err
 	}
@@ -349,7 +357,7 @@ func (f *Files) Propose(ctx context.Context, actor domain.Actor, kind domain.Pla
 			}
 			_, v.Moved = made(v.Path)
 		}
-		if disputed(folders, p.Steps, *s) {
+		if disputed(folders, origins, p.Steps, *s) {
 			return p, "", ErrPlan
 		}
 		if !automatic(actor, *s, home(folders, s.Source)) {
@@ -581,8 +589,12 @@ func (f *Files) step(ctx context.Context, p domain.Plan, s *domain.Step, who dom
 	if err != nil {
 		return err
 	}
+	origins, err := f.store.Origins(ctx)
+	if err != nil {
+		return err
+	}
 	r := &runner{d: f.drive, settle: f.settle, save: f.save}
-	if disputed(folders, p.Steps, *s) {
+	if disputed(folders, origins, p.Steps, *s) {
 		if !begun {
 			return stop(domain.StopYear)
 		}

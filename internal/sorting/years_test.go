@@ -5,6 +5,9 @@ package sorting
 import (
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/daknoblo/MediaManager/internal/acquisition"
@@ -182,4 +185,114 @@ func TestDeeperDirectoriesAreNoVersions(t *testing.T) {
 			t.Errorf("%v", err)
 		}
 	}
+}
+
+// Sorting replaces the directory of a download by that of the title, and with it a year that
+// speaks against the title. The file remembers it wherever it goes from there.
+func TestAYearIsNotForgotten(t *testing.T) {
+	old, entry := housePlace+"glasshouse-old.mkv", "Glasshouse.1998.1080p-GRP"
+	setup := func(t *testing.T) *fixture {
+		f := newFixture(t)
+		f.usual()
+		f.put(old, "720 100 h264", 20_000)
+		f.put("in/"+entry+"/glasshouse.mkv", "1080 100 h264", 40_000)
+		f.scan()
+		f.ready()
+		if err := f.Rename(t.Context(), f.deleter, f.entry(entry).ID, media.MediaMovie, 2); err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	apart := func(f *fixture, when string, places ...string) {
+		t.Helper()
+		if groups := must(f.files.AllVersions(t.Context(), f.admin)); len(groups) != 0 {
+			t.Errorf("%s: they count as versions", when)
+		}
+		files := must(f.st.Files(t.Context()))
+		seen := 0
+		for _, x := range files {
+			at := x.Folder + "/" + x.Path
+			if x.Role != domain.RoleMovies {
+				continue
+			}
+			seen++
+			if x.TMDBID != 2 || !slices.Contains(places, at) {
+				t.Errorf("%s: %s belongs to %d", when, at, x.TMDBID)
+			}
+			if _, _, err := f.RemoveVersions(t.Context(), f.deleter, []int64{x.ID}); !errors.Is(err, domain.ErrNotFound) {
+				t.Errorf("%s: %s: %v", when, at, err)
+			}
+			other := places[0]
+			if at == other {
+				other = places[1]
+			}
+			step := domain.Step{Kind: domain.StepDelete, Source: at, Needs: -1, Survivors: []domain.Survivor{{Path: other}}, Note: domain.StepNote{TitleKind: media.MediaMovie, TMDBID: 2, Title: "Glasshouse", Year: 2015}}
+			if _, _, err := f.changes.Propose(t.Context(), f.deleter, domain.PlanVersions, "", []domain.Step{step}); !errors.Is(err, fileops.ErrPlan) {
+				t.Errorf("%s: %s: %v", when, at, err)
+			}
+		}
+		if seen != 2 {
+			t.Errorf("%s: %d files", when, seen)
+		}
+	}
+	t.Run("sorted here", func(t *testing.T) {
+		f := setup(t)
+		fresh := housePlace + "glasshouse.mkv"
+		if out := f.must(f.deleter, entry, Order{Clash: ClashBoth}); !out.Started || !f.has(fresh) {
+			t.Fatal(f.tree())
+		}
+		apart(f, "at once", old, fresh)
+		f.scan()
+		apart(f, "after a scan", old, fresh)
+
+		// A better version of either cannot replace the other one later.
+		f.put("in/Glasshouse.2015.2160p.WEB-GRP.mkv", "2160 100 hevc", 60_000)
+		f.scan()
+		f.ready()
+		for _, c := range f.entry("Glasshouse.2015.2160p.WEB-GRP.mkv").Main().Clashes {
+			if came := c.Path == fresh; c.OtherYear != came || c.Replaceable == came {
+				t.Errorf("%s: %+v", c.Path, c)
+			}
+		}
+		if err := os.Remove(filepath.Join(f.root, "in/Glasshouse.2015.2160p.WEB-GRP.mkv")); err != nil {
+			t.Fatal(err)
+		}
+
+		// Another name given by somebody, and the folder removed and added again.
+		renamed := housePlace + "another name.mkv"
+		if err := os.Rename(filepath.Join(f.root, fresh), filepath.Join(f.root, renamed)); err != nil {
+			t.Fatal(err)
+		}
+		f.scan()
+		apart(f, "renamed", old, renamed)
+		for _, x := range must(f.st.Folders(t.Context())) {
+			if x.Role == domain.RoleMovies {
+				if err := f.files.RemoveFolder(t.Context(), f.admin, x.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		f.folder("films", domain.RoleMovies, false)
+		f.scan()
+		apart(f, "added again", old, renamed)
+	})
+	t.Run("sorted by another program", func(t *testing.T) {
+		f := setup(t)
+		settings := f.cfg.Get()
+		settings.Safety.WhatIf = true
+		if err := f.cfg.Save(settings); err != nil {
+			t.Fatal(err)
+		}
+		f.look(0)
+		moved := housePlace + "Glasshouse.mkv"
+		if err := os.Rename(filepath.Join(f.root, "in", entry, "glasshouse.mkv"), filepath.Join(f.root, moved)); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(filepath.Join(f.root, "in", entry)); err != nil {
+			t.Fatal(err)
+		}
+		f.scan()
+		f.look(0)
+		apart(f, "found again", old, moved)
+	})
 }

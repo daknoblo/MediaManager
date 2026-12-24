@@ -240,6 +240,11 @@ func (s *Store) SaveSeen(ctx context.Context, folder domain.Folder, parser int, 
 				if err := adopt(ctx, q, folder, f); err != nil {
 					return err
 				}
+				if folder.Role != domain.RoleDownload {
+					if err := inherit(ctx, q, folder.Path, f); err != nil {
+						return err
+					}
+				}
 			}
 		}
 		return nil
@@ -533,7 +538,18 @@ func (s *Store) readFiles(ctx context.Context, where string, args ...any) ([]*do
 // Files returns all files that are not gone, also those only administrators may
 // see: callers have to filter them.
 func (s *Store) Files(ctx context.Context) ([]*domain.File, error) {
-	return s.readFiles(ctx, `ORDER BY d.path, f.path`)
+	files, err := s.readFiles(ctx, `ORDER BY d.path, f.path`)
+	if err != nil {
+		return nil, err
+	}
+	origins, err := s.Origins(ctx)
+	if err != nil || len(origins) == 0 {
+		return files, err
+	}
+	for _, f := range files {
+		f.Origins = origins.Of(f.Folder+"/"+f.Path, f.Size)
+	}
+	return files, nil
 }
 
 // waiting are files without a title. Those nothing fitting was found for because of the year

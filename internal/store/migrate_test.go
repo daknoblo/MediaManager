@@ -283,6 +283,57 @@ func TestUpgradeFromTheFifthStageOnlyShowsChanges(t *testing.T) {
 	}
 }
 
+// What was sorted before the update remembers where it came from as well, and nothing that
+// was collected in preview mode is lost.
+func TestUpgradeFromTheSixthStageKeepsThePreview(t *testing.T) {
+	all, err := loadMigrations(migrationsFS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "mediamanager.db")
+	openAt(t, path, all, 25)
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+        INSERT INTO settings(key, value, updated_at) VALUES('safety', '{"whatIf":true,"loadInPreview":true,"agentsMayDelete":false}', 'x');
+        INSERT INTO folders(path, role, admin_only, created_at) VALUES('in', 'download', 0, 'x'), ('films', 'movies', 0, 'x');
+        INSERT INTO files(folder_id, path, size, mtime_ns, first_seen, last_seen) SELECT id, 'A (2011)/a.mkv', 10, 1, 'x', 'x' FROM folders WHERE path = 'films';
+        INSERT INTO files(folder_id, path, size, mtime_ns, first_seen, last_seen) SELECT id, 'B (2011)/b.mkv', 20, 1, 'x', 'x' FROM folders WHERE path = 'films';
+        INSERT INTO files(folder_id, path, size, mtime_ns, first_seen, last_seen) SELECT id, 'C (2011)/c.mkv', 30, 1, 'x', 'x' FROM folders WHERE path = 'films';
+        INSERT INTO intake_items(folder_id, name, directory, state, stable_since, first_seen, updated_at) SELECT id, 'A.1982', 1, 'certain', 'x', 'x', 'x' FROM folders WHERE path = 'in';
+        INSERT INTO sort_decisions(folder_id, item, source, size, mtime_ns, action, target, decided_at, left_at, outcome, found) VALUES
+            (1, 'A.1982', 'in/A.1982/a.mkv', 10, 1, 'move', 'films/A (1982)/a.mkv', 'x', 'x', 'title', 'films/A (2011)/a.mkv'),
+            (1, 'D', 'in/D.mkv', 40, 1, 'move', 'films/D/D.mkv', 'x', NULL, '', '');
+        INSERT INTO file_plans(id, kind, actor_type, actor, state, created_at) VALUES('p', 'sort', 'user', 'a', 'done', 'x');
+        INSERT INTO file_steps(plan_id, seq, kind, source, target, size, note, state) VALUES
+            ('p', 0, 'move', 'in/B.1982/b.mkv', 'films/B (2011)/b [new].mkv', 20, '{"tmdbId":5}', 'done'),
+            ('p', 1, 'move', 'films/B (2011)/b [new].mkv', 'films/B (2011)/b.mkv', 20, '{"tmdbId":5}', 'done'),
+            ('p', 2, 'move', 'in/C.1982/c.mkv', 'films/C (2011)/c.mkv', 30, '{}', 'failed');`); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	files, err := s.Files(t.Context())
+	if err != nil || len(files) != 3 {
+		t.Fatalf("%d files, %v", len(files), err)
+	}
+	for _, f := range files {
+		if want := map[string]string{"A (2011)/a.mkv": "in/A.1982/a.mkv", "B (2011)/b.mkv": "in/B.1982/b.mkv films/B (2011)/b [new].mkv"}[f.Path]; strings.Join(f.Origins, " ") != want {
+			t.Errorf("%s came from %q", f.Path, f.Origins)
+		}
+	}
+	var kept string
+	if err := s.db.QueryRowContext(t.Context(), `SELECT json_extract(value, '$.whatIf') || (SELECT COUNT(*) FROM sort_decisions) || (SELECT state FROM intake_items) FROM settings WHERE key = 'safety'`).Scan(&kept); err != nil || kept != "12certain" {
+		t.Errorf("%q, %v", kept, err)
+	}
+}
+
 func TestOpenRejectsNewerDatabase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "mediamanager.db")
 	s, err := Open(path)

@@ -65,7 +65,7 @@ func (s *Store) ResetData(ctx context.Context, scope ResetScope) (result ResetSt
 	case ResetFactory:
 		_, err = tx.ExecContext(ctx, `DELETE FROM folders; DELETE FROM quality_advice; DELETE FROM inventory_settings;
             DELETE FROM searches; DELETE FROM downloads; DELETE FROM removals;
-            DELETE FROM file_plans; DELETE FROM folder_notes; DELETE FROM sort_decisions`)
+            DELETE FROM file_plans; DELETE FROM folder_notes; DELETE FROM sort_decisions; DELETE FROM file_origins`)
 	}
 	if err != nil {
 		return ResetState{}, err
