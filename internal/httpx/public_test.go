@@ -52,3 +52,15 @@ func TestTheOwnNetworkIsOutOfReachExceptForTheTrustedHost(t *testing.T) {
 		t.Fatalf("redirect from the trusted host: %v, reached %d times", err, reached)
 	}
 }
+
+// Whoever owns a name on the internet can point it at the own network of others.
+func TestOnlyNamesOfTheOwnNetworkMayBePrivate(t *testing.T) {
+	for address, want := range map[string]bool{
+		"indexer:5076": true, "192.168.1.5:80": true, "[fd00::1]:80": true, "indexer.lan:80": true, "indexer.home.arpa:80": true,
+		"indexer.example.com:443": false, "indexer.co.uk:80": false, "INDEXER.NET.:80": false, "me.github.io:443": false, "nonsense": false,
+	} {
+		if got := internal(address); got != want {
+			t.Errorf("%s: %v", address, got)
+		}
+	}
+}

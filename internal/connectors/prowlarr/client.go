@@ -467,6 +467,9 @@ func (c *Client) File(ctx context.Context, link, trusted string) ([]byte, error)
 	if err != nil {
 		return nil, ErrIndexer
 	}
+	if strings.HasSuffix(trusted, ":443") && target.Scheme != "https" && hostPort(target) == trusted {
+		return nil, ErrIndexer
+	}
 	return outside(ctx, target, trusted)
 }
 
