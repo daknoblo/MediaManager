@@ -791,7 +791,7 @@ func (f *Files) Strays(ctx context.Context, actor domain.Actor) ([]StrayFile, er
 	var out []StrayFile
 	for _, v := range list {
 		h := home(folders, v.Path)
-		if h == nil || (h.AdminOnly && !actor.Administrator()) {
+		if h == nil || (h.AdminOnly && !actor.Administrator()) || (h.Role == domain.RoleOther && v.Original == "") {
 			continue
 		}
 		dir, name := split(v.Path)

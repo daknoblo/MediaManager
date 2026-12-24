@@ -124,14 +124,29 @@ func (s *Store) UpdateFolder(ctx context.Context, id int64, role domain.FolderRo
 // themselves are not touched.
 func (s *Store) RemoveFolder(ctx context.Context, id int64) error {
 	defer s.files.Add(1)
-	res, err := s.db.ExecContext(ctx, `DELETE FROM folders WHERE id = ?`, id)
-	if err != nil {
-		return fmt.Errorf("store: remove folder: %w", err)
-	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		return errors.Join(domain.ErrNotFound, err)
-	}
-	return nil
+	return s.tx(ctx, func(q querier) error {
+		var path string
+		var hidden bool
+		if err := q.QueryRowContext(ctx, `SELECT path, admin_only FROM folders WHERE id = ?`, id).Scan(&path, &hidden); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return domain.ErrNotFound
+			}
+			return fmt.Errorf("store: read folder: %w", err)
+		}
+		if hidden {
+			// Without the folder nobody knows any more that this was hidden.
+			if _, err := q.ExecContext(ctx, `UPDATE file_plans AS p SET concealed = 1 WHERE `+concealedPlan); err != nil {
+				return fmt.Errorf("store: conceal plans: %w", err)
+			}
+			if _, err := q.ExecContext(ctx, `UPDATE sort_decisions SET concealed = 1 WHERE mm_inside(source, ?1) OR mm_inside(target, ?1) OR mm_inside(found, ?1)`, path); err != nil {
+				return fmt.Errorf("store: conceal decisions: %w", err)
+			}
+		}
+		if _, err := q.ExecContext(ctx, `DELETE FROM folders WHERE id = ?`, id); err != nil {
+			return fmt.Errorf("store: remove folder: %w", err)
+		}
+		return nil
+	})
 }
 
 // KnownFile is what a scan has to know about a file it saw before.

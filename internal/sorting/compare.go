@@ -134,7 +134,10 @@ func (s *Service) settle(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		s.judge(&d, found, folders)
+		if err := guard(func() error { s.judge(&d, found, folders); return nil }); err != nil {
+			s.log.Error("a file is left out of the comparison", "decision", d.ID, "err", err)
+			continue
+		}
 		if found != "" {
 			dirs[d.Item] = append(dirs[d.Item], path.Dir(found))
 		}
@@ -154,7 +157,10 @@ func (s *Service) settle(ctx context.Context) error {
 				break
 			}
 		}
-		s.judge(&d, found, folders)
+		if err := guard(func() error { s.judge(&d, found, folders); return nil }); err != nil {
+			s.log.Error("a file is left out of the comparison", "decision", d.ID, "err", err)
+			continue
+		}
 		if err := settle(d); err != nil {
 			return err
 		}

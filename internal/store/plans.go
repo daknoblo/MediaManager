@@ -3,10 +3,14 @@ package store
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
+
+	"modernc.org/sqlite"
 
 	"github.com/daknoblo/MediaManager/internal/domain"
 )
@@ -203,13 +207,44 @@ type Change struct {
 	Waits     string // why the plan waits
 }
 
+func init() {
+	// The functions of SQLite only know the letters of English.
+	sqlite.MustRegisterDeterministicScalarFunction("mm_inside", 2, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		at, _ := args[0].(string)
+		folder, _ := args[1].(string)
+		return folder != "" && strings.HasPrefix(strings.ToLower(at), strings.ToLower(folder)+"/"), nil
+	})
+}
+
+// concealedPlan is true for a plan p that names something only administrators may know
+// about: when it was made, or by the folders that are hidden now.
+const concealedPlan = `(p.concealed = 1 OR p.id IN (
+        SELECT x.plan_id FROM file_steps x JOIN folders d ON d.admin_only = 1 WHERE mm_inside(x.source, d.path) OR mm_inside(x.target, d.path) OR
+            EXISTS (SELECT 1 FROM json_each(x.survivors) v WHERE mm_inside(json_extract(v.value, '$.path'), d.path))))`
+
+// ConcealedEntries returns the entries of the intake something was done with that only
+// administrators may know about.
+func (s *Store) ConcealedEntries(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT p.ref FROM file_plans p WHERE p.kind = 'sort' AND p.state <> 'open' AND `+concealedPlan)
+	if err != nil {
+		return nil, fmt.Errorf("store: concealed entries: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var ref string
+		if err := rows.Scan(&ref); err != nil {
+			return nil, fmt.Errorf("store: concealed entries: %w", err)
+		}
+		out[ref] = true
+	}
+	return out, rows.Err()
+}
+
 // Changes returns what was or is being done with files, the newest first. Without
 // concealed ones if all is not set.
 func (s *Store) Changes(ctx context.Context, all bool, offset, limit int) ([]Change, int, error) {
-	const from = ` FROM file_steps s JOIN file_plans p ON p.id = s.plan_id WHERE p.state <> 'open' AND s.kind <> 'tidy' AND (?1 OR (p.concealed = 0 AND p.id NOT IN (
-        SELECT x.plan_id FROM file_steps x JOIN folders d ON d.admin_only = 1 WHERE
-            lower(substr(x.source, 1, length(d.path) + 1)) = lower(d.path || '/') OR lower(substr(x.target, 1, length(d.path) + 1)) = lower(d.path || '/') OR
-            EXISTS (SELECT 1 FROM json_each(x.survivors) v WHERE lower(substr(json_extract(v.value, '$.path'), 1, length(d.path) + 1)) = lower(d.path || '/')))))`
+	const from = ` FROM file_steps s JOIN file_plans p ON p.id = s.plan_id WHERE p.state <> 'open' AND s.kind <> 'tidy' AND (?1 OR NOT ` + concealedPlan + `)`
 	var total int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*)`+from, all).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("store: count changes: %w", err)

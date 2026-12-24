@@ -1306,3 +1306,17 @@ func TestRemaindersOfOthersStay(t *testing.T) {
 	}
 	l.sound("one of two arrived")
 }
+
+func TestNamesThatOnlyLookLikeOurs(t *testing.T) {
+	for _, name := range []string{".mm-" + strings.Repeat("x", 236) + ".a.mkv.old", ".mm-x.a.mkv.old", ".mm-abcdefghijkl-0.old", ".mm-abcdefghijkl-0..old", "a.mkv.old"} {
+		if original, ok := Stray(name); ok {
+			t.Errorf("%s: %q", name, original)
+		}
+	}
+	if got := beside("a/"+strings.Repeat("e", 9), strings.Repeat("x", 300)); got == "" {
+		t.Error("no name")
+	}
+	if original, ok := Stray(asideName("abcdefghijkl-0", "Glasshouse (2015).mkv")); !ok || original != "Glasshouse (2015).mkv" {
+		t.Error(original, ok)
+	}
+}

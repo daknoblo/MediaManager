@@ -400,6 +400,11 @@ type diskError struct{ code string }
 
 func (e *diskError) Error() string { return "download folder: " + e.code }
 
+// broken reports whether the connection is the problem and not one place.
+func (e *diskError) broken() bool {
+	return e.code == domain.ProblemTimeout || e.code == domain.ProblemIO || e.code == domain.ProblemRoot
+}
+
 func codeOf(err error) string {
 	switch {
 	case errors.Is(err, disk.ErrRoot):
@@ -463,18 +468,23 @@ func (s *Service) lookInto(ctx context.Context, folder domain.Folder, settings S
 	}
 	// One entry that makes trouble does not stop the others, but if the drive is gone there
 	// is no use in asking for each.
-	var trouble []error
+	trouble := 0
 	try := func(name string, single *Listed) error {
 		err := guard(func() error { return visit(name, single) })
 		var failed *diskError
-		if err == nil || (!errors.As(err, &failed) && !errors.Is(err, errPanic)) {
+		switch {
+		case errors.Is(err, errPanic):
+			s.log.Error("an entry of a download folder is left out", "folder", folder.ID, "err", err)
+			return nil
+		case !errors.As(err, &failed):
+			return err
+		case failed.broken():
+			trouble++
+		}
+		if ctx.Err() != nil || trouble >= 3 {
 			return err
 		}
-		trouble = append(trouble, err)
-		if ctx.Err() == nil && len(trouble) < 3 {
-			return nil
-		}
-		return err
+		return nil
 	}
 	for _, name := range list.Folders {
 		if err := try(name, nil); err != nil {
@@ -498,9 +508,6 @@ func (s *Service) lookInto(ctx context.Context, folder domain.Folder, settings S
 		if err := s.store.SaveIntake(ctx, item); err != nil {
 			return err
 		}
-	}
-	if len(trouble) > 0 {
-		return trouble[0]
 	}
 	return nil
 }

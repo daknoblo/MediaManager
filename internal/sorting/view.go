@@ -58,17 +58,31 @@ func entryOf(item store.IntakeItem) Entry {
 	return e
 }
 
+// sight is what only administrators may know about.
+type sight struct {
+	folders inventory.Hidden
+	entries map[string]bool // something was done with them in a hidden folder
+}
+
+func (s *Service) sight(ctx context.Context) (out sight, err error) {
+	if out.folders, err = s.files.Hidden(ctx); err != nil {
+		return out, err
+	}
+	out.entries, err = s.store.ConcealedEntries(ctx)
+	return out, err
+}
+
 // may reports whether somebody may know about an entry. One that has to do with a hidden
 // folder does not exist for others.
-func may(actor domain.Actor, hidden inventory.Hidden, item *store.IntakeItem) bool {
+func (h sight) may(actor domain.Actor, item *store.IntakeItem) bool {
 	if actor.Administrator() {
 		return true
 	}
-	if item.AdminOnly {
+	if item.AdminOnly || h.entries[ref(item)] {
 		return false
 	}
 	p := proposalOf(item)
-	return !p.Concealed && !slices.ContainsFunc(p.Files, func(f File) bool { return hidden.Inside(f.Target) })
+	return !p.Concealed && !slices.ContainsFunc(p.Files, func(f File) bool { return h.folders.Inside(f.Target) })
 }
 
 // visible returns an entry somebody may know about.
@@ -77,11 +91,11 @@ func (s *Service) visible(ctx context.Context, actor domain.Actor, id int64) (st
 	if err != nil {
 		return item, err
 	}
-	hidden, err := s.files.Hidden(ctx)
+	hidden, err := s.sight(ctx)
 	if err != nil {
 		return item, err
 	}
-	if !may(actor, hidden, &item) {
+	if !hidden.may(actor, &item) {
 		return store.IntakeItem{}, domain.ErrNotFound
 	}
 	return item, nil
@@ -141,7 +155,7 @@ func (s *Service) List(ctx context.Context, actor domain.Actor, show string, pag
 	if err != nil {
 		return out, err
 	}
-	hidden, err := s.files.Hidden(ctx)
+	hidden, err := s.sight(ctx)
 	if err != nil {
 		return out, err
 	}
@@ -163,7 +177,7 @@ func (s *Service) List(ctx context.Context, actor domain.Actor, show string, pag
 	s.mu.Unlock()
 	var list []store.IntakeItem
 	for _, item := range items {
-		if !may(actor, hidden, &item) {
+		if !hidden.may(actor, &item) {
 			continue
 		}
 		view := viewOf(item.State)

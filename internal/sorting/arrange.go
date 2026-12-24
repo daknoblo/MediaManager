@@ -220,7 +220,7 @@ func (s *Service) arrange(ctx context.Context, actor domain.Actor, item *store.I
 		p.Concealed = p.Concealed || folder.AdminOnly
 		dir, fresh, err := s.directory(ctx, *folder, f, have, choice, places)
 		var failed *diskError
-		if errors.As(err, &failed) && failed.code != domain.ProblemTimeout && failed.code != domain.ProblemIO {
+		if errors.As(err, &failed) && !failed.broken() {
 			dir, err = "", nil // only this directory is the problem, a person has to look
 		}
 		if err != nil {
@@ -235,7 +235,13 @@ func (s *Service) arrange(ctx context.Context, actor domain.Actor, item *store.I
 			p.Dir, _ = firstDir(dir + "/")
 		}
 		f.Action, f.Target = ActionMove, folder.Path+"/"+dir+"/"+base(item, *f)
-		if err := s.clashes(ctx, f, have); err != nil {
+		err = s.clashes(ctx, f, have)
+		if errors.As(err, &failed) && !failed.broken() {
+			f.Action, f.Target, f.Clashes, f.Clash = ActionKeep, "", nil, false
+			f.Reason, f.Confidence = WhyFolder, 0
+			continue
+		}
+		if err != nil {
 			return err
 		}
 		keys := []string{f.TitleKind + strconv.FormatInt(f.TMDBID, 10) + f.Name.Edition + "part" + strconv.Itoa(f.Name.Part), strings.ToLower(f.Target)}

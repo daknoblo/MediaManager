@@ -56,7 +56,7 @@ func (a Answer) apply(f *File, use func(*media.Title)) {
 // mayAsk reports whether a language model may be asked about an entry. What only
 // administrators see stays here.
 func (s *Service) mayAsk(settings Settings, item *store.IntakeItem) bool {
-	return settings.UseAI && s.ai != nil && !item.AdminOnly && s.ai.Ready() && settings.AIService == s.ai.DestinationID()
+	return settings.UseAI && s.ai != nil && !item.AdminOnly && !proposalOf(item).Concealed && s.ai.Ready() && settings.AIService == s.ai.DestinationID()
 }
 
 // CanAsk reports whether asking is possible at all.

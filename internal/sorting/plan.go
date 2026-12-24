@@ -169,21 +169,7 @@ func (s *Service) begun(ctx context.Context, item *store.IntakeItem) error {
 		return nil
 	}
 	item.State, item.Reason = StateWorking, ""
-	conceal(item, open[0])
 	return s.store.SaveIntake(ctx, item)
-}
-
-// conceal keeps an entry from everybody but administrators if something they may not know
-// about was done with it.
-func conceal(item *store.IntakeItem, p domain.Plan) {
-	proposal := proposalOf(item)
-	if !p.Concealed || proposal.Concealed {
-		return
-	}
-	proposal.Concealed = true
-	if raw, err := json.Marshal(proposal); err == nil {
-		item.Proposal = raw
-	}
 }
 
 // Confirm starts a plan somebody was shown.
@@ -490,7 +476,6 @@ func (s *Service) concluded(ctx context.Context, p domain.Plan) error {
 	}
 	if err != nil && !errors.Is(err, disk.ErrMissing) {
 		item.State, item.Signature = StateWaiting, "" // the next look knows more
-		conceal(&item, p)
 		return s.store.SaveIntake(ctx, &item)
 	}
 	if item.Listing, err = json.Marshal(files); err != nil {
@@ -525,7 +510,6 @@ func (s *Service) concluded(ctx context.Context, p domain.Plan) error {
 			}
 		}
 	}
-	conceal(&item, p)
 	return s.store.SaveIntake(ctx, &item)
 }
 

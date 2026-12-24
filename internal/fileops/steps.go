@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -20,6 +21,9 @@ const (
 	asideMark    = ".old"
 	restoredMark = " [restored "
 )
+
+// ownToken is how the random part of such a name looks. Names come from strangers as well.
+var ownToken = regexp.MustCompile(`^[a-z0-9]{12}-[0-9]{1,6}$`)
 
 // Own reports whether a name belongs to a change that is going on.
 func Own(name string) bool { return strings.HasPrefix(name, ownPrefix) }
@@ -875,7 +879,7 @@ func Stray(name string) (original string, ok bool) {
 	rest, own := strings.CutPrefix(name, ownPrefix)
 	rest, old := strings.CutSuffix(rest, asideMark)
 	_, original, named := strings.Cut(rest, ".")
-	return original, own && old && named && original != ""
+	return original, own && old && named && original != "" && ownToken.MatchString(tokenOf(name))
 }
 
 // beside returns a visible name next to another one that nobody else uses.
@@ -886,7 +890,7 @@ func beside(at, token string) string {
 	if len(ext) > 100 { // no real extension, and there has to be room for the rest
 		stem, ext = name, ""
 	}
-	for len(stem)+len(ext)+len(token)+len(restoredMark)+1 > 250 {
+	for stem != "" && len(stem)+len(ext)+len(token)+len(restoredMark)+1 > 250 {
 		short := []rune(stem)
 		stem = string(short[:len(short)-1])
 	}

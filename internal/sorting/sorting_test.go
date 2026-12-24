@@ -1186,6 +1186,38 @@ func TestPlansConcealWhatIsHidden(t *testing.T) {
 	if _, n, err := f.changes.Changes(t.Context(), f.admin, 0, 50); err != nil || n != 3 {
 		t.Fatalf("the administrator sees %d, %v", n, err)
 	}
+	if got := f.sees(f.watcher, ShowDone); len(got) != 0 {
+		t.Fatalf("an entry that went into a hidden folder is shown: %v", got)
+	}
+	// What was hidden stays hidden without the folder.
+	if err := f.files.RemoveFolder(t.Context(), f.admin, films.ID); err != nil {
+		t.Fatal(err)
+	}
+	if ok, n := sees(out.Plan.ID); ok || n != 0 {
+		t.Fatalf("shown again after the folder was removed: %v, %d", ok, n)
+	}
+}
+
+// Leftovers of something an administrator put into a hidden folder do not tell about it,
+// whatever happens to them.
+func TestLeftoversStayConcealed(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	secret := f.folder("Ältere Filme", domain.RoleMovies, true)
+	f.put("in/Deep.Ice.2016/Deep.Ice.2016.mkv", "1080 100 h264", 30_000)
+	f.put("in/Deep.Ice.2016/booklet.pdf", "", 500)
+	f.ready()
+	f.must(f.admin, "Deep.Ice.2016", Order{Folder: secret})
+	f.put("in/Deep.Ice.2016/booklet.pdf", "", 700)
+	f.ready()
+	if err := f.Refresh(t.Context(), f.admin, f.entry("Deep.Ice.2016").ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, show := range Views {
+		if got := f.sees(f.watcher, show); len(got) != 0 {
+			t.Errorf("%s: %v", show, got)
+		}
+	}
 }
 
 // Names come from strangers.
@@ -1229,7 +1261,19 @@ func TestOneEntryDoesNotStopTheOthers(t *testing.T) {
 	}
 	f.put("in/Deep.Ice.2016.mkv", "1080 100 h264", 30_000)
 	f.put("in/The.Cartographer.2011.mkv", "1080 100 h264", 30_000)
+	if err := os.MkdirAll(filepath.Join(f.root, "shows/Neon Harbour (2015)"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(f.root, "films"), filepath.Join(f.root, "shows/Neon Harbour (2015)/Season 01")); err != nil {
+		t.Fatal(err)
+	}
+	for n := range 4 {
+		f.put(fmt.Sprintf("in/Neon.Harbour.S01E0%d.mkv", n+1), "1080 50 h264", 30_000)
+	}
 	f.ready()
+	if code := f.problem(f.entry("The.Cartographer.2011.mkv").FolderID); code != "" {
+		t.Errorf("the download folder counts as faulty: %s", code)
+	}
 	if d := f.entry("The.Cartographer.2011.mkv"); d.State != StateCertain {
 		t.Fatalf("%s %s", d.State, d.IntakeItem.Reason)
 	}
