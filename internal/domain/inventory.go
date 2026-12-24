@@ -82,7 +82,8 @@ type FileName struct {
 	// The years the file itself and its directory speak of, to compare them with a title.
 	OwnYear   int    `json:"ownYear,omitempty"`
 	AboveYear int    `json:"aboveYear,omitempty"`
-	Season    int    `json:"season,omitempty"` // -1 if unknown
+	Reissue   bool   `json:"reissue,omitempty"` // OwnYear can be that of a new release
+	Season    int    `json:"season,omitempty"`  // -1 if unknown
 	Episodes  []int  `json:"episodes,omitempty"`
 	Edition   string `json:"edition,omitempty"` // codes of cuts, joined by "+"
 	// Part numbers the files a movie is split into. MaybePart is a number that
@@ -192,14 +193,15 @@ type File struct {
 	Reason string // why a person has to look at it
 
 	// The title and, for series, the episodes the file is assigned to.
-	TitleKind string
-	TMDBID    int64
-	TitleName string
-	TitleYear int
-	Poster    string
-	Runtime   int // minutes, as TMDB says
-	Season    int
-	Episodes  []int
+	TitleKind     string
+	TMDBID        int64
+	TitleName     string
+	TitleYear     int
+	TitleOriginal string // the name in the original language
+	Poster        string
+	Runtime       int // minutes, as TMDB says
+	Season        int
+	Episodes      []int
 
 	Probe      ProbeState
 	ProbeError string

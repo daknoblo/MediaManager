@@ -120,11 +120,66 @@ func TestOldProposalsAreMadeAgain(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Before that nothing is done with what an older version thought.
+	if _, err := f.sort(f.sorter, remade, Order{}); !errors.Is(err, ErrChanged) || f.has(housePlace+remade) {
+		t.Fatal(err)
+	}
+	if m := f.entry(remade).Main(); m.TMDBID != 3 {
+		t.Errorf("%+v", m)
+	}
 	f.look(0)
 	if m := f.entry(remade).Main(); m.TMDBID != 3 || m.Target != "films/Glasshouse (1998)/"+remade {
 		t.Errorf("%+v", m)
 	}
 	if m := f.entry("random.mkv").Main(); m.TMDBID != 4 || !m.ByPerson {
 		t.Errorf("%+v", m)
+	}
+}
+
+// A download often has its year only in the name of its directory.
+func TestTheDirectoryOfADownloadCounts(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	old, entry := housePlace+"glasshouse-old.mkv", "Glasshouse.1998.1080p-GRP"
+	f.put(old, "720 100 h264", 20_000)
+	f.put("in/"+entry+"/film/glasshouse.mkv", "1080 100 h264", 40_000)
+	f.scan()
+	f.ready()
+	if err := f.Rename(t.Context(), f.deleter, f.entry(entry).ID, media.MediaMovie, 2); err != nil {
+		t.Fatal(err)
+	}
+	if c := f.entry(entry).Main().Clashes; len(c) != 1 || !c[0].OtherYear || c[0].Replaceable || c[0].Covers {
+		t.Fatalf("%+v", c)
+	}
+	for _, clash := range []string{ClashReplace, ClashDiscard} {
+		if _, err := f.sort(f.deleter, entry, Order{Clash: clash}); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", clash, err)
+		}
+	}
+}
+
+// With nothing but a directory between, two movies are still two movies.
+func TestDeeperDirectoriesAreNoVersions(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	for at, text := range map[string]string{"films/Glasshouse (1998)/720p/glasshouse.mkv": "720 100 h264", "films/Glasshouse (2015)/1080p/glasshouse.mkv": "1080 100 h264"} {
+		f.put(at, text, 20_000)
+	}
+	f.scan()
+	files, err := f.st.Files(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []store.Assignment
+	for _, x := range files {
+		ids = append(ids, store.Assignment{FileID: x.ID})
+	}
+	if err := f.st.AssignFiles(t.Context(), &media.Title{Kind: media.MediaMovie, TMDBID: 2, Name: "Glasshouse", Year: 2015}, ids); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range ids {
+		if _, _, err := f.RemoveVersions(t.Context(), f.deleter, []int64{v.FileID}); !errors.Is(err, domain.ErrNotFound) {
+			t.Errorf("%v", err)
+		}
 	}
 }

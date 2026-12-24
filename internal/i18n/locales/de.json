@@ -1364,7 +1364,7 @@
   "differences.hint": "Die Bibliothek zählt, was der Medienserver oder ein Medienordner hat. Hier steht, worin sich beide unterscheiden.",
   "differences.none": "Keine Abweichungen.",
   "differences.otherYear": "Der Medienserver nennt einen Titel aus einem anderen Jahr",
-  "differences.otherYearHint": "Wahrscheinlich hat der Medienserver diese Dateien falsch erkannt, zum Beispiel eine Neuverfilmung als das Original. MediaManager übernimmt seine Angabe hier nicht. Korrigiere die Zuordnung auf dem Medienserver, danach stimmen beide nach dem nächsten Abgleich überein. Ist sie doch richtig, ordne die Datei hier von Hand zu.",
+  "differences.otherYearHint": "Wahrscheinlich hat der Medienserver diese Dateien falsch erkannt, zum Beispiel eine Neuverfilmung als das Original. MediaManager übernimmt seine Angabe hier nicht. Korrigiere die Zuordnung auf dem Medienserver, danach stimmen beide überein, sobald der Ordner wieder eingelesen wurde. Ist sie doch richtig, ordne die Datei hier von Hand zu.",
   "differences.otherYearServer": "Medienserver: %s (%s). Im Namen steht %s.",
   "differences.otherYearHere": "Hier zugeordnet: %s (%s)",
   "differences.otherYearOpen": "Hier noch nicht zugeordnet, die Datei wartet auf deine Entscheidung.",

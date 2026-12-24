@@ -114,6 +114,13 @@ func TestAMediaServerCanBeWrong(t *testing.T) {
 	if list, err := f.Conflicts(t.Context(), f.viewer); err != nil || len(list) != 1 {
 		t.Errorf("%+v, %v", list, err)
 	}
+	// What is no title is not looked at any more.
+	if _, err := f.Assign(t.Context(), f.sorter, Decision{File: f.find(lantern).ID, Ignore: true}); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := f.Conflicts(t.Context(), f.viewer); err != nil || len(list) != 1 {
+		t.Errorf("%+v, %v", list, err)
+	}
 	// Once the server is corrected nothing is left to say.
 	f.server(onServer("a", "2", "Glasshouse", 1998, original), onServer("b", "3", "Glasshouse", 2020, remake))
 	if list, err := f.Conflicts(t.Context(), f.viewer); err != nil || len(list) != 0 {
@@ -158,8 +165,13 @@ func TestWrongAssignmentsAreTakenBackAfterAnUpdate(t *testing.T) {
 		if err := f.Refresh(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if owned, err := f.lib.Owned(t.Context()); err != nil || owned[media.Key(media.MediaMovie, 3)] {
-			t.Errorf("%d: %v, %v", parser, owned, err)
+		// Lists and wishes learn what the folders have from this.
+		disk, err := f.st.SourceSnapshot(t.Context(), media.Disk, media.Disk)
+		if err != nil || disk.Snapshot == nil {
+			t.Fatal(err)
+		}
+		if slices.ContainsFunc(disk.Snapshot.Items, func(i media.Item) bool { return i.TMDBID() == 8 }) || !slices.ContainsFunc(disk.Snapshot.Items, func(i media.Item) bool { return i.TMDBID() == 2 }) {
+			t.Errorf("%d: %+v", parser, disk.Snapshot.Items)
 		}
 		f.read(id)
 		f.sorted("after the update")
@@ -236,5 +248,46 @@ func TestAWrongServerWithoutTMDB(t *testing.T) {
 	}
 	if r := f.find(voyage); r.TMDBID != 7 {
 		t.Errorf("%+v", r.File)
+	}
+}
+
+// Once the server is right, or somebody can be asked, no person is needed any more.
+func TestACorrectedServerIsBelieved(t *testing.T) {
+	f := confused(t)
+	id := f.folder("Filme", domain.RoleMovies, false)
+	f.read(id)
+	f.server(onServer("c", "9", "Lantern", 2009, lantern))
+	f.read(id)
+	if r := f.find(lantern); r.TMDBID != 9 || r.Match != domain.FileFound {
+		t.Errorf("%+v", r.File)
+	}
+}
+
+// The number of TMDB in a name counts, unless the year says that it is a mistake.
+func TestANumberOfAnotherYear(t *testing.T) {
+	f := newFixture(t)
+	f.put("Filme/Glasshouse (2020) [tmdbid-2]/a.mkv", 100, "")
+	f.put("Filme/Glasshouse (1998) [tmdbid-2]/b.mkv", 100, "")
+	f.read(f.folder("Filme", domain.RoleMovies, false))
+	if r := f.find("a.mkv"); r.Match != domain.FileReview || r.Reason != domain.DoubtYear {
+		t.Errorf("%+v", r.File)
+	}
+	if r := f.find("b.mkv"); r.TMDBID != 2 {
+		t.Errorf("%+v", r.File)
+	}
+}
+
+// A title can have a number in one language only.
+func TestANumberInTheOriginalTitle(t *testing.T) {
+	f := newFixture(t)
+	at := "Filme/Quarry.2000.1080p.mkv"
+	f.server(onServer("a", "14", "Quarry 2000", 1975, at))
+	f.put(at, 100, "")
+	id := f.folder("Filme", domain.RoleMovies, false)
+	for range 2 {
+		f.read(id)
+		if r := f.find(at); r.TMDBID != 14 || r.Match != domain.FileFound {
+			t.Errorf("%+v", r.File)
+		}
 	}
 }

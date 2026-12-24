@@ -1493,4 +1493,33 @@ func TestAFileOfAnotherYearIsNoReason(t *testing.T) {
 			t.Fatalf("begun %v: %v", begun, slices.Sorted(maps.Keys(l.content())))
 		}
 	}
+
+	// What is gone already is not said to be there.
+	id := l.confirm(remove(old, -1, movie))
+	l.may[old] = true
+	l.drive.fault = func(op, _ string, after bool) error {
+		if after && op == "unlink" {
+			panic(crash{})
+		}
+		return nil
+	}
+	if _, crashed := l.attempt(id); !crashed {
+		t.Fatal("it was not interrupted")
+	}
+	l.drive.fault = nil
+	l.start()
+	outdated(id)
+	l.finish(id)
+	if s := l.plan(id).Steps[0]; s.State != domain.StepDone || s.Problem != "" {
+		t.Fatalf("%+v", s)
+	}
+
+	// A sidecar goes because of its video, whatever date it carries.
+	l = newLibrary(t)
+	l.usual()
+	note := place + "/Glasshouse.2015.720p.2021-03-04.srt"
+	l.put(note, 10)
+	if _, _, err := l.Propose(t.Context(), l.person, domain.PlanVersions, "", []domain.Step{remove(old, -1, movie), remove(note, 0, movie)}); err != nil {
+		t.Fatal(err)
+	}
 }

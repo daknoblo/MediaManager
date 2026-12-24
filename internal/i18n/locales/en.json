@@ -1364,7 +1364,7 @@
   "differences.hint": "The library counts what the media server or a media folder has. This page lists what they disagree about.",
   "differences.none": "No differences.",
   "differences.otherYear": "The media server names a title from another year",
-  "differences.otherYearHint": "The media server has probably recognized these files as the wrong title, for example a remake as the original. MediaManager does not take over what it says here. Correct the match on the media server, then both agree after the next synchronization. If it is right after all, assign the file here by hand.",
+  "differences.otherYearHint": "The media server has probably recognized these files as the wrong title, for example a remake as the original. MediaManager does not take over what it says here. Correct the match on the media server, then both agree once the folder has been read again. If it is right after all, assign the file here by hand.",
   "differences.otherYearServer": "Media server: %s (%s). The name says %s.",
   "differences.otherYearHere": "Assigned here: %s (%s)",
   "differences.otherYearOpen": "Not assigned here yet, the file waits for your decision.",

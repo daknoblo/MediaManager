@@ -496,7 +496,7 @@ func (s *Store) SaveTechnical(ctx context.Context, u Unexamined, state domain.Pr
 }
 
 const fileColumns = `f.id, f.folder_id, d.path, d.role, d.admin_only, f.path, f.size, f.mtime_ns, f.first_seen, f.last_seen, f.state = 'present', f.parser, f.parsed, f.match, f.reason,
-    COALESCE(t.kind, ''), COALESCE(t.tmdb_id, 0), COALESCE(t.name, ''), COALESCE(t.year, 0), COALESCE(t.poster, ''), COALESCE(t.runtime, 0), f.season, f.episodes, f.probe, f.probe_error, f.technical`
+    COALESCE(t.kind, ''), COALESCE(t.tmdb_id, 0), COALESCE(t.name, ''), COALESCE(t.year, 0), COALESCE(t.name_original, ''), COALESCE(t.poster, ''), COALESCE(t.runtime, 0), f.season, f.episodes, f.probe, f.probe_error, f.technical`
 
 const fileFrom = ` FROM files f JOIN folders d ON d.id = f.folder_id LEFT JOIN titles t ON t.id = f.title_id WHERE f.state <> 'gone' `
 
@@ -506,7 +506,7 @@ func scanFile(row rowScanner) (*domain.File, error) {
 	var first, last sql.NullString
 	var parsed, episodes, technical []byte
 	if err := row.Scan(&f.ID, &f.FolderID, &f.Folder, &f.Role, &f.AdminOnly, &f.Path, &f.Size, &modified, &first, &last, &f.Confirmed, &f.Parser, &parsed, &f.Match, &f.Reason,
-		&f.TitleKind, &f.TMDBID, &f.TitleName, &f.TitleYear, &f.Poster, &f.Runtime, &f.Season, &episodes, &f.Probe, &f.ProbeError, &technical); err != nil {
+		&f.TitleKind, &f.TMDBID, &f.TitleName, &f.TitleYear, &f.TitleOriginal, &f.Poster, &f.Runtime, &f.Season, &episodes, &f.Probe, &f.ProbeError, &technical); err != nil {
 		return nil, err
 	}
 	f.ModTime, f.FirstSeen, f.LastSeen = time.Unix(0, modified), parseStamp(first), parseStamp(last)
@@ -621,17 +621,16 @@ func (s *Store) ForgetAssignment(ctx context.Context, ids []int64) error {
 }
 
 // ForgetFound has automatic assignments looked for again. Nothing else about the files
-// changes, and those of a person stay.
-func (s *Store) ForgetFound(ctx context.Context, ids []int64) error {
-	if len(ids) == 0 {
-		return nil
-	}
+// changes, and those of a person stay. Files nothing fitting was found for because of the
+// year are looked for again as well: whoever named another title may have been corrected.
+func (s *Store) ForgetFound(ctx context.Context, folder int64, ids []int64) error {
 	defer s.files.Add(1)
-	list, err := json.Marshal(ids)
+	list, err := json.Marshal(append([]int64{}, ids...))
 	if err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE files SET match = 'new', reason = '', title_id = NULL WHERE match = 'found' AND id IN (SELECT value FROM json_each(?))`, string(list)); err != nil {
+	if _, err := s.db.ExecContext(ctx, `UPDATE files SET match = 'new', reason = '', title_id = NULL WHERE folder_id = ?
+        AND ((match = 'review' AND reason = 'otherYear') OR (match = 'found' AND id IN (SELECT value FROM json_each(?))))`, folder, string(list)); err != nil {
 		return fmt.Errorf("store: forget assignment: %w", err)
 	}
 	return nil
@@ -640,7 +639,7 @@ func (s *Store) ForgetFound(ctx context.Context, ids []int64) error {
 // RetryDoubtful has files looked at again that TMDB or ffprobe could not explain.
 func (s *Store) RetryDoubtful(ctx context.Context, folder int64) error {
 	defer s.files.Add(1)
-	if _, err := s.db.ExecContext(ctx, `UPDATE files SET match = CASE WHEN match = 'review' AND reason IN ('unknown', 'ambiguous', 'otherYear') THEN 'new' ELSE match END,
+	if _, err := s.db.ExecContext(ctx, `UPDATE files SET match = CASE WHEN match = 'review' AND reason IN ('unknown', 'ambiguous') THEN 'new' ELSE match END,
         probe = CASE WHEN probe = 'failed' THEN '' ELSE probe END WHERE folder_id = ?`, folder); err != nil {
 		return fmt.Errorf("store: retry files: %w", err)
 	}

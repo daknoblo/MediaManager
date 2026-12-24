@@ -78,13 +78,11 @@ var (
 
 	yearBrackets = regexp.MustCompile(`[(\[{]((?:19|20)[0-9]{2})[)\]}]`)
 	yearPlain    = regexp.MustCompile(`(?:19|20)[0-9]{2}`)
-	// "1982 Remastered 2017" is still the movie of 1982.
-	restored   = regexp.MustCompile(`(?i)^[\s._\-)\]]*(?:digital(?:ly)?[\s._-]*)?(?:remaster|restor|restaur)[a-z]*[\s._\-(\[]*$`)
-	tmdbTag    = rx(`[\[({]\s*tmdb(?:id)?\s*[-=:]?\s*([0-9]{1,9})\s*[\])}]`)
-	idTag      = rx(`[\[({]\s*(?:tmdb|imdb|tvdb)(?:id)?\s*[-=:]?\s*[a-z0-9]+\s*[\])}]`)
-	editionTag = rx(`\{edition-([^}]*)\}`)
-	groupLead  = regexp.MustCompile(`^\s*\[[^\]]*\]\s*`)
-	bracketed  = regexp.MustCompile(`\[[^\]]*\]`)
+	tmdbTag      = rx(`[\[({]\s*tmdb(?:id)?\s*[-=:]?\s*([0-9]{1,9})\s*[\])}]`)
+	idTag        = rx(`[\[({]\s*(?:tmdb|imdb|tvdb)(?:id)?\s*[-=:]?\s*[a-z0-9]+\s*[\])}]`)
+	editionTag   = rx(`\{edition-([^}]*)\}`)
+	groupLead    = regexp.MustCompile(`^\s*\[[^\]]*\]\s*`)
+	bracketed    = regexp.MustCompile(`\[[^\]]*\]`)
 
 	// What only appears in technical descriptions ends the title.
 	strong = rx(edge + `(?:(?:144|240|360|480|540|576|720|1080|1440|2160|4320)[pi]|4k|8k|uhd|[xh][\s.]?26[456]|hevc|avc|av1|xvid|divx|(?:bd|br|dvd|web|hd|hdtv|tv|sat)[\s-]?rip|blu[\s-]?ray|web[\s-]?dl|web[\s-]?hd|hdtv|dvd(?:[\s-]?r|5|9)?|remux|dts(?:[\s-]?hd)?|e?ac3|ddp?[257]\s?[01]|truehd|atmos|10bit|hdr10(?:plus|\+)?)` + stop)
@@ -213,15 +211,16 @@ func Parse(role domain.FolderRole, file string) domain.FileName {
 		if episodeDate.MatchString(text) {
 			out.Doubt = domain.DoubtDate
 		}
-		var dir string
-		out.Title, out.Year, dir = seriesDir(dirs)
-		out.AboveYear = aboveYear(dir, out.Title, out.Year, out.Title)
+		out.Title, out.Year = seriesDir(dirs)
+		out.AboveYear = yearAbove(dirs, "", true)
 		if season, ok := seasonOf(dirs); ok {
 			out.Season = season
 		}
 		if out.Title == "" {
 			out.Title, out.Year = Title(text)
-			out.OwnYear = out.Year
+			if out.Doubt != domain.DoubtDate {
+				out.OwnYear = out.Year
+			}
 		}
 		return out
 	}
@@ -452,28 +451,32 @@ func seasonOf(dirs []string) (int, bool) {
 }
 
 // seriesDir returns the title of a series from the directories above the season.
-func seriesDir(dirs []string) (title string, year int, dir string) {
+func seriesDir(dirs []string) (string, int) {
 	for _, dir := range slices.Backward(dirs) {
 		if specialsDir[strings.ToLower(strings.TrimSpace(dir))] || seasonDir.MatchString(dir) {
 			continue
 		}
 		dir = idTag.ReplaceAllString(dir, " ")
-		if m := episodeSE.FindStringIndex(dir); m != nil {
-			dir = dir[:m[0]]
-		} else if m := seasonTail.FindStringIndex(dir); m != nil {
-			dir = dir[:m[0]]
-		}
-		if title, year := Title(dir); title != "" {
-			return title, year, dir
+		if title, year := Title(beforeSeason(dir)); title != "" {
+			return title, year
 		}
 	}
-	return "", 0, ""
+	return "", 0
+}
+
+func beforeSeason(dir string) string {
+	if m := episodeSE.FindStringIndex(dir); m != nil {
+		return dir[:m[0]]
+	}
+	if m := seasonTail.FindStringIndex(dir); m != nil {
+		return dir[:m[0]]
+	}
+	return dir
 }
 
 func parseEpisode(out domain.FileName, dirs []string, stem string, n episodeNumber) domain.FileName {
 	out.Kind, out.Season, out.Episodes = domain.FileEpisode, n.season, n.episodes
-	var dir string
-	out.Title, out.Year, dir = seriesDir(dirs)
+	out.Title, out.Year = seriesDir(dirs)
 	title := ""
 	if n.start > 0 {
 		var year int
@@ -487,10 +490,7 @@ func parseEpisode(out domain.FileName, dirs []string, stem string, n episodeNumb
 			out.AltTitle, out.AltYear = title, year
 		}
 	}
-	if dir != "" {
-		above, year := Title(dir)
-		out.AboveYear = aboveYear(dir, above, year, title)
-	}
+	out.AboveYear = yearAbove(dirs, title, true)
 	if n.season < 0 {
 		out.Doubt = domain.DoubtEpisode
 	}
@@ -531,21 +531,21 @@ func parseMovie(out domain.FileName, dirs []string, stem string) domain.FileName
 			out.AltTitle, out.AltYear = Title(stem[:m[0]])
 		}
 	}
-	out.OwnYear = ownYear(stem, year)
-	above, yearAbove := "", 0
+	out.OwnYear, out.Reissue = ownYear(stem, year)
+	out.AboveYear = yearAbove(dirs, title, false)
+	above, aboveYear := "", 0
 	if len(dirs) > 0 {
 		dir := idTag.ReplaceAllString(dirs[len(dirs)-1], " ")
-		above, yearAbove = Title(partDisc.ReplaceAllString(dir, " "))
-		out.AboveYear = aboveYear(dir, above, yearAbove, title)
+		above, aboveYear = Title(partDisc.ReplaceAllString(dir, " "))
 	}
 	// The directory of a movie is usually named with more care than the file.
-	described := len(dirs) > 0 && (yearBrackets.MatchString(dirs[len(dirs)-1]) || title == "" || (year == 0 && yearAbove > 0))
+	described := len(dirs) > 0 && (yearBrackets.MatchString(dirs[len(dirs)-1]) || title == "" || (year == 0 && aboveYear > 0))
 	switch {
 	case described && above != "":
 		if title != "" && !Same(title, above) && out.AltTitle == "" {
 			out.AltTitle, out.AltYear = title, year
 		}
-		out.Title, out.Year = above, cmp.Or(yearAbove, year)
+		out.Title, out.Year = above, cmp.Or(aboveYear, year)
 	default:
 		out.Title, out.Year = title, year
 	}
@@ -575,17 +575,12 @@ func lastYear(s string, limit int) (at, year int) {
 	if limit < 0 {
 		limit = len(s)
 	}
-	for _, m := range slices.Backward(yearPlain.FindAllStringIndex(s[:limit], -1)) {
-		if m[0] == 0 || isWord(s[:m[0]], false) || (m[1] < len(s) && isWord(s[m[1]:], true)) || strings.TrimLeft(s[:m[0]], " ._-([{") == "" {
-			continue
+	for _, y := range slices.Backward(yearsIn(s)) {
+		if !y.lead && y.to <= limit {
+			return y.from, y.year
 		}
-		found, _ := strconv.Atoi(s[m[0]:m[1]])
-		if !possible(found) || (year > 0 && !restored.MatchString(s[m[1]:at])) {
-			continue
-		}
-		at, year = m[0], found
 	}
-	return at, year
+	return 0, 0
 }
 
 // Title reads title and year from a name. Everything from the year or the first

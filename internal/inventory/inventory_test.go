@@ -46,6 +46,8 @@ var invented = []tmdb.MediaResult{
 	{ID: 6, Title: "Sternenrand", ReleaseDate: "2021-03-01", VoteCount: 3000},
 	{ID: 7, Title: "2001: Voyage To Nowhere", ReleaseDate: "1968-03-01", VoteCount: 3000},
 	{ID: 8, Title: "Another Lantern", ReleaseDate: "1980-03-01", VoteCount: 30},
+	{ID: 9, Title: "Lantern (restored)", OriginalTitle: "Lantern (restored)", ReleaseDate: "2009-03-01", VoteCount: 30},
+	{ID: 14, Title: "Hafen der Zukunft", OriginalTitle: "Quarry 2000", ReleaseDate: "1975-03-01", VoteCount: 30},
 	{ID: 13, Name: "Neon Harbour", FirstAirDate: "1987-04-01", VoteCount: 30},
 	{ID: 11, Name: "Neon Harbour", FirstAirDate: "2015-04-01", VoteCount: 800},
 	{ID: 12, Name: "Eiswelten", FirstAirDate: "2019-04-01", VoteCount: 80},
@@ -84,7 +86,7 @@ func (details) RoundTrip(r *http.Request) (*http.Response, error) {
 		for _, t := range invented {
 			if strconv.FormatInt(t.ID, 10) == m[2] {
 				code = http.StatusOK
-				body = fmt.Sprintf(`{"id":%d,"title":%q,"name":%q,"release_date":%q,"first_air_date":%q,"runtime":100,"status":"Ended"}`, t.ID, t.Title, t.Name, t.ReleaseDate, t.FirstAirDate)
+				body = fmt.Sprintf(`{"id":%d,"title":%q,"original_title":%q,"name":%q,"release_date":%q,"first_air_date":%q,"runtime":100,"status":"Ended"}`, t.ID, t.Title, t.OriginalTitle, t.Name, t.ReleaseDate, t.FirstAirDate)
 			}
 		}
 	}

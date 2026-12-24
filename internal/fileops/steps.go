@@ -101,6 +101,7 @@ const (
 
 // runner carries out one step.
 type runner struct {
+	veto string // why nothing may be deleted, whatever stays
 	d    *drive
 	save func(context.Context, *domain.Step) error
 	// settle is how long the system may still remember what a directory looked like
@@ -760,7 +761,12 @@ func (r *runner) delete(ctx context.Context, s *domain.Step) error {
 			return err
 		}
 	}
-	return r.end(ctx, s, func() (bool, error) { return r.survives(ctx, s) })
+	return r.end(ctx, s, func() (bool, error) {
+		if r.veto != "" {
+			return false, nil
+		}
+		return r.survives(ctx, s)
+	})
 }
 
 // survives reports whether one of the files that must stay is there, or all of them if no
@@ -784,7 +790,10 @@ func (r *runner) survives(ctx context.Context, s *domain.Step) (bool, error) {
 }
 
 // refused is why the source stays if what it depends on is not there.
-func refused(s *domain.Step) string {
+func (r *runner) refused(s *domain.Step) string {
+	if r.veto != "" {
+		return r.veto
+	}
 	if s.Kind == domain.StepMove {
 		return domain.StopMismatch
 	}
@@ -827,7 +836,7 @@ func (r *runner) end(ctx context.Context, s *domain.Step, allowed func() (bool, 
 			if ok, err := may(); err != nil {
 				return err
 			} else if !ok {
-				return stop(refused(s))
+				return stop(r.refused(s))
 			}
 			if err := r.d.hide(ctx, s.Source, s.Aside); err != nil {
 				if ctx.Err() != nil {
@@ -861,7 +870,7 @@ func (r *runner) end(ctx context.Context, s *domain.Step, allowed func() (bool, 
 		if ok, err := may(); err != nil {
 			return err
 		} else if !ok {
-			return r.back(ctx, s, refused(s))
+			return r.back(ctx, s, r.refused(s))
 		}
 		// Somebody who still has it open can have written in the meantime.
 		if hidden, _, err = r.at(ctx, s.Aside, s.Stamp, false); err != nil {

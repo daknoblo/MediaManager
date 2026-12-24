@@ -68,6 +68,13 @@ func (s *Service) Sort(ctx context.Context, actor domain.Actor, id int64, o Orde
 	if err := s.current(ctx, &item, o.Signature); err != nil {
 		return Outcome{}, err
 	}
+	if proposalOf(&item).Parser != naming.Version {
+		// It was made before an update. Nobody has seen yet what holds now.
+		if err := s.studyAgain(ctx, &item); err != nil {
+			return Outcome{}, err
+		}
+		return Outcome{}, ErrChanged
+	}
 	p, choice := proposalOf(&item), choiceOf(&item)
 	if o.Folder > 0 {
 		choice.Folder = o.Folder
@@ -563,6 +570,10 @@ func (s *Service) change(ctx context.Context, actor domain.Actor, id int64, appl
 	if item.Choice, err = json.Marshal(c); err != nil {
 		return err
 	}
+	return s.studyAgain(ctx, &item)
+}
+
+func (s *Service) studyAgain(ctx context.Context, item *store.IntakeItem) error {
 	folder, err := s.store.Folder(ctx, item.FolderID)
 	if err != nil || folder == nil {
 		return errors.Join(err, domain.ErrNotFound)
@@ -576,7 +587,7 @@ func (s *Service) change(ctx context.Context, actor domain.Actor, id int64, appl
 	if err != nil {
 		return err
 	}
-	return s.again(ctx, *folder, &item, settings, arrivals)
+	return s.again(ctx, *folder, item, settings, arrivals)
 }
 
 // Keep leaves an entry where it is and does not ask about it any more, or takes that

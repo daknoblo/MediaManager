@@ -186,9 +186,9 @@ func (s *Service) differs(ctx context.Context, n domain.FileName, t *media.Title
 		return false, err
 	}
 	if known != nil && known.Year > 0 {
-		return naming.OtherYear(n, t.Kind, known.Name, known.Year), nil
+		return naming.OtherYear(n, t.Kind, known.Year, known.Name, known.OriginalName), nil
 	}
-	return naming.OtherYear(n, t.Kind, t.Name, t.Year), nil
+	return naming.OtherYear(n, t.Kind, t.Year, t.Name), nil
 }
 
 // reconsider takes back what was assigned automatically although the name speaks of
@@ -205,7 +205,7 @@ func (s *Service) reconsider(ctx context.Context, folder int64) error {
 			ids = append(ids, f.ID)
 		}
 	}
-	return s.store.ForgetFound(ctx, ids)
+	return s.store.ForgetFound(ctx, folder, ids)
 }
 
 // current returns all files with what holds of them now, even if no scan has looked at
@@ -219,9 +219,9 @@ func (s *Service) current(ctx context.Context) ([]*domain.File, error) {
 		if f.Parser != naming.Version && f.Role != domain.RoleOther {
 			f.Name = naming.Parse(f.Role, f.Path) // until the next scan stores it
 		}
-		if f.Match == domain.FileFound && naming.OtherYear(f.Name, f.TitleKind, f.TitleName, f.TitleYear) {
+		if (f.Match == domain.FileFound || f.Match == domain.FileReview) && naming.OtherYear(f.Name, f.TitleKind, f.TitleYear, f.TitleName, f.TitleOriginal) {
 			f.Match, f.Reason = domain.FileReview, domain.DoubtYear
-			f.TitleKind, f.TMDBID, f.TitleName, f.TitleYear, f.Poster, f.Runtime = "", 0, "", 0, "", 0
+			f.TitleKind, f.TMDBID, f.TitleName, f.TitleOriginal, f.TitleYear, f.Poster, f.Runtime = "", 0, "", "", 0, "", 0
 		}
 	}
 	return files, nil
@@ -259,6 +259,9 @@ func (s *Service) identify(ctx context.Context, settings config.Settings, finder
 	list := []guess{{n.Title, n.Year}, {n.AltTitle, n.AltYear}}
 	if g.kind == media.MediaMovie && n.OwnYear > 0 && n.AltTitle == "" && n.OwnYear != n.Year {
 		list = append(list, guess{n.Title, n.OwnYear}) // the directory speaks of another year
+	}
+	if g.kind == media.MediaMovie && n.Year == 0 && n.AboveYear > 0 {
+		list = append(list, guess{n.Title, n.AboveYear}) // it is further up
 	}
 	for _, v := range list {
 		if v.title != "" {

@@ -252,9 +252,13 @@ func disputed(steps []domain.Step, s domain.Step) bool {
 	if s.Kind != domain.StepDelete || s.Rule != "" {
 		return false
 	}
+	source := s.Source
+	if s.Needs >= 0 && !naming.Video(source) && steps[s.Needs].Kind == domain.StepDelete {
+		source = steps[s.Needs].Source // it goes because its video does
+	}
 	return slices.ContainsFunc(s.Survivors, func(v domain.Survivor) bool {
-		return naming.Contradict(s.Source, v.Path) || slices.ContainsFunc(steps, func(o domain.Step) bool {
-			return o.Kind == domain.StepMove && strings.EqualFold(o.Target, v.Path) && naming.Contradict(s.Source, o.Source)
+		return naming.Contradict(source, v.Path) || slices.ContainsFunc(steps, func(o domain.Step) bool {
+			return o.Kind == domain.StepMove && strings.EqualFold(o.Target, v.Path) && naming.Contradict(source, o.Source)
 		})
 	})
 }
@@ -563,12 +567,9 @@ func (f *Files) step(ctx context.Context, p domain.Plan, s *domain.Step, who dom
 	if s.Rule != "" && !begun && !remains(p.Steps, *s) {
 		return stop(domain.StopRule)
 	}
-	if disputed(p.Steps, *s) {
-		if !begun {
-			return stop(domain.StopYear)
-		}
-		r := &runner{d: f.drive, settle: f.settle, save: f.save}
-		return r.back(ctx, s, domain.StopYear)
+	other := disputed(p.Steps, *s)
+	if other && !begun {
+		return stop(domain.StopYear)
 	}
 	folders, err := f.store.Folders(ctx)
 	if err != nil {
@@ -606,6 +607,9 @@ func (f *Files) step(ctx context.Context, p domain.Plan, s *domain.Step, who dom
 	case domain.StepMove:
 		return r.move(ctx, s, h.Path)
 	case domain.StepDelete:
+		if other {
+			r.veto = domain.StopYear // it only stays if it is still there
+		}
 		return r.delete(ctx, s)
 	default:
 		var err error

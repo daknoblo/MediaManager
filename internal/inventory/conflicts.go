@@ -33,7 +33,7 @@ func (s *Service) Conflicts(ctx context.Context, actor domain.Actor) ([]Conflict
 	}
 	var out []Conflict
 	for _, f := range v.files {
-		if !f.Role.Library() || !f.Name.Kind.Main() || (f.Name.OwnYear == 0 && f.Name.AboveYear == 0) {
+		if !f.Role.Library() || f.Match == domain.FileIgnored || !f.Name.Kind.Main() || (f.Name.OwnYear == 0 && f.Name.AboveYear == 0) {
 			continue
 		}
 		t := servers.byPath(f.Folder+"/"+f.Path, kindOf(f.Name.Kind))

@@ -41,8 +41,24 @@ func TestTheYearInANameDecides(t *testing.T) {
 		{"Glasshouse (1998)/Glasshouse.2020.mkv", "Glasshouse", 2020, false},
 		{"Collection 2020/Glasshouse.mkv", "Glasshouse", 1998, false},
 		{"Glasshouse.2020.1080p.mkv", "Glasshouse", 0, false}, // nobody knows
+		{"Glasshouse (2020)/720p/glasshouse.mkv", "Glasshouse", 1998, true},
+		{"Glasshouse (2020)/Glasshouse.720p-GRP/abc.mkv", "Glasshouse", 1998, true},
+		{"Glasshouse (2020)/Glasshouse.720p-GRP/abc.mkv", "Glasshouse", 2020, false},
+		{"Glasshouse2020.1080p.mkv", "Glasshouse", 1998, true},
+		{"Area2020.1080p.mkv", "Area2020", 1998, false},
+		// A new release of an old movie.
+		{"Glasshouse.2020.Remastered.1080p.mkv", "Glasshouse", 1998, false},
+		{"Glasshouse.Remastered.2020.1080p.mkv", "Glasshouse", 2011, true}, // the title is not certain
+		{"Glasshouse.1998.2020.Remaster.1080p.mkv", "Glasshouse", 1998, false},
+		{"Glasshouse.1998.Directors.Cut.2020.1080p.mkv", "Glasshouse", 1998, false},
+		{"Glasshouse.1998.Remastered.1080p.mkv", "Glasshouse", 2020, true},
+		{"Lantern.2009.Remastered.1080p.mkv", "Another Lantern", 1980, true},
+		// Numbers that are no years of the title.
+		{"Glasshouse [1920 x 800].mkv", "Glasshouse", 1998, false},
+		{"Glasshouse.1080p.WEB-DL.2023-05-12.mkv", "Glasshouse", 1998, false},
+		{"Glasshouse Trilogy (2001)/Glasshouse.3.mkv", "Glasshouse 3", 2007, false},
 	} {
-		if got := OtherYear(Parse(domain.RoleMovies, c.file), media.MediaMovie, c.title, c.year); got != c.other {
+		if got := OtherYear(Parse(domain.RoleMovies, c.file), media.MediaMovie, c.year, c.title); got != c.other {
 			t.Errorf("%s as %s (%d): %v", c.file, c.title, c.year, got)
 		}
 	}
@@ -57,9 +73,14 @@ func TestTheYearInANameDecides(t *testing.T) {
 		{"Neon.Harbour.S01E01.2015.mkv", 1987, false}, // when it was shown
 		{"Neon Harbour (2015)/Season 03/Neon.Harbour.2018.S03E01.mkv", 2015, false},
 		{"Neon Harbour (2015)/Season 01/Neon.Harbour.1987.S01E01.mkv", 2015, true},
+		{"Neon Harbour (2015-2018)/Season 03/S03E01.mkv", 2015, false},
+		{"Neon Harbour/Season 03/Neon.Harbour.2018.S03E01.mkv", 2015, false},
+		{"Neon Harbour/Season 01/Neon.Harbour.2018.S01E01.mkv", 2015, true},
+		{"Neon Harbour/Season 03/Neon.Harbour.2018.S03E01.mkv", 1987, true},
+		{"Neon Harbour (2015)/Season 01/Neon.Harbour.S01E01.720p-GRP/a.S01E01.mkv", 1987, true},
 		{"Neon Harbour/Season 2015/Neon.Harbour.S2015E01.mkv", 1987, false},
 	} {
-		if got := OtherYear(Parse(domain.RoleSeries, c.file), media.MediaSeries, "Neon Harbour", c.year); got != c.other {
+		if got := OtherYear(Parse(domain.RoleSeries, c.file), media.MediaSeries, c.year, "Neon Harbour"); got != c.other {
 			t.Errorf("%s of %d: %v", c.file, c.year, got)
 		}
 	}
@@ -87,6 +108,13 @@ func TestFilesOfDifferentYearsContradict(t *testing.T) {
 		{"f/1917.mkv", "f/1917.2019.mkv", false},
 		{"f/Harbour.2049.mkv", "f/Harbour.2049.2017.mkv", false},
 		{"f/Glasshouse (1998) [tmdbid-1995]/a.mkv", "f/Glasshouse (1998) [tmdbid-2010]/b.mkv", false},
+		{"f/Glasshouse (1998)/720p/a.mkv", "f/Glasshouse (2020)/1080p/a.mkv", true},
+		{"f/Glasshouse (1998)/BDMV/STREAM/00001.m2ts", "f/Glasshouse (2020)/BDMV/STREAM/00001.m2ts", true},
+		{"in/Glasshouse.2020.1080p-GRP/film/a.mkv", "f/Glasshouse (1998)/Glasshouse.mkv", true},
+		{"f/Glasshouse (1998)/Glasshouse.2020.mkv", "f/Glasshouse (2020)/Glasshouse.1998.mkv", true},
+		{"f/Glasshouse1998.720p.mkv", "f/Glasshouse2020.1080p.mkv", true},
+		{"f/Glasshouse.1998.720p.mkv", "f/Glasshouse.1998.Remastered.2020.1080p.mkv", false},
+		{"s/Neon Harbour (1987)/Season 1/Neon.Harbour.S01E01-GRP/a.mkv", "s/Neon Harbour (2015)/Season 1/Neon.Harbour.S01E01-GRP/a.mkv", true},
 		{"f/Glasshouse 1920x1080.mkv", "f/Glasshouse.2020.mkv", false},
 		{"s/Neon Harbour (1987)/Season 01/S01E01.mkv", "s/Neon Harbour (2015)/Season 01/S01E01.mkv", true},
 		{"s/Neon Harbour/Season 01/Neon.Harbour.1987.S01E01.mkv", "s/Neon Harbour/Season 01/Neon.Harbour.2015.S01E01.mkv", true},

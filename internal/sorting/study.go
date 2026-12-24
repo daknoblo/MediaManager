@@ -72,6 +72,7 @@ type File struct {
 	TitleKind string            `json:"titleKind,omitempty"`
 	TMDBID    int64             `json:"tmdbId,omitempty"`
 	Title     string            `json:"title,omitempty"`
+	Original  string            `json:"original,omitempty"`
 	Year      int               `json:"year,omitempty"`
 	Poster    string            `json:"poster,omitempty"`
 	Runtime   int               `json:"runtime,omitempty"`
@@ -273,7 +274,7 @@ func (s *Service) identify(ctx context.Context, f *File, r inventory.Recognition
 	f.Season, f.Episodes = max(0, f.Name.Season), f.Name.Episodes
 	f.Reason, f.Confidence = r.Doubt, 0
 	use := func(t *media.Title) {
-		f.TitleKind, f.TMDBID, f.Title, f.Year, f.Poster, f.Runtime = t.Kind, t.TMDBID, t.Name, t.Year, t.Poster, t.Runtime
+		f.TitleKind, f.TMDBID, f.Title, f.Original, f.Year, f.Poster, f.Runtime = t.Kind, t.TMDBID, t.Name, t.OriginalName, t.Year, t.Poster, t.Runtime
 		if t.Kind == media.MediaMovie {
 			f.Season, f.Episodes = 0, nil
 		}
@@ -386,7 +387,7 @@ func (s *Service) weigh(f *File, examined bool) {
 	if f.Name.Part > 0 || (f.Name.Kind == domain.FileMovie && f.Name.MaybePart > 0 && !naming.Same(f.Title, f.Name.Title)) {
 		lower(lowPart, WhyPart)
 	}
-	if f.Known() && naming.OtherYear(f.Name, f.TitleKind, f.Title, f.Year) {
+	if f.Known() && naming.OtherYear(f.Name, f.TitleKind, f.Year, f.Title, f.Original) {
 		lower(0, domain.DoubtYear)
 	}
 	if !examined {
