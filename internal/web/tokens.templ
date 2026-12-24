@@ -40,7 +40,7 @@ templ profileTokens(t *i18n.Translator, d TokensData) {
 			<div role="status" class="grid gap-2 rounded-lg border border-emerald-500/50 bg-emerald-500/10 p-3 text-sm">
 				<p>{ t.T("token.created") }</p>
 				<code class="select-all break-all rounded bg-slate-950 px-3 py-2 font-mono" data-new-token>{ d.New }</code>
-				<button type="button" class="copy-name btn-ghost justify-self-start" data-copy={ d.New } title={ t.T("finding.copyHint") }>{ t.T("token.copy") }</button>
+				<button type="button" class="btn-ghost justify-self-start" data-copy={ d.New } title={ t.T("finding.copyHint") }>{ t.T("token.copy") }</button>
 			</div>
 		}
 		if len(d.List) > 0 {

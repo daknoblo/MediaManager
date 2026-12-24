@@ -173,7 +173,7 @@ templ downloadsState(t *i18n.Translator, v acquisition.Overview) {
 					</form>
 					if len(v.Jobs) > 0 {
 						<details data-menu class="grid gap-2 text-sm">
-							<summary class="btn-ghost cursor-pointer">{ t.T("dl.more") }</summary>
+							<summary class="btn-ghost w-fit cursor-pointer">{ t.T("dl.more") }</summary>
 							<div class="mt-2 grid gap-3 rounded-lg border border-slate-800 p-3">
 								@priorityForm(t, "", "all", "1")
 								<form method="post" action="/downloads/control" class="grid justify-items-start gap-2">
@@ -291,7 +291,7 @@ templ queueJob(t *i18n.Translator, j acquisition.JobView, reachable bool) {
 					}
 				</form>
 				<details data-menu class="grid text-sm">
-					<summary class="btn-ghost cursor-pointer">{ t.T("dl.more") }</summary>
+					<summary class="btn-ghost w-fit cursor-pointer">{ t.T("dl.more") }</summary>
 					<div class="mt-2 grid gap-3 rounded-lg border border-slate-800 p-3">
 						@priorityForm(t, j.Priority, "job", j.ID)
 						@removeForms(t, j.ID, "dl.remove", "dl.removeHint")

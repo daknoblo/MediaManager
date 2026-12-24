@@ -199,7 +199,8 @@
   .copy-name {
     @apply cursor-pointer rounded bg-transparent p-0 text-left text-slate-400 transition hover:text-slate-100;
   }
-  .copy-name.copied {
+  .copy-name.copied,
+  .btn-ghost.copied {
     @apply text-emerald-300;
   }
 

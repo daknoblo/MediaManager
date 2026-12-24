@@ -414,8 +414,14 @@ func (s *Service) indexerView(watching bool) ([]IndexerState, Health, int, strin
 	b := &s.budget
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if watching {
-		b.watched = s.now()
+	if now := s.now(); watching {
+		if now.Sub(b.watched) >= indexersShown && (b.health.Problem == "" || !now.Before(b.health.Next)) {
+			select {
+			case b.wake <- struct{}{}: // what is shown can be minutes old
+			default:
+			}
+		}
+		b.watched = now
 	}
 	return slices.Clone(b.list), b.health, b.warnings, b.version
 }
