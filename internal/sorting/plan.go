@@ -386,7 +386,7 @@ func (s *Service) sortCertain(ctx context.Context, item *store.IntakeItem, p Pro
 	var steps, last []domain.Step
 	var stays []domain.Survivor
 	first, guessed := map[string]int{}, false
-	if hidden, err := s.sight(ctx); err != nil || publishes(p, hidden, !hidden.entry(item)) {
+	if hidden, err := s.sight(ctx); err != nil || publishes(p, hidden, hidden.secret(item)) {
 		return err
 	}
 	for _, f := range p.videos() {

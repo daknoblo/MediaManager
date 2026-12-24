@@ -510,6 +510,9 @@ func (s *Service) lookInto(ctx context.Context, folder domain.Folder, settings S
 			return err
 		}
 	}
+	if list.Empty {
+		return nil // a drive that is not mounted looks like that
+	}
 	return s.store.EntriesLeft(ctx, folder.Path, there)
 }
 

@@ -45,12 +45,13 @@ func TestWhoseEntryItIs(t *testing.T) {
 		"requested":                       {[]store.Download{d(true, domain.DownloadWaiting, "")}, true},
 		"done":                            {[]store.Download{d(true, domain.DownloadDone, "/data/"+entry)}, true},
 		"done elsewhere":                  {[]store.Download{d(true, domain.DownloadDone, "/data/in/Other")}, false},
-		"given up":                        {[]store.Download{d(true, domain.DownloadCancelled, "")}, false},
-		"somebody else loads it later":    {[]store.Download{d(true, domain.DownloadDone, "/data/"+entry), d(false, domain.DownloadRunning, "")}, false},
+		"given up, or lost by SABnzbd":    {[]store.Download{d(true, domain.DownloadGone, "")}, true},
+		"somebody else loads it later":    {[]store.Download{d(true, domain.DownloadDone, "/data/"+entry), d(false, domain.DownloadRunning, "")}, true},
+		"somebody else gives it up again": {[]store.Download{d(true, domain.DownloadRunning, ""), d(false, domain.DownloadCancelled, "")}, true},
 		"somebody else has it later":      {[]store.Download{d(true, domain.DownloadDone, "/data/"+entry), d(false, domain.DownloadDone, "/data/"+entry)}, false},
 		"and then concealed once more":    {[]store.Download{d(true, domain.DownloadDone, "/data/"+entry), d(false, domain.DownloadDone, "/data/"+entry), d(true, domain.DownloadRunning, "")}, true},
-		"the folder itself is no entry":   {[]store.Download{d(true, domain.DownloadDone, "/data/in")}, false},
-		"nor is something above a folder": {[]store.Download{d(true, domain.DownloadDone, "/data")}, false},
+		"without a place of its own":      {[]store.Download{d(true, domain.DownloadDone, "/data/in")}, true},
+		"at a path nobody knows here":     {[]store.Download{d(true, domain.DownloadDone, "/other/"+release)}, true},
 	} {
 		if got := concealment("/data", folders, c.list).Of(entry); got != c.want {
 			t.Errorf("%s: %v", name, got)

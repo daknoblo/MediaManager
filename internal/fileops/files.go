@@ -540,7 +540,9 @@ func (f *Files) step(ctx context.Context, p domain.Plan, s *domain.Step, who dom
 	if s.Rule != "" && !begun && !remains(p.Steps, *s) {
 		return stop(domain.StopRule)
 	}
-	if s.Rule != "" && !begun && slices.ContainsFunc(p.Steps, func(o domain.Step) bool {
+	// What came with a video only goes once everything has arrived, whoever decided it.
+	came := s.Rule != "" || (p.Kind == domain.PlanSort && s.Kind == domain.StepDelete && len(s.Survivors) == 0)
+	if came && !begun && slices.ContainsFunc(p.Steps, func(o domain.Step) bool {
 		return o.Kind == domain.StepMove && naming.Video(o.Source) && o.State != domain.StepDone
 	}) {
 		return stop(domain.StopNeeds)

@@ -1408,3 +1408,16 @@ func TestWhatIsWrittenAtTheLastMomentStays(t *testing.T) {
 		l.clean(name)
 	}
 }
+
+// The same is true if a person has decided it.
+func TestWhatCameWithAVideoWaitsForIt(t *testing.T) {
+	l := newLibrary(t)
+	l.usual()
+	id := l.confirm(move(movie, newer), remove(sample, -1))
+	l.put(newer, 70)
+	l.finish(id)
+	if got := l.plan(id).Steps[1]; got.Problem != domain.StopNeeds {
+		t.Fatalf("%+v", got)
+	}
+	l.sound("the video did not arrive")
+}

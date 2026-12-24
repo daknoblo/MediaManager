@@ -240,7 +240,7 @@ func (s *Service) study(ctx context.Context, folder domain.Folder, item *store.I
 	if err != nil {
 		return p, err
 	}
-	concealed := !hidden.entry(item)
+	concealed := hidden.secret(item)
 	view := domain.AnyoneActor()
 	if item.AdminOnly || concealed {
 		view = domain.SystemActor()

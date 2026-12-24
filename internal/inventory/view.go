@@ -184,9 +184,14 @@ func Whole(f *domain.File) bool {
 	return f.Runtime <= 0 || f.Tech.Duration >= float64(f.Runtime*60*max(1, len(f.Episodes)))*least
 }
 
-// Instead reports whether a file can be the reason that another one goes.
+// Instead reports whether a file can be the reason that another one goes. TMDB can be wrong
+// about the length, so the files are compared with each other as well.
 func Instead(stays, goes *domain.File) bool {
-	return Whole(stays) && (stays.Runtime > 0 || stays.Tech.Duration >= goes.Tech.Duration*0.9)
+	least := 0.9
+	if stays.Runtime > 0 {
+		least = 0.7
+	}
+	return Whole(stays) && stays.Tech.Duration >= goes.Tech.Duration*least
 }
 
 // part reports whether a file is only a piece of a movie. "Example Part 2" is one if

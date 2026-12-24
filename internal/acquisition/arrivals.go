@@ -106,7 +106,7 @@ func (s *Service) OnArrival(fn func()) { s.arrived = fn }
 // Concealment knows the entries of download folders that belong to downloads only
 // administrators may know about, from the moment they were requested.
 type Concealment struct {
-	names  map[string]bool // of jobs that are going on
+	names  map[string]bool // of jobs nobody knows the place of
 	places map[string]bool // where others ended
 }
 
@@ -124,31 +124,22 @@ func (s *Service) Concealment(ctx context.Context) (Concealment, error) {
 	return concealment(s.files.Root(), folders, list), nil
 }
 
-// concealment goes through downloads, the oldest first.
+// concealment goes through downloads, the oldest first. An entry stays concealed until
+// there is proof that it belongs to somebody else: a later download that ended exactly
+// there. A job that is missing, or a request that did not get that far, proves nothing.
 func concealment(root string, folders []domain.Folder, list []store.Download) Concealment {
 	out := NewConcealment(nil, nil)
 	for _, d := range list {
-		name := plain(jobName(d))
 		at, known := target(root, d.Storage)
 		known = known && !slices.ContainsFunc(folders, func(f domain.Folder) bool { return covers(at, f.Path) }) // a folder is no entry
-		at = strings.ToLower(at)
-		if d.Concealed {
-			if known {
-				out.places[at] = true
-			} else if d.State.Active() || (d.State == domain.DownloadDone && d.Storage == "") {
-				out.names[name] = true
-			}
-			continue
-		}
-		delete(out.names, name)
-		if known {
-			delete(out.places, at)
-		} else if d.State.Active() {
-			for p := range out.places {
-				if named(p, func(n string) bool { return n == name }) {
-					delete(out.places, p)
-				}
-			}
+		switch {
+		case d.Concealed && known:
+			out.places[strings.ToLower(at)] = true
+		case d.Concealed:
+			out.names[plain(jobName(d))] = true
+		case known:
+			delete(out.places, strings.ToLower(at))
+			delete(out.names, plain(jobName(d)))
 		}
 	}
 	return out

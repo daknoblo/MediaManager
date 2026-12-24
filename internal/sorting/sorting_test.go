@@ -1545,6 +1545,10 @@ func TestOnlyAWholeFileReplaces(t *testing.T) {
 	if inventory.Instead(short, long) || !inventory.Instead(long, short) {
 		t.Error("a shorter file is a reason")
 	}
+	short.Runtime = 50 // TMDB can be wrong
+	if inventory.Instead(short, long) {
+		t.Error("half of another file is a reason")
+	}
 }
 
 // What appears later at the place of something concealed is another matter.
@@ -1555,10 +1559,49 @@ func TestTheSameNameLater(t *testing.T) {
 	f.put("in/Deep.Ice.2016/Deep.Ice.2016.mkv", "1080 100 h264", 30_000)
 	f.ready()
 	f.must(f.admin, "Deep.Ice.2016", Order{Folder: secret})
+	f.put("in/Other.nfo", "", 50)
 	f.look(time.Minute)
 	f.put("in/Deep.Ice.2016/Deep.Ice.2016.mkv", "1080 100 h264", 31_000)
 	f.ready()
 	if got := f.sees(f.watcher, ShowCertain); !slices.Equal(got, []string{"Deep.Ice.2016"}) {
 		t.Fatal(got)
+	}
+}
+
+// A drive that is missing for a moment proves nothing.
+func TestAMissingDriveUncoversNothing(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	secret := f.folder("secret", domain.RoleMovies, true)
+	f.put("in/Deep.Ice.2016/Deep.Ice.2016.mkv", "1080 100 h264", 30_000)
+	f.put("in/Deep.Ice.2016/booklet.pdf", "", 500)
+	f.ready()
+	f.must(f.admin, "Deep.Ice.2016", Order{Folder: secret})
+	in, away := filepath.Join(f.root, "in"), filepath.Join(f.root, "..", "away")
+	if err := errors.Join(os.Rename(in, away), os.Mkdir(in, 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	f.look(time.Minute)
+	if err := errors.Join(os.Remove(in), os.Rename(away, in)); err != nil {
+		t.Fatal(err)
+	}
+	f.ready()
+	for _, show := range Views {
+		if got := f.sees(f.watcher, show); len(got) != 0 {
+			t.Errorf("%s: %v", show, got)
+		}
+	}
+}
+
+// Whoever hides the download folder still wants the downloads sorted.
+func TestAHiddenDownloadFolderIsSortedAsWell(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	f.folder("secret in", domain.RoleDownload, true)
+	f.settings(func(v *Settings) { v.Auto = true })
+	f.put("secret in/Deep.Ice.2016.mkv", "1080 100 h264", 30_000)
+	f.ready()
+	if f.has("secret in/Deep.Ice.2016.mkv") {
+		t.Fatal(f.tree())
 	}
 }

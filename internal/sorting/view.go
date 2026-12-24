@@ -102,6 +102,13 @@ func (h sight) entry(item *store.IntakeItem) bool {
 	return h.place(item.Folder+"/"+item.Name, time.Now())
 }
 
+// secret reports whether an entry itself is concealed. That its download folder is hidden
+// says nothing about what is in there: it is a workshop, not a safe.
+func (h sight) secret(item *store.IntakeItem) bool {
+	h.folders = inventory.Hidden{}
+	return !h.entry(item)
+}
+
 // may reports whether somebody may know about an entry. One that has to do with a hidden
 // folder does not exist for others.
 func (h sight) may(actor domain.Actor, item *store.IntakeItem) bool {
