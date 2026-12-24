@@ -26,7 +26,9 @@ func (l onlyLocal) RoundTrip(r *http.Request) (*http.Response, error) {
 	if r.URL.Hostname() == "127.0.0.1" {
 		return l.real.RoundTrip(r)
 	}
-	return fixedAnswers{"/search/movie": `{"results":[]}`, "/search/tv": `{"results":[]}`, "/movie/7": `{"id":7,"title":"Glasshouse","original_title":"Glasshouse","original_language":"en","release_date":"2015-03-01","runtime":100}`}.RoundTrip(r)
+	return fixedAnswers{"/tv/42": `{"id":42,"name":"Harbour Lights","original_name":"Harbour Lights","original_language":"en","first_air_date":"2020-01-01","seasons":[{"season_number":1,"episode_count":2}]}`,
+		"/tv/42/season/1": `{"season_number":1,"episodes":[{"season_number":1,"episode_number":1,"air_date":"2020-01-01"},{"season_number":1,"episode_number":2,"air_date":"2020-01-01"}]}`,
+		"/search/movie":   `{"results":[]}`, "/search/tv": `{"results":[]}`, "/movie/7": `{"id":7,"title":"Glasshouse","original_title":"Glasshouse","original_language":"en","release_date":"2015-03-01","runtime":100}`}.RoundTrip(r)
 }
 
 // lockedLog can be read while something still writes to it.

@@ -109,6 +109,7 @@ func (s *Service) settle(ctx context.Context) error {
 	dirs := map[string][]string{} // where videos of an entry were found
 	settle := func(d store.SortDecision) error { return s.store.SettleDecision(ctx, d) }
 	var rest []store.SortDecision
+	near := nearby{s: s, folders: folders}
 	video := func(d store.SortDecision) bool { return naming.Video(path.Base(d.Source)) }
 	for _, d := range open {
 		if there[d.Source] {
@@ -133,6 +134,9 @@ func (s *Service) settle(ctx context.Context) error {
 		found, err := s.locate(ctx, d, library)
 		if err != nil {
 			return err
+		}
+		if found == "" {
+			found = near.find(ctx, d)
 		}
 		if err := guard(func() error { s.judge(&d, found, folders); return nil }); err != nil {
 			s.log.Error("a file is left out of the comparison", "decision", d.ID, "err", err)
@@ -174,8 +178,8 @@ func (s *Service) settle(ctx context.Context) error {
 	return nil
 }
 
-// arrived tells the inventory about a file another program has put where MediaManager wanted
-// it, so that nobody has to wait for the next scan. Anywhere else only a scan finds it.
+// arrived tells the inventory about a file another program has put into the library, so that
+// nobody has to wait for the next scan.
 func (s *Service) arrived(ctx context.Context, d store.SortDecision, found string, library []*domain.File) error {
 	if slices.ContainsFunc(library, func(f *domain.File) bool { return f.Folder+"/"+f.Path == found && f.Size == d.Size && f.Confirmed }) {
 		return nil

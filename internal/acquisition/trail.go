@@ -82,6 +82,9 @@ func (s *Service) Trail(ctx context.Context, actor domain.Actor, kind string, id
 	}
 	s.live.mu.Unlock()
 	for _, d := range see.visible(downloads) {
+		if d.State.Submitted() {
+			s.live.watch(s.now()) // somebody wants to know how far it is
+		}
 		v := Loaded{Download: d, Paused: d.Job != "" && paused[d.Job]}
 		v.At, _ = target(s.files.Root(), d.Storage)
 		out.Downloads = append(out.Downloads, v)

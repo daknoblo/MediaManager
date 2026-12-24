@@ -42,13 +42,19 @@ type progressInfo struct {
 
 var nextOperation = map[string]string{
 	chain.DoSearch: "search_releases", chain.DoChoose: "get_search", chain.DoWatch: "get_search", chain.DoApprove: "decide_wish", chain.DoRetry: "control_download",
-	chain.DoDownloads: "control_download", chain.DoSort: "resolve_review_item", chain.DoLook: "list_review_items", chain.DoPlan: "get_task", chain.DoRead: "start_scan",
+	chain.DoDownloads: "download_status", chain.DoSort: "resolve_review_item", chain.DoLook: "list_review_items", chain.DoPlan: "get_task", chain.DoRead: "start_scan",
 	chain.DoCompare: "person", chain.DoFolders: "person", chain.DoConnect: "person", chain.DoSafety: "person",
 }
 
 func progressOf(c chain.Chain) progressInfo {
 	out := progressInfo{Entry: c.Name, Season: c.Scope.Season, Episode: c.Scope.Episode, Episodes: c.Episodes, Step: string(c.Step), State: c.State, Mood: string(c.Mood), Next: nextOperation[c.Do], Needs: string(c.Needs),
 		Percent: c.Percent, Have: c.Have, Released: c.Need, Fitting: c.Fits, Verdict: c.Verdict, Other: c.Other, Wished: c.Wished, SearchID: c.Search, Download: c.Download, ItemID: c.Item, Changed: moment(c.Changed)}
+	switch {
+	case c.State == chain.Paused && c.Do == chain.DoDownloads:
+		out.Next = "control_download"
+	case c.State == chain.Unclear && c.Do == chain.DoRetry:
+		out.Next = "person" // only somebody who can look at SABnzbd knows
+	}
 	if c.Title.TMDBID > 0 {
 		t := titleOf(c.Title)
 		out.Title = &t
