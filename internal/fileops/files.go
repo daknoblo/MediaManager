@@ -249,7 +249,7 @@ func (f *Files) Propose(ctx context.Context, actor domain.Actor, kind domain.Pla
 		if err != nil {
 			return p, "", err
 		}
-		p.Concealed = p.Concealed || h.AdminOnly || home(folders, s.Source).AdminOnly
+		p.Concealed = p.Concealed || h.AdminOnly || hiddenStep(folders, *s)
 		if s.Needs >= i || s.Needs < -1 {
 			return p, "", ErrPlan
 		}
@@ -311,8 +311,13 @@ func (f *Files) Propose(ctx context.Context, actor domain.Actor, kind domain.Pla
 			s.Partial = dir + "/" + ownPrefix + token + ".partial"
 		}
 	}
-	// What is deleted cannot be what has to stay.
+	// What is deleted cannot be what has to stay, and nothing goes because a language model
+	// was sure about something.
+	guessed := slices.ContainsFunc(p.Steps, func(s domain.Step) bool { return s.Note.Guessed })
 	for _, s := range p.Steps {
+		if guessed && s.Rule != "" {
+			return p, "", ErrPlan
+		}
 		for _, v := range s.Survivors {
 			if slices.ContainsFunc(p.Steps, func(o domain.Step) bool { return o.Kind == domain.StepDelete && strings.EqualFold(o.Source, v.Path) }) {
 				return p, "", ErrPlan
@@ -643,10 +648,30 @@ func (f *Files) Plan(ctx context.Context, actor domain.Actor, id string) (domain
 		return p, err
 	}
 	own := p.ActorType == actor.Type && p.UserID == actor.UserID && p.TokenID == actor.TokenID()
-	if (p.Concealed && !actor.Administrator()) || (p.State == domain.PlanOpen && !own) {
+	if p.State == domain.PlanOpen && !own {
+		return domain.Plan{}, domain.ErrNotFound
+	}
+	if actor.Administrator() {
+		return p, nil
+	}
+	folders, err := f.store.Folders(ctx)
+	if err != nil {
+		return domain.Plan{}, err
+	}
+	if p.Concealed || slices.ContainsFunc(p.Steps, func(s domain.Step) bool { return hiddenStep(folders, s) }) {
 		return domain.Plan{}, domain.ErrNotFound
 	}
 	return p, nil
+}
+
+// hiddenStep reports whether a step names something in a folder that is for administrators
+// only now.
+func hiddenStep(folders []domain.Folder, s domain.Step) bool {
+	hidden := func(at string) bool {
+		h := home(folders, at)
+		return h != nil && h.AdminOnly
+	}
+	return hidden(s.Source) || hidden(s.Target) || slices.ContainsFunc(s.Survivors, func(v domain.Survivor) bool { return hidden(v.Path) })
 }
 
 // Change is a line of the journal.

@@ -231,7 +231,7 @@ func (s *Service) Detail(ctx context.Context, actor domain.Actor, id int64) (Det
 	if err != nil {
 		return Detail{}, err
 	}
-	d := Detail{Entry: entryOf(item), Choice: choiceOf(&item), Preview: s.Preview(ctx), CanAsk: s.CanAsk(ctx) && !item.AdminOnly}
+	d := Detail{Entry: entryOf(item), Choice: choiceOf(&item), Preview: s.Preview(ctx), CanAsk: s.CanAsk(ctx) && !item.AdminOnly && !proposalOf(&item).Concealed}
 	if d.Folders, err = s.targets(ctx, actor); err != nil {
 		return d, err
 	}
@@ -254,10 +254,10 @@ func (s *Service) Detail(ctx context.Context, actor domain.Actor, id int64) (Det
 		return d, err
 	}
 	for _, p := range plans {
-		if p.Concealed && !actor.Administrator() {
+		full, err := s.ops.Plan(ctx, actor, p.ID)
+		if errors.Is(err, domain.ErrNotFound) {
 			continue
 		}
-		full, err := s.store.Plan(ctx, p.ID)
 		if err != nil {
 			return d, err
 		}

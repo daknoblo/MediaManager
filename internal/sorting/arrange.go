@@ -219,6 +219,10 @@ func (s *Service) arrange(ctx context.Context, actor domain.Actor, item *store.I
 		}
 		p.Concealed = p.Concealed || folder.AdminOnly
 		dir, fresh, err := s.directory(ctx, *folder, f, have, choice, places)
+		var failed *diskError
+		if errors.As(err, &failed) && failed.code != domain.ProblemTimeout && failed.code != domain.ProblemIO {
+			dir, err = "", nil // only this directory is the problem, a person has to look
+		}
 		if err != nil {
 			return err
 		}

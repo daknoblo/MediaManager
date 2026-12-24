@@ -372,6 +372,8 @@ func (s *Server) handleSortingSettings(w http.ResponseWriter, r *http.Request) {
 		s.intakeFailed(w, r, err)
 		return
 	}
+	// Whoever agreed to another service has to agree again.
+	d.Settings.UseAI = d.Settings.UseAI && d.Settings.AIService == s.ai.DestinationID()
 	d.Layout = s.layout(r, web.NavSettings)
 	s.render(w, r, web.SortingSettings(d))
 }

@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -242,6 +243,11 @@ func (s *Service) SetSettings(ctx context.Context, actor domain.Actor, v Setting
 	if v.UseAI && s.ai != nil {
 		v.AIService = s.ai.DestinationID()
 	}
+	return s.save(ctx, v)
+}
+
+// save stores settings without agreeing to anything.
+func (s *Service) save(ctx context.Context, v Settings) error {
 	if !v.Valid() {
 		return ErrInvalid
 	}
@@ -283,7 +289,7 @@ func (s *Service) Run(ctx context.Context) {
 		case <-s.wake:
 		}
 		if release, err := s.cfg.Gate().Enter(); err == nil {
-			if err := s.Look(ctx); err != nil && ctx.Err() == nil {
+			if err := guard(func() error { return s.Look(ctx) }); err != nil && ctx.Err() == nil {
 				s.log.Error("download folders could not be looked at", "err", err)
 			}
 			release()
@@ -411,6 +417,18 @@ func codeOf(err error) string {
 	}
 }
 
+var errPanic = errors.New("a mistake in the program")
+
+// guard keeps a mistake from ending the whole application. Names come from strangers.
+func guard(run func() error) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("%w: %v\n%s", errPanic, r, debug.Stack())
+		}
+	}()
+	return run()
+}
+
 func (s *Service) lookInto(ctx context.Context, folder domain.Folder, settings Settings, arrivals acquisition.Arrivals) error {
 	list, err := s.disk.List(ctx, folder.Path)
 	if err != nil {
@@ -443,13 +461,28 @@ func (s *Service) lookInto(ctx context.Context, folder domain.Folder, settings S
 		}
 		return s.visit(ctx, folder, item, single, settings, arrivals)
 	}
+	// One entry that makes trouble does not stop the others, but if the drive is gone there
+	// is no use in asking for each.
+	var trouble []error
+	try := func(name string, single *Listed) error {
+		err := guard(func() error { return visit(name, single) })
+		var failed *diskError
+		if err == nil || (!errors.As(err, &failed) && !errors.Is(err, errPanic)) {
+			return err
+		}
+		trouble = append(trouble, err)
+		if ctx.Err() == nil && len(trouble) < 3 {
+			return nil
+		}
+		return err
+	}
 	for _, name := range list.Folders {
-		if err := visit(name, nil); err != nil {
+		if err := try(name, nil); err != nil {
 			return err
 		}
 	}
 	for _, f := range list.Files {
-		if err := visit(f.Name, &Listed{Size: f.Size, ModTime: f.ModTime.UnixNano()}); err != nil {
+		if err := try(f.Name, &Listed{Size: f.Size, ModTime: f.ModTime.UnixNano()}); err != nil {
 			return err
 		}
 	}
@@ -465,6 +498,9 @@ func (s *Service) lookInto(ctx context.Context, folder domain.Folder, settings S
 		if err := s.store.SaveIntake(ctx, item); err != nil {
 			return err
 		}
+	}
+	if len(trouble) > 0 {
+		return trouble[0]
 	}
 	return nil
 }

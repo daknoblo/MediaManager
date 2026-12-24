@@ -206,7 +206,10 @@ type Change struct {
 // Changes returns what was or is being done with files, the newest first. Without
 // concealed ones if all is not set.
 func (s *Store) Changes(ctx context.Context, all bool, offset, limit int) ([]Change, int, error) {
-	const from = ` FROM file_steps s JOIN file_plans p ON p.id = s.plan_id WHERE p.state <> 'open' AND s.kind <> 'tidy' AND (?1 OR p.concealed = 0)`
+	const from = ` FROM file_steps s JOIN file_plans p ON p.id = s.plan_id WHERE p.state <> 'open' AND s.kind <> 'tidy' AND (?1 OR (p.concealed = 0 AND p.id NOT IN (
+        SELECT x.plan_id FROM file_steps x JOIN folders d ON d.admin_only = 1 WHERE
+            lower(substr(x.source, 1, length(d.path) + 1)) = lower(d.path || '/') OR lower(substr(x.target, 1, length(d.path) + 1)) = lower(d.path || '/') OR
+            EXISTS (SELECT 1 FROM json_each(x.survivors) v WHERE lower(substr(json_extract(v.value, '$.path'), 1, length(d.path) + 1)) = lower(d.path || '/')))))`
 	var total int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*)`+from, all).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("store: count changes: %w", err)

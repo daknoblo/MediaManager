@@ -69,6 +69,7 @@ type StepNote struct {
 	Season    int        `json:"season,omitempty"`
 	Episodes  []int      `json:"episodes,omitempty"`
 	ByPerson  bool       `json:"byPerson,omitempty"` // the title was chosen by a person
+	Guessed   bool       `json:"guessed,omitempty"`  // the title comes from a language model
 	Tech      *Technical `json:"tech,omitempty"`     // if it was examined
 }
 

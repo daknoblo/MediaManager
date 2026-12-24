@@ -93,7 +93,7 @@ newer database. To go back, stop the container, replace
 From the first version that can [sort](sorting.md) on, the preview mode is on after an
 update, whatever was chosen before. Files are only moved or deleted once an administrator
 switches it off. Loading continues as before. Before you go back to an older image, wait
-until nothing is listed as waiting under **Intake > Changes**: it does not know about a
+until nothing is listed as waiting under **Downloads > Changes**: it does not know about a
 file that is being moved.
 
 `MM_DATA_DIR` and `/data` must not contain each other. If you changed `MM_DATA_DIR` to

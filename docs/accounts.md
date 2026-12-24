@@ -102,7 +102,7 @@ an account and enables a disabled one; the role `none` sets it back to waiting.
 sources, scans, downloads, changes of files, tokens, exports, resets, sign-in links, and refused attempts.
 Actions of programs start with `agent.` and carry the name of the token; what only would
 have happened is marked as a preview. Names of files are not in the log but under
-**Intake > Changes**. The log contains no API keys, tokens or names of
+**Downloads > Changes**. The log contains no API keys, tokens or names of
 releases.
 
 Within ten minutes, repeating the same action, such as starting a scan, is listed

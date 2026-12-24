@@ -673,6 +673,9 @@ func (r *runner) restore(ctx context.Context, s *domain.Step, why string) error 
 	_, token := split(s.Aside)
 	token = strings.TrimSuffix(strings.TrimPrefix(token, ownPrefix), ".old")
 	stem := strings.TrimSuffix(name, ext)
+	if len(ext) > 100 { // no real extension, and there has to be room for the rest
+		stem, ext = name, ""
+	}
 	for len(stem)+len(ext)+len(token)+len(restoredMark)+1 > 250 {
 		short := []rune(stem)
 		stem = string(short[:len(short)-1])
@@ -762,7 +765,7 @@ func (r *runner) left(ctx context.Context, at string) ([]string, error) {
 }
 
 func ghost(name string) bool {
-	return strings.HasPrefix(name, ".__smbfile_silly") || strings.HasPrefix(name, ".nfs")
+	return strings.HasPrefix(name, ".__smb") || strings.HasPrefix(name, ".nfs")
 }
 
 // climb removes a directory of the library if it is empty, then the one above it, up to

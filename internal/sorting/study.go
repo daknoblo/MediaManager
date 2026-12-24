@@ -76,6 +76,7 @@ type File struct {
 	Season    int               `json:"season,omitempty"`
 	Episodes  []int             `json:"episodes,omitempty"`
 	ByPerson  bool              `json:"byPerson,omitempty"`
+	Guessed   bool              `json:"guessed,omitempty"` // the title comes from a language model
 	Tech      domain.Technical  `json:"tech,omitzero"`
 	Probe     domain.ProbeState `json:"probe,omitempty"`
 
@@ -230,9 +231,16 @@ func (s *Service) study(ctx context.Context, folder domain.Folder, item *store.I
 	if len(ask) == 0 || disc || choice.TMDBID > 0 {
 		p.Lookup = false
 	}
-	if err := s.arrange(ctx, domain.SystemActor(), item, &p, choice); err != nil {
+	// Whatever everybody may see about an entry comes from what everybody may see. That
+	// there is something in a hidden folder only shows when an administrator looks.
+	view := domain.AnyoneActor()
+	if item.AdminOnly {
+		view = domain.SystemActor()
+	}
+	if err := s.arrange(ctx, view, item, &p, choice); err != nil {
 		return p, err
 	}
+	p.Concealed = p.Concealed || (arrival.Download != nil && arrival.Download.Concealed)
 	s.companions(ctx, item, &p, settings, examine)
 	p.Reason = reasonOf(p, settings, arrival, disc, archive)
 	return p, nil
@@ -297,6 +305,7 @@ func (s *Service) identify(ctx context.Context, f *File, r inventory.Recognition
 		}
 	} else if answer != nil && answer.TMDBID > 0 {
 		answer.apply(f, use)
+		f.Guessed = true
 	}
 	if f.Known() && f.TitleKind == media.MediaSeries && f.Confidence > 0 {
 		if len(f.Episodes) == 0 || f.Name.Season < 0 {

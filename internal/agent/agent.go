@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -213,6 +214,17 @@ func allowed(actor domain.Actor, access domain.Permission) *Error {
 	}
 }
 
+// safely turns a mistake in an operation into an error: programs are answered outside of
+// the server, where it would end the whole application.
+func safely(op *Op, ctx context.Context, actor domain.Actor, c *call, raw json.RawMessage) (out any, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("mistake in %s: %v\n%s", op.Name, r, debug.Stack())
+		}
+	}()
+	return op.run(ctx, actor, c, raw)
+}
+
 // Call runs an operation. Whatever happens, it ends up in the audit log: each change
 // and each refusal, and reading once in a while.
 func (a *Service) Call(ctx context.Context, actor domain.Actor, name string, raw json.RawMessage) (any, *Error) {
@@ -237,7 +249,7 @@ func (a *Service) Call(ctx context.Context, actor domain.Actor, name string, raw
 		defer release()
 		ctx, cancel := context.WithTimeout(ctx, CallTimeout)
 		defer cancel()
-		if out, err = op.run(ctx, actor, c, raw); err != nil {
+		if out, err = safely(op, ctx, actor, c, raw); err != nil {
 			failure = a.explain(op, err)
 		}
 	}

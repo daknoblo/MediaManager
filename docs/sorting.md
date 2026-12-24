@@ -13,9 +13,9 @@ There is no trash. Whatever is deleted is gone at once and for good.
    libraries the roles *Movies*, *Series* or *Documentaries*.
 3. Enter the TMDB key if it is missing. Without it no title is recognized.
 
-New entries of the download folder now appear under **Intake > Sort**, each with title,
+New entries of the download folder now appear under **Downloads > Sort**, each with title,
 target and certainty. Nothing is moved. If another program still sorts your downloads,
-let it continue: **Intake > Comparison** shows for every file where MediaManager wanted
+let it continue: **Downloads > Comparison** shows for every file where MediaManager wanted
 it and where it is now.
 
 | Result | Meaning |
@@ -116,7 +116,7 @@ includes everything in the directory of the download.
 
 ## What can go wrong
 
-**Intake > Changes** lists every file that was moved or deleted, when, and for whom.
+**Downloads > Changes** lists every file that was moved or deleted, when, and for whom.
 
 Every step is written down before it begins. After a crash, a restart or a lost
 connection MediaManager looks at the drive, then finishes the step or takes it back. Until

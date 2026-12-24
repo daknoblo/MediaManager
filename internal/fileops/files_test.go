@@ -1021,3 +1021,37 @@ func TestOnlyEmptyDirectoriesDisappear(t *testing.T) {
 		t.Error("an empty directory is left")
 	}
 }
+
+// A file that has to be given back gets a visible name, however long its own is.
+func TestGivingBackUnderAnotherName(t *testing.T) {
+	for _, name := range []string{"x." + strings.Repeat("e", 230), strings.Repeat("ü", 120) + ".mkv", strings.Repeat("n", 240)} {
+		l := newLibrary(t)
+		l.put(movie, 150_000)
+		at := entry + "/" + name
+		l.put(at, 900)
+		id := l.confirm(remove(at, -1, movie))
+		did := false
+		l.drive.fault = func(op, place string, after bool) error {
+			if !did && op == "rename" && after {
+				did = true
+				l.may[movie] = true // by another program, which also takes the name
+				if err := os.Remove(filepath.Join(l.root, movie)); err != nil {
+					t.Fatal(err)
+				}
+				l.known["taken"] = "somebody else"
+				if err := os.WriteFile(filepath.Join(l.root, at), []byte("somebody else"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return nil
+		}
+		if err, _ := l.attempt(id); err != nil {
+			t.Fatal(name, err)
+		}
+		l.sound(name)
+		l.clean(name)
+		if p := l.plan(id); p.State != domain.PlanFailed || len(l.content()) != 2 {
+			t.Fatalf("%s: %+v", name, p)
+		}
+	}
+}

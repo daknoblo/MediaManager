@@ -186,7 +186,7 @@ func (s *Service) ApplyTakeover(ctx context.Context, actor domain.Actor, id stri
 	if c.Context && t.Context != "" {
 		v.Context = t.Context
 	}
-	if err := s.SetSettings(ctx, actor, v); err != nil {
+	if err := s.save(ctx, v); err != nil {
 		return Takeover{}, err
 	}
 	if c.Notes {

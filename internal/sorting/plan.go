@@ -169,7 +169,21 @@ func (s *Service) begun(ctx context.Context, item *store.IntakeItem) error {
 		return nil
 	}
 	item.State, item.Reason = StateWorking, ""
+	conceal(item, open[0])
 	return s.store.SaveIntake(ctx, item)
+}
+
+// conceal keeps an entry from everybody but administrators if something they may not know
+// about was done with it.
+func conceal(item *store.IntakeItem, p domain.Plan) {
+	proposal := proposalOf(item)
+	if !p.Concealed || proposal.Concealed {
+		return
+	}
+	proposal.Concealed = true
+	if raw, err := json.Marshal(proposal); err == nil {
+		item.Proposal = raw
+	}
 }
 
 // Confirm starts a plan somebody was shown.
@@ -190,7 +204,7 @@ func (s *Service) Confirm(ctx context.Context, actor domain.Actor, id string) (d
 
 // note says what a file is, for the inventory.
 func note(f File) domain.StepNote {
-	n := domain.StepNote{TitleKind: f.TitleKind, TMDBID: f.TMDBID, Title: f.Title, Year: f.Year, Season: f.Season, Episodes: f.Episodes, ByPerson: f.ByPerson}
+	n := domain.StepNote{TitleKind: f.TitleKind, TMDBID: f.TMDBID, Title: f.Title, Year: f.Year, Season: f.Season, Episodes: f.Episodes, ByPerson: f.ByPerson, Guessed: f.Guessed}
 	if f.Probe == domain.ProbeOK {
 		n.Tech = &f.Tech
 	}
@@ -339,10 +353,9 @@ func (s *Service) steps(ctx context.Context, actor domain.Actor, item *store.Int
 				continue
 			}
 			name := base(item, f)
-			if own := path.Base(target); naming.Belongs(name, f.Of) || naming.Belongs(name, item.Name) {
+			if own, video := path.Base(target), path.Base(cmpOr(f.Of, item.Name)); own != video && naming.Belongs(name, video) {
 				// If the video got another name, what belongs to it does as well.
-				old := strings.TrimSuffix(path.Base(cmpOr(f.Of, item.Name)), path.Ext(cmpOr(f.Of, item.Name)))
-				name = strings.TrimSuffix(own, path.Ext(own)) + name[len(old):]
+				name = strings.TrimSuffix(own, path.Ext(own)) + name[len(strings.TrimSuffix(video, path.Ext(video))):]
 			}
 			to := path.Dir(target) + "/" + name
 			taken, err := s.ops.Taken(ctx, to)
@@ -379,11 +392,12 @@ func cmpOr(a, b string) string {
 func (s *Service) sortCertain(ctx context.Context, item *store.IntakeItem, p Proposal, settings Settings) error {
 	var steps, last []domain.Step
 	var stays []domain.Survivor
-	first := map[string]int{}
+	first, guessed := map[string]int{}, false
 	for _, f := range p.videos() {
 		if f.Confidence < settings.Threshold || f.Clash || f.Target == "" || f.Reason != "" {
 			return nil
 		}
+		guessed = guessed || f.Guessed
 		first[f.Path] = len(steps)
 		steps = append(steps, domain.Step{Kind: domain.StepMove, Source: source(item, *f), Target: f.Target, Stamp: stampOf(f.Listed), Needs: -1, Note: note(*f)})
 		stays = append(stays, domain.Survivor{Path: f.Target})
@@ -401,7 +415,7 @@ func (s *Service) sortCertain(ctx context.Context, item *store.IntakeItem, p Pro
 			if taken == "" {
 				steps = append(steps, domain.Step{Kind: domain.StepMove, Source: source(item, f), Target: f.Target, Stamp: stampOf(f.Listed), Needs: first[f.Of]})
 			}
-		case f.Kind == KindRest && f.Action == ActionDelete && settings.AutoDelete && f.Confidence >= settings.Threshold:
+		case f.Kind == KindRest && f.Action == ActionDelete && !guessed && settings.AutoDelete && f.Confidence >= settings.Threshold:
 			last = append(last, domain.Step{Kind: domain.StepDelete, Source: source(item, f), Stamp: stampOf(f.Listed), Needs: 0, Survivors: slices.Clone(stays), Rule: f.Rule})
 		}
 	}
@@ -469,6 +483,7 @@ func (s *Service) concluded(ctx context.Context, p domain.Plan) error {
 	}
 	if err != nil && !errors.Is(err, disk.ErrMissing) {
 		item.State, item.Signature = StateWaiting, "" // the next look knows more
+		conceal(&item, p)
 		return s.store.SaveIntake(ctx, &item)
 	}
 	if item.Listing, err = json.Marshal(files); err != nil {
@@ -503,6 +518,7 @@ func (s *Service) concluded(ctx context.Context, p domain.Plan) error {
 			}
 		}
 	}
+	conceal(&item, p)
 	return s.store.SaveIntake(ctx, &item)
 }
 

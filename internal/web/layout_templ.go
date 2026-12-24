@@ -384,7 +384,7 @@ func navAreaLinks(l Layout) templ.Component {
 						return templ_7745c5c3_Err
 					}
 				}
-				if area.id == "intake" {
+				if area.id == "downloads" {
 					templ_7745c5c3_Err = intakeBadge(l.T).Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err

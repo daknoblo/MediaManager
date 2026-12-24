@@ -916,14 +916,18 @@ func TestHiddenFoldersStayHidden(t *testing.T) {
 	}
 	program := domain.AgentActor(must(f.st.UserByID(t.Context(), f.admin.UserID)), domain.Token{ID: 1, Name: "p", Role: domain.Role{Builtin: domain.BuiltinAdmin}})
 	for _, who := range []domain.Actor{f.sorter, f.deleter, f.watcher, program} {
-		if got := all(who); !slices.Equal(got, []string{"Deep.Ice.2016.mkv"}) {
+		if got := all(who); !slices.Equal(got, []string{"Deep.Ice.2016.mkv", house}) {
 			t.Fatalf("%s sees %v", who.Label, got)
 		}
 		c, err := f.Comparison(t.Context(), who, "", 1)
-		if err != nil || c.Total != 1 {
+		if err != nil || c.Total != 6 {
 			t.Fatalf("%s compares %+v %v", who.Label, c.List, err)
 		}
-		for _, name := range []string{house, "The.Cartographer.2011.mkv"} {
+		// That a hidden folder has the title as well shows in no way.
+		if d, err := f.Detail(t.Context(), who, f.entry(house).ID); err != nil || d.State != StateCertain || len(d.Main().Clashes) != 0 {
+			t.Errorf("%s: %s %+v %v", who.Label, d.State, d.Main(), err)
+		}
+		for _, name := range []string{"The.Cartographer.2011.mkv"} {
 			id := f.entry(name).ID
 			if _, err := f.Detail(t.Context(), who, id); !errors.Is(err, domain.ErrNotFound) {
 				t.Errorf("%s opens %s: %v", who.Label, name, err)
@@ -943,6 +947,9 @@ func TestHiddenFoldersStayHidden(t *testing.T) {
 	}
 	if v, err := f.Detail(t.Context(), f.sorter, d.ID); err != nil || len(v.Folders) != 2 {
 		t.Fatalf("%+v %v", v.Folders, err)
+	}
+	if c := f.entry(house).Main().Clashes; len(c) != 1 {
+		t.Errorf("the administrator does not see that the title is there: %+v", c)
 	}
 	if log := f.logs.String(); strings.Contains(log, "Cartographer") || strings.Contains(log, "secret") || strings.Contains(log, "Glasshouse") {
 		t.Error(log)
@@ -1120,5 +1127,165 @@ func TestDirectoryNames(t *testing.T) {
 	long := Directory(strings.Repeat("ä", 300), 2015)
 	if len(long) > 200 || !strings.HasSuffix(long, "ä (2015)") || !validDir(long) {
 		t.Error(long)
+	}
+}
+
+// Everything about hidden folders that a plan of an administrator says stays with
+// administrators, and so does what was hidden afterwards.
+func TestPlansConcealWhatIsHidden(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	secret := f.folder("secret films", domain.RoleMovies, true)
+	f.put("secret films/Glasshouse (2015)/Glasshouse.2015.1080p.mkv", "1080 100 h264", 30_000)
+	f.put(housePlace+"Glasshouse.2015.720p.mkv", "720 100 h264", 20_000)
+	f.put("in/Deep.Ice.2016.mkv", "1080 100 h264", 30_000)
+	f.put("in/The.Cartographer.2011.mkv", "1080 100 h264", 30_000)
+	f.scan()
+	f.ready()
+	sees := func(plan string) (bool, int) {
+		t.Helper()
+		_, err := f.changes.Plan(t.Context(), f.watcher, plan)
+		if err != nil && !errors.Is(err, domain.ErrNotFound) {
+			t.Fatal(err)
+		}
+		list, total, listErr := f.changes.Changes(t.Context(), f.watcher, 0, 50)
+		if listErr != nil || len(list) != total {
+			t.Fatal(len(list), total, listErr)
+		}
+		return err == nil, total
+	}
+	// The version that stays is hidden.
+	files := must(f.st.Files(t.Context()))
+	visible := files[slices.IndexFunc(files, func(x *domain.File) bool { return x.Folder == "films" })]
+	p, _, err := f.RemoveVersions(t.Context(), f.admin, []int64{visible.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.confirm(f.admin, p.ID)
+	if ok, n := sees(p.ID); ok || n != 0 {
+		t.Fatalf("a hidden path is shown: %v, %d changes", ok, n)
+	}
+	// What goes into a hidden folder leaves no trace.
+	f.must(f.admin, "The.Cartographer.2011.mkv", Order{Folder: secret})
+	if ok, n := sees(p.ID); ok || n != 0 || slices.Contains(f.sees(f.watcher, ShowDone), "The.Cartographer.2011.mkv") {
+		t.Fatalf("%v, %d, %v", ok, n, f.sees(f.watcher, ShowDone))
+	}
+	// A folder is hidden later.
+	out := f.must(f.sorter, "Deep.Ice.2016.mkv", Order{})
+	if ok, n := sees(out.Plan.ID); !ok || n != 1 {
+		t.Fatalf("a visible change is missing: %v, %d", ok, n)
+	}
+	folder := must(f.st.Folders(t.Context()))
+	films := folder[slices.IndexFunc(folder, func(d domain.Folder) bool { return d.Path == "films" })]
+	if err := f.files.UpdateFolder(t.Context(), f.admin, films.ID, films.Role, true); err != nil {
+		t.Fatal(err)
+	}
+	if ok, n := sees(out.Plan.ID); ok || n != 0 {
+		t.Fatalf("still shown after the folder was hidden: %v, %d", ok, n)
+	}
+	if _, n, err := f.changes.Changes(t.Context(), f.admin, 0, 50); err != nil || n != 3 {
+		t.Fatalf("the administrator sees %d, %v", n, err)
+	}
+}
+
+// Names come from strangers.
+func TestStrangeNamesStopNothing(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	f.safety(config.SafetySettings{WhatIf: true})
+	odd := "Glasshouse.2015." + strings.Repeat("\u023a", 12) + ".mkv" // longer in lower case
+	f.put("in/"+odd, "1080 100 h264", 30_000)
+	f.put("in/Glasshouse.1998/Glasshouse.1998.1080p.WEB.x264-GRP.mkv", "1080 100 h264", 31_000)
+	f.put("in/Glasshouse.1998/Glasshouse.1998.srt", "", 60)
+	f.ready()
+	if err := os.MkdirAll(filepath.Join(f.root, "films/Anything"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(f.root, "in", odd), filepath.Join(f.root, "films/Anything", odd)); err != nil {
+		t.Fatal(err)
+	}
+	f.scan()
+	f.look(time.Minute)
+	c := must(f.Comparison(t.Context(), f.admin, OutcomeOther, 1))
+	if c.Total != 1 {
+		t.Fatalf("%+v", c)
+	}
+	f.safety(config.SafetySettings{})
+	f.ready()
+	f.must(f.sorter, "Glasshouse.1998", Order{Clash: ClashBoth})
+	if !f.has("films/Glasshouse (1998)/Glasshouse.1998.srt") {
+		t.Fatal(f.tree())
+	}
+	if err := guard(func() error { panic("a name") }); !errors.Is(err, errPanic) {
+		t.Fatal(err)
+	}
+}
+
+func TestOneEntryDoesNotStopTheOthers(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	if err := os.Symlink(filepath.Join(f.root, "shows"), filepath.Join(f.root, "films/Deep Ice (2016)")); err != nil {
+		t.Skip(err)
+	}
+	f.put("in/Deep.Ice.2016.mkv", "1080 100 h264", 30_000)
+	f.put("in/The.Cartographer.2011.mkv", "1080 100 h264", 30_000)
+	f.ready()
+	if d := f.entry("The.Cartographer.2011.mkv"); d.State != StateCertain {
+		t.Fatalf("%s %s", d.State, d.IntakeItem.Reason)
+	}
+	if d := f.entry("Deep.Ice.2016.mkv"); d.State != StateReview || d.IntakeItem.Reason != WhyFolder {
+		t.Fatalf("%s %s", d.State, d.IntakeItem.Reason)
+	}
+}
+
+// A file name can talk a language model into anything.
+func TestAnAnswerNeverDeletesAnything(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	dir := "in/obscure-thing/"
+	f.put(dir+"obscure-thing.mkv", "1080 100 h264", 40_000)
+	f.put(dir+"readme.txt", "", 60)
+	f.ready()
+	item := f.entry("obscure-thing").IntakeItem
+	p := proposalOf(&item)
+	p.AI = &Answer{At: f.now(), Kind: media.MediaMovie, TMDBID: 2, Title: "Glasshouse", Year: 2015, Confidence: 100}
+	item.Proposal = must(json.Marshal(p))
+	item.State = StateReview
+	if err := f.st.SaveIntake(t.Context(), &item); err != nil {
+		t.Fatal(err)
+	}
+	f.settings(func(v *Settings) { v.Auto, v.AutoDelete, v.Threshold = true, true, 50 })
+	if err := f.Refresh(t.Context(), f.admin, item.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.look(11 * time.Minute)
+	if !f.has(dir + "readme.txt") {
+		t.Fatal(f.tree())
+	}
+	at, step := housePlace+"obscure-thing.mkv", domain.Step{Kind: domain.StepDelete, Source: dir + "readme.txt", Needs: 0, Rule: "junk", Survivors: []domain.Survivor{{Path: housePlace + "x.mkv"}}}
+	if !f.has(at) {
+		t.Fatalf("the model was not asked: %v", f.tree())
+	}
+	f.put("in/x.mkv", "1080 100 h264", 40_000)
+	move := domain.Step{Kind: domain.StepMove, Source: "in/x.mkv", Target: housePlace + "x.mkv", Needs: -1, Note: domain.StepNote{Guessed: true}}
+	if _, _, err := f.changes.Propose(t.Context(), domain.SystemActor(), domain.PlanSort, "", []domain.Step{move, step}); !errors.Is(err, fileops.ErrPlan) {
+		t.Fatalf("a deletion after a guess: %v", err)
+	}
+}
+
+// Consent belongs to one service.
+func TestConsentIsNotRenewedByAccident(t *testing.T) {
+	f := newFixture(t)
+	v := must(f.Settings(t.Context()))
+	v.UseAI, v.AIService = true, "another service"
+	if err := f.save(t.Context(), v); err != nil {
+		t.Fatal(err)
+	}
+	f.imports["i"] = takeover{by: f.admin.Key(), at: f.now(), Takeover: Takeover{Threshold: 80}}
+	if _, err := f.ApplyTakeover(t.Context(), f.admin, "i", TakeoverChoice{Threshold: true}); err != nil {
+		t.Fatal(err)
+	}
+	if v = must(f.Settings(t.Context())); v.Threshold != 80 || v.AIService != "another service" {
+		t.Fatalf("%+v", v)
 	}
 }

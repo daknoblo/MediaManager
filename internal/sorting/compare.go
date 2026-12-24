@@ -230,9 +230,10 @@ func (s *Service) judge(d *store.SortDecision, found string, folders []domain.Fo
 		return
 	}
 	home := func(at string) (string, []string) {
+		parts := strings.Split(at, "/")
 		for _, f := range folders {
-			if rest, ok := strings.CutPrefix(strings.ToLower(at), strings.ToLower(f.Path)+"/"); ok {
-				return f.Path, strings.Split(at[len(at)-len(rest):], "/")
+			if n := strings.Count(f.Path, "/") + 1; len(parts) > n && fileops.Alike(strings.Join(parts[:n], "/"), f.Path) {
+				return f.Path, parts[n:]
 			}
 		}
 		return "", nil
