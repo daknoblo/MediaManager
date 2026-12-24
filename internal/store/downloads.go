@@ -585,7 +585,7 @@ func (s *Store) UseRemoval(ctx context.Context, id string) (bool, error) {
 // and everything after it, the oldest first, with as much as is needed to tell their
 // files apart.
 func (s *Store) DownloadsSinceConcealed(ctx context.Context) ([]Download, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, release, state, storage, concealed FROM downloads WHERE id >= (SELECT MIN(id) FROM downloads WHERE concealed = 1) ORDER BY id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, release, state, storage, concealed, COALESCE(finished_at, updated_at) FROM downloads WHERE id >= (SELECT MIN(id) FROM downloads WHERE concealed = 1) ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("store: concealed downloads: %w", err)
 	}
@@ -593,9 +593,11 @@ func (s *Store) DownloadsSinceConcealed(ctx context.Context) ([]Download, error)
 	var out []Download
 	for rows.Next() {
 		var d Download
-		if err := rows.Scan(&d.ID, &d.Release, &d.State, &d.Storage, &d.Concealed); err != nil {
+		var finished sql.NullString
+		if err := rows.Scan(&d.ID, &d.Release, &d.State, &d.Storage, &d.Concealed, &finished); err != nil {
 			return nil, fmt.Errorf("store: concealed downloads: %w", err)
 		}
+		d.FinishedAt = parseStamp(finished)
 		out = append(out, d)
 	}
 	return out, rows.Err()

@@ -3,6 +3,7 @@ package acquisition
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/store"
@@ -38,10 +39,18 @@ func TestWhoseEntryItIs(t *testing.T) {
 	d := func(concealed bool, state domain.DownloadState, storage string) store.Download {
 		return store.Download{Release: release, Concealed: concealed, State: state, Storage: storage}
 	}
+	theirs := d(false, domain.DownloadDone, "/data/"+entry)
+	theirs.FinishedAt = time.Unix(1, 0)
+	numbered := d(false, domain.DownloadDone, "/data/"+entry+".1")
+	numbered.FinishedAt = time.Unix(1, 0)
 	for name, c := range map[string]struct {
 		list []store.Download
 		want bool
 	}{
+		"somebody else has another place": {[]store.Download{d(true, domain.DownloadGone, ""), numbered}, true},
+		"lost, but this is of others":     {[]store.Download{d(true, domain.DownloadGone, ""), theirs}, false},
+		"of others before it got lost":    {[]store.Download{d(true, domain.DownloadGone, ""), theirs, d(true, domain.DownloadGone, "")}, false},
+		"and concealed at the same place": {[]store.Download{d(true, domain.DownloadGone, ""), theirs, d(true, domain.DownloadDone, "/data/"+entry)}, true},
 		"requested":                       {[]store.Download{d(true, domain.DownloadWaiting, "")}, true},
 		"done":                            {[]store.Download{d(true, domain.DownloadDone, "/data/"+entry)}, true},
 		"done elsewhere":                  {[]store.Download{d(true, domain.DownloadDone, "/data/in/Other")}, false},

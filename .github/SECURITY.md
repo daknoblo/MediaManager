@@ -62,6 +62,9 @@ These are deliberate and need no report:
 - If somebody asks for a release that an administrator is loading for a hidden folder at
   the same moment, the second request waits for the first. The wait is not explained, but
   an unusually long one can be noticed.
+- While an administrator loads something for a hidden folder that somebody else has loaded
+  before under the same name, that older entry disappears from their list until the
+  download has ended. Nothing says why, but it can be noticed.
 - If SABnzbd sees the media under other paths than MediaManager, hidden folders are only
   recognized by their name. Use the same path in both.
 - Names of releases come from strangers and reach the language models that use the tools.

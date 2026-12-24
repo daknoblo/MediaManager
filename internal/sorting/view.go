@@ -91,7 +91,10 @@ func (h sight) place(at string, when time.Time) bool {
 		return false
 	}
 	for ; at != "." && at != ""; at = path.Dir(at) {
-		if h.downloads.Of(at) || slices.ContainsFunc(h.entries[strings.ToLower(at)], func(v store.PlanPlace) bool { return !v.Left || !when.After(v.At) }) {
+		others := h.downloads.Since(at)
+		if h.downloads.Of(at) || slices.ContainsFunc(h.entries[strings.ToLower(at)], func(v store.PlanPlace) bool {
+			return !when.After(v.At) || (!v.Left && !others.After(v.At))
+		}) {
 			return false
 		}
 	}
