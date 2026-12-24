@@ -1451,3 +1451,22 @@ func TestHalvesAreNoVersions(t *testing.T) {
 		}
 	}
 }
+
+// Nothing goes because of a file that is broken or too short.
+func TestOnlyAWholeFileIsAReason(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	f.put(housePlace+"Glasshouse.2015.first.mkv", "1080 52 h264", 20_000)
+	f.put(housePlace+"Glasshouse.2015.second.mkv", "1080 51 h264", 20_000)
+	f.scan()
+	for _, x := range must(f.st.Files(t.Context())) {
+		if _, _, err := f.RemoveVersions(t.Context(), f.deleter, []int64{x.ID}); !errors.Is(err, ErrLast) {
+			t.Errorf("%s: %v", x.Path, err)
+		}
+	}
+	f.put("in/Glasshouse.2015.1080p.mkv", "1080 100 h264", 40_000)
+	f.ready()
+	if _, err := f.sort(f.deleter, "Glasshouse.2015.1080p.mkv", Order{Clash: ClashDiscard}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("discarded because of a half: %v", err)
+	}
+}

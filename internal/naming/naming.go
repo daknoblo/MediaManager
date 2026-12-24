@@ -68,11 +68,13 @@ var (
 	specialsDir = map[string]bool{"specials": true, "special": true, "staffel 0": true, "season 0": true, "staffel 00": true, "season 00": true}
 
 	partDirectory = rx(`^(?:cd|dvd|disc|disk|part|pt|teil)[\s._-]*([1-9][0-9]?|[a-d])(?:[\s._-]*(?:of|von)[\s._-]*[0-9]{1,2})?$`)
-	partMark      = regexp.MustCompile(`(?i)(^|[^\pL\pN])(?:cd|dvd|disc|disk|part|pt|teil)[\s._-]*(?:[0-9]{1,2}|[a-d])(?:[\s._-]*(?:of|von)[\s._-]*[0-9]{1,2})?\b`)
-	partDisc      = rx(`[\s._\-(\[](?:cd|dvd|disc|disk)[\s._-]?([1-9][0-9]?|[a-d])` + stop)
-	partWord      = rx(`[\s._\-(\[](?:part|pt|teil)[\s._-]?([1-9][0-9]?|[a-d])[)\]]?$`)
-	partDash      = rx(`-(?:part|pt)([1-9][0-9]?)$`)
-	partSoft      = rx(edge + `(?:part|pt|teil)[\s._-]?([1-9][0-9]?)` + stop)
+	// Whatever can be the number of a part. Too much is no harm: it only keeps files.
+	partMark   = regexp.MustCompile(`(?i)(^|[^\pL\pN])(?:(?:cd|dvd|disc|disk|part|pt|teil|episode|chapter|act|akt)[\s._-]*(?:[0-9]{1,2}|[a-h]|i{1,3}|iv|vi{0,3}|one|two|three|four|five|eins|zwei|drei|vier)(?:[\s._-]*(?:of|von)[\s._-]*[0-9]{1,2})?|[0-9]{1,2}[\s._-]*(?:of|von)[\s._-]*[0-9]{1,2}|[a-h1-9](?:\.[a-z0-9]{2,5})?$)`)
+	partLetter = regexp.MustCompile(`(?i)(e[0-9]{1,4})[\s._-]?[a-h]\b`)
+	partDisc   = rx(`[\s._\-(\[](?:cd|dvd|disc|disk)[\s._-]?([1-9][0-9]?|[a-d])` + stop)
+	partWord   = rx(`[\s._\-(\[](?:part|pt|teil)[\s._-]?([1-9][0-9]?|[a-d])[)\]]?$`)
+	partDash   = rx(`-(?:part|pt)([1-9][0-9]?)$`)
+	partSoft   = rx(edge + `(?:part|pt|teil)[\s._-]?([1-9][0-9]?)` + stop)
 
 	yearBrackets = regexp.MustCompile(`[(\[{]((?:19|20)[0-9]{2})[)\]}]`)
 	yearPlain    = regexp.MustCompile(`(?:19|20)[0-9]{2}`)
@@ -139,7 +141,7 @@ func Same(a, b string) bool {
 func Halves(paths []string) map[string]bool {
 	alike := map[string][]string{}
 	for _, p := range paths {
-		key := strings.ToLower(partMark.ReplaceAllString(p, "$1#"))
+		key := strings.ToLower(partLetter.ReplaceAllString(partMark.ReplaceAllString(p, "$1#"), "$1#"))
 		alike[key] = append(alike[key], p)
 	}
 	out := map[string]bool{}

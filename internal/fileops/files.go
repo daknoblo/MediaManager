@@ -299,6 +299,9 @@ func (f *Files) Propose(ctx context.Context, actor domain.Actor, kind domain.Pla
 			}
 			return now, nil
 		}
+		if s.Kind == domain.StepDelete && slices.ContainsFunc(p.Steps[:i], func(o domain.Step) bool { return o.Kind == domain.StepMove && strings.EqualFold(o.Target, s.Source) }) {
+			return p, "", ErrPlan // what was just put there was never shown as something that goes
+		}
 		if s.Stamp, err = look(s.Source, s.Stamp); err != nil {
 			return p, "", err
 		}

@@ -170,6 +170,20 @@ func Aside(f *domain.File) string {
 	return ""
 }
 
+// Whole reports whether a file was examined and is long enough for its title, so that
+// another one can go because of it. Halves of a movie have many names, but only half the
+// length. Episodes are often shorter than TMDB says.
+func Whole(f *domain.File) bool {
+	if f.Probe != domain.ProbeOK || f.Tech.Duration <= 0 || f.Size <= 0 {
+		return false
+	}
+	least := 0.8
+	if f.TitleKind == media.MediaSeries {
+		least = 0.6
+	}
+	return f.Runtime <= 0 || f.Tech.Duration >= float64(f.Runtime*60*max(1, len(f.Episodes)))*least
+}
+
 // part reports whether a file is only a piece of a movie. "Example Part 2" is one if
 // the title it was assigned to does not contain the number.
 func part(f *domain.File) bool {

@@ -622,7 +622,7 @@ func (s *Service) RemoveVersions(ctx context.Context, actor domain.Actor, ids []
 		for _, v := range g.Files {
 			if slices.Contains(ids, v.File.ID) {
 				gone = append(gone, v.File)
-			} else if v.File.Confirmed && v.File.Probe == domain.ProbeOK && v.File.Tech.Duration > 0 && v.File.Size > 0 {
+			} else if v.File.Confirmed && inventory.Whole(v.File) {
 				stay = append(stay, v.File)
 			}
 		}

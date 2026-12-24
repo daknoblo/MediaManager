@@ -303,7 +303,7 @@ func (a *Service) explain(op *Op, err error) *Error {
 	case errors.Is(err, sorting.ErrChanged), errors.Is(err, fileops.ErrStale):
 		return &Error{CodeOutdated, "the files are different from what was shown, or the plan is too old; ask again before deciding"}
 	case errors.Is(err, sorting.ErrLast):
-		return &Error{CodeConflict, "one version that could be examined has to stay"}
+		return &Error{CodeConflict, "one version has to stay that could be examined and is as long as the title"}
 	case errors.Is(err, acquisition.ErrFiles), errors.Is(err, disk.ErrIO), errors.Is(err, disk.ErrTimeout), errors.Is(err, disk.ErrRoot):
 		return &Error{CodeUnavailable, "the media drive does not answer; nothing happened, try again later"}
 	case errors.Is(err, titles.ErrNotFound):

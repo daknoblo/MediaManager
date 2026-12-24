@@ -1847,7 +1847,7 @@
   "intake.done.cleared": "Der Vergleich beginnt von vorn.",
   "intake.error.changed": "Die Dateien haben sich seitdem verändert. Es ist nichts passiert. Prüfe die Anzeige noch einmal.",
   "intake.error.stale": "Diese Vorschau ist zu alt oder schon benutzt. Es ist nichts passiert.",
-  "intake.error.last": "Mindestens eine Version muss übrig bleiben, die untersucht werden konnte. Es ist nichts passiert.",
+  "intake.error.last": "Mindestens eine Version muss übrig bleiben, die untersucht werden konnte und so lang ist wie der Titel. Es ist nichts passiert.",
   "intake.error.busy": "Das geht gerade nicht: Der Download ist noch nicht fertig oder wird schon bearbeitet.",
   "intake.error.foreign": "Diese Datei ist keine Datenbank von AutoFileMover.",
   "intake.error.noAI": "Dafür ist keine KI eingerichtet oder erlaubt.",

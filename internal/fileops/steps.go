@@ -523,7 +523,11 @@ func (r *runner) release(ctx context.Context, s *domain.Step) error {
 	if err := r.pause(ctx); err != nil {
 		return err
 	}
-	return r.sweep(ctx, s)
+	err := r.sweep(ctx, s)
+	if err == nil {
+		r.made = false
+	}
+	return err
 }
 
 // sweep ends what release has begun.
@@ -858,6 +862,12 @@ func (r *runner) end(ctx context.Context, s *domain.Step, allowed func() (bool, 
 		} else if !ok {
 			return r.back(ctx, s, refused(s))
 		}
+		// Somebody who still has it open can have written in the meantime.
+		if hidden, _, err = r.at(ctx, s.Aside, s.Stamp, false); err != nil {
+			return problemOf(err)
+		} else if hidden != match {
+			continue
+		}
 		if err := r.d.remove(ctx, s.Aside); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -936,25 +946,6 @@ func beside(at, token string) string {
 	return path.Join(dir, stem+restoredMark+token+"]"+ext)
 }
 
-// twice reports whether a file really has both names. What the system remembers does not
-// count: after an answer got lost it can know a name that is gone. So both are opened,
-// after it had time to forget.
-func (r *runner) twice(ctx context.Context, hidden, name string, now facts) (bool, error) {
-	f, err := r.d.look(ctx, hidden)
-	if err != nil || !f.same(now) {
-		return false, err
-	}
-	if err := r.pause(ctx); err != nil {
-		return false, err
-	}
-	a, one, err := r.d.printed(ctx, hidden)
-	if err != nil {
-		return false, err
-	}
-	b, two, err := r.d.printed(ctx, name)
-	return err == nil && a.same(b) && one == two && one != "", err
-}
-
 // restore gives a file its name back. If that is taken by now, it gets one next to it
 // that everybody can see. It never gives up: until then nobody else knows about the file.
 func (r *runner) restore(ctx context.Context, s *domain.Step, why string) error {
@@ -972,20 +963,10 @@ func (r *runner) restore(ctx context.Context, s *domain.Step, why string) error 
 				err = r.d.remove(ctx, s.Aside)
 			}
 		}
+		// If the name is taken, even if it seems to be by this very file, it gets another one:
+		// after an answer got lost the system can remember a name that is gone.
 		if errors.Is(err, errExists) {
-			at, lookErr := r.d.look(ctx, s.Source)
-			if lookErr != nil {
-				return problemOf(lookErr)
-			}
-			twice, lookErr := r.twice(ctx, s.Aside, s.Source, at)
-			switch {
-			case lookErr != nil:
-				return problemOf(lookErr)
-			case twice:
-				err = r.d.remove(ctx, s.Aside) // it has both names already
-			default:
-				err = errUnsupported
-			}
+			err = errUnsupported
 		}
 		if errors.Is(err, errUnsupported) {
 			err = r.d.hide(ctx, s.Aside, beside(s.Source, tokenOf(s.Aside)))

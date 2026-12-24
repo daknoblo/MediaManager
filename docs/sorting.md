@@ -112,7 +112,7 @@ The original is not touched, and the automation stays off.
 
 **Library > Versions** offers the versions of a movie or episode for deletion. You see
 first what goes and what stays, and confirm it within 15 minutes. One version that could
-be examined always remains. Right before a file is deleted, MediaManager checks again
+be examined and is about as long as the title always remains. Right before a file is deleted, MediaManager checks again
 that it is still the file you saw and that the one that stays is there.
 
 Finished downloads are deleted under **Downloads** with *Delete with files*. That

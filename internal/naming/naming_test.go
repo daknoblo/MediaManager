@@ -154,3 +154,20 @@ func FuzzParseNeverFails(f *testing.F) {
 		}
 	})
 }
+
+func TestHalves(t *testing.T) {
+	for _, pair := range [][2]string{
+		{"CD1/film.avi", "CD2/film.avi"}, {"Film (2015) CD1/a.avi", "Film (2015) CD2/a.avi"}, {"CD 1 of 2/a.avi", "CD 2 of 2/a.avi"}, {"Film.2015.1of2.avi", "Film.2015.2of2.avi"},
+		{"Film.Part.One.avi", "Film.Part.Two.avi"}, {"Film.Part.I.avi", "Film.Part.II.avi"}, {"film.2015-a.avi", "film.2015-b.avi"}, {"Show.S01E01a.avi", "Show.S01E01b.avi"},
+		{"Show/Part 1/Show.S01E01.avi", "Show/Part 2/Show.S01E01.avi"},
+	} {
+		if got := Halves(pair[:]); !got[pair[0]] || !got[pair[1]] {
+			t.Errorf("%v are no halves", pair)
+		}
+	}
+	for _, pair := range [][2]string{{"Film.2015.720p.x264.mkv", "Film.2015.1080p.x265.mkv"}, {"Film/a-GRP.mkv", "Film/a-OTHER.mkv"}, {"Film (2015).mkv", "Film (2015) (2).avi"}} {
+		if got := Halves(pair[:]); got[pair[0]] || got[pair[1]] {
+			t.Errorf("%v count as halves", pair)
+		}
+	}
+}

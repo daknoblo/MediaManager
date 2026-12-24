@@ -333,7 +333,7 @@ func (s *Service) clashes(ctx context.Context, f *File, have []*domain.File) err
 		if !sameContent(fresh, h) {
 			continue
 		}
-		c := Clash{File: h, Path: h.Folder + "/" + h.Path, Replaceable: h.Confirmed && coversAll(fresh, h), Covers: h.Confirmed && !halves[h] && coversAll(h, fresh)}
+		c := Clash{File: h, Path: h.Folder + "/" + h.Path, Replaceable: h.Confirmed && coversAll(fresh, h), Covers: h.Confirmed && !halves[h] && inventory.Whole(h) && coversAll(h, fresh)}
 		c.SameName = fileops.Alike(c.Path, f.Target)
 		named = named || c.SameName
 		var err error

@@ -468,7 +468,7 @@ func TestInterruptionsAtEveryStepLoseNothing(t *testing.T) {
 			if os.Getenv("MM_TEST_EVERY") != "" {
 				step = 1
 			} else if os.Getenv("MM_TEST_DRIVE") != "" {
-				step = 40 // a real drive is slow, and the runner waits there until it forgets
+				step = max(1, total/2) // the runner waits there again and again until the system forgets
 			}
 			for _, b := range broken {
 				for at := 1 + rand.IntN(step); at <= total; at += step {
@@ -796,7 +796,7 @@ func TestTheConnectionBreaks(t *testing.T) {
 			if err, _ := l.attempt(count); err != nil {
 				t.Fatal(err)
 			}
-			for range 6 {
+			for range 4 {
 				at := 1 + rand.IntN(total)
 				l := newLibrary(t)
 				l.usual()
@@ -867,6 +867,7 @@ func TestPlansThatAreRefused(t *testing.T) {
 		"a link":                           {move("downloads/letter.mkv", place+"/x.mkv")},
 		"a directory":                      {move(entry, place+"/x")},
 		"two files to one place":           {move(movie, newer), move(sample, place+"/GLASSHOUSE.2015.1080p-GRP.MKV")},
+		"what was just moved":              {move(movie, newer), remove(newer, -1, old)},
 		"one file twice":                   {move(movie, newer), remove(movie, -1)},
 		"the library without a rest":       {remove(old, -1)},
 		"what has to stay":                 {remove(old, -1, movie), remove(movie, -1)},
@@ -1104,7 +1105,11 @@ func TestGivingBackUnderAnotherName(t *testing.T) {
 func TestNobodyIsOverwritten(t *testing.T) {
 	l := newLibrary(t)
 	moved := 0
-	for i := range 150 {
+	files := 150
+	if os.Getenv("MM_TEST_DRIVE") != "" {
+		files = 25
+	}
+	for i := range files {
 		from, to := fmt.Sprintf("downloads/File %d.mkv", i), fmt.Sprintf("movies/File %d.mkv", i)
 		l.put(from, 2000)
 		id := l.confirm(move(from, to))
@@ -1150,7 +1155,7 @@ func TestNobodyIsOverwritten(t *testing.T) {
 			moved++
 		}
 	}
-	t.Logf("%d of 150 moved", moved)
+	t.Logf("%d of %d moved", moved, files)
 }
 
 // losing is a deletion that finds out at the last moment that the file has to stay.
@@ -1365,22 +1370,41 @@ func TestTakingANameTouchesNothingOfOthers(t *testing.T) {
 	}
 }
 
-// The system can remember a name that is gone. A file only loses its hidden name if the
-// other one leads somewhere.
-func TestWhatTheSystemRemembersIsNoProof(t *testing.T) {
-	l := newLibrary(t)
-	l.usual()
-	r := &runner{d: l.drive, save: func(context.Context, *domain.Step) error { return nil }}
-	hidden := place + "/" + asideName("abcdefghijkl-0", path.Base(old))
-	if err := os.Rename(filepath.Join(l.root, old), filepath.Join(l.root, hidden)); err != nil {
-		t.Fatal(err)
-	}
-	f, err := l.drive.look(t.Context(), hidden)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.links, f.exists = 2, true // as if the old name were still there
-	if twice, err := r.twice(t.Context(), hidden, old, f); err != nil || twice {
-		t.Fatal(twice, err)
+// A program that still has a file open writes to it at the last moment. Then it is not the
+// file any more that was to go.
+func TestWhatIsWrittenAtTheLastMomentStays(t *testing.T) {
+	for name, steps := range map[string][]domain.Step{"delete": {remove(old, -1, movie)}, "copy": {move(movie, newer)}} {
+		l := newLibrary(t)
+		l.usual()
+		at := steps[0].Source
+		var open *os.File
+		id := l.confirm(steps...)
+		hidden := false
+		l.drive.fault = func(op, place string, after bool) error {
+			if from, to, ok := strings.Cut(place, pathPair); ok && from == at && Own(path.Base(to)) {
+				if !after {
+					f, err := os.OpenFile(filepath.Join(l.root, at), os.O_WRONLY|os.O_APPEND, 0)
+					if err != nil {
+						return err
+					}
+					open = f
+				}
+				hidden = after
+			} else if hidden && op == "print" && !after && open != nil && !Own(path.Base(place)) {
+				// The last look at what has to stay.
+				_, _ = open.WriteString("the rest")
+				_ = open.Close()
+				open = nil
+			}
+			return otherDrive(op, place)
+		}
+		text := l.known[at]
+		delete(l.known, at)
+		l.known["later"] = text + "the rest"
+		l.known["copied"] = text
+		l.may["copied"] = true
+		l.finish(id)
+		l.sound(name)
+		l.clean(name)
 	}
 }

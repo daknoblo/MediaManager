@@ -1847,7 +1847,7 @@
   "intake.done.cleared": "The comparison starts over.",
   "intake.error.changed": "The files have changed since then. Nothing happened. Have another look.",
   "intake.error.stale": "This preview is too old or was used before. Nothing happened.",
-  "intake.error.last": "At least one version that could be examined has to stay. Nothing happened.",
+  "intake.error.last": "At least one version has to stay that could be examined and is as long as the title. Nothing happened.",
   "intake.error.busy": "Not possible at the moment: the download is not complete or already being worked on.",
   "intake.error.foreign": "This file is no database of AutoFileMover.",
   "intake.error.noAI": "No AI is set up or allowed for this.",
