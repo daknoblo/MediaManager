@@ -176,7 +176,7 @@ func yearOutlives(t *testing.T, copied bool) {
 	f := newFixture(t)
 	f.usual()
 	entry := "Glasshouse.1998.1080p-GRP"
-	f.put("films/Glasshouse (2015)/glasshouse-old.mkv", "720 100 h264", 20_000)
+	f.put("films/Glasshouse (2015)/glasshouse.720p.mkv", "720 100 h264", 20_000)
 	f.put("in/"+entry+"/glasshouse.mkv", "1080 100 h264", 40_000)
 	f.scan()
 	f.ready()
@@ -189,7 +189,7 @@ func yearOutlives(t *testing.T, copied bool) {
 	}
 	f.move("films", "movies")
 	if copied { // without the times of the files
-		for _, name := range []string{"glasshouse", "glasshouse-old"} {
+		for _, name := range []string{"glasshouse", "glasshouse.720p"} {
 			now := time.Now()
 			if err := os.Chtimes(filepath.Join(f.root, "movies/Glasshouse (2015)", name+".mkv"), now, now); err != nil {
 				t.Fatal(err)
@@ -202,7 +202,7 @@ func yearOutlives(t *testing.T, copied bool) {
 	if err != nil || len(groups) != 0 {
 		t.Errorf("%d groups, %v", len(groups), err)
 	}
-	for _, name := range []string{"glasshouse", "glasshouse-old"} {
+	for _, name := range []string{"glasshouse", "glasshouse.720p"} {
 		if _, _, err := f.RemoveVersions(t.Context(), f.deleter, []int64{f.known("movies/Glasshouse (2015)/" + name + ".mkv").ID}); err == nil {
 			t.Errorf("%s is offered for deletion", name)
 		}

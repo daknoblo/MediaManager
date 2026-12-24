@@ -78,10 +78,22 @@ no year. If the name is not enough, the file is listed under
 **Library > Files > Unclear files**, where you choose the title, or say that it is none.
 Your choice stays after the next scan, even if the years differ. This needs the permission *Sort*.
 
-It also goes with a file that is moved. If the file ends up in the folder of another title,
-nobody knows which of the two it is: the choice stays, but nothing is deleted because of it,
-neither this file nor another version in its favor. The page of the file says so and has the
-button *The assignment is right*. Files assigned before this version are checked the same way.
+### Assigned, but not certain
+
+A guess is good enough for a list, but not for a deletion. A file marked *title uncertain*
+keeps its title, but nothing is deleted because of it: neither this file nor another version
+in its favor. That happens if
+
+- you assigned it by hand and it was moved to a folder that is not clearly that of its title.
+  Movies are made again under the same name, so the folder has to name the year, too,
+- its own name says another title than its folder, such as `Deep.Ice.2016.mkv` in
+  `Glasshouse (2015)`. Short names like `grp-gh.mkv` count as well, unless MediaManager knows
+  the name of the download it came from,
+- it has no year, several titles have this name and the best known one was taken. This ends by
+  itself once a media server names the title.
+
+The page of the file has the button *The assignment is right*. After an update, files without
+a year stay uncertain until the folder has been read again.
 
 ## Versions
 

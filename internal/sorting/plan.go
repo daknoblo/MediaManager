@@ -199,7 +199,7 @@ func (s *Service) Confirm(ctx context.Context, actor domain.Actor, id string) (d
 
 // note says what a file is, for the inventory.
 func note(f File) domain.StepNote {
-	n := domain.StepNote{TitleKind: f.TitleKind, TMDBID: f.TMDBID, Title: f.Title, Original: f.Original, Year: f.Year, Season: f.Season, Episodes: f.Episodes, ByPerson: f.ByPerson, Guessed: f.Guessed}
+	n := domain.StepNote{TitleKind: f.TitleKind, TMDBID: f.TMDBID, Title: f.Title, Original: f.Original, Year: f.Year, Season: f.Season, Episodes: f.Episodes, ByPerson: f.ByPerson, Guessed: f.Guessed, Unsure: f.Unsure}
 	if f.Probe == domain.ProbeOK {
 		n.Tech = &f.Tech
 	}

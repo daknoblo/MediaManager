@@ -143,7 +143,7 @@ func TestOldProposalsAreMadeAgain(t *testing.T) {
 func TestTheDirectoryOfADownloadCounts(t *testing.T) {
 	f := newFixture(t)
 	f.usual()
-	old, entry := housePlace+"glasshouse-old.mkv", "Glasshouse.1998.1080p-GRP"
+	old, entry := housePlace+"glasshouse.720p.mkv", "Glasshouse.1998.1080p-GRP"
 	f.put(old, "720 100 h264", 20_000)
 	f.put("in/"+entry+"/film/glasshouse.mkv", "1080 100 h264", 40_000)
 	f.scan()
@@ -190,7 +190,7 @@ func TestDeeperDirectoriesAreNoVersions(t *testing.T) {
 // Sorting replaces the directory of a download by that of the title, and with it a year that
 // speaks against the title. The file remembers it wherever it goes from there.
 func TestAYearIsNotForgotten(t *testing.T) {
-	old, entry := housePlace+"glasshouse-old.mkv", "Glasshouse.1998.1080p-GRP"
+	old, entry := housePlace+"glasshouse.720p.mkv", "Glasshouse.1998.1080p-GRP"
 	setup := func(t *testing.T) *fixture {
 		f := newFixture(t)
 		f.usual()

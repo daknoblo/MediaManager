@@ -24,6 +24,8 @@ type Recognition struct {
 	Doubt string
 	// Asked is false if TMDB could not be asked, so another attempt can help.
 	Asked bool
+	// Unsure is set if the title is the best known one of several with this name.
+	Unsure bool
 }
 
 // Recognize finds out which titles files of a folder belong to, from their names, the
@@ -66,7 +68,7 @@ func (s *Service) Recognize(ctx context.Context, folder domain.Folder, files []s
 			r := out[f.Path]
 			r.Asked = asked
 			if title != nil {
-				r.Title = title
+				r.Title, r.Unsure = title, g.unsure
 				if r.Doubt == domain.DoubtTitle {
 					r.Doubt = ""
 				}
@@ -206,8 +208,9 @@ func (s *Service) Changed(ctx context.Context, step domain.Step) error {
 			m.Tech, m.Probe = n.Tech, probe.Version
 			m.Title = &media.Title{Kind: n.TitleKind, TMDBID: n.TMDBID, Name: n.Title, Year: n.Year}
 			m.Season, m.Episodes, m.Match = n.Season, n.Episodes, domain.FileFound
+			m.Unsure = n.Unsure
 			if n.ByPerson {
-				m.Match = domain.FileManual
+				m.Match, m.Unsure = domain.FileManual, false
 			}
 		}
 		if err := s.store.FileMoved(ctx, m); err != nil {

@@ -82,7 +82,9 @@ comparable. **Downloads > Sort** shows the result before you open an entry.
 
 *Replace* is not offered if the old file has something the new one lacks, such as a
 second episode, or if the new one could not be examined or is clearly too short, and
-*Discard* not in the opposite case. If the names of the two files say different years,
+*Discard* not in the opposite case. Files that stand for several episodes are compared by the
+length of each. If the title of one of the files is
+[uncertain](files.md#assigned-but-not-certain), neither is offered. If the names of the two files say different years,
 neither is offered: they are probably two movies with the same name. MediaManager also
 remembers the name a file had as a download, whoever sorted it, so neither the year nor a
 cut such as *Director's Cut* is forgotten if you keep both. *Replace* and *Discard* need the
@@ -123,11 +125,10 @@ The original is not touched, and the automation stays off.
 first what goes and what stays, and confirm it within 15 minutes. One version that could
 be examined and is about as long as the title always remains. Right before a file is
 deleted, MediaManager checks again that it is still the file you saw, that the one that
-stays is there, and that their names do not say different years. A file you assigned by hand that lies in the
-[folder of another title](files.md#recognition) neither goes nor counts as the one that
-stays until you confirm the assignment. If TMDB does not know the
-length of a title, look twice: two halves of a movie with unusual names can then look like
-two versions.
+stays is there, and that their names do not say different years. A file whose [title is uncertain](files.md#assigned-but-not-certain)
+neither goes nor counts as the one that stays until you confirm the assignment. If TMDB does
+not know the length of a title, look twice: two halves of a movie with unusual names can then
+look like two versions.
 
 Finished downloads are deleted under **Downloads** with *Delete with files*. That
 includes everything in the directory of the download. If the directory is not named after

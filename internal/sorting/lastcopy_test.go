@@ -71,7 +71,7 @@ func TestTheLastCopyIsNeverAVersion(t *testing.T) {
 	})
 	t.Run("the new name says which title it is", func(t *testing.T) {
 		f := begin(t)
-		f.put(housePlace+"glasshouse-old.mkv", "720 100 h264", 20_000)
+		f.put(housePlace+"glasshouse.720p.mkv", "720 100 h264", 20_000)
 		f.scan()
 		f.put("in/Glasshouse.2015.1080p.mkv", "1080 100 h264", 40_000)
 		f.ready()
@@ -80,7 +80,7 @@ func TestTheLastCopyIsNeverAVersion(t *testing.T) {
 		if v := f.known("films/Glasshouse [tmdbid-3]/Glasshouse.mkv"); v.TMDBID == 2 {
 			t.Error("the number in the name was ignored")
 		}
-		f.protected(housePlace + "glasshouse-old.mkv")
+		f.protected(housePlace + "glasshouse.720p.mkv")
 	})
 	t.Run("a language model has guessed", func(t *testing.T) {
 		f := begin(t)
@@ -132,20 +132,20 @@ func TestTheLastCopyIsNeverAVersion(t *testing.T) {
 	for name, from := range map[string]string{"in its name": "in/Glasshouse.2015.Directors.Cut.1080p.mkv", "two directories above": "in/Glasshouse.2015.Directors.Cut.1080p/film/glasshouse.mkv"} {
 		t.Run("a cut only the download had "+name, func(t *testing.T) {
 			f := begin(t)
-			f.put(housePlace+"glasshouse-old.mkv", "720 100 h264", 20_000)
+			f.put(housePlace+"glasshouse.720p.mkv", "720 100 h264", 20_000)
 			f.scan()
 			f.put(from, "1080 100 h264", 40_000)
 			f.ready()
 			f.move(from, housePlace+"Glasshouse (2015).mkv")
 			f.look(time.Minute)
-			f.protected(housePlace + "glasshouse-old.mkv")
+			f.protected(housePlace + "glasshouse.720p.mkv")
 		})
 	}
 	t.Run("a library that was copied and then renamed", func(t *testing.T) {
 		f := begin(t)
 		f.safety(config.SafetySettings{})
 		entry := "Glasshouse.1998.1080p-GRP"
-		f.put(housePlace+"glasshouse-old.mkv", "720 100 h264", 20_000)
+		f.put(housePlace+"glasshouse.720p.mkv", "720 100 h264", 20_000)
 		f.put("in/"+entry+"/glasshouse.mkv", "1080 100 h264", 40_000)
 		f.scan()
 		f.ready()
@@ -162,14 +162,14 @@ func TestTheLastCopyIsNeverAVersion(t *testing.T) {
 		f.scan()
 		f.move("movies/Glasshouse (2015)/glasshouse.mkv", "movies/Glasshouse (2015)/movie.mkv")
 		f.scan()
-		f.protected("movies/Glasshouse (2015)/glasshouse-old.mkv")
+		f.protected("movies/Glasshouse (2015)/glasshouse.720p.mkv")
 	})
 }
 
 // A file that was assigned by hand and then put into the directory of another title may be
 // that other title. The assignment stays, but nothing goes because of it, in either direction.
 func TestAFileInTheDirectoryOfAnotherTitleIsNoReasonToDelete(t *testing.T) {
-	const from, to, real = "films/Glasshouse (2015)/GH-master.mkv", "films/Another One/GH-master.mkv", housePlace + "glasshouse-old.mkv"
+	const from, to, real = "films/Glasshouse (2015)/GH-master.mkv", "films/Another One/GH-master.mkv", housePlace + "glasshouse.720p.mkv"
 	f := newFixture(t)
 	f.usual()
 	f.safety(config.SafetySettings{})

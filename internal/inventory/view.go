@@ -180,13 +180,15 @@ func Whole(f *domain.File) bool {
 }
 
 // Instead reports whether a file can be the reason that another one goes. TMDB can be wrong
-// about the length, so the files are compared with each other as well.
+// about the length, so the files are compared with each other as well: by episode, because a
+// single one can have a name that sounds like several.
 func Instead(stays, goes *domain.File) bool {
 	least := 0.9
 	if stays.Runtime > 0 {
 		least = 0.7
 	}
-	return Whole(stays) && stays.Tech.Duration >= goes.Tech.Duration*least
+	each := func(f *domain.File) float64 { return f.Tech.Duration / float64(max(1, len(f.Episodes))) }
+	return Whole(stays) && stays.Tech.Duration >= goes.Tech.Duration*least && each(stays) >= each(goes)*least
 }
 
 // part reports whether a file is only a piece of a movie. "Example Part 2" is one if
@@ -276,12 +278,11 @@ func Foreign(f *domain.File) bool {
 	})
 }
 
-// Misplaced reports whether nothing may be deleted because of a file: a person has assigned
-// it, and it was put into the directory of another title since.
+// Misplaced reports whether nothing may be deleted because of a file: it is not certain which
+// title it is.
 func Misplaced(f *domain.File) bool { return naming.Misplaced(f) }
 
-// BlockedTitle says that one of the versions lies in the directory of another title, so
-// nobody knows whether it is one.
+// BlockedTitle says that it is not certain whether one of the versions is this title at all.
 const BlockedTitle = "otherTitle"
 
 func grouped(list []*domain.File, profile quality.Profile) *Group {
@@ -373,7 +374,7 @@ type Row struct {
 	Versions int   // how many files have the same content
 	Suggest  bool  // the suggested one of them
 	Saving   int64 // by keeping the suggested one instead of this file
-	// Misplaced is set if a person assigned it, and it lies in the directory of another title now.
+	// Misplaced is set if it is not certain that it is the title it is assigned to.
 	Misplaced bool
 }
 

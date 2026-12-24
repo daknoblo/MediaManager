@@ -532,13 +532,18 @@ func leave(item *store.IntakeItem) {
 	case StateGone:
 	case StateDone:
 		item.State, item.Reason = StateGone, leftSorted
+	case StateKept:
+		item.State, item.Reason = StateGone, leftKept
 	default:
 		item.State, item.Reason = StateGone, ""
 	}
 }
 
-// leftSorted marks entries that left because they were sorted.
-const leftSorted = "sorted"
+// Marks of entries that left: because they were sorted, or although a person wanted them to stay.
+const (
+	leftSorted = "sorted"
+	leftKept   = "kept"
+)
 
 type logger interface{ Info(msg string, args ...any) }
 
@@ -598,6 +603,15 @@ func (s *Service) visit(ctx context.Context, folder domain.Folder, item *store.I
 	}
 	mark := signature(files)
 	arrival := arrivals.Of(folder.Path + "/" + item.Name)
+	if item.State == StateGone && item.Signature == mark && item.Reason != leftSorted {
+		// It was not really gone, such as when the drive was away for a moment. What a person has
+		// said about it still holds.
+		if settled = item.Reason == leftKept; settled {
+			item.State, item.Reason = StateKept, ""
+		} else {
+			item.State, item.Reason, item.StableSince, item.Proposal = StateWaiting, "", now, nil
+		}
+	}
 	fresh := item.ID == 0 || item.Signature != mark || item.State == StateGone
 	if fresh {
 		raw, err := json.Marshal(files)

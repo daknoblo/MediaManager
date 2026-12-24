@@ -330,6 +330,8 @@ func (s *Service) clashes(ctx context.Context, item *store.IntakeItem, f *File, 
 	fresh := &domain.File{Size: f.Size, Name: f.Name, Tech: f.Tech, Probe: f.Probe, Runtime: f.Runtime, Confirmed: true, TitleKind: f.TitleKind, TMDBID: f.TMDBID, Season: f.Season, Episodes: f.Episodes}
 	foreign := naming.Foreign(inFolder(item, *f), f.Year, f.Title, f.Original)
 	named, halves := false, inventory.HalvesOf(have)
+	// A year beside another title in the name is no short name of a release.
+	other := !f.ByPerson && (f.Unsure || (f.Name.AltYear > 0 && naming.SaysOther(f.Path, f.Name, nil, f.Title, f.Original)))
 	for _, h := range have {
 		if !sameContent(fresh, h) {
 			continue
@@ -338,7 +340,7 @@ func (s *Service) clashes(ctx context.Context, item *store.IntakeItem, f *File, 
 		if c.OtherYear = naming.Apart([]string{inFolder(item, *f), f.Target}, inventory.Places(h)) || foreign != inventory.Foreign(h); c.OtherYear {
 			c.Replaceable, c.Covers = false, false
 		}
-		if c.Misplaced = naming.Misplaced(h); c.Misplaced {
+		if c.Misplaced = other || naming.Misplaced(h); c.Misplaced {
 			c.Replaceable, c.Covers = false, false
 		}
 		c.SameName = fileops.Alike(c.Path, f.Target)

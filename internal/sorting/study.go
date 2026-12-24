@@ -80,6 +80,7 @@ type File struct {
 	Episodes  []int             `json:"episodes,omitempty"`
 	ByPerson  bool              `json:"byPerson,omitempty"`
 	Guessed   bool              `json:"guessed,omitempty"` // the title comes from a language model
+	Unsure    bool              `json:"unsure,omitempty"`  // the best known one of several titles
 	Tech      domain.Technical  `json:"tech,omitzero"`
 	Probe     domain.ProbeState `json:"probe,omitempty"`
 
@@ -105,7 +106,8 @@ type Clash struct {
 	// OtherYear is set if the names speak of different years: whatever the title, the two
 	// are not the same then, and none is a reason for the other to go.
 	OtherYear bool
-	// Misplaced is set if the old file lies in the directory of another title than the one a
+	// Misplaced is set if it is not certain that both are the same title, such as when the old
+	// file lies in the directory of another title than the one a
 	// person assigned it to. It is no reason to delete anything either.
 	Misplaced bool
 }
@@ -325,7 +327,7 @@ func (s *Service) identify(ctx context.Context, f *File, r inventory.Recognition
 		}
 	} else if t != nil {
 		use(t)
-		f.Confidence = sureName
+		f.Confidence, f.Unsure = sureName, r.Unsure
 		switch {
 		case f.Name.TMDBID == t.TMDBID && t.TMDBID > 0:
 			f.Confidence = sureTag

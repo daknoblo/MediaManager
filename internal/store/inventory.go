@@ -283,26 +283,42 @@ func adopt(ctx context.Context, q querier, folder domain.Folder, f SeenFile) err
 	if f.Size == 0 {
 		return nil
 	}
-	rows, err := q.QueryContext(ctx, `SELECT id, path, match FROM files WHERE size = ? AND mtime_ns = ? AND id <> ? AND probe = 'ok' ORDER BY id DESC LIMIT 20`, f.Size, f.ModTime, f.ID)
+	rows, err := q.QueryContext(ctx, `SELECT id, path, match, mtime_ns = ?2 FROM files WHERE size = ?1 AND id <> ?3 AND (mtime_ns = ?2 OR match IN ('manual', 'ignored')) ORDER BY mtime_ns = ?2 DESC, id DESC LIMIT 200`, f.Size, f.ModTime, f.ID)
 	if err != nil {
 		return fmt.Errorf("store: find moved file: %w", err)
 	}
 	defer rows.Close()
 	var twin int64
 	var match domain.FileMatch
+	decided := false
 	for rows.Next() {
 		var id int64
 		var name string
 		var m domain.FileMatch
-		if err := rows.Scan(&id, &name, &m); err != nil {
+		var same bool
+		if err := rows.Scan(&id, &name, &m, &same); err != nil {
 			return fmt.Errorf("store: find moved file: %w", err)
 		}
-		if twin == 0 && path.Base(name) == path.Base(f.Path) {
+		switch {
+		case path.Base(name) != path.Base(f.Path):
+		case !same:
+			decided = true
+		case twin == 0:
 			twin, match = id, m
 		}
 	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil || twin == 0 {
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return err
+	}
+	if twin == 0 {
+		// The same name and size, but another time: a copy of a file a person has decided about,
+		// or just one that looks alike. Somebody has to say which.
+		if decided && folder.Role.Library() {
+			if _, err := q.ExecContext(ctx, `UPDATE files SET match = 'review', reason = 'moved' WHERE id = ? AND match = 'new'`, f.ID); err != nil {
+				return fmt.Errorf("store: ask about a moved file: %w", err)
+			}
+		}
+		return nil
 	}
 	if _, err := q.ExecContext(ctx, `UPDATE files SET (probe, probe_error, probe_version, technical) = (SELECT probe, probe_error, probe_version, technical FROM files WHERE id = ?) WHERE id = ? AND probe = ''`, twin, f.ID); err != nil {
 		return fmt.Errorf("store: adopt technical data: %w", err)
@@ -349,6 +365,7 @@ type MovedFile struct {
 	Season         int
 	Episodes       []int
 	Match          domain.FileMatch
+	Unsure         bool
 	Tech           *domain.Technical // nil if it was not examined
 	Probe          int               // version that examined it
 }
@@ -417,7 +434,7 @@ func (s *Store) FileMoved(ctx context.Context, m MovedFile) error {
 		if m.Match == domain.FileManual {
 			settled = m.Target // whoever chose the title has seen where it goes
 		}
-		if _, err := q.ExecContext(ctx, `UPDATE files SET match = ?, reason = '', title_id = ?, season = ?, episodes = ?, settled = ? WHERE id = ?`, m.Match, title, m.Season, string(episodes), settled, id); err != nil {
+		if _, err := q.ExecContext(ctx, `UPDATE files SET match = ?, reason = '', title_id = ?, season = ?, episodes = ?, settled = ?, unsure = ? WHERE id = ?`, m.Match, title, m.Season, string(episodes), settled, m.Unsure, id); err != nil {
 			return fmt.Errorf("store: move file: %w", err)
 		}
 		return nil
@@ -531,7 +548,7 @@ func (s *Store) SaveTechnical(ctx context.Context, u Unexamined, state domain.Pr
 }
 
 const fileColumns = `f.id, f.folder_id, d.path, d.role, d.admin_only, f.path, f.size, f.mtime_ns, f.first_seen, f.last_seen, f.state = 'present', f.parser, f.parsed, f.match, f.reason,
-    COALESCE(t.kind, ''), COALESCE(t.tmdb_id, 0), COALESCE(t.name, ''), COALESCE(t.year, 0), COALESCE(t.name_original, ''), COALESCE(t.poster, ''), COALESCE(t.runtime, 0), f.season, f.episodes, f.probe, f.probe_error, f.technical, f.settled`
+    COALESCE(t.kind, ''), COALESCE(t.tmdb_id, 0), COALESCE(t.name, ''), COALESCE(t.year, 0), COALESCE(t.name_original, ''), COALESCE(t.poster, ''), COALESCE(t.runtime, 0), f.season, f.episodes, f.probe, f.probe_error, f.technical, f.settled, f.unsure`
 
 const fileFrom = ` FROM files f JOIN folders d ON d.id = f.folder_id LEFT JOIN titles t ON t.id = f.title_id WHERE f.state <> 'gone' `
 
@@ -541,7 +558,7 @@ func scanFile(row rowScanner) (*domain.File, error) {
 	var first, last sql.NullString
 	var parsed, episodes, technical []byte
 	if err := row.Scan(&f.ID, &f.FolderID, &f.Folder, &f.Role, &f.AdminOnly, &f.Path, &f.Size, &modified, &first, &last, &f.Confirmed, &f.Parser, &parsed, &f.Match, &f.Reason,
-		&f.TitleKind, &f.TMDBID, &f.TitleName, &f.TitleYear, &f.TitleOriginal, &f.Poster, &f.Runtime, &f.Season, &episodes, &f.Probe, &f.ProbeError, &technical, &f.Settled); err != nil {
+		&f.TitleKind, &f.TMDBID, &f.TitleName, &f.TitleYear, &f.TitleOriginal, &f.Poster, &f.Runtime, &f.Season, &episodes, &f.Probe, &f.ProbeError, &technical, &f.Settled, &f.Unsure); err != nil {
 		return nil, err
 	}
 	f.ModTime, f.FirstSeen, f.LastSeen = time.Unix(0, modified), parseStamp(first), parseStamp(last)
@@ -572,6 +589,10 @@ func (s *Store) Files(ctx context.Context) ([]*domain.File, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.withOrigins(ctx, files)
+}
+
+func (s *Store) withOrigins(ctx context.Context, files []*domain.File) ([]*domain.File, error) {
 	origins, err := s.Origins(ctx)
 	if err != nil || len(origins.places) == 0 {
 		return files, err
@@ -601,7 +622,31 @@ func (s *Store) FileAt(ctx context.Context, at string) (*domain.File, error) {
 	if err != nil || len(files) == 0 {
 		return nil, err
 	}
+	if files, err = s.withOrigins(ctx, files[:1]); err != nil {
+		return nil, err
+	}
 	return files[0], nil
+}
+
+// UnsureFiles returns the files of a folder whose title is the best known one of several.
+func (s *Store) UnsureFiles(ctx context.Context, folder int64) ([]*domain.File, error) {
+	return s.readFiles(ctx, `AND f.unsure = 1 AND f.match = 'found' AND f.folder_id = ? ORDER BY f.path`, folder)
+}
+
+// Reassure notes that the titles of these files are certain.
+func (s *Store) Reassure(ctx context.Context, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	defer s.files.Add(1)
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE files SET unsure = 0 WHERE match = 'found' AND id IN (SELECT value FROM json_each(?))`, string(list)); err != nil {
+		return fmt.Errorf("store: note certain titles: %w", err)
+	}
+	return nil
 }
 
 // waiting are files without a title. Those nothing fitting was found for because of the year
@@ -624,7 +669,10 @@ func (s *Store) AssignFound(ctx context.Context, ids []int64, title *media.Title
 	}
 	return s.tx(ctx, func(q querier) error {
 		var target any
-		state := domain.FileReview
+		state, unsure := domain.FileReview, title != nil && reason == domain.DoubtPopular
+		if unsure {
+			reason = ""
+		}
 		if title != nil {
 			id, err := ensureTitle(ctx, q, *title)
 			if err != nil {
@@ -635,8 +683,8 @@ func (s *Store) AssignFound(ctx context.Context, ids []int64, title *media.Title
 				state = domain.FileFound
 			}
 		}
-		if _, err := q.ExecContext(ctx, `UPDATE files SET match = ?, reason = ?, title_id = ? WHERE `+waiting+` AND id IN (SELECT value FROM json_each(?))
-            AND folder_id IN (SELECT id FROM folders WHERE role <> 'other')`, state, reason, target, string(list)); err != nil {
+		if _, err := q.ExecContext(ctx, `UPDATE files SET match = ?, reason = ?, title_id = ?, unsure = ? WHERE `+waiting+` AND id IN (SELECT value FROM json_each(?))
+            AND folder_id IN (SELECT id FROM folders WHERE role <> 'other')`, state, reason, target, unsure, string(list)); err != nil {
 			return fmt.Errorf("store: assign files: %w", err)
 		}
 		return nil

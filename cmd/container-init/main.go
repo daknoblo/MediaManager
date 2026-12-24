@@ -109,6 +109,18 @@ func owner(dir string) (identity, error) {
 	}
 }
 
+// within gives up on a question a network drive may never answer.
+func within(limit time.Duration, ask func() string) (string, bool) {
+	answer := make(chan string, 1)
+	go func() { answer <- ask() }()
+	select {
+	case v := <-answer:
+		return v, true
+	case <-time.After(limit):
+		return "", false
+	}
+}
+
 func directory(key, fallback string) string {
 	if dir := strings.TrimSpace(os.Getenv(key)); dir != "" {
 		return dir
@@ -137,6 +149,7 @@ func prepare(dir string, uid, gid int) (result error) {
 		return err
 	}
 	defer func() { result = errors.Join(result, root.Close()) }()
+	device, first := uint64(0), true
 	return fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, err error) (result error) {
 		if err != nil {
 			return err
@@ -157,6 +170,15 @@ func prepare(dir string, uid, gid int) (result error) {
 		if !ok {
 			return fmt.Errorf("%s/%s: cannot read the owner", dir, path)
 		}
+		if first {
+			device, first = uint64(stat.Dev), false //nolint:gosec,unconvert // the type depends on the system
+		} else if uint64(stat.Dev) != device { //nolint:gosec,unconvert // the type depends on the system
+			log.Printf("%s/%s is on another drive and stays as it is", dir, path)
+			if info.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
 		mode := fs.FileMode(0o700)
 		if !info.IsDir() {
 			if !info.Mode().IsRegular() || stat.Nlink != 1 {
@@ -176,9 +198,25 @@ func prepare(dir string, uid, gid int) (result error) {
 	})
 }
 
+// real follows the links above a directory, as far as it is there already.
+func real(dir string) string {
+	dir = filepath.Clean(dir)
+	for at, rest := dir, ""; ; at, rest = filepath.Dir(at), filepath.Join(filepath.Base(at), rest) {
+		if found, err := filepath.EvalSymlinks(at); err == nil {
+			return filepath.Join(found, rest)
+		}
+		if at == filepath.Dir(at) {
+			return dir
+		}
+	}
+}
+
 // apart makes sure that preparing the data directory cannot touch any media.
 func apart(dataDir, mediaDir string) error {
-	data, media := strings.TrimSuffix(filepath.Clean(dataDir), "/")+"/", strings.TrimSuffix(filepath.Clean(mediaDir), "/")+"/"
+	data, media := strings.TrimSuffix(real(dataDir), "/")+"/", strings.TrimSuffix(filepath.Clean(mediaDir), "/")+"/"
+	if resolved, ok := within(mediaTimeout, func() string { return real(mediaDir) }); ok {
+		media = strings.TrimSuffix(resolved, "/") + "/"
+	}
 	if strings.HasPrefix(data, media) || strings.HasPrefix(media, data) {
 		return fmt.Errorf("MM_DATA_DIR (%s) and MM_MEDIA_DIR (%s) must not contain each other", dataDir, mediaDir)
 	}

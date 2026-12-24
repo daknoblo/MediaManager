@@ -142,6 +142,25 @@ func TestDataAndMediaStayApart(t *testing.T) {
 	}
 }
 
+func TestALinkAboveTheDataDirectoryIsFollowed(t *testing.T) {
+	root := t.TempDir()
+	media := filepath.Join(root, "data")
+	if err := os.MkdirAll(filepath.Join(media, "films"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(media, filepath.Join(root, "srv")); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"srv/films", "srv/new/appdata", "data/x"} {
+		if err := apart(filepath.Join(root, dir), media); err == nil {
+			t.Errorf("%s is part of the media", dir)
+		}
+	}
+	if err := apart(filepath.Join(root, "appdata"), filepath.Join(root, "srv")); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestOwnerFollowsNoLink(t *testing.T) {
 	dir := t.TempDir()
 	if got, err := owner(dir); err != nil || got.uid != os.Geteuid() {

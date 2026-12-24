@@ -1,6 +1,11 @@
 package naming
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/media"
+)
 
 func TestElsewhere(t *testing.T) {
 	const id, year = 7, 2001
@@ -9,6 +14,8 @@ func TestElsewhere(t *testing.T) {
 		file, settled string
 		want          bool
 	}{
+		{"The Example Season 2/x.mkv", "", false},
+		{"The Example 2001/x.mkv", "", false},
 		{"Das Beispiel (2001)/x.mkv", "", false},
 		{"The.Example.2001.1080p.BluRay-GRP/x.mkv", "", false},
 		{"The Example - Director's Cut (2001)/x.mkv", "", false},
@@ -24,10 +31,59 @@ func TestElsewhere(t *testing.T) {
 		{"Odd Folder/x.mkv", "Odd Folder/x.mkv", false}, // it was there when somebody looked
 		{"Odd Folder/Season 1/x.mkv", "odd folder/x.mkv", false},
 		{"x.mkv", "The Example (2001)/x.mkv", false}, // it lies with all others
-		{"Season 1/x.mkv", "", false},
+		{"Season 1/x.mkv", "", true},                 // of which series?
+		{"Season 1/x.mkv", "Season 1/x.mkv", false},
 	} {
-		if got := Elsewhere(c.file, c.settled, id, year, names...); got != c.want {
+		if got := Elsewhere(c.file, c.settled, media.MediaSeries, id, year, names...); got != c.want {
 			t.Errorf("%s (%s): %v", c.file, c.settled, got)
+		}
+	}
+	for file, want := range map[string]bool{
+		"The Example (2001)/x.mkv":            false,
+		"The Example (2001)/CD1/x.mkv":        false,
+		"The Example/x.mkv":                   true, // it can be the original of a remake
+		"S21 - The Winners/x.mkv":             true,
+		"Series 7 - The Winners/x.mkv":        true,
+		"The Example Season 3/x.mkv":          true,
+		"The Example (2001)/Season 7/x.mkv":   true,
+		"Collection/The Example (2002)/x.mkv": false,
+	} {
+		if got := Elsewhere(file, "", media.MediaMovie, id, year, names...); got != want {
+			t.Errorf("movie %s: %v", file, got)
+		}
+	}
+	if Elsewhere("The Example/x.mkv", "The Example/y.mkv", media.MediaMovie, id, year, names...) {
+		t.Error("somebody has seen it there")
+	}
+}
+
+func TestSaysOther(t *testing.T) {
+	for _, c := range []struct {
+		file    string
+		origins []string
+		want    bool
+	}{
+		{"The Example (2001)/The.Example.2001.1080p.mkv", nil, false},
+		{"The Example (2001)/Another.2002.720p.mkv", nil, true},
+		{"The Example (2001)/grp-tex.mkv", nil, true},
+		{"The Example (2001)/grp-tex.mkv", []string{"The.Example.2001.1080p.WEB-GRP/grp-tex.mkv"}, false},
+		{"The Example (2001)/grp-tex.mkv", []string{"Another.2002.1080p.WEB-GRP/grp-tex.mkv"}, true},
+	} {
+		if got := SaysOther(c.file, Parse(domain.RoleMovies, c.file), c.origins, "The Example"); got != c.want {
+			t.Errorf("%s from %v: %v", c.file, c.origins, got)
+		}
+	}
+	const second = "The Example Part 2 (2003)/The Example Part 2.mkv"
+	if SaysOther(second, Parse(domain.RoleMovies, second), nil, "The Example Part 2") {
+		t.Error("a number in the title is no other title")
+	}
+	for file, want := range map[string]bool{
+		"The Example/Season 1/The.Example.S01E05.mkv": false,
+		"The Example/Season 1/S01E05.mkv":             false,
+		"The Example/Season 1/Another.S01E05.mkv":     true,
+	} {
+		if got := SaysOther(file, Parse(domain.RoleSeries, file), nil, "The Example"); got != want {
+			t.Errorf("%s: %v", file, got)
 		}
 	}
 }

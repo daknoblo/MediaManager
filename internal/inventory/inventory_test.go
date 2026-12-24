@@ -322,8 +322,17 @@ func TestScanFindsTitlesVersionsAndSavings(t *testing.T) {
 	if movie.TMDBID != 1 || len(movie.Files) != 2 || movie.Keep == nil || !strings.Contains(movie.Keep.Path, "x265") || movie.Saving < 9000 || movie.Saving > 9100 {
 		t.Errorf("movie: %+v", movie)
 	}
-	if episode.TMDBID != 11 || episode.Season != 1 || !slices.Equal(episode.Episodes, []int{1}) || len(episode.Files) != 2 || episode.Keep == nil || !strings.Contains(episode.Keep.Path, "1080p") {
-		t.Errorf("episode: %+v", episode)
+	if episode.TMDBID != 11 || episode.Season != 1 || !slices.Equal(episode.Episodes, []int{1}) || len(episode.Files) != 2 || episode.Keep != nil || episode.Blocked != BlockedTitle {
+		t.Errorf("there are several series of this name, and nothing says which: %+v", episode)
+	}
+	f.server(media.Item{ID: "s", Name: "Neon Harbour", Type: media.Series, ProductionYear: 2015, ProviderIDs: map[string]string{"Tmdb": "11"}})
+	f.read(series)
+	list, err = f.Versions(t.Context(), f.viewer, 1)
+	if err != nil || len(list.Groups) != 2 {
+		t.Fatalf("%+v, %v", list.Groups, err)
+	}
+	if episode = list.Groups[1]; episode.Keep == nil || !strings.Contains(episode.Keep.Path, "1080p") {
+		t.Errorf("the media server knows which one it is: %+v", episode)
 	}
 	for name, want := range map[string]string{"cartographer-sample.mkv": AsideExtra, "The Cartographer-trailer.mp4": AsideExtra, "Pale.Horizon.2001.CD1.avi": AsidePart, "Sternenrand Part 2.mkv": "", "Directors.Cut.1080p.mkv": ""} {
 		if r := f.find(name); r.Aside != want {

@@ -38,6 +38,8 @@ type fileGroup struct {
 	files []*domain.File
 	// refused is what a media server says it is, if that is a title of another year.
 	refused *media.Title
+	// unsure is set if the best known one of several titles was taken.
+	unsure bool
 }
 
 func kindOf(k domain.FileKind) string {
@@ -85,13 +87,16 @@ func (s *Service) match(ctx context.Context, folder domain.Folder) error {
 	if err := s.reconsider(ctx, folder.ID); err != nil {
 		return err
 	}
-	files, err := s.store.UnmatchedFiles(ctx, folder.ID)
-	if err != nil || len(files) == 0 {
-		return err
-	}
 	settings := s.cfg.Get()
 	servers, err := s.serverIndex(ctx, settings)
 	if err != nil {
+		return err
+	}
+	if err := s.reassure(ctx, folder, settings, servers); err != nil {
+		return err
+	}
+	files, err := s.store.UnmatchedFiles(ctx, folder.ID)
+	if err != nil || len(files) == 0 {
 		return err
 	}
 	var rest []*domain.File
@@ -111,7 +116,7 @@ func (s *Service) match(ctx context.Context, folder domain.Folder) error {
 			rest = append(rest, f)
 			continue
 		}
-		if err := s.found(ctx, []*domain.File{f}, title); err != nil {
+		if err := s.found(ctx, []*domain.File{f}, title, false); err != nil {
 			return err
 		}
 	}
@@ -134,7 +139,7 @@ func (s *Service) match(ctx context.Context, folder domain.Folder) error {
 			s.logFor(folder).Warn("titles of files could not be looked up", "err", err)
 			return errors.New("TMDB is not available")
 		case title != nil:
-			err = s.found(ctx, g.files, title)
+			err = s.found(ctx, g.files, title, g.unsure)
 		default:
 			err = s.store.AssignFound(ctx, fileIDs(g.files), nil, reason)
 		}
@@ -154,14 +159,69 @@ func fileIDs(files []*domain.File) []int64 {
 	return out
 }
 
+// reassure looks again at files whose title may be one of several: whether there still are
+// several, or a media server knows better.
+func (s *Service) reassure(ctx context.Context, folder domain.Folder, settings config.Settings, servers *serverIndex) error {
+	files, err := s.store.UnsureFiles(ctx, folder.ID)
+	if err != nil || len(files) == 0 {
+		return err
+	}
+	finders := s.finders(settings)
+	type answer struct {
+		id    int64
+		clear bool
+	}
+	answers := map[string]answer{}
+	var sure []int64
+	for _, f := range files {
+		if t := servers.byPath(folder.Path, f.Path, f.TitleKind); t != nil && t.TMDBID == f.TMDBID {
+			sure = append(sure, f.ID)
+			continue
+		}
+		for _, name := range []string{f.Name.Title, f.Name.AltTitle} {
+			if t := servers.byName(f.TitleKind, name, 0); t != nil && t.TMDBID == f.TMDBID {
+				sure = append(sure, f.ID)
+				break
+			}
+			if name == "" || settings.TMDB.APIKey == "" {
+				continue
+			}
+			key := f.TitleKind + " " + naming.Key(name)
+			a, known := answers[key]
+			if !known {
+				// Without a year: the one of the directory can come from the guess itself.
+				t, several, err := search(ctx, finders, f.TitleKind, name, 0)
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				if err != nil {
+					break // it stays uncertain
+				}
+				if a.clear = t != nil && !several; a.clear {
+					a.id = t.TMDBID
+				}
+				answers[key] = a
+			}
+			if a.clear && a.id == f.TMDBID {
+				sure = append(sure, f.ID)
+				break
+			}
+		}
+	}
+	return s.store.Reassure(ctx, sure)
+}
+
 // found assigns files to a title. Those that lack the number of their episode still
 // go to a person, who then does not have to look for the title.
-func (s *Service) found(ctx context.Context, files []*domain.File, title *media.Title) error {
+func (s *Service) found(ctx context.Context, files []*domain.File, title *media.Title, unsure bool) error {
 	byReason := map[string][]*domain.File{}
 	for _, f := range files {
 		reason := f.Name.Doubt
 		if reason == domain.DoubtTitle {
 			reason = ""
+		}
+		if reason == "" && unsure {
+			reason = domain.DoubtPopular
 		}
 		byReason[reason] = append(byReason[reason], f)
 	}
@@ -337,6 +397,7 @@ func (s *Service) identify(ctx context.Context, settings config.Settings, finder
 		}
 		if t != nil {
 			if ok, err := fits(t); ok || err != nil {
+				g.unsure = several
 				return t, "", err
 			}
 		}
@@ -361,7 +422,8 @@ func (s *Service) identify(ctx context.Context, settings config.Settings, finder
 }
 
 // search looks for the one title with exactly this name. Years may differ by one:
-// festivals and cinemas are not always counted the same.
+// festivals and cinemas are not always counted the same. It also reports whether there are
+// several; one that is known far better than all others is returned nevertheless.
 func search(ctx context.Context, finders []finder, kind, name string, year int) (*media.Title, bool, error) {
 	if len(name) > 200 {
 		return nil, false, nil
@@ -399,8 +461,11 @@ func search(ctx context.Context, finders []finder, kind, name string, year int) 
 		if len(exact) == 0 {
 			continue
 		}
-		if len(exact) == 1 || distance(exact[0]) < distance(exact[1]) || (exact[0].VoteCount >= 50 && exact[0].VoteCount >= 20*exact[1].VoteCount) {
+		if len(exact) == 1 || distance(exact[0]) < distance(exact[1]) {
 			return found(kind, exact[0]), false, nil
+		}
+		if exact[0].VoteCount >= 50 && exact[0].VoteCount >= 20*exact[1].VoteCount {
+			return found(kind, exact[0]), true, nil
 		}
 		several = true
 	}
@@ -504,8 +569,8 @@ func (x *serverIndex) byPath(folder, file, kind string) *media.Title {
 			best = nil
 		}
 	}
-	if shared == 1 && best != nil && naming.Elsewhere(file, "", best.TMDBID, best.Year, best.Name) {
-		best = nil // it was moved since the server has looked, into the directory of another title
+	if best != nil && shared < naming.Below(kind, file) && naming.Elsewhere(file, "", kind, best.TMDBID, best.Year, best.Name) {
+		best = nil // only its name and season are the same, or it was moved since the server has looked
 	}
 	// The name alone is enough if it says something.
 	if best != nil && best.Kind == kind && (shared > 1 || len(naming.Key(strings.TrimSuffix(base, path.Ext(base)))) >= 12) {

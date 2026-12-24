@@ -73,6 +73,7 @@ type StepNote struct {
 	Episodes  []int      `json:"episodes,omitempty"`
 	ByPerson  bool       `json:"byPerson,omitempty"` // the title was chosen by a person
 	Guessed   bool       `json:"guessed,omitempty"`  // the title comes from a language model
+	Unsure    bool       `json:"unsure,omitempty"`   // several titles have this name
 	Tech      *Technical `json:"tech,omitempty"`     // if it was examined
 }
 

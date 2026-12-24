@@ -104,6 +104,11 @@ const (
 	DoubtUnknown   = "unknown"   // TMDB does not know the title
 	DoubtAmbiguous = "ambiguous" // several titles fit
 	DoubtYear      = "otherYear" // what fits otherwise is from another year
+	DoubtMoved     = "moved"     // a person had decided about a file that looks like this one
+
+	// DoubtPopular goes with a title: it is the best known one of several. The file counts as
+	// that title, but nothing is deleted because of it.
+	DoubtPopular = "popular"
 )
 
 // FileMatch is the state of the assignment to a title.
@@ -197,6 +202,8 @@ type File struct {
 	// Settled is where the file was, below its folder, when a person said which title it is.
 	// Empty if nobody did, or nobody knows where it was.
 	Settled string
+	// Unsure is set if several titles have this name and the best known one was taken.
+	Unsure bool
 
 	// The title and, for series, the episodes the file is assigned to.
 	TitleKind     string
