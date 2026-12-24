@@ -167,20 +167,26 @@ func TestTheLastCopyIsNeverAVersion(t *testing.T) {
 // real episode of that name stays safe.
 func TestACorrectionGoesWithTheFile(t *testing.T) {
 	const name = "Neon Harbour S01E05.mkv"
-	for what, places := range map[string][2]string{
-		"another name of the directory": {"Neon Harbour/Season 1/", "Neon Harbour (2015)/Season 01/"},
-		"a tag was added":               {"Neon Harbour/Season 1/", "Neon Harbour [tmdbid-11]/Season 1/"},
-		"a tag was removed":             {"Neon Harbour [tmdbid-11]/Season 1/", "Neon Harbour/Season 1/"},
-		"into its season":               {"Neon Harbour/", "Neon Harbour/Season 1/"},
+	type move struct {
+		from, to, real string
+		season         int
+	}
+	const first = "Neon Harbour/other/Neon.Harbour.S01E05.720p.mkv"
+	for what, m := range map[string]move{
+		"another name of the directory": {"Neon Harbour/Season 1/" + name, "Neon Harbour (2015)/Season 01/" + name, first, 1},
+		"a tag was added":               {"Neon Harbour/Season 1/" + name, "Neon Harbour [tmdbid-11]/Season 1/" + name, first, 1},
+		"a tag was removed":             {"Neon Harbour [tmdbid-11]/Season 1/" + name, "Neon Harbour/Season 1/" + name, first, 1},
+		"into its season":               {"Neon Harbour/" + name, "Neon Harbour/Season 1/" + name, first, 1},
+		"into another season":           {"Neon Harbour/Season 1/E05.mkv", "Neon Harbour/Season 2/E05.mkv", "Neon Harbour/other/Neon.Harbour.S02E05.720p.mkv", 2},
 	} {
 		t.Run(what, func(t *testing.T) {
 			f := newFixture(t)
 			f.usual()
-			from, to, five := "shows/"+places[0]+name, "shows/"+places[1]+name, "shows/Neon Harbour/other/Neon.Harbour.S01E05.720p.mkv"
+			from, to, five := "shows/"+m.from, "shows/"+m.to, "shows/"+m.real
 			f.put(from, "1080 100 h264", 40_000)
 			f.put(five, "720 100 h264", 20_000)
 			f.scan()
-			f.assign(from, media.MediaSeries, 11, 1, 6)
+			f.assign(from, media.MediaSeries, 11, m.season, 6)
 			f.move(from, to)
 			f.scan()
 			if v := f.known(to); v.Match != domain.FileManual || len(v.Episodes) != 1 || v.Episodes[0] != 6 {

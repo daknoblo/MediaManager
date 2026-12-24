@@ -334,7 +334,7 @@ func agrees(ctx context.Context, q querier, old, fresh int64) (bool, error) {
 	if err := errors.Join(json.Unmarshal(before, &was), json.Unmarshal(after, &is)); err != nil {
 		return false, fmt.Errorf("store: compare names: %w", err)
 	}
-	return slices.Equal(was.Episodes, is.Episodes) && (is.Season == was.Season || is.Season < 0 || (was.Season < 0 && is.Season == season)) &&
+	return slices.Equal(was.Episodes, is.Episodes) && (is.Season == was.Season || is.Season < 0 || is.Season == season) &&
 		(is.TMDBID == 0 || is.TMDBID == was.TMDBID || is.TMDBID == title), nil
 }
 
