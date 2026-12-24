@@ -69,4 +69,11 @@ func TestWhoseEntryItIs(t *testing.T) {
 	if later.Of(entry, time.Unix(50, 0)) || !later.Of(entry, time.Unix(150, 0)) {
 		t.Error("the order in time does not count")
 	}
+	again := concealment("/data", folders, []store.Download{
+		{Release: release, Concealed: true, State: domain.DownloadGone, CreatedAt: time.Unix(100, 0)},
+		{Release: release, Concealed: true, State: domain.DownloadCancelled, CreatedAt: time.Unix(300, 0)},
+	})
+	if again.Of(entry, time.Unix(50, 0)) || !again.Of(entry, time.Unix(150, 0)) || !again.Of(entry, time.Unix(350, 0)) {
+		t.Error("requesting it again uncovers the first download")
+	}
 }

@@ -64,7 +64,8 @@ These are deliberate and need no report:
   an unusually long one can be noticed.
 - If an administrator has loaded a release for a hidden folder and SABnzbd did not say
   where it ended, a later download of the same release by somebody else only appears for
-  sorting once it is complete.
+  sorting once it is complete, and an older one disappears from sorting after a reset of
+  the media data.
 - If SABnzbd sees the media under other paths than MediaManager, hidden folders are only
   recognized by their name. Use the same path in both.
 - Names of releases come from strangers and reach the language models that use the tools.

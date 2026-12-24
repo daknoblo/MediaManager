@@ -107,9 +107,9 @@ func (s *Service) OnArrival(fn func()) { s.arrived = fn }
 // Concealment knows the entries of download folders that belong to downloads only
 // administrators may know about, from the moment they were requested.
 type Concealment struct {
-	names  map[string]time.Time // of jobs nobody knows the place of, and when they were requested
-	places map[string]bool      // where others ended
-	others map[string]time.Time // where later downloads of somebody else ended, and when
+	names  map[string][]time.Time // of jobs nobody knows the place of, and when each was requested
+	places map[string]bool        // where others ended
+	others map[string]time.Time   // where later downloads of somebody else ended, and when
 }
 
 // Concealment returns what is known at the moment. A later download of somebody else
@@ -140,7 +140,8 @@ func concealment(root string, folders []domain.Folder, list []store.Download) Co
 			out.places[at] = true
 			delete(out.others, at)
 		case d.Concealed:
-			out.names[plain(jobName(d))] = d.CreatedAt
+			name := plain(jobName(d))
+			out.names[name] = append(out.names[name], d.CreatedAt)
 		case known:
 			delete(out.places, at)
 			out.others[at] = d.FinishedAt
@@ -151,9 +152,9 @@ func concealment(root string, folders []domain.Folder, list []store.Download) Co
 
 // NewConcealment takes names of jobs and places below the root.
 func NewConcealment(jobs, places []string) Concealment {
-	out := Concealment{names: map[string]time.Time{}, places: map[string]bool{}, others: map[string]time.Time{}}
+	out := Concealment{names: map[string][]time.Time{}, places: map[string]bool{}, others: map[string]time.Time{}}
 	for _, j := range jobs {
-		out.names[plain(j)] = time.Time{}
+		out.names[plain(j)] = []time.Time{{}}
 	}
 	for _, p := range places {
 		out.places[strings.ToLower(p)] = true
@@ -178,9 +179,11 @@ func (c Concealment) Of(at string, since time.Time) bool {
 	if c.places[strings.ToLower(at)] {
 		return true
 	}
+	// Every request counts: one that is repeated says nothing about the files of the first.
 	return len(c.names) > 0 && named(at, func(n string) bool {
-		requested, ok := c.names[n]
-		return n != "" && ok && !since.Before(requested) && !c.Since(at).After(requested)
+		return n != "" && slices.ContainsFunc(c.names[n], func(requested time.Time) bool {
+			return !since.Before(requested) && !c.Since(at).After(requested)
+		})
 	})
 }
 
