@@ -212,6 +212,26 @@
   }
 }
 
+/* The names of all steps only stand below them if the card is wide enough. */
+.steps {
+  container-type: inline-size;
+}
+.steps-current {
+  display: none;
+}
+@container (max-width: 34rem) {
+  .steps-current {
+    display: block;
+  }
+  .steps-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
 .copy-name.copied::after {
   content: " \2713";
 }

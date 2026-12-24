@@ -18,8 +18,16 @@ templ chainBadge(t *i18n.Translator, c chain.Chain) {
 	</span>
 }
 
-// chainSteps shows all steps, those that are over, the one it is at and those ahead.
+// chainSteps shows all steps, those that are over, the one it is at and those ahead. Where
+// the names of all do not fit, only the current one is named.
 templ chainSteps(t *i18n.Translator, c chain.Chain) {
+	<div class="steps grid gap-1">
+		@chainBars(t, c)
+		<p class="steps-current text-xs text-slate-400" aria-hidden="true">{ chainStepOf(t, c) }</p>
+	</div>
+}
+
+templ chainBars(t *i18n.Translator, c chain.Chain) {
 	<ol class="grid grid-cols-6 gap-1" aria-label={ t.T("chain.steps") }>
 		for _, s := range chain.Steps {
 			<li class="grid min-w-0 gap-1" data-step={ string(s) } data-state={ stepState(c, s) }
@@ -28,7 +36,7 @@ templ chainSteps(t *i18n.Translator, c chain.Chain) {
 				}
 			>
 				<span class={ "h-1.5 rounded-full", stepBar(c, s) } aria-hidden="true"></span>
-				<span class={ "truncate text-xs max-sm:sr-only", templ.KV("font-medium text-slate-100", stepState(c, s) == "current"), templ.KV("text-slate-400", stepState(c, s) == "reached"), templ.KV("text-slate-500", stepState(c, s) == "ahead" || stepState(c, s) == "skipped") }>{ chainStep(t, c, s) }</span>
+				<span class={ "steps-name truncate text-xs", templ.KV("font-medium text-slate-100", stepState(c, s) == "current"), templ.KV("text-slate-400", stepState(c, s) == "reached"), templ.KV("text-slate-500", stepState(c, s) == "ahead" || stepState(c, s) == "skipped") }>{ chainStep(t, c, s) }</span>
 				<span class="sr-only">
 					switch stepState(c, s) {
 						case "reached":
@@ -105,10 +113,7 @@ templ chainCard(t *i18n.Translator, c chain.Chain, titled bool) {
 				</span>
 			</div>
 		</div>
-		<div class="grid gap-1">
-			@chainSteps(t, c)
-			<p class="text-xs text-slate-400 sm:hidden" aria-hidden="true">{ chainStepOf(t, c) }</p>
-		</div>
+		@chainSteps(t, c)
 		if c.State == chain.Loading || c.State == chain.Paused {
 			<progress class="progress" max="100" value={ strconv.Itoa(c.Percent) } aria-label={ t.T("dl.progress") }></progress>
 		}

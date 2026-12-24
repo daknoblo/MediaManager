@@ -52,6 +52,7 @@ func (f *facts) derive(p *part, there library.Presence) Chain {
 	later := q != nil && (d == nil || q.CreatedAt.After(d.CreatedAt))
 	handled := q != nil && t != nil && t.Changed.After(q.FinishedAt)
 	arrived := t != nil && t.Arrived()
+	c.Arrived = arrived || (complete && d != nil && d.State == domain.DownloadDone && t == nil && !upgrade)
 	// Entries are only told about for some time. After that nobody knows more than what is there.
 	forgotten := d != nil && t == nil && d.State == domain.DownloadDone && f.now.Sub(d.FinishedAt) > sorting.TrackedFor
 	// A better version is only there once it was sorted.
@@ -73,7 +74,6 @@ func (f *facts) derive(p *part, there library.Presence) Chain {
 		f.found(&c, p, q, complete)
 	case complete && !better:
 		c.is(StepThere, There, Done, cmpTime(ended(d, t), last(p)))
-		c.Arrived = arrived || (d != nil && d.State == domain.DownloadDone && t == nil && !upgrade)
 		c.Other = arrived && t.State == sorting.StateGone && !t.Sorted
 	case t != nil:
 		f.over(&c, t)

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"time"
@@ -33,7 +34,7 @@ func seedPlanning(ctx context.Context, st *store.Store, stats []media.MediaStat,
 		return st.SaveTitle(ctx, t)
 	}
 	for i, m := range stats {
-		t := media.Title{Kind: m.Type, TMDBID: m.TMDBID, Name: m.Title, Year: m.Year, ReleaseDate: fmt.Sprintf("%d-05-01", max(m.Year, 2012)), Rating: m.Rating, Votes: 100,
+		t := media.Title{Kind: m.Type, TMDBID: m.TMDBID, Name: m.Title, Year: m.Year, ReleaseDate: fmt.Sprintf("%d-05-01", cmp.Or(m.Year, 2012)), Rating: m.Rating, Votes: 100,
 			Runtime: m.Runtime, Overview: "An invented title for the review of the interface.", Status: "Ended",
 			Offers: []media.Offer{{ProviderID: seedProviders[i%4].ID, Kind: media.OfferFlatrate}, {ProviderID: 9006, Kind: media.OfferRent}}}
 		for g, name := range m.Genres {
