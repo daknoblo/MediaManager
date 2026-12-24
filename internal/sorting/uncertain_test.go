@@ -313,6 +313,9 @@ func TestCertainFilesAreStillOffered(t *testing.T) {
 		}
 		f.serverKnows(theSeries(a))
 		f.scan()
+		f.kept(b) // what lies beside it proves nothing
+		f.serverKnows(theSeries(a, b))
+		f.scan()
 		offered(f, b)
 	})
 }
@@ -348,5 +351,136 @@ func TestAProposalIsOldAfterAnAssignment(t *testing.T) {
 	}
 	if m := f.entry(name).Main(); len(m.Clashes) != 0 || !slices.Equal(m.Episodes, []int{6}) || !f.has(real) {
 		t.Errorf("%+v", m)
+	}
+}
+
+const (
+	twoSeries = `{"results":[{"id":11,"name":"Neon Harbour","first_air_date":"2015-04-01","vote_count":9000},{"id":13,"name":"Neon Harbour","first_air_date":"1987-04-01","vote_count":8}]}`
+	twoMovies = `{"results":[{"id":2,"title":"Glasshouse","release_date":"2015-03-01","vote_count":4000},{"id":3,"title":"Glasshouse","release_date":"1998-03-01","vote_count":30}]}`
+)
+
+func theMovie(at string) media.Item {
+	return media.Item{ID: "m", Name: "Glasshouse", Type: media.Movie, ProductionYear: 2015, ProviderIDs: map[string]string{"Tmdb": "2"}, Path: "/media/" + at}
+}
+
+// The same path in another media folder, which the server does not have.
+func TestTheSamePathInAnotherFolderIsNoProof(t *testing.T) {
+	t.Run("series", func(t *testing.T) {
+		f := doubtful(t)
+		f.folder("old", domain.RoleSeries, false)
+		f.tmdb.answers["/search/tv"] = twoSeries
+		f.serverKnows(theSeries("shows/Neon Harbour/Season 1/S01E05.mkv"))
+		f.put("shows/Neon Harbour/Season 1/S01E05.mkv", "1080 45 h264", 40_000)
+		f.put("old/Neon Harbour/Season 1/S01E05.mkv", "480 45 h264", 20_000) // the one from 1987
+		f.scan()
+		f.kept("old/Neon Harbour/Season 1/S01E05.mkv")
+	})
+	t.Run("movie", func(t *testing.T) {
+		f := doubtful(t)
+		f.folder("old", domain.RoleMovies, false)
+		f.tmdb.answers["/search/movie"] = twoMovies
+		f.serverKnows(theMovie("films/Glasshouse/Glasshouse.mkv"))
+		f.put("films/Glasshouse/Glasshouse.mkv", "1080 100 h264", 40_000)
+		f.put("old/Glasshouse/Glasshouse.mkv", "480 99 h264", 20_000) // the one from 1998
+		f.scan()
+		f.kept("old/Glasshouse/Glasshouse.mkv")
+	})
+}
+
+// A directory of a genre, in which the server has one of two movies of the same name.
+func TestANeighbourIsNoProof(t *testing.T) {
+	f := doubtful(t)
+	f.tmdb.answers["/search/movie"] = twoMovies
+	f.serverKnows(theMovie("films/Mystery/Glasshouse.1080p.mkv"))
+	f.put("films/Mystery/Glasshouse.1080p.mkv", "1080 100 h264", 40_000)
+	f.put("films/Mystery/Glasshouse.480p.mkv", "480 99 h264", 20_000)
+	f.scan()
+	f.scan()
+	f.kept("films/Mystery/Glasshouse.480p.mkv")
+}
+
+// MediaManager puts a guess into the directory of the guess, and the neighbour there confirms it.
+func TestAGuessDoesNotProveItself(t *testing.T) {
+	for _, server := range []bool{false, true} {
+		t.Run(map[bool]string{false: "control", true: "server"}[server], func(t *testing.T) {
+			f := doubtful(t)
+			f.tmdb.answers["/search/tv"] = twoSeries
+			const there = "shows/Neon Harbour (2015)/Season 1/Neon.Harbour.S01E05.1080p.mkv"
+			if server {
+				f.serverKnows(theSeries(there))
+			}
+			f.put(there, "1080 45 h264", 40_000)
+			f.put("in/Neon.Harbour.S01E05.480p.mkv", "480 45 h264", 20_000) // from 1987
+			f.scan()
+			f.ready()
+			f.must(f.deleter, "Neon.Harbour.S01E05.480p.mkv", Order{Clash: ClashBoth})
+			const at = "shows/Neon Harbour (2015)/Season 1/Neon.Harbour.S01E05.480p.mkv"
+			f.scan()
+			f.kept(at)
+		})
+	}
+}
+
+// The directory of a download excuses a file that clearly says another title and year.
+func TestADownloadCanHoldTwoMovies(t *testing.T) {
+	f := doubtful(t)
+	f.safety(config.SafetySettings{WhatIf: true})
+	f.put(housePlace+"glasshouse.1080p.mkv", "1080 100 h264", 40_000)
+	f.scan()
+	const from = "in/Glasshouse.2015.Double.Feature.720p-GRP/Deep.Ice.2016.720p.mkv"
+	f.put(from, "720 100 h264", 20_000)
+	f.ready()
+	f.move(from, housePlace+"Deep.Ice.2016.720p.mkv")
+	f.look(time.Minute)
+	f.scan()
+	f.safety(config.SafetySettings{})
+	f.kept(housePlace + "Deep.Ice.2016.720p.mkv")
+}
+
+// The one that stays gets another assignment between the plan and its confirmation.
+func TestACorrectionStopsAnOlderPlan(t *testing.T) {
+	const a, b = "shows/Neon Harbour/Season 1/Neon.Harbour.S01E05.1080p.mkv", "shows/Neon Harbour/Season 1/Neon.Harbour.S01E05.720p.mkv"
+	for name, wrong := range map[string]string{"the one that stays": a, "the one that goes": b} {
+		t.Run(name, func(t *testing.T) {
+			f := doubtful(t)
+			f.put(a, "1080 45 h264", 40_000)
+			f.put(b, "720 45 h264", 20_000)
+			f.scan()
+			plan, _, err := f.RemoveVersions(t.Context(), f.deleter, []int64{f.known(b).ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.assign(wrong, media.MediaSeries, 11, 1, 6)
+			if _, _, err := f.Confirm(t.Context(), f.deleter, plan.ID); err != nil {
+				t.Fatal(err)
+			}
+			f.idle()
+			if !f.has(b) {
+				t.Errorf("DELETED: %s", b)
+			}
+		})
+	}
+}
+
+// A new file of the same name takes the place of one that is being looked for.
+func TestAComparisonSurvivesAnotherFileOfTheSameName(t *testing.T) {
+	f := doubtful(t)
+	f.safety(config.SafetySettings{WhatIf: true})
+	const e = "Glasshouse.2015.1080p.mkv"
+	f.put("in/"+e, "1080 100 h264", 40_000)
+	f.ready()
+	f.must(f.sorter, e, Order{})
+	f.move("in/"+e, "films/House of Glass/other name.mkv")
+	f.look(time.Minute)
+	f.put("in/"+e, "1080 100 h264", 50_000)
+	f.ready()
+	f.scan()
+	f.look(time.Minute)
+	found := false
+	for _, d := range must(f.st.Decisions(t.Context(), true, false, 100)) {
+		found = found || d.Size == 40_000
+	}
+	if !found {
+		t.Error("the comparison of the first file is lost")
 	}
 }

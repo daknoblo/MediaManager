@@ -14,6 +14,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/audit"
 	"github.com/daknoblo/MediaManager/internal/disk"
 	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/naming"
 	"github.com/daknoblo/MediaManager/internal/store"
 	"github.com/daknoblo/MediaManager/internal/tasks"
@@ -318,21 +319,49 @@ func (f *Files) misplaced(ctx context.Context, steps []domain.Step, s domain.Ste
 	if s.Kind != domain.StepDelete || s.Rule != "" {
 		return false, nil
 	}
-	places := []string{s.Source}
+	at, about := s.Source, s.Note
 	if s.Needs >= 0 && !naming.Video(s.Source) && steps[s.Needs].Kind == domain.StepDelete {
-		places[0] = steps[s.Needs].Source // it goes because its video does
+		at, about = steps[s.Needs].Source, steps[s.Needs].Note // it goes because its video does
 	}
-	for _, v := range s.Survivors {
-		places = append(places, v.Path)
+	v, err := f.store.FileAt(ctx, at)
+	if err != nil {
+		return false, err
 	}
-	for _, at := range places {
-		if v, err := f.store.FileAt(ctx, at); err != nil {
+	if v != nil && (naming.Misplaced(v) || changedSince(v, about, false)) {
+		return true, nil
+	}
+	for _, other := range s.Survivors {
+		v, err := f.store.FileAt(ctx, other.Path)
+		if err != nil {
 			return false, err
-		} else if v != nil && naming.Misplaced(v) {
+		}
+		if v != nil && (naming.Misplaced(v) || changedSince(v, about, true)) {
 			return true, nil
 		}
 	}
 	return false, nil
+}
+
+// changedSince reports whether a file does not count any more as what a plan says about the one
+// that goes. Somebody can have corrected it since the plan was made. The one that stays may
+// have more episodes.
+func changedSince(v *domain.File, about domain.StepNote, stays bool) bool {
+	if about.TMDBID == 0 || !naming.Video(v.Path) {
+		return false
+	}
+	if !v.Match.Assigned() {
+		return v.Role.Library()
+	}
+	if v.TitleKind != about.TitleKind || v.TMDBID != about.TMDBID {
+		return true
+	}
+	if about.TitleKind != media.MediaSeries {
+		return false
+	}
+	if v.Season != about.Season || slices.ContainsFunc(about.Episodes, func(n int) bool { return !slices.Contains(v.Episodes, n) }) {
+		return true
+	}
+	return !stays && len(v.Episodes) != len(about.Episodes)
 }
 
 // Propose looks at everything a plan concerns and stores it for confirmation. Nothing is

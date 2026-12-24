@@ -68,6 +68,7 @@ func TestSaysOther(t *testing.T) {
 		{"The Example (2001)/grp-tex.mkv", nil, true},
 		{"The Example (2001)/grp-tex.mkv", []string{"The.Example.2001.1080p.WEB-GRP/grp-tex.mkv"}, false},
 		{"The Example (2001)/grp-tex.mkv", []string{"Another.2002.1080p.WEB-GRP/grp-tex.mkv"}, true},
+		{"The Example (2001)/Another.2002.720p.mkv", []string{"The.Example.2001.Double.Feature-GRP/Another.2002.720p.mkv"}, true},
 	} {
 		if got := SaysOther(c.file, Parse(domain.RoleMovies, c.file), c.origins, "The Example"); got != c.want {
 			t.Errorf("%s from %v: %v", c.file, c.origins, got)

@@ -79,13 +79,16 @@ func calledLike(title string, names []string) bool {
 // directory names. Releases often have short names of their own, so it also counts what the
 // places say where it was before.
 func SaysOther(file string, n domain.FileName, origins []string, names ...string) bool {
-	own := n.AltTitle
+	own, year := n.AltTitle, n.AltYear
 	if n.MaybePart > 0 {
 		// "Example Part 2" is not "Example", even if both can be read from the name.
-		own, _ = Title(strings.TrimSuffix(path.Base(file), path.Ext(file)))
+		own, year = Title(strings.TrimSuffix(path.Base(file), path.Ext(file)))
 	}
 	if own == "" || calledLike(own, names) {
 		return false
+	}
+	if year > 0 {
+		return true // no short name has a year: a download can hold two movies
 	}
 	for _, at := range origins {
 		for _, part := range strings.Split(strings.TrimSuffix(at, path.Ext(at)), "/") {

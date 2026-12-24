@@ -293,6 +293,17 @@ func (s *Service) match(ctx context.Context, userID int64) error {
 			}
 		}
 	}
+	// Titles the file named by number get their names before anybody sees them. Otherwise those
+	// that have one already would tell what is stored here.
+	nameless, err := s.store.NamelessTitles(ctx, userID)
+	if err != nil {
+		return err
+	}
+	for _, t := range nameless {
+		if err := s.titles.Load(ctx, t.Kind, t.TMDBID); err != nil && !errors.Is(err, titles.ErrNotFound) {
+			return lookupError(ctx, err)
+		}
+	}
 	if err := s.store.FinishMatching(ctx, userID); err != nil {
 		return err
 	}

@@ -96,7 +96,7 @@ func (s *Service) settle(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	there := map[string]bool{}
+	there := map[string]Listed{}
 	for i := range items {
 		if items[i].State == StateGone {
 			continue
@@ -104,7 +104,7 @@ func (s *Service) settle(ctx context.Context) error {
 		var files []Listed
 		_ = json.Unmarshal(items[i].Listing, &files)
 		for _, f := range files {
-			there[source(&items[i], File{Listed: f})] = true
+			there[source(&items[i], File{Listed: f})] = f
 		}
 	}
 	var library []*domain.File
@@ -114,8 +114,8 @@ func (s *Service) settle(ctx context.Context) error {
 	near := nearby{s: s, folders: folders}
 	video := func(d store.SortDecision) bool { return naming.Video(path.Base(d.Source)) }
 	for _, d := range open {
-		if there[d.Source] {
-			if !d.LeftAt.IsZero() { // it was only away for a moment
+		if f, ok := there[d.Source]; ok {
+			if !d.LeftAt.IsZero() && f.Size == d.Size && f.ModTime == d.ModTime { // it was only away for a moment
 				d.LeftAt, d.Outcome, d.Found = time.Time{}, OutcomeOpen, ""
 				if err := settle(d); err != nil {
 					return err

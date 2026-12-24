@@ -92,9 +92,13 @@ func (s *Service) match(ctx context.Context, folder domain.Folder) error {
 	if err != nil {
 		return err
 	}
-	if err := s.reassure(ctx, folder, settings, servers); err != nil {
+	if err := s.assign(ctx, folder, settings, servers); err != nil {
 		return err
 	}
+	return s.reassure(ctx, folder, settings, servers)
+}
+
+func (s *Service) assign(ctx context.Context, folder domain.Folder, settings config.Settings, servers *serverIndex) error {
 	files, err := s.store.UnmatchedFiles(ctx, folder.ID)
 	if err != nil || len(files) == 0 {
 		return err
@@ -160,41 +164,18 @@ func fileIDs(files []*domain.File) []int64 {
 }
 
 // yearless reports whether nothing in a name tells a title from another one that is called
-// the same.
+// the same. Such a file is uncertain until something proves which one it is.
 func yearless(n domain.FileName) bool {
 	return n.Year == 0 && n.OwnYear == 0 && n.AboveYear == 0 && n.TMDBID == 0
 }
 
-// reassure looks again at files whose title may be one of several: whether there still are
-// several, or a media server has the same file, or another one of the same directory.
+// reassure looks for a proof of what is uncertain: TMDB has only one title of this name, or a
+// media server has found the same file under the same path. What lies beside a file proves
+// nothing. Neither does the server if the file was put there by its guessed title.
 func (s *Service) reassure(ctx context.Context, folder domain.Folder, settings config.Settings, servers *serverIndex) error {
 	files, err := s.store.UnsureFiles(ctx, folder.ID)
 	if err != nil || len(files) == 0 {
 		return err
-	}
-	all, err := s.store.Files(ctx)
-	if err != nil {
-		return err
-	}
-	same := map[int64]bool{}
-	places := map[string]bool{}
-	place := func(f *domain.File) string {
-		at := naming.Place(f.TitleKind, f.Path)
-		if at == "" {
-			return ""
-		}
-		return strings.ToLower(at) + "\x00" + media.Key(f.TitleKind, f.TMDBID)
-	}
-	for _, f := range all {
-		if f.FolderID != folder.ID || f.Match != domain.FileFound {
-			continue
-		}
-		if t, certain := servers.byPath(folder.Path, f.Path, f.TitleKind); t != nil && certain && t.TMDBID == f.TMDBID {
-			same[f.ID] = true
-			if at := place(f); at != "" {
-				places[at] = true
-			}
-		}
 	}
 	finders, down := s.finders(settings), false
 	type answer struct {
@@ -204,7 +185,7 @@ func (s *Service) reassure(ctx context.Context, folder domain.Folder, settings c
 	answers := map[string]answer{}
 	var sure []int64
 	for _, f := range files {
-		if same[f.ID] || places[place(f)] {
+		if t, same := servers.byPath(folder.Path, f.Path, f.TitleKind); same && t.TMDBID == f.TMDBID && len(f.Origins) == 0 {
 			sure = append(sure, f.ID)
 			continue
 		}
@@ -587,8 +568,8 @@ func split(file string) []string {
 }
 
 // byPath compares the end of the paths, because servers see the files in another
-// place. It also reports whether the whole place of the title is the same, so that it is
-// certain that both are the same file.
+// place. It also reports whether everything from the media folder on is the same, so that it
+// is certain that both are the same file.
 func (x *serverIndex) byPath(folder, file, kind string) (*media.Title, bool) {
 	parts := split(folder + "/" + file)
 	base := parts[len(parts)-1]
@@ -605,8 +586,8 @@ func (x *serverIndex) byPath(folder, file, kind string) (*media.Title, bool) {
 			best = nil
 		}
 	}
-	same := shared >= naming.Below(kind, file)
-	if best != nil && !same && naming.Elsewhere(file, "", kind, best.TMDBID, best.Year, best.Name) {
+	same := shared > len(split(file))
+	if best != nil && shared < naming.Below(kind, file) && naming.Elsewhere(file, "", kind, best.TMDBID, best.Year, best.Name) {
 		best = nil // only its name and season are the same, or it was moved since the server has looked
 	}
 	// The name alone is enough if it says something.

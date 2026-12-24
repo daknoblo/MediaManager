@@ -332,7 +332,9 @@ func TestScanFindsTitlesVersionsAndSavings(t *testing.T) {
 		t.Errorf("that the server has one of this name says nothing about these files: %+v, %v", list.Groups[1], err)
 	}
 	one, first := 1, 1
-	known.Episodes = []media.Item{{ParentIndexNumber: &one, IndexNumber: &first, Path: "/media/tv/Neon Harbour/Season 1/Neon.Harbour.S01E01.720p.mkv"}}
+	known.Episodes = []media.Item{
+		{ParentIndexNumber: &one, IndexNumber: &first, Path: "/media/Serien/Neon Harbour/Season 1/Neon.Harbour.S01E01.720p.mkv"},
+		{ParentIndexNumber: &one, IndexNumber: &first, Path: "/media/Serien/Neon Harbour/Season 1/Neon.Harbour.S01E01.1080p.mkv"}}
 	f.server(known)
 	f.read(series)
 	list, err = f.Versions(t.Context(), f.viewer, 1)

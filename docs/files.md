@@ -90,8 +90,9 @@ in its favor. That happens if
 - its own name says another title than its folder, such as `Deep.Ice.2016.mkv` in
   `Glasshouse (2015)`. Short names like `grp-gh.mkv` count as well, unless MediaManager knows
   the name of the download it came from,
-- it has no year and several titles have this name. This ends by itself once a media server
-  has the same file, or another one in the same folder.
+- it has no year and several titles have this name. This ends by itself if a media server has
+  found the same file under the same path, including the name of the media folder. What lies
+  beside it proves nothing.
 
 The page of the file has the button *The assignment is right*. After an update, files without
 a year stay uncertain until the folder has been read again.

@@ -449,8 +449,9 @@ func TestOldPlansOfConcealedDownloadsAreConcealed(t *testing.T) {
             (1, 'better', 'a', 'Glasshouse.2015-GRP', 1, 'One', 1, '', 'person', 1, 'done', 'job1', '/data/loading/Glasshouse.2015-GRP', 'x', 'x'),
             (1, 'better', 'b', 'Other.2015-GRP', 1, 'One', 1, '', 'person', 0, 'done', 'job2', '/data/loading/Other.2015-GRP', 'x', 'x');
         INSERT INTO file_plans(id, kind, ref, actor_type, actor, state, created_at) VALUES('load', 'download', 'job1', 'user', 'a', 'done', 'x'), ('sort', 'sort', '5', 'user', 'a', 'done', 'x'),
-            ('open', 'sort', '6', 'user', 'a', 'done', 'x'), ('other', 'download', 'job2', 'user', 'a', 'done', 'x'), ('flat', 'sort', '7', 'user', 'a', 'done', 'x');
-        INSERT INTO file_steps(plan_id, seq, kind, source, target, size, note, state) VALUES('load', 0, 'delete', 'loading/Glasshouse.2015-GRP/x/a.mkv', '', 1, '{}', 'done'), ('sort', 0, 'delete', 'loading/Glasshouse.2015-GRP/a.nfo', '', 1, '{}', 'done'),
+            ('open', 'sort', '6', 'user', 'a', 'done', 'x'), ('other', 'download', 'job2', 'user', 'a', 'done', 'x'), ('deep', 'sort', '8', 'user', 'a', 'done', 'x'), ('flat', 'sort', '7', 'user', 'a', 'done', 'x');
+        INSERT INTO file_steps(plan_id, seq, kind, source, target, size, note, state) VALUES('load', 0, 'delete', 'loading/Glasshouse.2015-GRP/x/a.mkv', '', 1, '{}', 'done'),
+            ('deep', 0, 'delete', 'loading/Glasshouse.2015-GRP/Sample/b.mkv', '', 1, '{}', 'done'), ('deep', 1, 'tidy', 'loading/Glasshouse.2015-GRP', '', 0, '{}', 'done'), ('other', 1, 'tidy', 'loading/Other.2015-GRP', '', 0, '{}', 'done'), ('sort', 0, 'delete', 'loading/Glasshouse.2015-GRP/a.nfo', '', 1, '{}', 'done'),
             ('open', 0, 'delete', 'loading/Other.2015-GRP/a.nfo', '', 1, '{}', 'done'), ('other', 0, 'delete', 'loading/Other.2015-GRP/a.mkv', '', 1, '{}', 'done'), ('flat', 0, 'move', 'loading/b.mkv', 'films/b.mkv', 1, '{}', 'done');`); err != nil {
 		t.Fatal(err)
 	}
@@ -461,7 +462,7 @@ func TestOldPlansOfConcealedDownloadsAreConcealed(t *testing.T) {
 	}
 	defer func() { _ = s.Close() }()
 	var concealed string
-	if err := s.db.QueryRowContext(t.Context(), `SELECT group_concat(id, ' ') FROM (SELECT id FROM file_plans WHERE concealed = 1 ORDER BY id)`).Scan(&concealed); err != nil || concealed != "load sort" {
+	if err := s.db.QueryRowContext(t.Context(), `SELECT group_concat(id, ' ') FROM (SELECT id FROM file_plans WHERE concealed = 1 ORDER BY id)`).Scan(&concealed); err != nil || concealed != "deep load sort" {
 		t.Errorf("concealed: %q, %v", concealed, err)
 	}
 }

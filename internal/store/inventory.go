@@ -636,7 +636,11 @@ func (s *Store) FileAt(ctx context.Context, at string) (*domain.File, error) {
 
 // UnsureFiles returns the files of a folder whose title is the best known one of several.
 func (s *Store) UnsureFiles(ctx context.Context, folder int64) ([]*domain.File, error) {
-	return s.readFiles(ctx, `AND f.unsure = 1 AND f.match = 'found' AND f.folder_id = ? ORDER BY f.path`, folder)
+	files, err := s.readFiles(ctx, `AND f.unsure = 1 AND f.match = 'found' AND f.folder_id = ? ORDER BY f.path`, folder)
+	if err != nil || len(files) == 0 {
+		return nil, err
+	}
+	return s.withOrigins(ctx, files)
 }
 
 // Reassure notes that the titles of these files are certain.

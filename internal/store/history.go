@@ -706,6 +706,24 @@ func (s *Store) IncompleteTitles(ctx context.Context, userID int64) ([]media.Tit
 	return out, rows.Err()
 }
 
+// NamelessTitles returns titles in the imports of one person of which only the number is known.
+func (s *Store) NamelessTitles(ctx context.Context, userID int64) ([]media.Title, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+titleColumns+titleFrom+`WHERE t.fetched_at IS NULL AND t.name = 'TMDB ' || t.tmdb_id AND t.id IN (SELECT title_id FROM import_titles WHERE user_id = ?) ORDER BY t.id`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("store: read imported titles: %w", err)
+	}
+	defer rows.Close()
+	var out []media.Title
+	for rows.Next() {
+		t, err := scanTitle(rows)
+		if err != nil {
+			return nil, fmt.Errorf("store: read imported titles: %w", err)
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
 // Progress compares what one person has watched with what there is.
 type Progress struct {
 	TitleID  int64

@@ -2,12 +2,14 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 func upload(t *testing.T, f *accessFixture, path, who, name string, data []byte, extra url.Values) (int, string) {
@@ -87,5 +89,41 @@ func TestAnImportDoesNotTellWhatIsStored(t *testing.T) {
 		if page == "/history/matches" && (!strings.Contains(body, "my own words") || !strings.Contains(body, "other words")) {
 			t.Error("the own names are missing")
 		}
+	}
+}
+
+// An import can only be accepted once the names of all its titles are there: those that have
+// one at once would tell what was stored before.
+func TestAnImportIsReadyWithAllNames(t *testing.T) {
+	f := newFilesFixture(t)
+	fakeTMDB(t, map[string]string{"/movie/9": `{"id":9,"title":"Lantern Bay","original_title":"Lantern Bay","release_date":"2015-03-01"}`})
+	settings := f.cfg.Get()
+	settings.TMDB.APIKey = "fixture"
+	if err := f.cfg.Save(settings); err != nil {
+		t.Fatal(err)
+	}
+	columns := url.Values{"from": {"table"}, "column_title": {"0"}, "column_tmdb": {"1"}, "column_date": {"2"}}
+	if code, to := upload(t, f, "/history/import", "user@example.com", "a.csv", []byte("title,tmdb,date\nother words,movie/9,2024-01-01\n"), columns); code != http.StatusSeeOther {
+		t.Fatal(code, to)
+	}
+	accept := func() bool {
+		return strings.Contains(f.send("POST", "/history/apply", "user@example.com", url.Values{}).Header().Get("Location"), "done=applied")
+	}
+	if accept() {
+		t.Error("it was accepted before the names were there")
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); f.tasks.Run(ctx) }()
+	defer func() { stop(); <-done }()
+	ready := accept()
+	for end := time.Now().Add(10 * time.Second); !ready && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		ready = accept()
+	}
+	if !ready {
+		t.Fatal("it cannot be accepted")
+	}
+	if list := f.send("GET", "/history/export", "user@example.com", nil).Body.String(); !strings.Contains(list, "Lantern Bay") || strings.Contains(list, "TMDB 9") {
+		t.Errorf("%s", list)
 	}
 }
