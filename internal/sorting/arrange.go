@@ -235,7 +235,7 @@ func (s *Service) arrange(ctx context.Context, actor domain.Actor, item *store.I
 			p.Dir, _ = firstDir(dir + "/")
 		}
 		f.Action, f.Target = ActionMove, folder.Path+"/"+dir+"/"+base(item, *f)
-		err = s.clashes(ctx, item, f, have)
+		err = s.clashes(ctx, item, f, naming.Parse(folder.Role, dir+"/"+base(item, *f)), have)
 		if errors.As(err, &failed) && !failed.broken() {
 			f.Action, f.Target, f.Clashes, f.Clash, f.Verdict = ActionKeep, "", nil, false, ""
 			f.Reason, f.Confidence = WhyFolder, 0
@@ -326,12 +326,12 @@ func (s *Service) directory(ctx context.Context, folder domain.Folder, f *File, 
 
 // clashes finds what the library has of the same content. A file of the same name counts
 // as well, whatever it is.
-func (s *Service) clashes(ctx context.Context, item *store.IntakeItem, f *File, have []*domain.File) error {
+func (s *Service) clashes(ctx context.Context, item *store.IntakeItem, f *File, there domain.FileName, have []*domain.File) error {
 	fresh := &domain.File{Size: f.Size, Name: f.Name, Tech: f.Tech, Probe: f.Probe, Runtime: f.Runtime, Confirmed: true, TitleKind: f.TitleKind, TMDBID: f.TMDBID, Season: f.Season, Episodes: f.Episodes}
 	foreign := naming.Foreign(inFolder(item, *f), f.Year, f.Title, f.Original)
 	named, halves := false, inventory.HalvesOf(have)
-	// A year beside another title in the name is no short name of a release.
-	other := !f.ByPerson && (f.Unsure || (f.Name.AltYear > 0 && naming.SaysOther(f.Path, f.Name, nil, f.Title, f.Original)))
+	// The library would not be certain about it either once it is there.
+	other := !f.ByPerson && (f.Unsure || naming.SaysOther(f.Target, there, []string{inFolder(item, *f)}, f.Title, f.Original))
 	for _, h := range have {
 		if !sameContent(fresh, h) {
 			continue

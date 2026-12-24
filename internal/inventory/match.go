@@ -169,6 +169,13 @@ func yearless(n domain.FileName) bool {
 	return n.Year == 0 && n.OwnYear == 0 && n.AboveYear == 0 && n.TMDBID == 0
 }
 
+// guessedDir reports whether only the directory of a file names a year, and the file had none
+// where it came from: then the year is that of the title somebody took it for.
+func guessedDir(f *domain.File) bool {
+	return f.Name.TMDBID == 0 && f.Name.OwnYear == 0 && len(f.Origins) > 0 &&
+		!slices.ContainsFunc(f.Origins, func(at string) bool { return !yearless(naming.Parse(domain.RoleDownload, at)) })
+}
+
 // reassure looks for a proof of what is uncertain: TMDB has only one title of this name, or a
 // media server has found the same file under the same path. What lies beside a file proves
 // nothing. Neither does the server if the file was put there by its guessed title.
@@ -228,7 +235,7 @@ func (s *Service) found(ctx context.Context, files []*domain.File, title *media.
 		if reason == domain.DoubtTitle {
 			reason = ""
 		}
-		if reason == "" && unsure {
+		if reason == "" && (unsure || guessedDir(f)) {
 			reason = domain.DoubtPopular
 		}
 		byReason[reason] = append(byReason[reason], f)

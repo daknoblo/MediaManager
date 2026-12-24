@@ -299,10 +299,20 @@ func (s *Service) match(ctx context.Context, userID int64) error {
 	if err != nil {
 		return err
 	}
+	var failed error
+	loaded := false
 	for _, t := range nameless {
-		if err := s.titles.Load(ctx, t.Kind, t.TMDBID); err != nil && !errors.Is(err, titles.ErrNotFound) {
+		switch err := s.titles.Load(ctx, t.Kind, t.TMDBID); {
+		case err == nil, errors.Is(err, titles.ErrNotFound):
+			loaded = true
+		case ctx.Err() != nil, errors.Is(err, titles.ErrRateLimited):
 			return lookupError(ctx, err)
+		default:
+			failed = lookupError(ctx, err)
 		}
+	}
+	if failed != nil && !loaded {
+		return failed // TMDB does not answer; a single number it cannot explain is no reason to wait
 	}
 	if err := s.store.FinishMatching(ctx, userID); err != nil {
 		return err

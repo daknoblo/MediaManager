@@ -346,11 +346,11 @@ func (f *Files) misplaced(ctx context.Context, steps []domain.Step, s domain.Ste
 // that goes. Somebody can have corrected it since the plan was made. The one that stays may
 // have more episodes.
 func changedSince(v *domain.File, about domain.StepNote, stays bool) bool {
-	if about.TMDBID == 0 || !naming.Video(v.Path) {
-		return false
+	if about.TMDBID == 0 || !naming.Video(v.Path) || (!v.Role.Library() && v.Match != domain.FileManual) {
+		return false // what is not sorted yet is judged by its entry
 	}
 	if !v.Match.Assigned() {
-		return v.Role.Library()
+		return true
 	}
 	if v.TitleKind != about.TitleKind || v.TMDBID != about.TMDBID {
 		return true

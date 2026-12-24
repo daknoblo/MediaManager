@@ -215,6 +215,11 @@ func note(f File) domain.StepNote {
 	return n
 }
 
+// noteOfFile says what a file of the library is.
+func noteOfFile(f *domain.File) domain.StepNote {
+	return domain.StepNote{TitleKind: f.TitleKind, TMDBID: f.TMDBID, Title: f.TitleName, Original: f.TitleOriginal, Year: f.TitleYear, Season: f.Season, Episodes: f.Episodes}
+}
+
 func remainder(f File) domain.StepNote {
 	if f.Probe != domain.ProbeOK {
 		return domain.StepNote{}
@@ -332,7 +337,7 @@ func (s *Service) steps(ctx context.Context, actor domain.Actor, item *store.Int
 			}
 			at := add(move)
 			for i, c := range f.Clashes {
-				gone := add(domain.Step{Kind: domain.StepDelete, Source: c.Path, Stamp: stampOfFile(c.File), Needs: at, Survivors: []domain.Survivor{{Path: move.Target}}, Note: note(f)})
+				gone := add(domain.Step{Kind: domain.StepDelete, Source: c.Path, Stamp: stampOfFile(c.File), Needs: at, Survivors: []domain.Survivor{{Path: move.Target}}, Note: noteOfFile(c.File)})
 				if i == same {
 					// The name is free now. Directory and letters stay as they are.
 					dir, _ := path.Split(move.Target)
@@ -678,7 +683,7 @@ func (s *Service) RemoveVersions(ctx context.Context, actor domain.Actor, ids []
 			at := f.Folder + "/" + f.Path
 			needs := len(steps)
 			steps = append(steps, domain.Step{Kind: domain.StepDelete, Source: at, Stamp: stampOfFile(f), Needs: -1, Survivors: slices.Clone(survivors),
-				Note: domain.StepNote{TitleKind: f.TitleKind, TMDBID: f.TMDBID, Title: f.TitleName, Original: f.TitleOriginal, Year: f.TitleYear, Season: f.Season, Episodes: f.Episodes}})
+				Note: noteOfFile(f)})
 			beside, err := s.beside(ctx, at)
 			if err != nil {
 				return domain.Plan{}, "", err

@@ -484,3 +484,115 @@ func TestAComparisonSurvivesAnotherFileOfTheSameName(t *testing.T) {
 		t.Error("the comparison of the first file is lost")
 	}
 }
+
+func (f *fixture) carriedOut(name string, o Order) {
+	f.t.Helper()
+	out, err := f.sort(f.deleter, name, o)
+	if err != nil {
+		f.t.Errorf("offered, then refused: %v", err)
+		return
+	}
+	p := f.confirm(f.deleter, out.Plan.ID)
+	if p.State != domain.PlanDone {
+		f.t.Errorf("the plan stopped halfway: %s, %v", p.State, f.tree())
+	}
+}
+
+// A real double episode replaces two single ones.
+func TestADoubleEpisodeReplacesSingles(t *testing.T) {
+	f := doubtful(t)
+	f.put("shows/Neon Harbour/Season 1/Neon.Harbour.S01E05.720p.mkv", "720 45 h264", 20_000)
+	f.put("shows/Neon Harbour/Season 1/Neon.Harbour.S01E06.720p.mkv", "720 45 h264", 20_000)
+	f.scan()
+	const n = "Neon.Harbour.S01E05-E06.1080p.mkv"
+	f.put("in/"+n, "1080 90 h264", 40_000)
+	f.scan()
+	f.ready()
+	f.carriedOut(n, Order{Clash: ClashReplace})
+}
+
+// The same double episode, better, and the single one that is thrown away.
+func TestOrdinaryPlansAreCarriedOut(t *testing.T) {
+	t.Run("double for double, same name", func(t *testing.T) {
+		f := doubtful(t)
+		const n = "Neon.Harbour.S01E05-E06.mkv"
+		f.put("shows/Neon Harbour/Season 1/"+n, "720 90 h264", 20_000)
+		f.put("in/"+n, "1080 90 h264", 40_000)
+		f.scan()
+		f.ready()
+		f.carriedOut(n, Order{Clash: ClashReplace})
+	})
+	t.Run("a single one is discarded for a double one", func(t *testing.T) {
+		f := doubtful(t)
+		const n = "Neon.Harbour.S01E05.720p.mkv"
+		f.put("shows/Neon Harbour/Season 1/Neon.Harbour.S01E05-E06.1080p.mkv", "1080 90 h264", 40_000)
+		f.put("in/"+n, "720 45 h264", 20_000)
+		f.scan()
+		f.ready()
+		f.carriedOut(n, Order{Clash: ClashDiscard})
+	})
+	t.Run("a version with subtitles", func(t *testing.T) {
+		f := doubtful(t)
+		f.put(housePlace+"Glasshouse.2015.1080p.mkv", "1080 100 h264", 40_000)
+		f.put(housePlace+"Glasshouse.2015.720p.mkv", "720 100 h264", 20_000)
+		f.put(housePlace+"Glasshouse.2015.720p.de.srt", "x", 100)
+		f.scan()
+		p, _, err := f.RemoveVersions(t.Context(), f.deleter, []int64{f.known(housePlace + "Glasshouse.2015.720p.mkv").ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p = f.confirm(f.deleter, p.ID); p.State != domain.PlanDone || f.has(housePlace+"Glasshouse.2015.720p.de.srt") {
+			t.Errorf("%s %v", p.State, f.tree())
+		}
+	})
+}
+
+// A person names the title of the entry; the inventory still has its own guess about the download.
+func TestADownloadWithAChosenTitleCanGo(t *testing.T) {
+	f := doubtful(t)
+	f.tmdb.answers["/search/movie"] = twoMovies
+	f.put("films/Glasshouse (1998)/Glasshouse.1998.1080p.mkv", "1080 100 h264", 40_000)
+	const n = "Glasshouse.480p.mkv"
+	f.put("in/"+n, "480 100 h264", 20_000)
+	f.scan()
+	f.ready()
+	if err := f.Rename(t.Context(), f.deleter, f.entry(n).ID, media.MediaMovie, 3); err != nil {
+		t.Fatal(err)
+	}
+	f.carriedOut(n, Order{Clash: ClashDiscard})
+}
+
+// A release under the English title of a movie that is called otherwise here and originally.
+func TestAReplacementNeverStopsHalfway(t *testing.T) {
+	f := doubtful(t)
+	f.tmdb.answers["/search/movie"] = `{"results":[{"id":8,"title":"House of Glass","original_title":"Kuca od stakla","release_date":"2012-03-01"}]}`
+	f.tmdb.answers["/movie/8"] = `{"id":8,"title":"Das Glashaus","original_title":"Kuca od stakla","release_date":"2012-03-01","runtime":100}`
+	f.put("films/Das Glashaus (2012)/Das Glashaus (2012) [tmdbid-8].mkv", "720 100 h264", 20_000)
+	f.scan()
+	const n = "House.of.Glass.2012.1080p.mkv"
+	f.put("in/"+n, "1080 100 h264", 40_000)
+	f.ready()
+	if _, err := f.sort(f.deleter, n, Order{Clash: ClashReplace}); err == nil {
+		t.Error("it would stop halfway")
+	}
+	// Whoever chooses the title has said that it is right.
+	if err := f.Rename(t.Context(), f.deleter, f.entry(n).ID, media.MediaMovie, 8); err != nil {
+		t.Fatal(err)
+	}
+	f.carriedOut(n, Order{Clash: ClashReplace})
+}
+
+// A guess was put into the directory of the guess; somebody renames that directory.
+func TestARenameProvesNothing(t *testing.T) {
+	f := doubtful(t)
+	f.tmdb.answers["/search/tv"] = twoSeries
+	f.put("shows/Neon Harbour (2015)/Season 1/Neon.Harbour.S01E05.1080p.mkv", "1080 45 h264", 40_000)
+	f.put("in/Neon.Harbour.S01E05.480p.mkv", "480 45 h264", 20_000) // from 1987
+	f.scan()
+	f.ready()
+	f.must(f.deleter, "Neon.Harbour.S01E05.480p.mkv", Order{Clash: ClashBoth})
+	f.move("shows/Neon Harbour (2015)/Season 1", "shows/Neon Harbour (2015)/Season 01")
+	f.scan()
+	const at = "shows/Neon Harbour (2015)/Season 01/Neon.Harbour.S01E05.480p.mkv"
+	f.kept(at)
+}

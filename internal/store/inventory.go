@@ -329,6 +329,10 @@ func adopt(ctx context.Context, q querier, folder domain.Folder, f SeenFile) err
 	if _, err := q.ExecContext(ctx, `UPDATE files SET (probe, probe_error, probe_version, technical) = (SELECT probe, probe_error, probe_version, technical FROM files WHERE id = ?) WHERE id = ? AND probe = ''`, twin, f.ID); err != nil {
 		return fmt.Errorf("store: adopt technical data: %w", err)
 	}
+	// A guess stays one, whatever the new place is called: it can be named after the guess.
+	if _, err := q.ExecContext(ctx, `UPDATE files SET unsure = 1 WHERE id = ? AND EXISTS (SELECT 1 FROM files WHERE id = ? AND unsure = 1)`, f.ID, twin); err != nil {
+		return fmt.Errorf("store: adopt a guess: %w", err)
+	}
 	keep := match == domain.FileIgnored
 	if match == domain.FileManual {
 		if keep, err = agrees(ctx, q, twin, f.ID); err != nil {
@@ -665,7 +669,11 @@ const waiting = `(match = 'new' OR (match = 'review' AND reason = 'otherYear'))`
 
 // UnmatchedFiles returns the files of a folder that wait for a title.
 func (s *Store) UnmatchedFiles(ctx context.Context, folder int64) ([]*domain.File, error) {
-	return s.readFiles(ctx, `AND f.id IN (SELECT id FROM files WHERE `+waiting+`) AND d.role <> 'other' AND f.folder_id = ? ORDER BY f.path`, folder)
+	files, err := s.readFiles(ctx, `AND f.id IN (SELECT id FROM files WHERE `+waiting+`) AND d.role <> 'other' AND f.folder_id = ? ORDER BY f.path`, folder)
+	if err != nil || len(files) == 0 {
+		return nil, err
+	}
+	return s.withOrigins(ctx, files)
 }
 
 // AssignFound assigns files automatically. With a reason a person has to look at
@@ -693,7 +701,7 @@ func (s *Store) AssignFound(ctx context.Context, ids []int64, title *media.Title
 				state = domain.FileFound
 			}
 		}
-		if _, err := q.ExecContext(ctx, `UPDATE files SET match = ?, reason = ?, title_id = ?, unsure = ? WHERE `+waiting+` AND id IN (SELECT value FROM json_each(?))
+		if _, err := q.ExecContext(ctx, `UPDATE files SET match = ?, reason = ?, title_id = ?, unsure = MAX(unsure, ?) WHERE `+waiting+` AND id IN (SELECT value FROM json_each(?))
             AND folder_id IN (SELECT id FROM folders WHERE role <> 'other')`, state, reason, target, unsure, string(list)); err != nil {
 			return fmt.Errorf("store: assign files: %w", err)
 		}
@@ -726,7 +734,7 @@ func (s *Store) AssignFiles(ctx context.Context, title *media.Title, files []Ass
 			if err != nil {
 				return err
 			}
-			if _, err := q.ExecContext(ctx, `UPDATE files SET match = ?, reason = '', title_id = ?, season = ?, episodes = ?, settled = path WHERE id = ? AND folder_id IN (SELECT id FROM folders WHERE role <> 'other')`,
+			if _, err := q.ExecContext(ctx, `UPDATE files SET match = ?, reason = '', title_id = ?, season = ?, episodes = ?, settled = path, unsure = 0 WHERE id = ? AND folder_id IN (SELECT id FROM folders WHERE role <> 'other')`,
 				state, target, a.Season, string(episodes), a.FileID); err != nil {
 				return fmt.Errorf("store: assign file: %w", err)
 			}
@@ -743,7 +751,7 @@ func (s *Store) ForgetAssignment(ctx context.Context, ids []int64) error {
 		return err
 	}
 	// The next scan reads the name again.
-	if _, err := s.db.ExecContext(ctx, `UPDATE files SET match = 'new', reason = '', title_id = NULL, parser = 0, settled = '' WHERE id IN (SELECT value FROM json_each(?))
+	if _, err := s.db.ExecContext(ctx, `UPDATE files SET match = 'new', reason = '', title_id = NULL, parser = 0, settled = '', unsure = 0 WHERE id IN (SELECT value FROM json_each(?))
         AND folder_id IN (SELECT id FROM folders WHERE role <> 'other')`, string(list)); err != nil {
 		return fmt.Errorf("store: forget assignment: %w", err)
 	}
