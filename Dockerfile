@@ -38,7 +38,13 @@ COPY --from=builder /out/container-init /container-init
 COPY --from=builder /out/licenses /licenses
 RUN awk -F: 'BEGIN { print "Alpine packages in this image. Sources: https://gitlab.alpinelinux.org/alpine/aports"; print "" } \
     { key = $1; sub(/^[^:]*:/, "") } key == "P" { p = $0 } key == "V" { v = $0 } key == "L" { print p, v, "-", $0 }' \
-    /lib/apk/db/installed > /licenses/alpine-packages.txt
+    /lib/apk/db/installed > /licenses/alpine-packages.txt && \
+    apk add -q --no-cache --virtual .texts spdx-licenses-text && mkdir /licenses/texts && \
+    for id in $(sed -n 's/.* - //p' /licenses/alpine-packages.txt | tr ' ()' '\n\n\n' | sort -u); do \
+        text=$(apk info -qL spdx-licenses-text | grep "/$id\.txt$" || true); \
+        [ -z "$text" ] || cp "/$text" /licenses/texts/; \
+    done && \
+    apk del -q .texts && test -s /licenses/texts/GPL-2.0-or-later.txt && test -s /licenses/texts/LGPL-2.1-or-later.txt
 
 # 8081 is for programs in the same network. It is not exposed on purpose.
 ENV MM_ADDR=:8080 \
