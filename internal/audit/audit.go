@@ -32,7 +32,7 @@ type Event struct {
 	// Routine events are recorded once within a while, like reading by a program.
 	Routine bool
 	// Each event of a program that changes something is recorded, also when it is
-	// refused.
+	// refused, unless it repeats the same thing without end.
 	Each bool
 }
 
@@ -45,6 +45,12 @@ type Log struct {
 	mu     sync.Mutex
 	recent map[string]map[Event]time.Time // per actor, action and outcome
 	each   map[string][]time.Time         // refusals of programs, per actor
+	same   map[string]map[Event]repeats   // everything else programs change, per actor
+}
+
+type repeats struct {
+	since time.Time
+	n     int
 }
 
 // Within repeatWindow, identical rejections and routine operations are recorded
@@ -54,7 +60,9 @@ const (
 	repeatWindow     = 10 * time.Minute
 	rejectionsPerWay = 5
 	rejectionsEach   = 200
+	repeatsEach      = 20 // of exactly the same thing by a program
 	suppressedDetail = "further refusals are not recorded for a while"
+	repeatedDetail   = "repeated, not recorded again for a while"
 )
 
 // routine lists operations that can be repeated at will without changing much.
@@ -70,13 +78,16 @@ var routine = map[string]bool{
 // admit decides whether e is recorded and may replace it with a note that
 // further rejections are left out.
 func (l *Log) admit(actor domain.Actor, e Event) (Event, bool) {
-	if e.Outcome != Rejected && !routine[e.Action] && !e.Routine {
+	if e.Outcome != Rejected && !routine[e.Action] && !e.Routine && !e.Each {
 		return e, true
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
-	if e.Each {
+	if e.Each && e.Outcome != Rejected && !e.Routine {
+		return l.repeated(actor, e, now)
+	}
+	if e.Each && e.Outcome == Rejected {
 		// Only a program gone wild gets that far.
 		seen := slices.DeleteFunc(l.each[actor.Label], func(at time.Time) bool { return now.Sub(at) >= repeatWindow })
 		if l.each == nil {
@@ -123,6 +134,33 @@ func (l *Log) admit(actor domain.Actor, e Event) (Event, bool) {
 	}
 	events[e] = now
 	return e, true
+}
+
+// repeated records what a program does each time, but not a loop of the same thing.
+func (l *Log) repeated(actor domain.Actor, e Event, now time.Time) (Event, bool) {
+	events := l.same[actor.Label]
+	for event, r := range events {
+		if now.Sub(r.since) >= repeatWindow {
+			delete(events, event)
+		}
+	}
+	if events == nil {
+		if l.same == nil {
+			l.same = map[string]map[Event]repeats{}
+		}
+		events = map[Event]repeats{}
+		l.same[actor.Label] = events
+	}
+	r, found := events[e]
+	if !found {
+		r.since = now
+	}
+	r.n++
+	events[e] = r
+	if r.n == repeatsEach+1 {
+		e.Detail = repeatedDetail
+	}
+	return e, r.n <= repeatsEach+1
 }
 
 // New builds an audit log on top of the store.

@@ -352,7 +352,7 @@ func (a *Service) downloadStatus(ctx context.Context, actor domain.Actor, _ *cal
 }
 
 type controlInput struct {
-	Action     string `json:"action" jsonschema:"pause, resume, priority, remove (takes it off the queue, files that were loaded stay) or retry (a waiting or unclear download)"`
+	Action     string `json:"action" jsonschema:"pause, resume, priority, remove (takes it off the queue, files that were loaded stay) or retry (a waiting download; only a person can repeat an unclear one)"`
 	DownloadID int64  `json:"download_id,omitempty"`
 	JobID      string `json:"job_id,omitempty" jsonschema:"instead of download_id, also for jobs of other programs"`
 	All        bool   `json:"all,omitempty" jsonschema:"the whole queue"`
@@ -445,7 +445,11 @@ func (a *Service) previewRemoval(ctx context.Context, actor domain.Actor, c *cal
 	if err != nil {
 		return previewOutput{}, err
 	}
-	c.about("jobs", len(r.Items))
+	var jobs []string
+	for _, i := range r.Items {
+		jobs = append(jobs, i.Job)
+	}
+	c.about("jobs", strings.Join(jobs, ","))
 	c.outcome, c.detail = audit.Preview, r.Reason
 	return previewOutput{r.ID, removalItems(r.Items), r.Reason}, nil
 }

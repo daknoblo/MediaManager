@@ -5,6 +5,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -32,6 +33,7 @@ const (
 	burst        = 100
 	strangers    = 5 // refused requests per second that are looked at
 	strangeBurst = 30
+	atOnce       = 16 // requests of one token that are being answered
 )
 
 // Options are the parts of the application the entrance needs.
@@ -50,11 +52,12 @@ type server struct {
 
 	mu     sync.Mutex
 	limits map[string]*rate.Limiter
+	busy   map[string]int
 }
 
 // New returns the handler of the listener. It knows no pages of the interface.
 func New(o Options) http.Handler {
-	s := &server{Options: o, refused: rate.NewLimiter(strangers, strangeBurst), warn: rate.Sometimes{First: 1, Interval: 10 * time.Second}, limits: map[string]*rate.Limiter{}}
+	s := &server{Options: o, refused: rate.NewLimiter(strangers, strangeBurst), warn: rate.Sometimes{First: 1, Interval: 10 * time.Second}, limits: map[string]*rate.Limiter{}, busy: map[string]int{}}
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", s.mcp())
 	for _, op := range o.Agent.Operations() {
@@ -76,9 +79,52 @@ func New(o Options) http.Handler {
 		if !ok {
 			return
 		}
+		leave, ok := s.enter(auth.ActorFrom(r.Context()).Key())
+		if !ok {
+			w.Header().Set("Retry-After", "5")
+			fail(w, http.StatusTooManyRequests, agent.CodeBusy, "too many requests at the same time")
+			return
+		}
+		defer leave()
 		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		if r.URL.Path == "/mcp" && r.Method == http.MethodPost && !single(w, r) {
+			return
+		}
 		mux.ServeHTTP(w, r)
 	})
+}
+
+// enter bounds what one token keeps busy at the same time: each answer is built in memory.
+func (s *server) enter(key string) (leave func(), ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.busy[key] >= atOnce {
+		return nil, false
+	}
+	s.busy[key]++
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.busy[key]--; s.busy[key] <= 0 {
+			delete(s.busy, key)
+		}
+	}, true
+}
+
+// single makes sure that a message is not a batch. Old versions of MCP allowed many calls
+// in one request, which would get around the limits.
+func single(w http.ResponseWriter, r *http.Request) bool {
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		fail(w, http.StatusRequestEntityTooLarge, agent.CodeInvalid, "the message has to be at most 1 MB")
+		return false
+	}
+	if bytes.HasPrefix(bytes.TrimSpace(raw), []byte("[")) {
+		fail(w, http.StatusBadRequest, agent.CodeInvalid, "several messages in one request are not supported")
+		return false
+	}
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	return true
 }
 
 // admit checks where a request comes from and which token it has.

@@ -80,4 +80,5 @@ If the container is reached under another name than `mediamanager`, add it to
 - Names of releases and files are chosen by strangers. The tools say so, but a language
   model can still be fooled by them. That is why nothing is deleted by default and why
   each download is a call of its own.
-- A token can make 600 requests per minute.
+- A token can make 600 requests per minute and 16 at the same time. One request is one
+  call; batches are refused.

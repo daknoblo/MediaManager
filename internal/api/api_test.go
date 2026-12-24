@@ -730,3 +730,37 @@ func TestToolsCarryHints(t *testing.T) {
 		}
 	}
 }
+
+func TestOneRequestIsOneCall(t *testing.T) {
+	f := newFixture(t, 0)
+	token := f.agentToken()
+	message := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_overview","arguments":{}}}`
+	for body, want := range map[string]int{message: http.StatusOK, " \n[" + message + "," + message + "]": http.StatusBadRequest, "[]": http.StatusBadRequest} {
+		status, answer := f.request("POST", "/mcp", token, body, func(r *http.Request) {
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("Accept", "application/json, text/event-stream")
+		})
+		if status != want {
+			t.Errorf("%.20s: %d %.200s", body, status, answer)
+		}
+	}
+	s := &server{busy: map[string]int{}}
+	var leave []func()
+	for range atOnce {
+		l, ok := s.enter("a")
+		if !ok {
+			t.Fatal("refused too early")
+		}
+		leave = append(leave, l)
+	}
+	if _, ok := s.enter("a"); ok {
+		t.Error("no limit for calls at the same time")
+	}
+	if _, ok := s.enter("b"); !ok {
+		t.Error("one token blocks another")
+	}
+	leave[0]()
+	if _, ok := s.enter("a"); !ok {
+		t.Error("still refused")
+	}
+}

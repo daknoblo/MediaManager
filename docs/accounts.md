@@ -106,4 +106,6 @@ releases.
 
 Within ten minutes, repeating the same action, such as starting a scan, is listed
 once. Of different refusals of one kind, the first five are listed, followed by a
-note. The newest 50,000 entries are kept, also after a reset.
+note. The newest 50,000 entries are kept, also after a reset. Programs have 50,000 of their
+own, so they cannot push out what people did. A program that repeats the same action
+more than 20 times in ten minutes is noted once more and then not again for a while.

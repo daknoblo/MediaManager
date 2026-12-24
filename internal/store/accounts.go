@@ -388,8 +388,10 @@ func (s *Store) AppendAudit(ctx context.Context, e domain.AuditEntry) error {
 	if err != nil {
 		return fmt.Errorf("store: append audit: %w", err)
 	}
+	// Programs have a share of their own, so that they cannot push out what people did.
 	if id, err := res.LastInsertId(); err == nil && id > auditKept {
-		if _, err := s.db.ExecContext(ctx, `DELETE FROM audit_log WHERE id <= ?`, id-auditKept); err != nil {
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM audit_log WHERE (actor_type = ?1) = ?2 AND id <= (
+            SELECT id FROM audit_log WHERE (actor_type = ?1) = ?2 ORDER BY id DESC LIMIT 1 OFFSET ?3)`, domain.ActorAgent, e.ActorType == domain.ActorAgent, auditKept); err != nil {
 			return fmt.Errorf("store: trim audit: %w", err)
 		}
 	}

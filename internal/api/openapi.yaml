@@ -2255,7 +2255,7 @@ paths:
               additionalProperties: false
               properties:
                 action:
-                  description: "pause, resume, priority, remove (takes it off the queue, files that were loaded stay) or retry (a waiting or unclear download)"
+                  description: "pause, resume, priority, remove (takes it off the queue, files that were loaded stay) or retry (a waiting download; only a person can repeat an unclear one)"
                   enum:
                     - "pause"
                     - "resume"

@@ -234,7 +234,7 @@ func (a *Service) Call(ctx context.Context, actor domain.Actor, name string, raw
 			failure = a.explain(op, err)
 		}
 	}
-	e := audit.Event{Action: "agent." + op.Name, ObjectType: c.objectType, ObjectID: c.objectID, Outcome: audit.OK, Detail: c.detail, Routine: !op.Writes, Each: true}
+	e := audit.Event{Action: "agent." + op.Name, ObjectType: c.objectType, ObjectID: c.objectID, Outcome: audit.OK, Detail: c.detail, Routine: !op.Writes, Each: op.Writes || failure != nil}
 	if len(e.ObjectID) > 100 {
 		e.ObjectID = e.ObjectID[:100]
 	}
@@ -279,6 +279,8 @@ func (a *Service) explain(op *Op, err error) *Error {
 		return &Error{CodeUnavailable, "a service this needs does not answer; try again later"}
 	case errors.Is(err, acquisition.ErrUnchanged):
 		return &Error{CodeUnchanged, "SABnzbd confirmed the change but did not carry it out"}
+	case errors.Is(err, acquisition.ErrPerson):
+		return &Error{CodeForbidden, "only a person can decide that, in MediaManager: it may load the same twice"}
 	case errors.Is(err, acquisition.ErrState), errors.Is(err, inventory.ErrBusy):
 		return &Error{CodeConflict, "not possible in the current state"}
 	case errors.Is(err, domain.ErrDuplicate):
