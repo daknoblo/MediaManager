@@ -144,3 +144,32 @@ func TestReasonsNameWhatIsMissingAndWhatWouldBeLost(t *testing.T) {
 		t.Errorf("%v", notes)
 	}
 }
+
+// A release is judged like the file it would become, as far as its name says.
+func TestReleasesAreComparedWithWhatIsThere(t *testing.T) {
+	there := file(1, spec{gb: 8, width: 1920, height: 1080, codec: "h264", languages: []string{"de", "en"}})
+	offer := func(gb float64, height int, languages ...string) Promise {
+		return Promise{Size: int64(gb * 1e9), Parts: 1, Tech: file(0, spec{gb: gb, width: height * 16 / 9, height: height, codec: "hevc", languages: languages}).Tech}
+	}
+	keepAll := Defaults()
+	keepAll.KeepLanguages = true
+	small := file(2, spec{gb: 2, width: 1280, height: 720})
+	for name, test := range map[string]struct {
+		offer Promise
+		have  []*domain.File
+		want  string
+	}{
+		"nothing is there":             {offer(8, 1080, "de"), nil, ""},
+		"more lines":                   {offer(20, 2160, "de", "en"), []*domain.File{there}, VerdictBetter},
+		"fewer lines":                  {offer(3, 720, "de", "en"), []*domain.File{there}, VerdictWorse},
+		"a language is missing":        {offer(7, 1080, "en"), []*domain.File{there}, VerdictWorse},
+		"the same":                     {offer(8.05, 1080, "de", "en"), []*domain.File{there}, VerdictEqual},
+		"the same in less space":       {offer(3, 1080, "de", "en"), []*domain.File{there}, VerdictBetter},
+		"nobody knows how many lines":  {offer(8, 0, "de"), []*domain.File{there}, VerdictUnknown},
+		"better than one of two files": {offer(8.05, 1080, "de"), []*domain.File{there, small}, VerdictMixed},
+	} {
+		if got := keepAll.Foresee(test.offer, test.have); got.Verdict != test.want {
+			t.Errorf("%s: %q instead of %q, %v %v", name, got.Verdict, test.want, codes(got.New), codes(got.Old))
+		}
+	}
+}

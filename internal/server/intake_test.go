@@ -215,13 +215,17 @@ func TestNewPagesHideHiddenFolders(t *testing.T) {
 		t.Fatalf("the administrator does not see the change, %s", plan)
 	}
 	for _, who := range []string{"deleter@example.com", "sorter@example.com", "manager@example.com", "viewer@example.com", "user@example.com"} {
-		for _, page := range []string{"/", "/intake", "/intake?show=done", "/intake?show=all", "/intake/compare", "/changes", plan, "/settings/sorting", "/settings/sorting/import", "/logs", "/audit", "/partials/activity", "/partials/log", "/downloads", "/files/review"} {
+		for _, page := range []string{"/", "/progress", "/partials/progress", "/partials/start", "/title/movie/5", "/partials/title/movie/1", "/partials/title/movie/5", "/intake", "/intake?show=done", "/intake?show=all", "/intake/compare", "/changes", plan, "/settings/sorting", "/settings/sorting/import", "/logs", "/audit", "/partials/activity", "/partials/log", "/downloads", "/files/review"} {
 			for _, secret := range []string{"Schleuse", "Tresor"} {
 				if w := f.send("GET", page, who, nil); strings.Contains(w.Body.String(), secret) {
 					t.Errorf("%s shows %q to %s", page, secret, who)
 				}
 			}
 		}
+	}
+	// The file itself is public now, but not where it came from.
+	if w := f.send("GET", "/title/movie/1", "deleter@example.com", nil); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "Schleuse") {
+		t.Errorf("the history of the title: %d", w.Code)
 	}
 	if w := f.send("GET", plan, "deleter@example.com", nil); w.Code != http.StatusNotFound {
 		t.Errorf("a plan about hidden files: %d", w.Code)
