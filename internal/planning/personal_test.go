@@ -136,6 +136,9 @@ func TestSuggestionsFollowTheOwnTasteAndLeaveOutWhatIsKnown(t *testing.T) {
 	}
 
 	// Limited to services, only what they have without paying per title remains.
+	if _, err := f.queue.Enqueue(t.Context(), tasks.Request{Type: TaskProviders}); err != nil {
+		t.Fatal(err)
+	}
 	f.work(t)
 	if err := f.SetProviders(t.Context(), f.alice, map[string]domain.ProviderChoice{"netflix": {Subscribed: true}, "amazon-prime-video": {Wanted: true}}); err != nil {
 		t.Fatal(err)
