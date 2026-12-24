@@ -51,6 +51,26 @@ func (v sight) search(q store.Search) bool {
 	return v.about(q.Title, q.Concealed, q.Origin, q.UserID)
 }
 
+// shown returns a download the way the actor may know it. That other jobs come first is
+// only true for what somebody else must not hear about, so it looks like any waiting.
+func (v sight) shown(d store.Download) store.Download {
+	if !v.all && d.Problem == domain.ProblemBusy {
+		d.Problem = ""
+	}
+	return d
+}
+
+// visible returns the downloads the actor may know about.
+func (v sight) visible(list []store.Download) []store.Download {
+	var out []store.Download
+	for _, d := range list {
+		if v.download(d) {
+			out = append(out, v.shown(d))
+		}
+	}
+	return out
+}
+
 func (v sight) download(d store.Download) bool {
 	return v.about(d.Title, d.Concealed, d.Origin, d.UserID) && v.place(d.Storage)
 }
@@ -114,7 +134,7 @@ func (s *Service) downloadFor(ctx context.Context, actor domain.Actor, id int64)
 	if !see.download(d) {
 		return store.Download{}, domain.ErrNotFound
 	}
-	return d, nil
+	return see.shown(d), nil
 }
 
 // present returns the files somebody may see that a release would compete with: one

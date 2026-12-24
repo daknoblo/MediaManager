@@ -128,8 +128,8 @@ func (s *Service) Overview(ctx context.Context, actor domain.Actor, watching boo
 	if err != nil {
 		return out, err
 	}
-	for _, d := range all {
-		if !shown[d.ID] && see.download(d) && len(out.Downloads) < downloadsShown {
+	for _, d := range see.visible(all) {
+		if !shown[d.ID] && len(out.Downloads) < downloadsShown {
 			out.Downloads = append(out.Downloads, d)
 		}
 	}
@@ -216,7 +216,7 @@ func (s *Service) DownloadList(ctx context.Context, actor domain.Actor, limit in
 		return nil, err
 	}
 	list, err := s.store.Downloads(ctx, limit)
-	return slices.DeleteFunc(list, func(d Download) bool { return !see.download(d) }), err
+	return see.visible(list), err
 }
 
 // OfTitle returns the downloads of a title somebody may see.
@@ -229,7 +229,7 @@ func (s *Service) OfTitle(ctx context.Context, actor domain.Actor, kind string, 
 		return nil, err
 	}
 	list, err := s.store.DownloadsOf(ctx, kind, id)
-	return slices.DeleteFunc(list, func(d Download) bool { return !see.download(d) }), err
+	return see.visible(list), err
 }
 
 // Totals are numbers for the menu and the start page.
@@ -333,8 +333,9 @@ func (s *Service) Result(ctx context.Context, actor domain.Actor, id int64) (Res
 		return out, err
 	}
 	of := map[string]*Download{}
+	downloads = see.visible(downloads)
 	for i := range downloads {
-		if d := &downloads[i]; see.download(*d) && (of[d.Identity] == nil || (d.State.Active() && !of[d.Identity].State.Active())) {
+		if d := &downloads[i]; of[d.Identity] == nil || (d.State.Active() && !of[d.Identity].State.Active()) {
 			of[d.Identity] = d
 		}
 	}
@@ -363,8 +364,9 @@ func (s *Service) Result(ctx context.Context, actor domain.Actor, id int64) (Res
 	if err != nil {
 		return out, err
 	}
+	all = see.visible(all)
 	for i := range all {
-		if d := &all[i]; d.State.Active() && see.download(*d) && overlaps(d.Scope, q.Scope) {
+		if d := &all[i]; d.State.Active() && overlaps(d.Scope, q.Scope) {
 			out.Active = d
 			break
 		}

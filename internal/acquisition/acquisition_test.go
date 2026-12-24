@@ -1152,6 +1152,13 @@ func TestHiddenDownloadsDoNotChangeAnswers(t *testing.T) {
 		if d := f.step(got.Download); d.Problem != domain.ProblemBusy || f.sab.Adds != 1 {
 			t.Fatalf("both at the same time: %+v, %d hand-overs", d, f.sab.Adds)
 		}
+		// Only administrators hear that others come first.
+		if d, _, err := f.Download(t.Context(), who, got.Download); err != nil || d.State != domain.DownloadWaiting || d.Problem != "" {
+			t.Fatalf("%+v, %v", d, err)
+		}
+		if totals, err := f.Totals(t.Context(), who); err != nil || totals.Attention != 0 {
+			t.Errorf("%+v, %v", totals, err)
+		}
 		// Speed and time must not tell that something else is going on.
 		f.sab.Set(func() {
 			f.sab.Queue = append(f.sab.Queue, &fakes.Job{ID: "other", Name: "Other", Category: "*", Status: "Queued", MB: 10, Left: 10})
@@ -1202,7 +1209,7 @@ func TestJobsOfUnknownPlacesStayWithAdministrators(t *testing.T) {
 	f := newFixture(t)
 	f.file("private", domain.RoleMovies, true, "Concealed (2015).mkv", media.MediaMovie, 2, 12, 1080, "en")
 	f.sab.Set(func() {
-		f.sab.Categories["elsewhere"] = "/mnt/disk/private/loading"
+		f.sab.Categories["elsewhere"] = "/downloads/private/loading"
 		f.sab.Queue = []*fakes.Job{{ID: "a", Name: "New", Category: "added-later", Status: "Queued", MB: 1, Left: 1}, {ID: "b", Name: "Mounted elsewhere", Category: "elsewhere", Status: "Queued", MB: 1, Left: 1}}
 	})
 	if err := f.poll(t.Context(), true); err != nil {
@@ -1212,5 +1219,60 @@ func TestJobsOfUnknownPlacesStayWithAdministrators(t *testing.T) {
 		if v, err := f.Overview(t.Context(), *who, true); err != nil || len(v.Jobs) != want {
 			t.Errorf("%s sees %d jobs, %v", who.Label, len(v.Jobs), err)
 		}
+	}
+}
+
+// The same release of another indexer has the same name in SABnzbd.
+func TestAHiddenJobOfTheSameNameIsNotMentioned(t *testing.T) {
+	name := []string{"Concealed.2015.2160p.WEB.x265-GRP"}
+	f := newFixture(t, &fakes.Indexer{ID: 1, Name: "One", Movie: []string{"imdbId"}, Releases: name}, &fakes.Indexer{ID: 2, Name: "Two", Movie: []string{"imdbId"}, Releases: name})
+	f.file("private", domain.RoleMovies, true, "Concealed (2015).mkv", media.MediaMovie, 2, 12, 1080, "en")
+	of := func(who domain.Actor, indexer int64) Download {
+		t.Helper()
+		r := f.search(who, SearchRequest{Kind: media.MediaMovie, TMDBID: 2})
+		i := slices.IndexFunc(r.Offers, func(o Offer) bool { return o.IndexerID == indexer })
+		got, err := f.Confirm(t.Context(), who, r.Offers[i].ID, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.step(got.Download)
+		d, _, err := f.Download(t.Context(), who, got.Download)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	if d := of(f.admin, 1); d.State != domain.DownloadQueued {
+		t.Fatalf("%+v", d)
+	}
+	if d := of(f.loader, 2); d.State != domain.DownloadWaiting || d.Problem != "" || f.sab.Adds != 1 {
+		t.Fatalf("%+v", d)
+	}
+}
+
+// Removing and asking again must not be a way around the decision of a person.
+func TestAProgramCannotStartAnUnclearDownloadOver(t *testing.T) {
+	name := []string{"Glasshouse.2015.1080p.WEB.x264-GRP"}
+	f := newFixture(t, &fakes.Indexer{ID: 1, Name: "One", Movie: []string{"imdbId"}, Releases: name}, &fakes.Indexer{ID: 2, Name: "Two", Movie: []string{"imdbId"}, Releases: name})
+	program := agent(f.admin, f.admin.UserID, domain.LibraryView, domain.Download)
+	r := f.search(program, movie)
+	got, err := f.Confirm(t.Context(), program, r.Offers[0].ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.sab.Fault = "lost request"
+	if d := f.step(got.Download); d.State != domain.DownloadUnclear {
+		t.Fatalf("%+v", d)
+	}
+	if _, err := f.Control(t.Context(), program, Command{Action: fileops.Remove, Downloads: []int64{got.Download}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range r.Offers {
+		if _, err := f.Confirm(t.Context(), program, o.ID, true); !errors.Is(err, ErrPerson) {
+			t.Fatalf("a program started over with %s: %v", o.Indexer, err)
+		}
+	}
+	if again, err := f.Confirm(t.Context(), f.loader, r.Offers[0].ID, false); err != nil || !again.Fresh {
+		t.Fatalf("a person cannot: %+v, %v", again, err)
 	}
 }

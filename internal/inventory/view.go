@@ -597,11 +597,11 @@ func (h Hidden) Inside(file string) bool {
 }
 
 // Named reports whether a path that is not below the root contains the name of a hidden
-// folder: another program may have the same folders somewhere else.
+// folder: another program may have the same folders, or a part of them, somewhere else.
 func (h Hidden) Named(dir string) bool {
 	in := "/" + strings.ToLower(strings.Trim(dir, "/")) + "/"
 	return slices.ContainsFunc(h.folders, func(folder string) bool {
-		return strings.Contains(in, "/"+strings.ToLower(strings.Trim(folder, "/"))+"/")
+		return strings.Contains(in, "/"+strings.ToLower(path.Base(folder))+"/")
 	})
 }
 

@@ -59,6 +59,16 @@ func (s *Service) Confirm(ctx context.Context, actor domain.Actor, hit int64, ag
 	if err != nil {
 		return out, err
 	}
+	all, err := s.store.DownloadsOf(ctx, q.Title.Kind, q.Title.TMDBID)
+	if err != nil {
+		return out, err
+	}
+	for _, d := range all {
+		// Nobody knows whether SABnzbd has it, also if another indexer offers the same.
+		if actor.Type != domain.ActorUser && see.download(d) && d.State == domain.DownloadCancelled && d.Job == "" && !d.SubmittedAt.IsZero() && plain(jobName(d)) == plain(name) {
+			return out, ErrPerson
+		}
+	}
 	for _, d := range before {
 		if !see.download(d) {
 			continue // must not change the answer
@@ -90,10 +100,6 @@ func (s *Service) Confirm(ctx context.Context, actor domain.Actor, hit int64, ag
 		if actor.Type == domain.ActorAgent {
 			d.Origin = domain.OriginAgent
 		}
-	}
-	all, err := s.store.DownloadsOf(ctx, q.Title.Kind, q.Title.TMDBID)
-	if err != nil {
-		return out, err
 	}
 	var unseen []int64
 	for _, o := range append(all, before...) {
@@ -175,7 +181,11 @@ func (s *Service) hold(ctx context.Context, d store.Download, problem string, wa
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if _, err := s.store.MoveDownload(ctx, d.ID, []domain.DownloadState{domain.DownloadWaiting}, store.DownloadChange{State: domain.DownloadWaiting, Problem: problem, Percent: -1, Checks: d.Checks + 1}); err != nil {
+	checks := d.Checks + 1
+	if problem == domain.ProblemBusy {
+		checks = d.Checks // nothing went wrong
+	}
+	if _, err := s.store.MoveDownload(ctx, d.ID, []domain.DownloadState{domain.DownloadWaiting}, store.DownloadChange{State: domain.DownloadWaiting, Problem: problem, Percent: -1, Checks: checks}); err != nil {
 		return err
 	}
 	return tasks.Later(errors.New(problem), wait)
@@ -225,8 +235,12 @@ func (s *Service) submit(ctx context.Context, d store.Download) error {
 	if err != nil {
 		return err
 	}
-	known, active, veiled, err := s.sameName(ctx, sab, job.Name, func(category, storage string) bool {
-		return public.category(setup, category) && public.place(storage)
+	known, active, veiled, err := s.sameName(ctx, sab, job.Name, func(id, category, storage string) (bool, error) {
+		mine, err := s.store.DownloadsByJob(ctx, []string{id})
+		if err != nil {
+			return false, err
+		}
+		return public.category(setup, category) && public.place(storage) && !slices.ContainsFunc(mine, func(o store.Download) bool { return !public.download(o) }), nil
 	})
 	if err != nil {
 		return s.hold(ctx, d, problemOf(err), backoff(problemOf(err), d.Checks+1))
@@ -362,21 +376,28 @@ func plain(name string) string {
 
 // sameName returns the jobs SABnzbd has under a name, and whether one is still being
 // loaded.
-func (s *Service) sameName(ctx context.Context, sab fileops.Queue, name string, public func(category, storage string) bool) (jobs []string, active, veiled bool, err error) {
+func (s *Service) sameName(ctx context.Context, sab fileops.Queue, name string, public func(id, category, storage string) (bool, error)) (jobs []string, active, veiled bool, err error) {
 	jobs = []string{}
 	q, err := sab.Queue(ctx)
 	if err != nil {
 		return nil, false, false, err
 	}
-	going := func(category, storage string) {
+	going := func(id, category, storage string) error {
 		active = true
-		veiled = veiled || (public != nil && !public(category, storage))
+		if public == nil {
+			return nil
+		}
+		open, err := public(id, category, storage)
+		veiled = veiled || !open
+		return err
 	}
 	want := plain(name)
 	for _, j := range q.Jobs {
 		if plain(j.Name) == want {
 			jobs = append(jobs, j.ID)
-			going(j.Category, "")
+			if err := going(j.ID, j.Category, ""); err != nil {
+				return nil, false, false, err
+			}
 		}
 	}
 	// The search of the history does not know that dots became spaces, so the longest
@@ -398,7 +419,9 @@ func (s *Service) sameName(ctx context.Context, sab fileops.Queue, name string, 
 			}
 			jobs = append(jobs, e.ID)
 			if !archive && e.Status != "completed" && e.Status != "failed" {
-				going(e.Category, e.Storage)
+				if err := going(e.ID, e.Category, e.Storage); err != nil {
+					return nil, false, false, err
+				}
 			}
 		}
 	}

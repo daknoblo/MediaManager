@@ -55,6 +55,11 @@ These are deliberate and need no report:
   with the settings permission enter, including private ones.
 - Whoever may view the library sees names and categories of jobs other programs
   gave to SABnzbd, except those that end up in hidden folders.
+- If somebody asks for a release that an administrator is loading for a hidden folder at
+  the same moment, the second request waits for the first. The wait is not explained, but
+  an unusually long one can be noticed.
+- If SABnzbd sees the media under other paths than MediaManager, hidden folders are only
+  recognized by their name. Use the same path in both.
 - Names of releases come from strangers and reach the language models that use the tools.
 - Log output can contain server addresses. It is visible with the settings
   permission.
