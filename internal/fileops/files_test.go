@@ -187,21 +187,32 @@ func (l *library) usual() {
 func (l *library) content() map[string]string {
 	l.t.Helper()
 	out := map[string]string{}
-	err := filepath.WalkDir(l.root, func(p string, e fs.DirEntry, err error) error {
-		if err != nil || !e.Type().IsRegular() || ghost(e.Name()) {
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil
+	read := func() error {
+		clear(out)
+		return filepath.WalkDir(l.root, func(p string, e fs.DirEntry, err error) error {
+			if err != nil || !e.Type().IsRegular() || ghost(e.Name()) {
+				if errors.Is(err, fs.ErrNotExist) {
+					return nil
+				}
+				return err
 			}
-			return err
+			raw, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			rel, _ := filepath.Rel(l.root, p)
+			out[filepath.ToSlash(rel)] = string(raw)
+			return nil
+		})
+	}
+	err := read()
+	for range 100 {
+		if err == nil || os.Getenv("MM_TEST_BREAK") == "" {
+			break
 		}
-		raw, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(l.root, p)
-		out[filepath.ToSlash(rel)] = string(raw)
-		return nil
-	})
+		time.Sleep(100 * time.Millisecond) // the drive is coming back
+		err = read()
+	}
 	if err != nil {
 		l.t.Fatal(err)
 	}
