@@ -7,7 +7,6 @@ import (
 	"html"
 	"io"
 	"net/http"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 )
@@ -17,11 +16,27 @@ const PosterPath = "/demo/posters/"
 
 func posterPath(kind string, id int64) string { return fmt.Sprintf("/demo-%s-%d.jpg", kind, id) }
 
-var remotePoster = regexp.MustCompile(`https://image\.tmdb\.org/t/p/w[0-9]+/demo-([a-z]+-[0-9]+)\.jpg`)
+const remoteImages = "https://image.tmdb.org/t/p/"
 
 // LocalPosters lets a page show the drawn posters instead of those TMDB would have.
 func LocalPosters(page string) string {
-	return remotePoster.ReplaceAllString(page, PosterPath+"$1.svg")
+	var b strings.Builder
+	for {
+		before, after, found := strings.Cut(page, remoteImages)
+		b.WriteString(before)
+		if !found {
+			return b.String()
+		}
+		address, rest, isPicture := strings.Cut(after, ".jpg")
+		size, name, isDemo := strings.Cut(address, "/demo-")
+		if isPicture && isDemo && !strings.ContainsAny(size+name, "/\"'<> ") {
+			b.WriteString(PosterPath + name + ".svg")
+			page = rest
+		} else {
+			b.WriteString(remoteImages)
+			page = after
+		}
+	}
 }
 
 // Poster draws one: a sun, hills and the name.
