@@ -510,7 +510,7 @@ func (s *Service) lookInto(ctx context.Context, folder domain.Folder, settings S
 			return err
 		}
 	}
-	return nil
+	return s.store.EntriesLeft(ctx, folder.Path, there)
 }
 
 type logger interface{ Info(msg string, args ...any) }

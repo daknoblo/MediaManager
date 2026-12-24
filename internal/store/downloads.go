@@ -581,20 +581,22 @@ func (s *Store) UseRemoval(ctx context.Context, id string) (bool, error) {
 	return n > 0, err
 }
 
-// ConcealedDownloads returns the names of releases, and where they ended, that only
-// administrators may know about.
-func (s *Store) ConcealedDownloads(ctx context.Context) (releases, places []string, err error) {
-	for query, to := range map[string]*[]string{
-		`SELECT DISTINCT release FROM downloads WHERE concealed = 1`:                   &releases,
-		`SELECT DISTINCT storage FROM downloads WHERE concealed = 1 AND storage <> ''`: &places,
-	} {
-		rows, err := s.db.QueryContext(ctx, query)
-		if err != nil {
-			return nil, nil, fmt.Errorf("store: concealed downloads: %w", err)
-		}
-		if *to, err = texts(rows); err != nil {
-			return nil, nil, err
-		}
+// DownloadsSinceConcealed returns the oldest download only administrators may know about
+// and everything after it, the oldest first, with as much as is needed to tell their
+// files apart.
+func (s *Store) DownloadsSinceConcealed(ctx context.Context) ([]Download, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, release, state, storage, concealed FROM downloads WHERE id >= (SELECT MIN(id) FROM downloads WHERE concealed = 1) ORDER BY id`)
+	if err != nil {
+		return nil, fmt.Errorf("store: concealed downloads: %w", err)
 	}
-	return releases, places, nil
+	defer rows.Close()
+	var out []Download
+	for rows.Next() {
+		var d Download
+		if err := rows.Scan(&d.ID, &d.Release, &d.State, &d.Storage, &d.Concealed); err != nil {
+			return nil, fmt.Errorf("store: concealed downloads: %w", err)
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
 }

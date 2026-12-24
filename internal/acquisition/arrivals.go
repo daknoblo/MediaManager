@@ -3,6 +3,7 @@ package acquisition
 import (
 	"context"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/daknoblo/MediaManager/internal/connectors/sabnzbd"
@@ -56,7 +57,7 @@ func (a Arrivals) Of(at string) Arrival {
 			out = Arrival{State: ArrivalDone, Download: &a.stored[i]}
 			break
 		}
-		if d.State.Active() && strings.EqualFold(releaseOf(d.Release), releaseOf(name)) {
+		if d.State.Active() && plain(jobName(d)) == plain(name) {
 			// Without an answer of SABnzbd nobody knows whether it is complete.
 			return Arrival{State: ArrivalBusy, Download: &a.stored[i]}
 		}
@@ -105,30 +106,59 @@ func (s *Service) OnArrival(fn func()) { s.arrived = fn }
 // Concealment knows the entries of download folders that belong to downloads only
 // administrators may know about, from the moment they were requested.
 type Concealment struct {
-	names  map[string]bool
-	places map[string]bool
+	names  map[string]bool // of jobs that are going on
+	places map[string]bool // where others ended
 }
 
-// Concealment returns what is known at the moment.
+// Concealment returns what is known at the moment. A later download of somebody else
+// under the same name or at the same place is theirs.
 func (s *Service) Concealment(ctx context.Context) (Concealment, error) {
-	releases, storage, err := s.store.ConcealedDownloads(ctx)
+	list, err := s.store.DownloadsSinceConcealed(ctx)
+	if err != nil || len(list) == 0 {
+		return Concealment{}, err
+	}
+	folders, err := s.store.Folders(ctx)
 	if err != nil {
 		return Concealment{}, err
 	}
-	var places []string
-	for _, p := range storage {
-		if at, ok := target(s.files.Root(), p); ok {
-			places = append(places, at)
-		}
-	}
-	return NewConcealment(releases, places), nil
+	return concealment(s.files.Root(), folders, list), nil
 }
 
-// NewConcealment takes names of releases and places below the root.
-func NewConcealment(releases, places []string) Concealment {
+// concealment goes through downloads, the oldest first.
+func concealment(root string, folders []domain.Folder, list []store.Download) Concealment {
+	out := NewConcealment(nil, nil)
+	for _, d := range list {
+		name := plain(jobName(d))
+		at, known := target(root, d.Storage)
+		known = known && !slices.ContainsFunc(folders, func(f domain.Folder) bool { return covers(at, f.Path) }) // a folder is no entry
+		at = strings.ToLower(at)
+		if d.Concealed {
+			if known {
+				out.places[at] = true
+			} else if d.State.Active() || (d.State == domain.DownloadDone && d.Storage == "") {
+				out.names[name] = true
+			}
+			continue
+		}
+		delete(out.names, name)
+		if known {
+			delete(out.places, at)
+		} else if d.State.Active() {
+			for p := range out.places {
+				if named(p, func(n string) bool { return n == name }) {
+					delete(out.places, p)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// NewConcealment takes names of jobs and places below the root.
+func NewConcealment(jobs, places []string) Concealment {
 	out := Concealment{names: map[string]bool{}, places: map[string]bool{}}
-	for _, r := range releases {
-		out.names[strings.ToLower(releaseOf(r))] = true
+	for _, j := range jobs {
+		out.names[plain(j)] = true
 	}
 	for _, p := range places {
 		out.places[strings.ToLower(p)] = true
@@ -136,17 +166,18 @@ func NewConcealment(releases, places []string) Concealment {
 	return out
 }
 
-// Of reports whether an entry is concealed. at is its path below the root.
-func (c Concealment) Of(at string) bool {
-	if len(c.names) == 0 && len(c.places) == 0 {
-		return false
-	}
-	name := strings.ToLower(releaseOf(strings.TrimPrefix(path.Base(at), "_UNPACK_")))
-	if i := strings.LastIndexByte(name, ' '); i > 0 && strings.Trim(name[i+1:], "0123456789") == "" && c.names[name[:i]] {
-		return true // its name was taken
-	}
-	if ext := path.Ext(at); ext != "" && c.names[strings.ToLower(releaseOf(strings.TrimSuffix(path.Base(at), ext)))] {
+// named reports whether the name of an entry can come from a job: SABnzbd adds a number if
+// the name is taken, and a single file has an extension.
+func named(at string, job func(plain string) bool) bool {
+	name := path.Base(at)
+	if job(plain(name)) {
 		return true
 	}
-	return c.names[name] || c.places[strings.ToLower(at)]
+	ext := path.Ext(name)
+	return ext != "" && job(plain(strings.TrimSuffix(name, ext)))
+}
+
+// Of reports whether an entry is concealed. at is its path below the root.
+func (c Concealment) Of(at string) bool {
+	return c.places[strings.ToLower(at)] || (len(c.names) > 0 && named(at, func(n string) bool { return n != "" && c.names[n] }))
 }

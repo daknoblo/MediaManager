@@ -222,30 +222,69 @@ const concealedPlan = `(p.concealed = 1 OR p.id IN (
         SELECT x.plan_id FROM file_steps x JOIN folders d ON d.admin_only = 1 WHERE mm_inside(x.source, d.path) OR mm_inside(x.target, d.path) OR
             EXISTS (SELECT 1 FROM json_each(x.survivors) v WHERE mm_inside(json_extract(v.value, '$.path'), d.path))))`
 
-// ConcealedEntries returns the places of the entries something was done with that only
-// administrators may know about. Places last longer than the numbers of entries.
-func (s *Store) ConcealedEntries(ctx context.Context) ([]string, error) {
-	// An entry is what is tidied up in the end, or the only file.
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT COALESCE((SELECT t.source FROM file_steps t WHERE t.plan_id = p.id AND t.kind = 'tidy' LIMIT 1),
-            (SELECT f.source FROM file_steps f WHERE f.plan_id = p.id ORDER BY f.seq LIMIT 1), '')
-        FROM file_plans p WHERE p.kind = 'sort' AND p.state <> 'open' AND `+concealedPlan)
+// planPlace is the entry a plan p is about: what is tidied up in the end, or the only file.
+const planPlace = `COALESCE((SELECT t.source FROM file_steps t WHERE t.plan_id = p.id AND t.kind = 'tidy' LIMIT 1),
+    (SELECT f.source FROM file_steps f WHERE f.plan_id = p.id ORDER BY f.seq LIMIT 1), '')`
+
+// PlanPlace is an entry something was done with.
+type PlanPlace struct {
+	Place string
+	At    time.Time // when
+	Left  bool      // nothing of it is there any more
+}
+
+// ConcealedEntries returns the entries something was done with that only administrators may
+// know about. Their places last longer than their numbers.
+func (s *Store) ConcealedEntries(ctx context.Context) ([]PlanPlace, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+planPlace+`, p.created_at, p.left_at IS NOT NULL FROM file_plans p WHERE p.kind = 'sort' AND p.state <> 'open' AND `+concealedPlan)
 	if err != nil {
 		return nil, fmt.Errorf("store: concealed entries: %w", err)
 	}
-	return texts(rows)
-}
-
-func texts(rows *sql.Rows) ([]string, error) {
 	defer rows.Close()
-	var out []string
+	var out []PlanPlace
 	for rows.Next() {
-		var v string
-		if err := rows.Scan(&v); err != nil {
-			return nil, fmt.Errorf("store: read: %w", err)
+		var v PlanPlace
+		var at sql.NullString
+		if err := rows.Scan(&v.Place, &at, &v.Left); err != nil {
+			return nil, fmt.Errorf("store: concealed entries: %w", err)
 		}
+		v.At = parseStamp(at)
 		out = append(out, v)
 	}
 	return out, rows.Err()
+}
+
+// EntriesLeft notes that of the entries of a download folder only some are there.
+func (s *Store) EntriesLeft(ctx context.Context, folder string, there map[string]bool) error {
+	rows, err := s.db.QueryContext(ctx, `SELECT p.id, `+planPlace+` FROM file_plans p WHERE p.kind = 'sort' AND p.state NOT IN ('open', 'confirmed') AND p.left_at IS NULL`)
+	if err != nil {
+		return fmt.Errorf("store: entries: %w", err)
+	}
+	var gone []string
+	err = func() error {
+		defer rows.Close()
+		for rows.Next() {
+			var id, place string
+			if err := rows.Scan(&id, &place); err != nil {
+				return fmt.Errorf("store: entries: %w", err)
+			}
+			if name, ok := strings.CutPrefix(place, folder+"/"); ok && !strings.Contains(name, "/") && !there[name] {
+				gone = append(gone, id)
+			}
+		}
+		return rows.Err()
+	}()
+	if err != nil || len(gone) == 0 {
+		return err
+	}
+	list, err := json.Marshal(gone)
+	if err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE file_plans SET left_at = ? WHERE id IN (SELECT value FROM json_each(?))`, stamp(time.Now()), string(list)); err != nil {
+		return fmt.Errorf("store: entries: %w", err)
+	}
+	return nil
 }
 
 // Changes returns what was or is being done with files, the newest first. Without

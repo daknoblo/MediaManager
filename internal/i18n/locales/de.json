@@ -1794,6 +1794,7 @@
   "intake.why.unsure": "Nicht sicher genug, um es ohne dich zu tun.",
   "intake.why.problem": "Beim Einsortieren ging etwas nicht. Unten steht, was.",
   "intake.why.several": "Darin sind mehrere Titel. Vielleicht ist es der Ordner einer ganzen Kategorie.",
+  "intake.why.hidden": "Nur Admins wissen von diesem Download, am Ziel könnten ihn alle sehen. Entscheide selbst, wohin er kommt.",
   "intake.why.leftover": "Einsortiert. Einige Dateien sind im Download-Ordner geblieben.",
   "intake.rule.sample": "Sample",
   "intake.rule.proof": "Bild zum Release",

@@ -1266,6 +1266,15 @@ func TestAConcealedDownloadIsConcealedFromTheStart(t *testing.T) {
 	if got := append(f.sees(f.watcher, ShowReview), f.sees(f.watcher, ShowCertain)...); !slices.Equal(got, []string{"The.Cartographer.2011"}) {
 		t.Fatalf("afterwards: %v", got)
 	}
+	f.settings(func(v *Settings) { v.Auto = true })
+	f.ready()
+	// Nothing of it gets where everybody can see it without an administrator.
+	if d := f.entry("Deep.Ice.2016.1080p-GRP"); d.State != StateReview || d.IntakeItem.Reason != WhyHidden {
+		t.Errorf("%s %s", d.State, d.IntakeItem.Reason)
+	}
+	if !f.has("in/Deep.Ice.2016.1080p-GRP/film.mkv") || f.has("in/The.Cartographer.2011/film.mkv") {
+		t.Fatal(f.tree())
+	}
 }
 
 func TestNotesGoWithAHiddenFolder(t *testing.T) {
@@ -1535,5 +1544,21 @@ func TestOnlyAWholeFileReplaces(t *testing.T) {
 	long, short := &domain.File{Probe: domain.ProbeOK, Size: 1, Tech: domain.Technical{Duration: 6000}}, &domain.File{Probe: domain.ProbeOK, Size: 1, Tech: domain.Technical{Duration: 3000}}
 	if inventory.Instead(short, long) || !inventory.Instead(long, short) {
 		t.Error("a shorter file is a reason")
+	}
+}
+
+// What appears later at the place of something concealed is another matter.
+func TestTheSameNameLater(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	secret := f.folder("secret", domain.RoleMovies, true)
+	f.put("in/Deep.Ice.2016/Deep.Ice.2016.mkv", "1080 100 h264", 30_000)
+	f.ready()
+	f.must(f.admin, "Deep.Ice.2016", Order{Folder: secret})
+	f.look(time.Minute)
+	f.put("in/Deep.Ice.2016/Deep.Ice.2016.mkv", "1080 100 h264", 31_000)
+	f.ready()
+	if got := f.sees(f.watcher, ShowCertain); !slices.Equal(got, []string{"Deep.Ice.2016"}) {
+		t.Fatal(got)
 	}
 }

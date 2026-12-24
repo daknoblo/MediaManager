@@ -52,6 +52,7 @@ const (
 	WhyUnsure   = "unsure"   // not certain enough
 	WhyProblem  = "problem"  // sorting did not work, see the plan
 	WhySeveral  = "several"  // several titles, perhaps the folder of a whole category
+	WhyHidden   = "hidden"   // only administrators know about it, and everybody could see the target
 	WhyLeftover = "leftover" // sorted, but something stayed
 )
 
@@ -235,8 +236,13 @@ func (s *Service) study(ctx context.Context, folder domain.Folder, item *store.I
 	}
 	// Whatever everybody may see about an entry comes from what everybody may see. That
 	// there is something in a hidden folder only shows when an administrator looks.
+	hidden, err := s.sight(ctx)
+	if err != nil {
+		return p, err
+	}
+	concealed := !hidden.entry(item)
 	view := domain.AnyoneActor()
-	if item.AdminOnly {
+	if item.AdminOnly || concealed {
 		view = domain.SystemActor()
 	}
 	if err := s.arrange(ctx, view, item, &p, choice); err != nil {
@@ -244,7 +250,17 @@ func (s *Service) study(ctx context.Context, folder domain.Folder, item *store.I
 	}
 	s.companions(ctx, item, &p, settings, examine)
 	p.Reason = reasonOf(p, settings, arrival, disc, archive)
+	p.Concealed = p.Concealed || concealed
+	if p.Reason == "" && publishes(p, hidden, concealed) {
+		p.Reason = WhyHidden
+	}
 	return p, nil
+}
+
+// publishes reports whether something only administrators know about would become visible
+// to everybody. Nobody but them decides about that.
+func publishes(p Proposal, hidden sight, concealed bool) bool {
+	return concealed && slices.ContainsFunc(p.Files, func(f File) bool { return f.Target != "" && !hidden.folders.Inside(f.Target) })
 }
 
 // identify settles the title of a video.

@@ -1794,6 +1794,7 @@
   "intake.why.unsure": "Not certain enough to do it without you.",
   "intake.why.problem": "Something went wrong while sorting. See below.",
   "intake.why.several": "There are several titles in it. It may be the folder of a whole category.",
+  "intake.why.hidden": "Only administrators know about this download, and everybody could see it at its target. Decide yourself where it goes.",
   "intake.why.leftover": "Sorted. Some files stayed in the download folder.",
   "intake.rule.sample": "Sample",
   "intake.rule.proof": "Picture of the release",

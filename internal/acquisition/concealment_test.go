@@ -1,0 +1,59 @@
+package acquisition
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/store"
+)
+
+func TestEntriesOfConcealedDownloads(t *testing.T) {
+	long := strings.Repeat("Glasshouse ", 25)
+	for release, entry := range map[string]string{
+		"Glasshouse.2015.1080p-GRP":            "in/Glasshouse 2015 1080p-GRP",
+		"Glasshouse.2015.1080p-GRP{{pw}}":      "in/Glasshouse.2015.1080p-GRP.1",
+		"Glasshouse: The House 2015 1080p-GRP": "in/Glasshouse The House 2015 1080p-GRP",
+		"Glasshouse.2015.1080p-GRP?":           "in/Glasshouse.2015.1080p-GRP.mkv",
+		"???":                                  "in/MediaManager 7",
+		long:                                   "in/" + jobName(store.Download{ID: 7, Release: long}),
+	} {
+		c := NewConcealment([]string{jobName(store.Download{ID: 7, Release: release})}, nil)
+		if !c.Of(entry) {
+			t.Errorf("%q is not recognized as %q", entry, release)
+		}
+		if c.Of("in/Something else") {
+			t.Errorf("%q conceals everything", release)
+		}
+	}
+	if (Concealment{}).Of("in/???") || NewConcealment(nil, nil).Of("in/a") {
+		t.Error("nothing is concealed")
+	}
+}
+
+// Somebody else can request the same release later, and then it is theirs.
+func TestWhoseEntryItIs(t *testing.T) {
+	const release, entry = "Glasshouse.2015.1080p-GRP", "in/Glasshouse.2015.1080p-GRP"
+	folders := []domain.Folder{{Path: "in", Role: domain.RoleDownload}}
+	d := func(concealed bool, state domain.DownloadState, storage string) store.Download {
+		return store.Download{Release: release, Concealed: concealed, State: state, Storage: storage}
+	}
+	for name, c := range map[string]struct {
+		list []store.Download
+		want bool
+	}{
+		"requested":                       {[]store.Download{d(true, domain.DownloadWaiting, "")}, true},
+		"done":                            {[]store.Download{d(true, domain.DownloadDone, "/data/"+entry)}, true},
+		"done elsewhere":                  {[]store.Download{d(true, domain.DownloadDone, "/data/in/Other")}, false},
+		"given up":                        {[]store.Download{d(true, domain.DownloadCancelled, "")}, false},
+		"somebody else loads it later":    {[]store.Download{d(true, domain.DownloadDone, "/data/"+entry), d(false, domain.DownloadRunning, "")}, false},
+		"somebody else has it later":      {[]store.Download{d(true, domain.DownloadDone, "/data/"+entry), d(false, domain.DownloadDone, "/data/"+entry)}, false},
+		"and then concealed once more":    {[]store.Download{d(true, domain.DownloadDone, "/data/"+entry), d(false, domain.DownloadDone, "/data/"+entry), d(true, domain.DownloadRunning, "")}, true},
+		"the folder itself is no entry":   {[]store.Download{d(true, domain.DownloadDone, "/data/in")}, false},
+		"nor is something above a folder": {[]store.Download{d(true, domain.DownloadDone, "/data")}, false},
+	} {
+		if got := concealment("/data", folders, c.list).Of(entry); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
