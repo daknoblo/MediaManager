@@ -507,6 +507,7 @@ func (r *runner) release(ctx context.Context, s *domain.Step) error {
 	if ok, err := r.ours(ctx, s, s.Target); err != nil {
 		return problemOf(err)
 	} else if !ok {
+		r.made = false // whatever is there now, or will be, is somebody else's
 		return nil
 	}
 	if err := r.d.hide(ctx, s.Target, vacated(s)); err != nil {

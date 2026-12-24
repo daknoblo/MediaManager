@@ -630,6 +630,9 @@ func (s *Service) RemoveVersions(ctx context.Context, actor domain.Actor, ids []
 			continue
 		}
 		left -= len(gone)
+		stay = slices.DeleteFunc(stay, func(v *domain.File) bool {
+			return slices.ContainsFunc(gone, func(g *domain.File) bool { return !inventory.Instead(v, g) })
+		})
 		if len(stay) == 0 {
 			return domain.Plan{}, "", ErrLast
 		}

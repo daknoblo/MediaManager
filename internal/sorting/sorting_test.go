@@ -1517,3 +1517,23 @@ func TestOnlyAWholeFileIsAReason(t *testing.T) {
 		t.Errorf("discarded because of a half: %v", err)
 	}
 }
+
+// A new file only replaces another one if it is complete itself.
+func TestOnlyAWholeFileReplaces(t *testing.T) {
+	for name, head := range map[string]string{"half": "1080 52 h264", "unreadable": "1080 0 h264", "piece": "1080 10 h264"} {
+		f := newFixture(t)
+		f.usual()
+		f.put(housePlace+"Glasshouse.2015.720p.mkv", "720 100 h264", 20_000)
+		f.scan()
+		f.put("in/Glasshouse.2015.1080p.mkv", head, 40_000)
+		f.ready()
+		if _, err := f.sort(f.deleter, "Glasshouse.2015.1080p.mkv", Order{Clash: ClashReplace}); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// Without a length from TMDB the files are compared with each other.
+	long, short := &domain.File{Probe: domain.ProbeOK, Size: 1, Tech: domain.Technical{Duration: 6000}}, &domain.File{Probe: domain.ProbeOK, Size: 1, Tech: domain.Technical{Duration: 3000}}
+	if inventory.Instead(short, long) || !inventory.Instead(long, short) {
+		t.Error("a shorter file is a reason")
+	}
+}
