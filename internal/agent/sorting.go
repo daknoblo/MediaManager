@@ -57,7 +57,7 @@ func (a *Service) intakeEntries(ctx context.Context, actor domain.Actor, show st
 	}
 	out := make([]intakeEntry, 0, len(list.Entries))
 	for _, e := range list.Entries {
-		v := intakeEntry{ItemID: e.ID, Name: e.Name, State: e.State, Reason: e.IntakeItem.Reason, Bytes: e.Size, Confidence: e.Confidence()}
+		v := intakeEntry{ItemID: e.ID, Name: e.Name, State: e.Shown(), Reason: e.IntakeItem.Reason, Bytes: e.Size, Confidence: e.Confidence()}
 		for _, f := range e.Files[:min(len(e.Files), 200)] {
 			v.Files = append(v.Files, intakeFileOf(e.Name, f))
 		}

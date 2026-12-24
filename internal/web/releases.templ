@@ -251,7 +251,7 @@ templ ReleaseResult(d ReleaseData) {
 				<p class="flex flex-wrap items-center gap-2 text-sm">
 					@downloadBadge(t, r.Active.State)
 					<span>{ t.T("rel.active") }</span>
-					<a class="text-indigo-300 hover:underline" href="/downloads">{ t.T("nav.downloads") } →</a>
+					<a class="text-indigo-300 hover:underline" href={ templ.SafeURL(progressPath(r.Active.Title)) }>{ t.T("rel.progress") } →</a>
 				</p>
 			}
 		</section>
@@ -345,7 +345,7 @@ templ offer(d ReleaseData, o acquisition.Offer) {
 		if o.Download != nil {
 			<p class="flex flex-wrap items-center gap-2">
 				@downloadBadge(t, o.Download.State)
-				<a class="text-indigo-300 hover:underline" href="/downloads">{ t.T("nav.downloads") } →</a>
+				<a class="text-indigo-300 hover:underline" href={ templ.SafeURL(progressPath(o.Download.Title)) }>{ t.T("rel.progress") } →</a>
 			</p>
 		}
 		if !o.Grabs {

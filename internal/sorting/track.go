@@ -146,10 +146,13 @@ func (s *Service) Tracks(ctx context.Context, actor domain.Actor) (Tracks, error
 		}
 		t := Track{Item: item.ID, Name: item.Name, At: item.Folder + "/" + item.Name, State: item.State, Reason: item.Reason, DownloadID: item.DownloadID, Changed: item.UpdatedAt}
 		t.describe(p)
+		if t.Sorted = sorted(item); t.Sorted {
+			t.Reason = ""
+		}
 		if plan, ok := plans[ref(item)]; ok {
 			t.Plan, t.Stop = plan.ID, plan.Problem
 			// What was sorted leaves nothing behind, so the entry is gone as well.
-			t.Sorted = plan.State == domain.PlanDone && (item.State == StateDone || item.State == StateGone)
+			t.Sorted = t.Sorted || plan.State == domain.PlanDone && (item.State == StateDone || (item.State == StateGone && !plan.At.Before(item.StableSince)))
 		}
 		if (item.State == StateGone && !t.Sorted) || (out.Preview != "" && (item.State == StateReview || item.State == StateCertain)) {
 			asked = append(asked, t.At)

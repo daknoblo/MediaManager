@@ -230,13 +230,13 @@ templ titleLibrary(d TitleData) {
 							if len(r.DetailItems) == 0 {
 								<li class="flex flex-wrap items-center justify-between gap-2">
 									<span>{ r.Detail }</span>
-									@findingSearch(t, r.Search)
+									@titleGap(t, r.Search)
 								</li>
 							}
 							for _, item := range r.DetailItems {
 								<li class="flex flex-wrap items-center justify-between gap-2">
 									<span>{ item.Text }</span>
-									@findingSearch(t, item.Search)
+									@titleGap(t, item.Search)
 								</li>
 							}
 						}
@@ -245,6 +245,16 @@ templ titleLibrary(d TitleData) {
 			}
 			@titleDifference(t, s.Difference, hidden)
 		</section>
+	}
+}
+
+// titleGap offers a search for what is missing. If somebody has begun, the page says further
+// up how far it is, and that part stays current.
+templ titleGap(t *i18n.Translator, s *SearchTarget) {
+	if s != nil && underWay(ctx, s.Kind, s.TMDBID, s.Scope) != nil {
+		<a href="#progress" class="text-xs text-indigo-300 hover:underline">{ t.T("chain.above") }</a>
+	} else {
+		@findingSearch(t, s)
 	}
 }
 

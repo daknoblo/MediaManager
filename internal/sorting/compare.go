@@ -32,9 +32,7 @@ const (
 var Outcomes = []string{OutcomeSame, OutcomeName, OutcomeTitle, OutcomeOther, OutcomeFolder, OutcomeKept, OutcomeGone, OutcomeSearching, OutcomeOpen}
 
 func titleOf(f File) []byte {
-	n := note(f)
-	n.Tech = nil
-	raw, _ := json.Marshal(n)
+	raw, _ := json.Marshal(note(f))
 	return raw
 }
 
@@ -82,6 +80,9 @@ func (s *Service) rememberSteps(ctx context.Context, item *store.IntakeItem, p P
 
 // settle finds out where files are that another program took out of the download folders.
 func (s *Service) settle(ctx context.Context) error {
+	if err := s.store.DropOwnDecisions(ctx); err != nil {
+		return err
+	}
 	open, err := s.store.Decisions(ctx, true, true, 5000)
 	if err != nil || len(open) == 0 {
 		return err

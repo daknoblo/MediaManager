@@ -408,9 +408,13 @@ func (s *Server) statusView(ctx context.Context, t *i18n.Translator) web.StatusV
 	}
 
 	if run, err := s.currentRun(ctx); err == nil && run != nil {
+		open, err := s.gapCount(ctx)
+		if err != nil {
+			s.log.Error("gaps unavailable", "err", err)
+		}
 		sv.ItemsScanned = run.ItemsScanned
 		sv.LibrariesScanned = run.LibrariesScanned
-		sv.MissingTotal = run.MissingCount
+		sv.MissingTotal = open
 		sv.Duration = web.FormatDuration(run.Duration())
 		for _, l := range run.Libraries {
 			sv.Libraries = append(sv.Libraries, web.LibraryStatusView{

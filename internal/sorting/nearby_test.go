@@ -46,7 +46,7 @@ func TestWhatAnotherProgramSortedIsFoundWithoutAScan(t *testing.T) {
 			}
 			known := false
 			for _, v := range files {
-				known = known || (v.Folder+"/"+v.Path == c.dir+"/"+house+".mkv" && v.TMDBID == 2)
+				known = known || (v.Folder+"/"+v.Path == c.dir+"/"+house+".mkv" && v.TMDBID == 2 && v.Tech.Height == 1080)
 			}
 			if known != c.known {
 				t.Errorf("in the library: %v, want %v", known, c.known)
@@ -55,5 +55,32 @@ func TestWhatAnotherProgramSortedIsFoundWithoutAScan(t *testing.T) {
 				t.Error("something was changed")
 			}
 		})
+	}
+}
+
+// Once the preview mode is off, there is no other program to compare with, and what was
+// sorted is not missing.
+func TestWhatMediaManagerSortsIsNeitherComparedNorLost(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	f.safety(config.SafetySettings{WhatIf: true})
+	f.put("in/The.Cartographer.2011.1080p.mkv", "1080 100 h264", 30_000)
+	f.ready()
+	f.safety(config.SafetySettings{})
+	f.must(f.sorter, "The.Cartographer.2011.1080p.mkv", Order{})
+	f.look(time.Minute)
+	c, err := f.Comparison(t.Context(), f.admin, "", 1)
+	if err != nil || c.Total != 0 {
+		t.Errorf("compared with itself: %+v %v", c, err)
+	}
+	if !f.has("films/The Cartographer (2011)/The.Cartographer.2011.1080p.mkv") {
+		t.Fatal(f.tree())
+	}
+	if done, gone := f.sees(f.watcher, ShowDone), f.sees(f.watcher, ShowGone); len(done) != 1 || len(gone) != 0 {
+		t.Errorf("done: %v, gone: %v", done, gone)
+	}
+	tracks, err := f.Tracks(t.Context(), f.watcher)
+	if err != nil || len(tracks.List) != 1 || !tracks.List[0].Sorted {
+		t.Errorf("%+v %v", tracks.List, err)
 	}
 }

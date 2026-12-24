@@ -141,7 +141,7 @@ templ intakeCard(t *i18n.Translator, e sorting.Entry) {
 					if v := verdictOf(e); v != "" && e.State != sorting.StateGone {
 						<span class={ "badge", verdictColor(v) } data-verdict={ v }>{ t.T("clash.verdict." + v) }</span>
 					}
-					<span class={ "badge", intakeState(e.State) }>{ t.T("intake.state." + e.State) }</span>
+					<span class={ "badge", intakeState(e.Shown()) }>{ t.T("intake.state." + e.Shown()) }</span>
 				</span>
 			</div>
 			<p class="text-xs text-slate-400">{ plural(t, "files.amount", len(e.Files)) } · { sizeText(t, e.Size) }</p>
@@ -182,7 +182,7 @@ templ intakeItemBody(d IntakeItemData) {
 			<h1 class="text-xl font-semibold [overflow-wrap:anywhere]">{ e.Name }</h1>
 			<p class="mt-1 text-sm text-slate-500 [overflow-wrap:anywhere]">{ e.IntakeItem.Folder } · { plural(t, "files.amount", len(e.Files)) } · { sizeText(t, e.Size) }</p>
 			<p class="mt-2 flex flex-wrap items-center gap-2 text-sm">
-				<span class={ "badge", intakeState(e.State) }>{ t.T("intake.state." + e.State) }</span>
+				<span class={ "badge", intakeState(e.Shown()) }>{ t.T("intake.state." + e.Shown()) }</span>
 				if e.AdminOnly || e.Concealed {
 					@hiddenBadge(t)
 				}
@@ -614,6 +614,15 @@ templ planSteps(t *i18n.Translator, steps []domain.Step) {
 	</ol>
 }
 
+// noteLink names the title a file belongs to and leads to its page.
+templ noteLink(n domain.StepNote) {
+	if n.TMDBID > 0 {
+		<a class="hover:underline" href={ templ.SafeURL(media.TitlePath(n.TitleKind, n.TMDBID)) }>{ noteTitle(n) }</a>
+	} else {
+		{ noteTitle(n) }
+	}
+}
+
 templ stepLine(t *i18n.Translator, v domain.Step) {
 	<p class="flex flex-wrap items-center gap-2">
 		<span class={ "badge", templ.KV("bg-rose-500/20 text-rose-200", v.Kind == domain.StepDelete), templ.KV("bg-sky-500/20 text-sky-200", v.Kind == domain.StepMove) }>{ t.T("plan.kind." + string(v.Kind)) }</span>
@@ -622,7 +631,9 @@ templ stepLine(t *i18n.Translator, v domain.Step) {
 		}
 		<span class="text-xs text-slate-500">{ sizeText(t, v.Stamp.Size) }</span>
 		if v.Note.Title != "" {
-			<span class="text-slate-300">{ noteTitle(v.Note) }</span>
+			<span class="text-slate-300">
+				@noteLink(v.Note)
+			</span>
 		}
 	</p>
 	<p class="[overflow-wrap:anywhere]">{ v.Source }</p>
@@ -754,7 +765,9 @@ templ comparisonBody(d ComparisonData) {
 							<span class={ "badge", outcomeColor(v.Outcome) }>{ t.T("compare.outcome." + outcomeKey(v.Outcome)) }</span>
 						</p>
 						if v.Note.Title != "" {
-							<p class="text-slate-300">{ noteTitle(v.Note) } <span class="text-xs text-slate-500">{ t.T("intake.sure", v.Confidence) }</span></p>
+							<p class="text-slate-300">
+								@noteLink(v.Note)
+								&#32;<span class="text-xs text-slate-500">{ t.T("intake.sure", v.Confidence) }</span></p>
 						}
 						<dl class="grid gap-x-4 gap-y-1 text-xs sm:grid-cols-2">
 							<div>

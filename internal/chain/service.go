@@ -308,7 +308,7 @@ type Board struct {
 	Going []Chain // it goes on by itself, or somebody else has to do something
 	Shown []Chain // in preview mode: this is where it would go
 	Rest  []Chain // somebody has begun lately, but nothing is going on
-	Done  []Chain // there since a short time
+	Done  []Chain // it has come since a short time
 }
 
 // All returns everything on the board, the most urgent first.
@@ -330,9 +330,9 @@ func (s *Service) Divide(list []Chain) Board {
 			b.Going = append(b.Going, c)
 		case c.Mood == Shown:
 			b.Shown = append(b.Shown, c)
-		case c.Mood == Done && recent(c):
+		case c.Mood == Done && recent(c) && (c.Plain || c.Download > 0 || c.Item > 0):
 			b.Done = append(b.Done, c)
-		case c.Mood == Idle && recent(c) && c.begun():
+		case c.Mood == Idle && recent(c) && (c.begun() || (c.State == Partly && c.Download+c.Item > 0)):
 			b.Rest = append(b.Rest, c)
 		}
 	}

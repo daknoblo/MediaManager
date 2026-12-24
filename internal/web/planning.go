@@ -547,5 +547,13 @@ func titleHref(ctx context.Context, address string) string {
 	return address
 }
 
+// begun reports whether something is going on with a movie. What comes next stands there
+// then, and a second search would only be in the way.
+func (d TitleData) begun() bool {
+	return d.Detail.Title.Kind == media.MediaMovie && slices.ContainsFunc(d.Progress.Chains, func(c chain.Chain) bool {
+		return c.Step != chain.StepWanted && c.Step != chain.StepThere
+	})
+}
+
 // present reports whether the viewer knows that something of the title is there.
 func (d TitleData) present() bool { return d.Detail.Owned || len(d.Files.Rows) > 0 }

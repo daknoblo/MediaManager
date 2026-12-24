@@ -19,7 +19,8 @@ import (
 type Entry struct {
 	store.IntakeItem
 	Proposal
-	Size int64
+	Size   int64
+	Sorted bool // MediaManager has sorted it, and nothing of it was left
 }
 
 // Main returns the video that stands for the entry, or nil.
@@ -32,6 +33,16 @@ func (e Entry) Main() *File {
 	}
 	return best
 }
+
+// Shown is the state people see: what was sorted is not missing.
+func (e Entry) Shown() string {
+	if e.Sorted {
+		return StateDone
+	}
+	return e.State
+}
+
+func sorted(item *store.IntakeItem) bool { return item.State == StateGone && item.Reason == leftSorted }
 
 // Several reports whether the videos belong to more than one title.
 func (e Entry) Several() bool {
@@ -56,6 +67,9 @@ func entryOf(item store.IntakeItem) Entry {
 	}
 	for _, f := range e.Files {
 		e.Size += f.Size
+	}
+	if e.Sorted = sorted(&item); e.Sorted {
+		e.IntakeItem.Reason = ""
 	}
 	return e
 }
@@ -221,6 +235,9 @@ func (s *Service) List(ctx context.Context, actor domain.Actor, show string, pag
 			continue
 		}
 		view := viewOf(item.State)
+		if sorted(&item) {
+			view = ShowDone
+		}
 		out.Counts[view]++
 		if view == out.Show {
 			list = append(list, item)

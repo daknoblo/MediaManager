@@ -208,6 +208,16 @@ func (s *Store) SettleDecision(ctx context.Context, v SortDecision) error {
 	return nil
 }
 
+// DropOwnDecisions forgets open decisions about files MediaManager has sorted itself since
+// then: there is nobody to compare it with.
+func (s *Store) DropOwnDecisions(ctx context.Context) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM sort_decisions WHERE outcome IN ('', 'searching') AND EXISTS (SELECT 1 FROM file_steps x
+        WHERE x.source = sort_decisions.source AND x.size = sort_decisions.size AND x.state = 'done' AND x.finished_at >= sort_decisions.decided_at)`); err != nil {
+		return fmt.Errorf("store: drop own decisions: %w", err)
+	}
+	return nil
+}
+
 // ClearDecisions forgets all decisions, to begin a new comparison.
 func (s *Store) ClearDecisions(ctx context.Context) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM sort_decisions`); err != nil {

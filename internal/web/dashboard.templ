@@ -14,7 +14,6 @@ templ Dashboard(d DashboardData) {
 templ dashboardBody(d DashboardData) {
 	<section id="dashboard-content" class="grid min-w-0 gap-4 lg:-mx-[5%]">
 		@StatusCard(d.Layout.T, d.Status)
-
 		<div class="card">
 			<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
 				<h2 class="text-lg font-semibold">{ d.Layout.T.T("dashboard.findings") }</h2>
@@ -78,32 +77,44 @@ templ StatusCard(t *i18n.Translator, s StatusView) {
 			@stat(t.T("dashboard.missingTotal"), strconv.Itoa(s.MissingTotal))
 		</div>
 		if len(s.Libraries) > 0 {
-			<div class="mt-4 overflow-x-auto">
-				<table class="table-cards w-full text-left text-sm">
-					<thead class="text-xs uppercase tracking-wide text-slate-500">
-						<tr>
-							<th class="px-3 py-1.5">{ t.T("dashboard.library") }</th>
-							<th class="px-3 py-1.5">{ t.T("dashboard.scanned") }</th>
-							<th class="px-3 py-1.5">{ t.T("dashboard.missing") }</th>
-						</tr>
-					</thead>
-					<tbody class="divide-y divide-slate-800">
-						for _, l := range s.Libraries {
-							<tr>
-								<td class="px-3 py-1.5"><span class={ "badge", l.Color }>{ l.Name }</span></td>
-								<td class="px-3 py-1.5 text-slate-300" data-label={ t.T("dashboard.scanned") }>{ strconv.Itoa(l.Scanned) } / { strconv.Itoa(l.Total) }</td>
-								<td class="px-3 py-1.5 text-slate-300" data-label={ t.T("dashboard.missing") }>{ strconv.Itoa(l.Missing) }</td>
-							</tr>
-						}
-					</tbody>
-				</table>
-			</div>
+			if s.Running {
+				@libraryStates(t, s)
+			} else {
+				// The card is exchanged every few seconds, but whoever opened this wants to read it.
+				<details id="library-states" hx-preserve="true" class="mt-4 text-sm">
+					<summary class="cursor-pointer text-slate-400">{ t.T("dashboard.libraries") }</summary>
+					@libraryStates(t, s)
+				</details>
+			}
 		}
 		if s.LastError != "" {
 			<div class="mt-3 rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
 				<span class="font-medium">{ t.T("dashboard.lastError") }:</span> { s.LastError }
 			</div>
 		}
+	</div>
+}
+
+templ libraryStates(t *i18n.Translator, s StatusView) {
+	<div class="mt-2 overflow-x-auto">
+		<table class="table-cards w-full text-left text-sm">
+			<thead class="text-xs uppercase tracking-wide text-slate-500">
+				<tr>
+					<th class="px-3 py-1.5">{ t.T("dashboard.library") }</th>
+					<th class="px-3 py-1.5">{ t.T("dashboard.scanned") }</th>
+					<th class="px-3 py-1.5">{ t.T("dashboard.missing") }</th>
+				</tr>
+			</thead>
+			<tbody class="divide-y divide-slate-800">
+				for _, l := range s.Libraries {
+					<tr>
+						<td class="px-3 py-1.5"><span class={ "badge", l.Color }>{ l.Name }</span></td>
+						<td class="px-3 py-1.5 text-slate-300" data-label={ t.T("dashboard.scanned") }>{ strconv.Itoa(l.Scanned) } / { strconv.Itoa(l.Total) }</td>
+						<td class="px-3 py-1.5 text-slate-300" data-label={ t.T("dashboard.missing") }>{ strconv.Itoa(l.Missing) }</td>
+					</tr>
+				}
+			</tbody>
+		</table>
 	</div>
 }
 
@@ -162,29 +173,29 @@ templ FindingsTable(t *i18n.Translator, rows []FindingRow, sortKey, dir, state s
 					</thead>
 					<tbody class="divide-y divide-slate-800 align-top">
 						for _, r := range rows {
-							<tr class="hover:bg-slate-900/40" data-library={ r.LibraryID } data-libraries={ strings.Join(r.LibraryIDs," ") }>
+							<tr class="hover:bg-slate-900/40" data-library={ r.LibraryID } data-libraries={ strings.Join(r.LibraryIDs, " ") }>
 								<td class="px-3 py-2">
-								<div class="flex items-center gap-2">
-									if r.PosterURL != "" {
-										<img src={ r.PosterURL } alt="" loading="lazy" class="h-12 w-8 shrink-0 rounded object-cover"/>
-									} else {
-										<div class="flex h-12 w-8 shrink-0 items-center justify-center rounded bg-slate-800 text-sm">{ r.MediaIcon }</div>
-									}
-									if href := titleHref(ctx, r.TMDBLink); strings.HasPrefix(href, "/title/") {
-										<a class="font-medium text-slate-100 hover:underline" href={ templ.SafeURL(href) }>{ r.Title }</a>
-									} else {
-										<span class="font-medium text-slate-100">{ r.Title }</span>
-									}
-									@findingRatings(r.FindingMetadata)
-								</div>
-							</td>
+									<div class="flex items-center gap-2">
+										if r.PosterURL != "" {
+											<img src={ r.PosterURL } alt="" loading="lazy" class="h-12 w-8 shrink-0 rounded object-cover"/>
+										} else {
+											<div class="flex h-12 w-8 shrink-0 items-center justify-center rounded bg-slate-800 text-sm">{ r.MediaIcon }</div>
+										}
+										if href := r.path(ctx); href != "" {
+											<a class="font-medium text-slate-100 hover:underline" href={ templ.SafeURL(href) }>{ r.Title }</a>
+										} else {
+											<span class="font-medium text-slate-100">{ r.Title }</span>
+										}
+										@findingRatings(r.FindingMetadata)
+									</div>
+								</td>
 								<td class="px-3 py-2" data-label={ t.T("finding.col.library") }>
 									<div class="grid justify-items-start gap-1 overflow-x-auto sm:overflow-visible">
 										for _, label := range FindingLibraryLabels(t,r.LibraryReferences,r.LibraryID,r.Library) {
 											<span class={ "badge whitespace-nowrap", label.Color } title={ label.Name }>
 												{ label.Text }
 												if label.Stale {
-													<span class="text-amber-200"> · { t.T("sources.stale") }</span>
+													<span class="text-amber-200">· { t.T("sources.stale") }</span>
 												}
 											</span>
 										}
@@ -192,35 +203,40 @@ templ FindingsTable(t *i18n.Translator, rows []FindingRow, sortKey, dir, state s
 								</td>
 								<td colspan="2" class="px-3 py-2 text-slate-300" data-label={ t.T("finding.col.detail") }>
 									<div class="flex items-start justify-between gap-2">
-									<div class="font-bold text-slate-100">{ r.Detail }</div>
-									<div class="flex flex-wrap justify-end gap-2" data-label={ t.T("finding.col.links") }>
-										@findingSearch(t, r.Search)
-										@findingLinks(r.Title,r.FindingMetadata)
-										if r.CollectionLink != "" {
-											<a class="link-tmdb" href={ r.CollectionLink } target="_blank" rel="noreferrer noopener">{ t.T("finding.collectionLink") }</a>
-										}
-										for _, ref := range InstanceRefs(Target(ctx,r.JellyfinLink).References) {
-											if ref.URL != "" && ref.Type == "jellyfin" {
-												<a class="link-jellyfin" href={ ref.URL } target="_blank" rel="noreferrer noopener">{ ref.Name }</a>
+										<div class="font-bold text-slate-100">{ r.Detail }</div>
+										<div class="flex flex-wrap justify-end gap-2" data-label={ t.T("finding.col.links") }>
+											@findingSearch(t, r.Search)
+											@findingLinks(r.Title, r.FindingMetadata)
+											if r.CollectionLink != "" {
+												<a class="link-tmdb" href={ r.CollectionLink } target="_blank" rel="noreferrer noopener">{ t.T("finding.collectionLink") }</a>
 											}
-										}
-									</div>
+											for _, ref := range InstanceRefs(Target(ctx,r.JellyfinLink).References) {
+												if ref.URL != "" && ref.Type == "jellyfin" {
+													<a class="link-jellyfin" href={ ref.URL } target="_blank" rel="noreferrer noopener">{ ref.Name }</a>
+												}
+											}
+										</div>
 									</div>
 									if len(r.DetailItems) > 0 {
 										<ul class="mt-1 space-y-0.5 text-slate-400">
 											for _, di := range r.DetailItems {
 												<li class="flex items-start justify-between gap-2">
 													<div class="flex min-w-0 flex-wrap items-center gap-2">
-													if di.CopyText != "" {
-														<button type="button" class="copy-name" data-copy={ di.CopyText } title={ t.T("finding.copyHint") }>{ di.Text }</button>
-													} else {
-														<span>{ di.Text }</span>
-													}
-													@findingRatings(di.FindingMetadata)
+														if di.CopyText != "" {
+															if di.Search != nil && di.Search.Kind == media.MediaMovie {
+																<a class="hover:underline" href={ templ.SafeURL(media.TitlePath(di.Search.Kind, di.Search.TMDBID)) }>{ di.Text }</a>
+																<button type="button" class="copy-name" data-copy={ di.CopyText } title={ t.T("finding.copyHint") } aria-label={ di.CopyText + " · " + t.T("finding.copyHint") }>⧉</button>
+															} else {
+																<button type="button" class="copy-name" data-copy={ di.CopyText } title={ t.T("finding.copyHint") }>{ di.Text }</button>
+															}
+														} else {
+															<span>{ di.Text }</span>
+														}
+														@findingRatings(di.FindingMetadata)
 													</div>
 													<div class="flex flex-wrap justify-end gap-2">
 														@findingSearch(t, di.Search)
-														@findingLinks(di.CopyText,di.FindingMetadata)
+														@findingLinks(di.CopyText, di.FindingMetadata)
 													</div>
 												</li>
 											}

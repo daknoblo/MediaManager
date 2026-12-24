@@ -184,6 +184,9 @@ func (d ReleaseData) offers() []acquisition.Offer {
 	return out
 }
 
+// progressPath is where the page of a title says how far it is.
+func progressPath(t media.Title) string { return media.TitlePath(t.Kind, t.TMDBID) + "#progress" }
+
 // worse reports whether a release would be a step back.
 func worse(o acquisition.Offer) bool { return o.Compared.Verdict == quality.VerdictWorse }
 

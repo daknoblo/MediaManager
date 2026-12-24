@@ -2659,7 +2659,7 @@ func titleSearch(d TitleData) templ.Component {
 		ctx = templ.ClearChildren(ctx)
 		t := d.Layout.T
 		v := d.Detail.Title
-		if d.Loading && Can(ctx, domain.Download) {
+		if d.Loading && Can(ctx, domain.Download) && !d.begun() {
 			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 224, "<section id=\"search\" class=\"card grid scroll-mt-24 gap-3\" aria-labelledby=\"title-search\"><h2 id=\"title-search\" class=\"font-semibold\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
@@ -2677,7 +2677,7 @@ func titleSearch(d TitleData) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			if !d.present() {
+			if !d.present() || (v.Kind == media.MediaMovie && len(d.Files.Rows) == 0) {
 				templ_7745c5c3_Err = searchForm(t, v.Kind, v.TMDBID, domain.Scope{}, domain.PurposeMissing, 0, t.T("rel.search.missing"), "btn-ghost").Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err

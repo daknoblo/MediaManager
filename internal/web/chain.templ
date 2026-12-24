@@ -105,7 +105,10 @@ templ chainCard(t *i18n.Translator, c chain.Chain, titled bool) {
 				</span>
 			</div>
 		</div>
-		@chainSteps(t, c)
+		<div class="grid gap-1">
+			@chainSteps(t, c)
+			<p class="text-xs text-slate-400 sm:hidden" aria-hidden="true">{ chainStepOf(t, c) }</p>
+		</div>
 		if c.State == chain.Loading || c.State == chain.Paused {
 			<progress class="progress" max="100" value={ strconv.Itoa(c.Percent) } aria-label={ t.T("dl.progress") }></progress>
 		}
@@ -253,7 +256,7 @@ templ titleEvent(t *i18n.Translator, e chain.Event) {
 // TitleProgress shows on the page of a title how far everything of it is.
 templ TitleProgress(d TitleProgressData) {
 	<section id="progress" class="grid scroll-mt-24 gap-2" aria-labelledby="title-progress"
-		if d.moving() {
+		if d.Moving() {
 			hx-get={ d.partial() } hx-trigger="every 5s" hx-swap="outerHTML"
 		}
 	>

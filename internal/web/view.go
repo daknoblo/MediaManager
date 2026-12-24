@@ -4,6 +4,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -87,6 +88,24 @@ type FindingRow struct {
 	PosterURL         string
 	JellyfinLink      string
 	CollectionLink    string
+}
+
+// path is the page of the title, empty for a series of movies.
+func (r FindingRow) path(ctx context.Context) string {
+	search := r.Search
+	if search == nil && len(r.DetailItems) > 0 {
+		search = r.DetailItems[0].Search
+		if search != nil && search.Kind != media.MediaSeries {
+			return ""
+		}
+	}
+	if search != nil && search.TMDBID > 0 {
+		return media.TitlePath(search.Kind, search.TMDBID)
+	}
+	if href := titleHref(ctx, r.TMDBLink); strings.HasPrefix(href, "/title/") {
+		return href
+	}
+	return ""
 }
 
 type detailPayload struct {

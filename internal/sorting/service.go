@@ -462,7 +462,7 @@ func (s *Service) lookInto(ctx context.Context, folder domain.Folder, settings S
 		there[name] = true
 		if disk.Hidden(name) || fileops.Own(name) || naming.Unfinished(name) || settings.Ignored(name) {
 			if item := byName[name]; item != nil && item.State != StateWorking {
-				item.State = StateGone
+				leave(item)
 				return s.store.SaveIntake(ctx, item)
 			}
 			return nil
@@ -511,7 +511,7 @@ func (s *Service) lookInto(ctx context.Context, folder domain.Folder, settings S
 		if item.State != StateDone {
 			s.logFor(item).Info("an entry of a download folder is gone", "entry", item.ID)
 		}
-		item.State, item.Reason = StateGone, ""
+		leave(item)
 		if err := s.store.SaveIntake(ctx, item); err != nil {
 			return err
 		}
@@ -521,6 +521,21 @@ func (s *Service) lookInto(ctx context.Context, folder domain.Folder, settings S
 	}
 	return s.store.EntriesLeft(ctx, folder.Path, there)
 }
+
+// leave notes that an entry is not in its folder any more, and whether MediaManager itself
+// has sorted it.
+func leave(item *store.IntakeItem) {
+	switch item.State {
+	case StateGone:
+	case StateDone:
+		item.State, item.Reason = StateGone, leftSorted
+	default:
+		item.State, item.Reason = StateGone, ""
+	}
+}
+
+// leftSorted marks entries that left because they were sorted.
+const leftSorted = "sorted"
 
 type logger interface{ Info(msg string, args ...any) }
 
@@ -713,12 +728,12 @@ func (s *Service) again(ctx context.Context, folder domain.Folder, item *store.I
 			return &diskError{codeOf(err)}
 		}
 		if !exists {
-			item.State, item.Reason = StateGone, ""
+			leave(item)
 			return s.store.SaveIntake(ctx, item)
 		}
 		single = &Listed{Size: stamp.Size, ModTime: stamp.ModTime}
 	} else if err := s.disk.Check(ctx, at); errors.Is(err, disk.ErrMissing) {
-		item.State, item.Reason = StateGone, ""
+		leave(item)
 		return s.store.SaveIntake(ctx, item)
 	}
 	item.State, item.UpdatedAt = StateWaiting, time.Time{}

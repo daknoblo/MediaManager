@@ -28,8 +28,8 @@ type TitleProgressData struct {
 	Search bool // the viewer can look for releases
 }
 
-// moving reports whether something can change by itself.
-func (d TitleProgressData) moving() bool {
+// Moving reports whether something can change by itself.
+func (d TitleProgressData) Moving() bool {
 	return slices.ContainsFunc(d.Chains, func(c chain.Chain) bool { return c.Mood != chain.Done && c.Step != chain.StepWanted })
 }
 
@@ -146,6 +146,11 @@ func chainStep(t *i18n.Translator, c chain.Chain, s chain.Step) string {
 		return t.T("chain.step.wished")
 	}
 	return t.T("chain.step." + string(s))
+}
+
+// chainStepOf names the current step for small screens, where the names of all do not fit.
+func chainStepOf(t *i18n.Translator, c chain.Chain) string {
+	return t.T("chain.stepOf", slices.Index(chain.Steps, c.Step)+1, len(chain.Steps), chainStep(t, c, c.Step))
 }
 
 func stepState(c chain.Chain, s chain.Step) string {

@@ -69,6 +69,10 @@ func (s *Server) handlePartialTitle(w http.ResponseWriter, r *http.Request) {
 		s.planningFailed(w, r, err)
 		return
 	}
+	if !d.Moving() {
+		// It is over: files, gaps and history of the page have changed as well.
+		w.Header().Set("HX-Refresh", "true")
+	}
 	s.renderPartialPlain(w, r, web.TitleProgress(d))
 }
 
