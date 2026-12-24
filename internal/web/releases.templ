@@ -305,7 +305,7 @@ templ offer(d ReleaseData, o acquisition.Offer) {
 				<span class="badge">{ t.T("rel.fitsNot") }</span>
 			}
 			<span class="font-medium">{ sizeText(t, o.Size) }</span>
-			for _, b := range releaseBadges(o) {
+			for _, b := range releaseBadges(t, o) {
 				<span class="badge">{ b }</span>
 			}
 			<span class="text-xs text-slate-500">

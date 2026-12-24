@@ -2008,5 +2008,7 @@
   "takeover.differs": "in MediaManager: %s",
   "takeover.missing": "in MediaManager kein Medienordner",
   "takeover.never": "Ob AutoFileMover automatisch einsortiert, wird nicht übernommen. In MediaManager bleibt das aus, bis du es einschaltest.",
-  "takeover.apply": "Auswahl übernehmen"
+  "takeover.apply": "Auswahl übernehmen",
+  "quality.note.onlyWritten": "%s nur als Untertitel, nicht zu hören",
+  "rel.subtitles": "UT: %s"
 }

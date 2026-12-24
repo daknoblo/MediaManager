@@ -2008,5 +2008,7 @@
   "takeover.differs": "in MediaManager: %s",
   "takeover.missing": "no media folder in MediaManager",
   "takeover.never": "Whether AutoFileMover sorts automatically is not taken over. In MediaManager that stays off until you switch it on.",
-  "takeover.apply": "Take over the selection"
+  "takeover.apply": "Take over the selection",
+  "quality.note.onlyWritten": "%s only as subtitles, not to be heard",
+  "rel.subtitles": "Subs: %s"
 }

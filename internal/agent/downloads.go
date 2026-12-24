@@ -78,7 +78,8 @@ type offerInfo struct {
 	Resolution string   `json:"resolution,omitempty"`
 	Codec      string   `json:"codec,omitempty"`
 	Range      string   `json:"dynamic_range,omitempty"`
-	Audio      []string `json:"audio,omitempty"`
+	Audio      []string `json:"audio,omitempty" jsonschema:"languages to be heard, as far as the name says"`
+	Subtitles  []string `json:"subtitles,omitempty" jsonschema:"languages that can only be read"`
 	SavedBytes int64    `json:"saved_bytes,omitempty" jsonschema:"compared with what is there, negative if larger"`
 	DownloadID int64    `json:"download_id,omitempty" jsonschema:"it was chosen before"`
 	State      string   `json:"download_state,omitempty"`
@@ -174,6 +175,9 @@ func (a *Service) result(ctx context.Context, actor domain.Actor, id int64, fitt
 		}
 		for _, t := range o.Release.Tech.Audio {
 			v.Audio = append(v.Audio, t.Language)
+		}
+		for _, t := range o.Release.Tech.Subtitles {
+			v.Subtitles = append(v.Subtitles, t.Language)
 		}
 		if o.Download != nil {
 			v.DownloadID, v.State = o.Download.ID, string(o.Download.State)

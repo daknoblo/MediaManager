@@ -1768,6 +1768,7 @@ paths:
                             - "null"
                             - "array"
                         audio:
+                          description: "languages to be heard, as far as the name says"
                           items:
                             type: "string"
                           type:
@@ -1839,6 +1840,13 @@ paths:
                         saved_bytes:
                           description: "compared with what is there, negative if larger"
                           type: "integer"
+                        subtitles:
+                          description: "languages that can only be read"
+                          items:
+                            type: "string"
+                          type:
+                            - "null"
+                            - "array"
                       required:
                         - "release_id"
                         - "name"
@@ -2079,6 +2087,7 @@ paths:
                             - "null"
                             - "array"
                         audio:
+                          description: "languages to be heard, as far as the name says"
                           items:
                             type: "string"
                           type:
@@ -2150,6 +2159,13 @@ paths:
                         saved_bytes:
                           description: "compared with what is there, negative if larger"
                           type: "integer"
+                        subtitles:
+                          description: "languages that can only be read"
+                          items:
+                            type: "string"
+                          type:
+                            - "null"
+                            - "array"
                       required:
                         - "release_id"
                         - "name"

@@ -33,6 +33,7 @@ const (
 	SeveralParts = "several" // languages are not named
 	NameDiffers  = "nameDiffers"
 	Compressed   = "compressed"
+	OnlyWritten  = "onlyWritten" // args: language that is in the subtitles, but cannot be heard
 )
 
 // Goal is what somebody looks for.
@@ -110,6 +111,12 @@ func (g Goal) Assess(name string, size int64, byID bool) Verdict {
 	}
 	if r.Multi && !r.Dual {
 		hint(SeveralParts)
+	}
+
+	for _, s := range r.Tech.Subtitles {
+		if !r.speaks(s.Language) && !r.Multi {
+			hint(OnlyWritten, s.Language)
+		}
 	}
 
 	candidate := &domain.File{Size: size, Tech: r.Tech}

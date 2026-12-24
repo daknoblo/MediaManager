@@ -23,6 +23,7 @@ type Release struct {
 	Dual       bool // has the original language as well
 	Multi      bool // has several languages without naming them
 	Recorded   bool // filmed in a cinema or another early copy
+	Subtitled  bool // has subtitles, those of known languages are in Tech
 }
 
 func rx(s string) *regexp.Regexp { return regexp.MustCompile(`(?i)` + s) }
@@ -155,6 +156,8 @@ func (r *Release) describe(text string) {
 			break
 		}
 	}
+	text, subs, subtitled := written(text)
+	r.Tech.Subtitles, r.Subtitled = tracks(subs), subtitled
 	for _, l := range languages {
 		if l.pattern.MatchString(text) {
 			r.Tech.Audio = append(r.Tech.Audio, domain.Track{Language: l.code})

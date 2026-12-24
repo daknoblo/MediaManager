@@ -57,6 +57,47 @@ func TestNamesOfReleases(t *testing.T) {
 	}
 }
 
+// What can only be read must not count as what can be heard.
+func TestSubtitlesAreNoVoices(t *testing.T) {
+	for name, want := range map[string]struct{ heard, read []string }{
+		"Example.2015.German.Subbed.1080p.WEB.x264-GRP":           {[]string{"en"}, []string{"de"}},
+		"Example.2015.GERMAN.SUBBED.DL.1080p.WEB.x264-GRP":        {[]string{"en"}, []string{"de"}},
+		"Example.2015.German.1080p.WEB-DL.SUBBED.x264-GRP":        {[]string{"en"}, []string{"de"}},
+		"Example.2015.Subbed.German.1080p.WEB.x264-GRP":           {[]string{"en"}, []string{"de"}},
+		"Example.2015.German.Subs.720p.HDTV-GRP":                  {[]string{"en"}, []string{"de"}},
+		"Example.2015.GerSub.1080p.WEB.x264-GRP":                  {[]string{"en"}, []string{"de"}},
+		"Example 2015 (deutsche Untertitel) 1080p":                {[]string{"en"}, []string{"de"}},
+		"Example.2015.OmU.1080p.BluRay.x264-GRP":                  {[]string{"en"}, []string{"de"}},
+		"Example.2015.VOSTFR.1080p.WEB.x264-GRP":                  {[]string{"en"}, []string{"fr"}},
+		"Example.2015.VOST.FR.1080p.WEB.x264-GRP":                 {[]string{"en"}, []string{"fr"}},
+		"Example.2015.SUBFRENCH.1080p.WEB.x264-GRP":               {[]string{"en"}, []string{"fr"}},
+		"Example.2015.1080p.NLSubs.WEB.x264-GRP":                  {[]string{"en"}, []string{"nl"}},
+		"Example.2015.German.Eng.Subs.1080p.WEB.x264-GRP":         {[]string{"de"}, []string{"en"}},
+		"Example.2015.iTA.ENG.SUB.iTA.1080p.WEB.x264-GRP":         {[]string{"en", "it"}, []string{"it"}},
+		"Example.2015.German.1080p.BluRay.x264.Subs-GRP":          {[]string{"de"}, nil},
+		"Example.2015.German.DL.1080p.BluRay.x264.SUBBED-GRP":     {[]string{"de", "en"}, nil},
+		"Example.2015.MULTi.SUBS.1080p.WEB.x264-GRP":              {[]string{"en"}, nil},
+		"Example.2015.German.Dubbed.DL.1080p.WEB.x264-GRP":        {[]string{"de", "en"}, nil},
+		"Example.2015.NoSubs.1080p.WEB.x264-GRP":                  {[]string{"en"}, nil},
+		"Example.2015.German.1080p.WEB.x264-SUBMARiNE":            {[]string{"de"}, nil},
+		"Example.2015.German.DL.English.Subbed.1080p.WEB.x264-GR": {[]string{"de", "en"}, []string{"en"}},
+	} {
+		r := Parse(name, false)
+		r.complete("en")
+		heard, read := spoken(r.Tech), spoken(domain.Technical{Audio: r.Tech.Subtitles})
+		slices.Sort(heard)
+		if !slices.Equal(heard, want.heard) || !slices.Equal(read, want.read) || r.Multi {
+			t.Errorf("%s: heard %v, read %v, several %v", name, heard, read, r.Multi)
+		}
+	}
+	g := Goal{Purpose: domain.PurposeMissing, Names: []string{"Example"}, Year: 2015, Original: "en", Profile: quality.Defaults()}
+	g.Profile.Language = "de"
+	v := g.Assess("Example.2015.German.Subbed.1080p.WEB.x264-GRP", 5e9, false)
+	if v.Fits || !slices.Contains(codes(v.Against), quality.NoLanguage) || !slices.Contains(codes(v.Hints), OnlyWritten) {
+		t.Errorf("subtitles count as the wanted language: %+v", v)
+	}
+}
+
 func have(gb float64, height int, rng string, languages ...string) *domain.File {
 	f := &domain.File{Size: int64(gb * 1e9), Confirmed: true, Probe: domain.ProbeOK, Tech: domain.Technical{Height: height, Width: height * 16 / 9, Range: rng, Codec: "h264"}}
 	f.Name.Kind = domain.FileMovie

@@ -322,7 +322,7 @@ func noteText(t *i18n.Translator, n quality.Note) string {
 			if args[i] = rangeText(s); s == "" {
 				args[i] = t.T("file.unknown")
 			}
-		case strings.HasSuffix(n.Code, "Language"), n.Code == quality.MoreSubtitles:
+		case strings.HasSuffix(n.Code, "Language"), n.Code == quality.MoreSubtitles, n.Code == releases.OnlyWritten:
 			args[i] = languageText(t, s)
 		case n.Code == quality.OtherCodec:
 			args[i] = codecText(s)

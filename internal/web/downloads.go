@@ -207,7 +207,7 @@ func stateHint(s domain.DownloadState) bool {
 func timeNow() time.Time { return time.Now() }
 
 // releaseBadges are the properties the name of a release tells.
-func releaseBadges(o acquisition.Offer) []string {
+func releaseBadges(t *i18n.Translator, o acquisition.Offer) []string {
 	var out []string
 	r := o.Release
 	for _, v := range []string{linesText(r.Tech.Lines()), codecText(r.Tech.Codec), rangeText(r.Tech.Range)} {
@@ -215,14 +215,20 @@ func releaseBadges(o acquisition.Offer) []string {
 			out = append(out, v)
 		}
 	}
-	var languages []string
-	for _, a := range r.Tech.Audio {
-		if a.Language != "" && !slices.Contains(languages, strings.ToUpper(a.Language)) {
-			languages = append(languages, strings.ToUpper(a.Language))
+	languages := func(tracks []domain.Track) string {
+		var codes []string
+		for _, a := range tracks {
+			if a.Language != "" && !slices.Contains(codes, strings.ToUpper(a.Language)) {
+				codes = append(codes, strings.ToUpper(a.Language))
+			}
 		}
+		return strings.Join(codes, ", ")
 	}
-	if len(languages) > 0 {
-		out = append(out, strings.Join(languages, ", "))
+	if heard := languages(r.Tech.Audio); heard != "" {
+		out = append(out, heard)
+	}
+	if read := languages(r.Tech.Subtitles); read != "" {
+		out = append(out, t.T("rel.subtitles", read))
 	}
 	return out
 }
