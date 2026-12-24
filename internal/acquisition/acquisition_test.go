@@ -1159,6 +1159,9 @@ func TestHiddenDownloadsDoNotChangeAnswers(t *testing.T) {
 		if totals, err := f.Totals(t.Context(), who); err != nil || totals.Attention != 0 {
 			t.Errorf("%+v, %v", totals, err)
 		}
+		if list, err := f.queue.Recent(t.Context(), 50); err != nil || slices.ContainsFunc(list, func(x domain.Task) bool { return strings.HasPrefix(x.Type, TaskHandoff) }) {
+			t.Errorf("the list of tasks shows hand-overs: %+v, %v", list, err)
+		}
 		// Speed and time must not tell that something else is going on.
 		f.sab.Set(func() {
 			f.sab.Queue = append(f.sab.Queue, &fakes.Job{ID: "other", Name: "Other", Category: "*", Status: "Queued", MB: 10, Left: 10})
@@ -1252,7 +1255,7 @@ func TestAHiddenJobOfTheSameNameIsNotMentioned(t *testing.T) {
 
 // Removing and asking again must not be a way around the decision of a person.
 func TestAProgramCannotStartAnUnclearDownloadOver(t *testing.T) {
-	name := []string{"Glasshouse.2015.1080p.WEB.x264-GRP"}
+	name := []string{"Glasshouse.2015.1080p.WEB.x264." + strings.Repeat("long.", 50) + "GRP"} // longer than names of jobs
 	f := newFixture(t, &fakes.Indexer{ID: 1, Name: "One", Movie: []string{"imdbId"}, Releases: name}, &fakes.Indexer{ID: 2, Name: "Two", Movie: []string{"imdbId"}, Releases: name})
 	program := agent(f.admin, f.admin.UserID, domain.LibraryView, domain.Download)
 	r := f.search(program, movie)

@@ -122,9 +122,11 @@ func New(cfg *config.Manager, st *store.Store, ops *fileops.Service, model *titl
 		queue.Handle(typ, tasks.Handler{Lane: searchLane, MaxAttempts: 3, Private: typ == TaskSearchHidden, Run: s.searchTask})
 	}
 	// Repeating is safe because the stored state of the download decides what is left
-	// to do. One worker, so that no two attempts of the same download overlap.
+	// to do. One worker, so that no two attempts of the same download overlap. The page
+	// about downloads shows their state to those who may know it; the list of tasks would
+	// tell everybody why one waits.
 	for _, typ := range []string{TaskHandoff, TaskHandoffQuiet} {
-		queue.Handle(typ, tasks.Handler{Lane: handoffLane, MaxAttempts: 5, Private: typ == TaskHandoffQuiet, Run: s.handoffTask})
+		queue.Handle(typ, tasks.Handler{Lane: handoffLane, MaxAttempts: 5, Private: true, Run: s.handoffTask})
 	}
 	queue.Handle(TaskWishes, tasks.Handler{Lane: "maintenance", MaxAttempts: 2, Private: true, Run: func(ctx context.Context, _ domain.Task) error { return s.searchWishes(ctx) }})
 	queue.Handle(TaskCleanup, tasks.Handler{Lane: "maintenance", MaxAttempts: 2, Run: func(ctx context.Context, _ domain.Task) error {

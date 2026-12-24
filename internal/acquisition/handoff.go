@@ -63,9 +63,11 @@ func (s *Service) Confirm(ctx context.Context, actor domain.Actor, hit int64, ag
 	if err != nil {
 		return out, err
 	}
-	for _, d := range all {
+	wanted := plain(jobName(store.Download{Release: h.Name}))
+	for _, d := range slices.Concat(all, before) {
 		// Nobody knows whether SABnzbd has it, also if another indexer offers the same.
-		if actor.Type != domain.ActorUser && see.download(d) && d.State == domain.DownloadCancelled && d.Job == "" && !d.SubmittedAt.IsZero() && plain(jobName(d)) == plain(name) {
+		if actor.Type != domain.ActorUser && see.download(d) && d.State == domain.DownloadCancelled && d.Job == "" && !d.SubmittedAt.IsZero() &&
+			(d.Identity == h.Identity || plain(jobName(d)) == wanted) {
 			return out, ErrPerson
 		}
 	}
