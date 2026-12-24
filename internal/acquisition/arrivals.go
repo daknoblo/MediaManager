@@ -107,8 +107,7 @@ func (s *Service) OnArrival(fn func()) { s.arrived = fn }
 // Concealment knows the entries of download folders that belong to downloads only
 // administrators may know about, from the moment they were requested.
 type Concealment struct {
-	active map[string]bool      // names of jobs that are going on
-	names  map[string]bool      // of jobs that ended nobody knows where
+	names  map[string]time.Time // of jobs nobody knows the place of, and when they were requested
 	places map[string]bool      // where others ended
 	others map[string]time.Time // where later downloads of somebody else ended, and when
 }
@@ -140,10 +139,8 @@ func concealment(root string, folders []domain.Folder, list []store.Download) Co
 		case d.Concealed && known:
 			out.places[at] = true
 			delete(out.others, at)
-		case d.Concealed && d.State.Active():
-			out.active[plain(jobName(d))] = true
 		case d.Concealed:
-			out.names[plain(jobName(d))] = true
+			out.names[plain(jobName(d))] = d.CreatedAt
 		case known:
 			delete(out.places, at)
 			out.others[at] = d.FinishedAt
@@ -154,9 +151,9 @@ func concealment(root string, folders []domain.Folder, list []store.Download) Co
 
 // NewConcealment takes names of jobs and places below the root.
 func NewConcealment(jobs, places []string) Concealment {
-	out := Concealment{active: map[string]bool{}, names: map[string]bool{}, places: map[string]bool{}, others: map[string]time.Time{}}
+	out := Concealment{names: map[string]time.Time{}, places: map[string]bool{}, others: map[string]time.Time{}}
 	for _, j := range jobs {
-		out.names[plain(j)] = true
+		out.names[plain(j)] = time.Time{}
 	}
 	for _, p := range places {
 		out.places[strings.ToLower(p)] = true
@@ -175,16 +172,16 @@ func named(at string, job func(plain string) bool) bool {
 	return ext != "" && job(plain(strings.TrimSuffix(name, ext)))
 }
 
-// Of reports whether an entry is concealed. at is its path below the root. While a job of
-// that name is going on, it counts more than what was at its place before.
-func (c Concealment) Of(at string) bool {
-	in := func(names map[string]bool) bool {
-		return len(names) > 0 && named(at, func(n string) bool { return n != "" && names[n] })
-	}
-	if c.places[strings.ToLower(at)] || in(c.active) {
+// Of reports whether an entry is concealed. at is its path below the root, since when it
+// has been there as it is: what was there before a job was requested is not of that job.
+func (c Concealment) Of(at string, since time.Time) bool {
+	if c.places[strings.ToLower(at)] {
 		return true
 	}
-	return c.Since(at).IsZero() && in(c.names)
+	return len(c.names) > 0 && named(at, func(n string) bool {
+		requested, ok := c.names[n]
+		return n != "" && ok && !since.Before(requested) && !c.Since(at).After(requested)
+	})
 }
 
 // Since returns since when an entry belongs to somebody else for sure, if it does.

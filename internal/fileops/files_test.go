@@ -1420,4 +1420,17 @@ func TestWhatCameWithAVideoWaitsForIt(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	l.sound("the video did not arrive")
+
+	// Once it is in the library it has arrived, even if it still gets its final name.
+	l = newLibrary(t)
+	l.usual()
+	aside := place + "/Glasshouse.2015.720p [new].mkv"
+	swap := move(aside, old)
+	swap.Needs = 1
+	id = l.confirm(move(movie, aside), remove(old, 0, aside), remove(sample, -1), swap)
+	l.may[old], l.may[sample] = true, true
+	l.finish(id)
+	if p := l.plan(id); p.State != domain.PlanDone {
+		t.Fatalf("%+v", p.Steps)
+	}
 }

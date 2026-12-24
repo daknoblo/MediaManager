@@ -85,14 +85,14 @@ func (s *Service) sight(ctx context.Context) (out sight, err error) {
 }
 
 // place reports whether what was at a place at some time can be known to everybody:
-// neither it nor anything it is in is concealed.
-func (h sight) place(at string, when time.Time) bool {
+// neither it nor anything it is in is concealed. since is how long it had been there.
+func (h sight) place(at string, when, since time.Time) bool {
 	if h.folders.Inside(at) {
 		return false
 	}
 	for ; at != "." && at != ""; at = path.Dir(at) {
 		others := h.downloads.Since(at)
-		if h.downloads.Of(at) || slices.ContainsFunc(h.entries[strings.ToLower(at)], func(v store.PlanPlace) bool {
+		if h.downloads.Of(at, since) || slices.ContainsFunc(h.entries[strings.ToLower(at)], func(v store.PlanPlace) bool {
 			return !when.After(v.At) || (!v.Left && !others.After(v.At))
 		}) {
 			return false
@@ -102,7 +102,7 @@ func (h sight) place(at string, when time.Time) bool {
 }
 
 func (h sight) entry(item *store.IntakeItem) bool {
-	return h.place(item.Folder+"/"+item.Name, time.Now())
+	return h.place(item.Folder+"/"+item.Name, time.Now(), item.StableSince)
 }
 
 // secret reports whether an entry itself is concealed. That its download folder is hidden

@@ -160,6 +160,12 @@ func home(folders []domain.Folder, at string) *domain.Folder {
 	return nil
 }
 
+// within reports whether a place is in the library already.
+func within(folders []domain.Folder, at string) bool {
+	h := home(folders, at)
+	return h != nil && h.Role.Library()
+}
+
 // where checks that a step stays where it is allowed to, whoever asks for it.
 func where(folders []domain.Folder, actor domain.Actor, s domain.Step) (target *domain.Folder, err error) {
 	places := []string{s.Source}
@@ -540,16 +546,16 @@ func (f *Files) step(ctx context.Context, p domain.Plan, s *domain.Step, who dom
 	if s.Rule != "" && !begun && !remains(p.Steps, *s) {
 		return stop(domain.StopRule)
 	}
-	// What came with a video only goes once everything has arrived, whoever decided it.
-	came := s.Rule != "" || (p.Kind == domain.PlanSort && s.Kind == domain.StepDelete && len(s.Survivors) == 0)
-	if came && !begun && slices.ContainsFunc(p.Steps, func(o domain.Step) bool {
-		return o.Kind == domain.StepMove && naming.Video(o.Source) && o.State != domain.StepDone
-	}) {
-		return stop(domain.StopNeeds)
-	}
 	folders, err := f.store.Folders(ctx)
 	if err != nil {
 		return err
+	}
+	// What came with a video only goes once everything has arrived, whoever decided it.
+	came := s.Rule != "" || (p.Kind == domain.PlanSort && s.Kind == domain.StepDelete && len(s.Survivors) == 0)
+	if came && !begun && slices.ContainsFunc(p.Steps, func(o domain.Step) bool {
+		return o.Kind == domain.StepMove && naming.Video(o.Source) && o.State != domain.StepDone && !within(folders, o.Source)
+	}) {
+		return stop(domain.StopNeeds)
 	}
 	h, err := where(folders, who, *s)
 	if err != nil || (!begun && !automatic(who, *s, h)) {
