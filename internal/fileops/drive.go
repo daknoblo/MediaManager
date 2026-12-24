@@ -52,7 +52,7 @@ func (f facts) same(o facts) bool {
 
 // drive changes files below one root. Every place is reached one directory after the
 // other without following symbolic links, so no name leads anywhere else. Nothing here
-// overwrites anything but an empty file this package has made to keep a name free.
+// overwrites anything but a file this package has made to keep a name free.
 //
 // An error of a change says nothing about whether it happened. A connection can break
 // after the server has done it. Callers have to look.
@@ -425,14 +425,27 @@ func (d *drive) link(ctx context.Context, from, to string) error {
 	return d.change(ctx, "link", from+pathPair+to, func() error { return d.hardlink(from, to) })
 }
 
-// reserve takes a name with an empty file. It fails if the name is taken.
-func (d *drive) reserve(ctx context.Context, at string) error {
-	return d.change(ctx, "reserve", at, func() error { return d.occupy(at) })
+// reserve takes a name with a file that says so. It fails if the name is taken.
+func (d *drive) reserve(ctx context.Context, at, text string) (made bool, err error) {
+	err = d.change(ctx, "reserve", at, func() (err error) { made, err = d.occupy(at, text); return err })
+	if ctx.Err() != nil {
+		return false, ctx.Err() // it may still be going on
+	}
+	return made, err
+}
+
+// says reports whether a file only holds this text. Without the file it does not.
+func (d *drive) says(ctx context.Context, at, text string) (bool, error) {
+	now, err := read(ctx, d, "peek", at, func() (string, error) { return d.peek(at) })
+	if errors.Is(err, disk.ErrMissing) {
+		return false, d.mounted(ctx)
+	}
+	return err == nil && now == text, err
 }
 
 // fill gives a file a name that was reserved.
-func (d *drive) fill(ctx context.Context, from, to string) error {
-	return d.change(ctx, "replace", from+pathPair+to, func() error { return d.renameOverEmpty(from, to) })
+func (d *drive) fill(ctx context.Context, from, to, text string) error {
+	return d.change(ctx, "replace", from+pathPair+to, func() error { return d.renameOver(from, to, text) })
 }
 
 // hide gives a file a name nobody else can have, because it is random. That works on

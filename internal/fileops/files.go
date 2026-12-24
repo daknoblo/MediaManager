@@ -534,6 +534,9 @@ func (f *Files) step(ctx context.Context, p domain.Plan, s *domain.Step, who dom
 	if s.Needs >= 0 && p.Steps[s.Needs].State != domain.StepDone && !begun {
 		return stop(domain.StopNeeds)
 	}
+	if s.Rule != "" && !begun && !remains(p.Steps, *s) {
+		return stop(domain.StopRule)
+	}
 	if s.Rule != "" && !begun && slices.ContainsFunc(p.Steps, func(o domain.Step) bool {
 		return o.Kind == domain.StepMove && naming.Video(o.Source) && o.State != domain.StepDone
 	}) {

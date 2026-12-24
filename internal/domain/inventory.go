@@ -183,6 +183,7 @@ type File struct {
 	Confirmed bool
 
 	Name   FileName
+	Parser int // version of what read the name
 	Match  FileMatch
 	Reason string // why a person has to look at it
 

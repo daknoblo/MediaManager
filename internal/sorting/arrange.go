@@ -328,12 +328,12 @@ func (s *Service) directory(ctx context.Context, folder domain.Folder, f *File, 
 // as well, whatever it is.
 func (s *Service) clashes(ctx context.Context, f *File, have []*domain.File) error {
 	fresh := &domain.File{Size: f.Size, Name: f.Name, Tech: f.Tech, Probe: f.Probe, Confirmed: true, TitleKind: f.TitleKind, TMDBID: f.TMDBID, Season: f.Season, Episodes: f.Episodes}
-	named := false
+	named, halves := false, inventory.HalvesOf(have)
 	for _, h := range have {
 		if !sameContent(fresh, h) {
 			continue
 		}
-		c := Clash{File: h, Path: h.Folder + "/" + h.Path, Replaceable: h.Confirmed && coversAll(fresh, h), Covers: h.Confirmed && coversAll(h, fresh)}
+		c := Clash{File: h, Path: h.Folder + "/" + h.Path, Replaceable: h.Confirmed && coversAll(fresh, h), Covers: h.Confirmed && !halves[h] && coversAll(h, fresh)}
 		c.SameName = fileops.Alike(c.Path, f.Target)
 		named = named || c.SameName
 		var err error

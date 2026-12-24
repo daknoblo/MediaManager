@@ -40,8 +40,8 @@ type library struct {
 	person domain.Actor
 	// known are the contents of all files there ever were, by name of the first place.
 	known map[string]string
-	// empties says that a reserved name is no surprise.
-	empties bool
+	// reserves says that a reserved name is no surprise.
+	reserves bool
 	// may are contents that somebody confirmed to delete.
 	may map[string]bool
 }
@@ -233,13 +233,13 @@ func (l *library) content() map[string]string {
 func (l *library) sound(when string) {
 	l.t.Helper()
 	there := map[string]bool{}
-	whole := map[string]bool{"": l.empties} // a name that was reserved
+	whole := map[string]bool{}
 	for _, text := range l.known {
 		whole[text] = true
 	}
 	for name, text := range l.content() {
 		there[text] = true
-		if !whole[text] && !Own(path.Base(name)) {
+		if !whole[text] && !Own(path.Base(name)) && (!l.reserves || !strings.HasPrefix(text, "MediaManager keeps this name free")) {
 			l.t.Fatalf("%s: %s has %d bytes nobody put there", when, name, len(text))
 		}
 	}
@@ -431,7 +431,7 @@ func TestInterruptionsAtEveryStepLoseNothing(t *testing.T) {
 			total := 0
 			clean := newLibrary(t)
 			clean.usual()
-			clean.empties = strings.Contains(sc.name, "without exclusive names")
+			clean.reserves = strings.Contains(sc.name, "without exclusive names")
 			id := clean.confirm(sc.steps()...)
 			for _, name := range sc.deletes {
 				clean.may[name] = true
@@ -475,7 +475,7 @@ func TestInterruptionsAtEveryStepLoseNothing(t *testing.T) {
 					when := fmt.Sprintf("%s at access %d of %d", b.name, at, total)
 					l := newLibrary(t)
 					l.usual()
-					l.empties = clean.empties
+					l.reserves = clean.reserves
 					id := l.confirm(sc.steps()...)
 					for _, name := range sc.deletes {
 						l.may[name] = true
@@ -800,7 +800,7 @@ func TestTheConnectionBreaks(t *testing.T) {
 				at := 1 + rand.IntN(total)
 				l := newLibrary(t)
 				l.usual()
-				l.empties = strings.Contains(sc.name, "without exclusive names")
+				l.reserves = strings.Contains(sc.name, "without exclusive names")
 				id := l.confirm(sc.steps()...)
 				for _, name := range sc.deletes {
 					l.may[name] = true
@@ -1318,5 +1318,69 @@ func TestNamesThatOnlyLookLikeOurs(t *testing.T) {
 	}
 	if original, ok := Stray(asideName("abcdefghijkl-0", "Glasshouse (2015).mkv")); !ok || original != "Glasshouse (2015).mkv" {
 		t.Error(original, ok)
+	}
+}
+
+// Drives without exclusive names: a file of another program at the target is never
+// touched, however empty it is.
+func TestTakingANameTouchesNothingOfOthers(t *testing.T) {
+	for _, text := range []string{"", "something"} {
+		l := newLibrary(t)
+		l.usual()
+		l.reserves = true
+		id := l.confirm(move(movie, newer))
+		l.drive.fault = func(op, at string, after bool) error {
+			if op == "reserve" && !after {
+				return errors.Join(os.WriteFile(filepath.Join(l.root, newer), []byte(text), 0o644), noNames(op, at))
+			}
+			return noNames(op, at)
+		}
+		l.known["theirs"] = text
+		l.finish(id)
+		if got := l.content(); got[newer] != text || got[movie] != l.known[movie] {
+			t.Fatalf("%q: %d bytes at the target", text, len(got[newer]))
+		}
+		if s := l.plan(id).Steps[0]; s.Problem != domain.StopExists {
+			t.Fatalf("%+v", s)
+		}
+		l.clean(text)
+	}
+	// What was reserved is written to by somebody else.
+	l := newLibrary(t)
+	l.usual()
+	l.reserves = true
+	id := l.confirm(move(movie, newer))
+	l.known["theirs"] = "somebody else"
+	l.drive.fault = func(op, at string, after bool) error {
+		if op == "reserve" && after {
+			return os.WriteFile(filepath.Join(l.root, newer), []byte("somebody else"), 0o644)
+		}
+		return noNames(op, at)
+	}
+	l.finish(id)
+	l.sound("written to")
+	l.clean("written to")
+	if got := l.content(); got[newer] != "somebody else" {
+		t.Fatal(got[newer])
+	}
+}
+
+// The system can remember a name that is gone. A file only loses its hidden name if the
+// other one leads somewhere.
+func TestWhatTheSystemRemembersIsNoProof(t *testing.T) {
+	l := newLibrary(t)
+	l.usual()
+	r := &runner{d: l.drive, save: func(context.Context, *domain.Step) error { return nil }}
+	hidden := place + "/" + asideName("abcdefghijkl-0", path.Base(old))
+	if err := os.Rename(filepath.Join(l.root, old), filepath.Join(l.root, hidden)); err != nil {
+		t.Fatal(err)
+	}
+	f, err := l.drive.look(t.Context(), hidden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.links, f.exists = 2, true // as if the old name were still there
+	if twice, err := r.twice(t.Context(), hidden, old, f); err != nil || twice {
+		t.Fatal(twice, err)
 	}
 }

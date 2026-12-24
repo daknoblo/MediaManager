@@ -1381,10 +1381,19 @@ func TestHalvesAreNoVersions(t *testing.T) {
 	f.put(housePlace+"CD1/film.avi", "576 52 h264", 20_000)
 	f.put(housePlace+"CD2/film.avi", "576 51 h264", 19_000)
 	f.put("shows/Neon Harbour (2015)/Season 01/Neon.Harbour.S01E01.mkv", "1080 50 h264", 20_000)
+	for _, dir := range []string{"The Cartographer (2011) CD", "The.Cartographer.2011.DVDRip.CD", "The Cartographer (2011)/CD "} {
+		for n := range 2 {
+			f.put(fmt.Sprintf("films/%s%d of 2/film.avi", dir, n+1), "576 52 h264", 20_000)
+		}
+	}
+	for n := range 2 {
+		f.put(fmt.Sprintf("films/CD%d/Deep.Ice.2016/film.avi", n+1), "576 52 h264", 20_000)
+		f.put(fmt.Sprintf("shows/Neon Harbour (2015)/Season 02/Part %d/Neon.Harbour.S02E01.avi", n+1), "576 25 h264", 20_000)
+	}
 	f.scan()
 	files := must(f.st.Files(t.Context()))
 	for _, x := range files {
-		if x.Folder == "films" {
+		if !strings.HasSuffix(x.Path, "S01E01.mkv") {
 			if _, _, err := f.RemoveVersions(t.Context(), f.deleter, []int64{x.ID}); err == nil {
 				t.Errorf("%s can be deleted as a version", x.Path)
 			}

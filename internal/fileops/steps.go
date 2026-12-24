@@ -34,7 +34,7 @@ func Own(name string) bool { return strings.HasPrefix(name, ownPrefix) }
 const (
 	phaseRename = "rename" // the source is getting its new name
 	phaseLink   = "link"   // the source is getting a second name
-	phaseTake   = "take"   // an empty file keeps the new name free, then the source replaces it
+	phaseTake   = "take"   // a file of ours keeps the new name free, then the source replaces it
 	phaseCopy   = "copy"   // a copy grows under a name of its own
 	phaseCopied = "copied" // the copy is complete and compared, and gets its name
 	phasePlaced = "placed" // the target is complete, the source goes
@@ -109,9 +109,9 @@ type runner struct {
 	// fresh is set until the first attempt to rename, compared once the copy was read
 	// again by this very run.
 	fresh, compared bool
-	// linked and taken say that the drive has confirmed it to this very run, unsure that an
-	// answer about taking the name got lost.
-	linked, taken, unsure bool
+	// linked and made say that this very run has given the second name, or has made the
+	// file that keeps the name free.
+	linked, made bool
 }
 
 func (r *runner) phase(ctx context.Context, s *domain.Step, name string) error {
@@ -375,15 +375,13 @@ func (r *runner) link(ctx context.Context, s *domain.Step) (again bool, err erro
 }
 
 // take is for drives that can neither rename without the risk of overwriting nor give a
-// file two names. An empty file takes the name, which no two programs can do at the same
-// time, and then the file replaces it.
+// file two names. A small file of ours takes the name, which no two programs can do at the
+// same time, and then the file replaces it. Its content proves whose it is, so nothing of
+// others is ever touched.
 func (r *runner) take(ctx context.Context, s *domain.Step) (again bool, err error) {
 	from, copied := s.Source, s.Checksum != ""
 	if copied {
 		from = s.Partial
-	}
-	if s.Stamp.Size == 0 {
-		return false, stop(domain.StopUnsupported) // nobody could tell it from the empty one
 	}
 	if err := r.sweep(ctx, s); err != nil {
 		return false, err
@@ -396,15 +394,33 @@ func (r *runner) take(ctx context.Context, s *domain.Step) (again bool, err erro
 	if err != nil {
 		return false, problemOf(err)
 	}
+	ours := false
+	if target.exists && to != match {
+		if ours, err = r.ours(ctx, s, s.Target); err != nil {
+			return false, problemOf(err)
+		}
+	}
 	switch {
 	case to == match && have != match:
 		if copied {
 			return true, r.phase(ctx, s, phasePlaced)
 		}
 		return false, nil
+	case target.exists && !ours:
+		if copied {
+			if err := r.drop(ctx, s.Partial); err != nil {
+				return false, err
+			}
+		}
+		if have == absent {
+			return false, unclear{domain.StopLost}
+		}
+		return false, stop(domain.StopExists)
 	case have != match:
-		if err := r.release(ctx, s); err != nil {
-			return false, err
+		if ours {
+			if err := r.release(ctx, s); err != nil {
+				return false, err
+			}
 		}
 		switch {
 		case copied:
@@ -413,19 +429,8 @@ func (r *runner) take(ctx context.Context, s *domain.Step) (again bool, err erro
 			return false, unclear{domain.StopLost}
 		}
 		return false, stop(domain.StopChanged)
-	case target.exists && (!target.regular || target.size > 0):
-		if copied {
-			if err := r.drop(ctx, s.Partial); err != nil {
-				return false, err
-			}
-		}
-		return false, stop(domain.StopExists)
-	case target.exists && !r.taken:
-		// An earlier attempt has left it, or another program begins to write there.
-		return true, r.release(ctx, s)
-	case target.exists:
-		r.taken = false
-		failed := r.d.fill(ctx, from, s.Target)
+	case ours:
+		failed := r.d.fill(ctx, from, s.Target, notice(s))
 		if ctx.Err() != nil {
 			return false, ctx.Err()
 		}
@@ -448,37 +453,63 @@ func (r *runner) take(ctx context.Context, s *domain.Step) (again bool, err erro
 	if err := r.free(ctx, s.Target); err != nil {
 		return false, err
 	}
-	failed := r.d.reserve(ctx, s.Target)
+	made, failed := r.d.reserve(ctx, s.Target, notice(s))
 	switch {
 	case ctx.Err() != nil:
 		return false, ctx.Err()
-	case failed == nil:
-		r.taken = true
-	case errors.Is(failed, errExists) && !r.unsure:
-		return true, r.lost(ctx, disk.ErrMissing) // somebody was faster, it is looked at again
-	case disk.Transient(failed), errors.Is(failed, errExists):
-		r.unsure = true
-		return true, r.lost(ctx, failed)
-	default:
+	case made && failed != nil:
+		// It is ours, even if it does not say so.
+		r.made = true
+		if err := r.lost(ctx, failed); err != nil {
+			return false, err
+		}
+		if err := r.release(ctx, s); err != nil {
+			return false, err
+		}
+		if disk.Transient(failed) {
+			return true, nil
+		}
 		return false, problemOf(failed)
+	case failed == nil || errors.Is(failed, errExists):
+		return true, nil // whose it is, it says itself
+	case disk.Transient(failed):
+		return true, r.lost(ctx, failed)
 	}
-	return true, nil
+	return false, problemOf(failed)
 }
 
-func emptied(s *domain.Step) string { return strings.TrimSuffix(s.Partial, ".partial") + ".empty" }
+// notice is what a file says that keeps a name free.
+func notice(s *domain.Step) string {
+	return "MediaManager keeps this name free for a moment: " + tokenOf(s.Partial) + "\n"
+}
 
-// release gives up a name that was reserved. In case another program has begun to write
-// there, the file is moved away first and only goes if it stays empty.
-func (r *runner) release(ctx context.Context, s *domain.Step) error {
-	r.taken = false
-	f, err := r.d.look(ctx, s.Target)
-	if err != nil {
-		return problemOf(err)
+// ours reports whether a file is one that keeps a name free for this step.
+func (r *runner) ours(ctx context.Context, s *domain.Step, at string) (bool, error) {
+	if ok, err := r.d.says(ctx, at, notice(s)); ok || err != nil {
+		return ok, err
 	}
-	if !f.exists || !f.regular || f.size > 0 {
+	if !r.made {
+		return false, nil
+	}
+	return r.d.says(ctx, at, "")
+}
+
+// vacated is where such a file goes before it is deleted.
+func vacated(s *domain.Step) string {
+	dir, name := split(s.Target)
+	base, seq, _ := strings.Cut(tokenOf(s.Partial), "-")
+	return dir + "/" + asideName(base+"-9"+seq, name)
+}
+
+// release gives up a name that was reserved. In case another program writes there at this
+// moment, the file is moved away first and compared once more.
+func (r *runner) release(ctx context.Context, s *domain.Step) error {
+	if ok, err := r.ours(ctx, s, s.Target); err != nil {
+		return problemOf(err)
+	} else if !ok {
 		return nil
 	}
-	if err := r.d.hide(ctx, s.Target, emptied(s)); err != nil {
+	if err := r.d.hide(ctx, s.Target, vacated(s)); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -486,7 +517,7 @@ func (r *runner) release(ctx context.Context, s *domain.Step) error {
 			return err
 		}
 		if !disk.Transient(err) && !errors.Is(err, disk.ErrMissing) {
-			return problemOf(err)
+			return wait{err}
 		}
 	}
 	if err := r.pause(ctx); err != nil {
@@ -498,17 +529,21 @@ func (r *runner) release(ctx context.Context, s *domain.Step) error {
 // sweep ends what release has begun.
 func (r *runner) sweep(ctx context.Context, s *domain.Step) error {
 	for range rounds {
-		f, err := r.d.look(ctx, emptied(s))
+		f, err := r.d.look(ctx, vacated(s))
 		if err != nil {
 			return problemOf(err)
 		}
 		if !f.exists {
 			return nil
 		}
-		if f.regular && f.size == 0 {
-			err = r.d.remove(ctx, emptied(s))
-		} else {
-			err = r.d.hide(ctx, emptied(s), beside(s.Target, tokenOf(s.Partial)))
+		ok, err := r.ours(ctx, s, vacated(s))
+		switch {
+		case err != nil:
+			return problemOf(err)
+		case ok:
+			err = r.d.remove(ctx, vacated(s))
+		default:
+			err = r.d.hide(ctx, vacated(s), beside(s.Target, tokenOf(s.Partial)))
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -814,6 +849,10 @@ func (r *runner) end(ctx context.Context, s *domain.Step, allowed func() (bool, 
 		}
 		// The last look, with the file already out of everybody's sight. If two paths
 		// lead to the same file, the one that has to stay is missing now.
+		// Network drives remember for a second what they were asked last.
+		if err := r.pause(ctx); err != nil {
+			return err
+		}
 		if ok, err := may(); err != nil {
 			return err
 		} else if !ok {
@@ -897,6 +936,25 @@ func beside(at, token string) string {
 	return path.Join(dir, stem+restoredMark+token+"]"+ext)
 }
 
+// twice reports whether a file really has both names. What the system remembers does not
+// count: after an answer got lost it can know a name that is gone. So both are opened,
+// after it had time to forget.
+func (r *runner) twice(ctx context.Context, hidden, name string, now facts) (bool, error) {
+	f, err := r.d.look(ctx, hidden)
+	if err != nil || !f.same(now) {
+		return false, err
+	}
+	if err := r.pause(ctx); err != nil {
+		return false, err
+	}
+	a, one, err := r.d.printed(ctx, hidden)
+	if err != nil {
+		return false, err
+	}
+	b, two, err := r.d.printed(ctx, name)
+	return err == nil && a.same(b) && one == two && one != "", err
+}
+
 // restore gives a file its name back. If that is taken by now, it gets one next to it
 // that everybody can see. It never gives up: until then nobody else knows about the file.
 func (r *runner) restore(ctx context.Context, s *domain.Step, why string) error {
@@ -919,12 +977,13 @@ func (r *runner) restore(ctx context.Context, s *domain.Step, why string) error 
 			if lookErr != nil {
 				return problemOf(lookErr)
 			}
-			if f, err = r.d.look(ctx, s.Aside); err != nil {
-				return problemOf(err)
-			}
-			if f.same(at) {
+			twice, lookErr := r.twice(ctx, s.Aside, s.Source, at)
+			switch {
+			case lookErr != nil:
+				return problemOf(lookErr)
+			case twice:
 				err = r.d.remove(ctx, s.Aside) // it has both names already
-			} else {
+			default:
 				err = errUnsupported
 			}
 		}

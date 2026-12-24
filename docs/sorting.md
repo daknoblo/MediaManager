@@ -133,7 +133,8 @@ renamed or an older database restored at that moment, the next scan finds it, an
 - Nothing is ever overwritten. If the name is taken at the last moment, the file stays
   where it is. Network drives of Windows and Samba do not promise that when a file is
   renamed, so there it gets its new name as a second one before the old one goes. If the
-  drive does not know second names either, an empty file keeps the name free for a moment.
+  drive does not know second names either, a small text file keeps the name free for a
+  moment. Then a gap of some milliseconds remains for a program that writes into this file.
 - A file only goes to its target complete. Between two drives it is copied, read again
   and compared before the original is deleted.
 - If a file changes or disappears between your decision and the move, the step stops.
@@ -143,7 +144,7 @@ renamed or an older database restored at that moment, the next scan finds it, an
 | --- | --- |
 | The media are mounted for reading only | remove `:ro`, restart |
 | No permission | see below |
-| The drive cannot move without the risk of overwriting | only for empty files on some drives; move them yourself |
+| The drive cannot move without the risk of overwriting | move the file yourself, and please report which kind of drive it is |
 | The drive does not answer | nothing; it continues by itself |
 
 ### Permissions

@@ -27,12 +27,13 @@ func (d *drive) mkdir(string) error                 { return errUnsupported }
 func (d *drive) create(string, uint32) (*os.File, error) {
 	return nil, errUnsupported
 }
-func (d *drive) rename(string, string) error          { return errUnsupported }
-func (d *drive) renameRandom(string, string) error    { return errUnsupported }
-func (d *drive) hardlink(string, string) error        { return errUnsupported }
-func (d *drive) occupy(string) error                  { return errUnsupported }
-func (d *drive) renameOverEmpty(string, string) error { return errUnsupported }
-func (d *drive) unlink(string) error                  { return errUnsupported }
-func (d *drive) rmdir(string) error                   { return errUnsupported }
-func (d *drive) syncDir(string) error                 { return errUnsupported }
-func (d *drive) mountedReadOnly() (bool, error)       { return true, nil }
+func (d *drive) rename(string, string) error             { return errUnsupported }
+func (d *drive) renameRandom(string, string) error       { return errUnsupported }
+func (d *drive) hardlink(string, string) error           { return errUnsupported }
+func (d *drive) occupy(string, string) (bool, error)     { return false, errUnsupported }
+func (d *drive) peek(string) (string, error)             { return "", errUnsupported }
+func (d *drive) renameOver(string, string, string) error { return errUnsupported }
+func (d *drive) unlink(string) error                     { return errUnsupported }
+func (d *drive) rmdir(string) error                      { return errUnsupported }
+func (d *drive) syncDir(string) error                    { return errUnsupported }
+func (d *drive) mountedReadOnly() (bool, error)          { return true, nil }

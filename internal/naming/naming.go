@@ -67,7 +67,8 @@ var (
 	seasonTail  = rx(`[\s._-]+(?:staffel|season|s)[\s._-]*([0-9]{1,3})(?:[\s._-].*)?$`)
 	specialsDir = map[string]bool{"specials": true, "special": true, "staffel 0": true, "season 0": true, "staffel 00": true, "season 00": true}
 
-	partDirectory = rx(`^(?:cd|dvd|disc|disk|part|teil)[\s._-]*([1-9][0-9]?|[a-d])$`)
+	partDirectory = rx(`^(?:cd|dvd|disc|disk|part|pt|teil)[\s._-]*([1-9][0-9]?|[a-d])(?:[\s._-]*(?:of|von)[\s._-]*[0-9]{1,2})?$`)
+	partMark      = regexp.MustCompile(`(?i)(^|[^\pL\pN])(?:cd|dvd|disc|disk|part|pt|teil)[\s._-]*(?:[0-9]{1,2}|[a-d])(?:[\s._-]*(?:of|von)[\s._-]*[0-9]{1,2})?\b`)
 	partDisc      = rx(`[\s._\-(\[](?:cd|dvd|disc|disk)[\s._-]?([1-9][0-9]?|[a-d])` + stop)
 	partWord      = rx(`[\s._\-(\[](?:part|pt|teil)[\s._-]?([1-9][0-9]?|[a-d])[)\]]?$`)
 	partDash      = rx(`-(?:part|pt)([1-9][0-9]?)$`)
@@ -133,6 +134,23 @@ func Same(a, b string) bool {
 	return x != "" && (x == y || umlauts.Replace(x) == umlauts.Replace(y))
 }
 
+// Halves returns those of some paths that are the same except for the number of a part.
+// Whatever they were taken for, none of them is complete.
+func Halves(paths []string) map[string]bool {
+	alike := map[string][]string{}
+	for _, p := range paths {
+		key := strings.ToLower(partMark.ReplaceAllString(p, "$1#"))
+		alike[key] = append(alike[key], p)
+	}
+	out := map[string]bool{}
+	for _, list := range alike {
+		for _, p := range list {
+			out[p] = len(list) > 1
+		}
+	}
+	return out
+}
+
 // Unfinished reports whether a directory holds a download that is still being
 // worked on.
 func Unfinished(dir string) bool {
@@ -153,9 +171,16 @@ func Parse(role domain.FolderRole, file string) domain.FileName {
 	out := domain.FileName{Season: -1}
 	inPart := 0
 	if len(dirs) > 0 && role != domain.RoleSeries {
-		// "Example (2015)/CD1/example.avi" is half a movie.
-		if m := partDirectory.FindStringSubmatch(dirs[len(dirs)-1]); m != nil {
-			inPart, dirs = partNumber(m[1]), dirs[:len(dirs)-1]
+		// "Example (2015)/CD1/example.avi" is half a movie, and so is "Example CD1/example.avi".
+		last := len(dirs) - 1
+		if m := partDirectory.FindStringSubmatch(dirs[last]); m != nil {
+			inPart, dirs = partNumber(m[1]), dirs[:last]
+		} else if m := partDisc.FindStringSubmatch(dirs[last]); m != nil {
+			inPart = partNumber(m[1])
+		} else if last > 0 {
+			if m := partDirectory.FindStringSubmatch(dirs[last-1]); m != nil {
+				inPart = partNumber(m[1])
+			}
 		}
 	}
 	for _, at := range append(slices.Clone(dirs), stem) {

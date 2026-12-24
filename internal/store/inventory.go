@@ -486,7 +486,7 @@ func (s *Store) SaveTechnical(ctx context.Context, u Unexamined, state domain.Pr
 	return nil
 }
 
-const fileColumns = `f.id, f.folder_id, d.path, d.role, d.admin_only, f.path, f.size, f.mtime_ns, f.first_seen, f.last_seen, f.state = 'present', f.parsed, f.match, f.reason,
+const fileColumns = `f.id, f.folder_id, d.path, d.role, d.admin_only, f.path, f.size, f.mtime_ns, f.first_seen, f.last_seen, f.state = 'present', f.parser, f.parsed, f.match, f.reason,
     COALESCE(t.kind, ''), COALESCE(t.tmdb_id, 0), COALESCE(t.name, ''), COALESCE(t.year, 0), COALESCE(t.poster, ''), COALESCE(t.runtime, 0), f.season, f.episodes, f.probe, f.probe_error, f.technical`
 
 const fileFrom = ` FROM files f JOIN folders d ON d.id = f.folder_id LEFT JOIN titles t ON t.id = f.title_id WHERE f.state <> 'gone' `
@@ -496,7 +496,7 @@ func scanFile(row rowScanner) (*domain.File, error) {
 	var modified int64
 	var first, last sql.NullString
 	var parsed, episodes, technical []byte
-	if err := row.Scan(&f.ID, &f.FolderID, &f.Folder, &f.Role, &f.AdminOnly, &f.Path, &f.Size, &modified, &first, &last, &f.Confirmed, &parsed, &f.Match, &f.Reason,
+	if err := row.Scan(&f.ID, &f.FolderID, &f.Folder, &f.Role, &f.AdminOnly, &f.Path, &f.Size, &modified, &first, &last, &f.Confirmed, &f.Parser, &parsed, &f.Match, &f.Reason,
 		&f.TitleKind, &f.TMDBID, &f.TitleName, &f.TitleYear, &f.Poster, &f.Runtime, &f.Season, &episodes, &f.Probe, &f.ProbeError, &technical); err != nil {
 		return nil, err
 	}

@@ -5,6 +5,7 @@ package fileops
 import (
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"strings"
@@ -218,27 +219,41 @@ func (d *drive) renameRandom(from, to string) error {
 	return d.both(from, to, unix.Renameat)
 }
 
-// occupy takes a name with an empty file. It fails if the name is taken.
-func (d *drive) occupy(at string) error {
+// occupy takes a name with a file that only holds the text. It fails if the name is taken.
+// made says that the file is there, whatever happened afterwards.
+func (d *drive) occupy(at, text string) (made bool, err error) {
 	f, err := d.create(at, 0o666)
 	if err != nil {
-		return err
+		return false, err
 	}
-	return f.Close()
+	_, err = f.WriteString(text)
+	return true, errors.Join(err, f.Close())
 }
 
-// renameOverEmpty renames a file to a name that was taken with occupy.
-func (d *drive) renameOverEmpty(from, to string) error {
-	return d.both(from, to, func(fromDir int, fromName string, toDir int, toName string) error {
-		var st unix.Stat_t
-		if err := unix.Fstatat(toDir, toName, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-			return err
-		}
-		if f := factsOf(&st); !f.regular || f.size > 0 {
-			return errExists
-		}
-		return unix.Renameat(fromDir, fromName, toDir, toName)
-	})
+// peek returns the beginning of a file, from the drive and not from memory.
+func (d *drive) peek(at string) (string, error) {
+	f, err := d.openFile(at)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	forget(f)
+	buf := make([]byte, 200)
+	n, err := f.ReadAt(buf, 0)
+	if errors.Is(err, io.EOF) {
+		err = nil
+	}
+	return string(buf[:n]), err
+}
+
+// renameOver renames a file to a name that was taken with occupy and still is.
+func (d *drive) renameOver(from, to, text string) error {
+	if now, err := d.peek(to); err != nil {
+		return err
+	} else if now != text {
+		return errExists
+	}
+	return d.both(from, to, unix.Renameat)
 }
 
 func (d *drive) hardlink(from, to string) error {

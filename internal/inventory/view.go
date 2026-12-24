@@ -87,6 +87,11 @@ func (s *Service) view(ctx context.Context, actor domain.Actor) (*view, error) {
 	if err != nil {
 		return nil, err
 	}
+	for _, f := range files {
+		if f.Parser != naming.Version && f.Role != domain.RoleOther {
+			f.Name = naming.Parse(f.Role, f.Path) // until the next scan stores it
+		}
+	}
 	profile, err := s.profile(ctx)
 	if err != nil {
 		return nil, err
@@ -223,6 +228,22 @@ func versions(files []*domain.File, profile quality.Profile) []*Group {
 	return out
 }
 
+// HalvesOf returns files whose places only differ in the number of a part, such as
+// "CD1/film.avi" and "CD2/film.avi", whatever else was made of their names.
+func HalvesOf(files []*domain.File) map[*domain.File]bool {
+	var paths []string
+	for _, f := range files {
+		paths = append(paths, f.Folder+"/"+f.Path)
+	}
+	halves, out := naming.Halves(paths), map[*domain.File]bool{}
+	for _, f := range files {
+		if halves[f.Folder+"/"+f.Path] {
+			out[f] = true
+		}
+	}
+	return out
+}
+
 // withoutHalves removes files that turn out to be parts of the same episode: their
 // names differ in the number of a part.
 func withoutHalves(files []*domain.File) []*domain.File {
@@ -232,10 +253,8 @@ func withoutHalves(files []*domain.File) []*domain.File {
 			numbers[f.Name.MaybePart] = true
 		}
 	}
-	if len(numbers) < 2 {
-		return files
-	}
-	return slices.DeleteFunc(slices.Clone(files), func(f *domain.File) bool { return f.Name.MaybePart > 0 })
+	halves := HalvesOf(files)
+	return slices.DeleteFunc(slices.Clone(files), func(f *domain.File) bool { return (len(numbers) > 1 && f.Name.MaybePart > 0) || halves[f] })
 }
 
 // Views of the list of files.
