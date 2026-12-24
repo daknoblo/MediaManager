@@ -606,6 +606,46 @@ func (s *Service) OfTitle(ctx context.Context, actor domain.Actor, kind string, 
 	return out, nil
 }
 
+// Unit is a movie or a season everybody who views the library may see.
+type Unit struct {
+	Kind   string
+	TMDBID int64
+	Season int // 0 for movies
+	Size   int64
+	Files  int
+	Ready  bool // all files are there for certain and were examined
+}
+
+// Units returns what releases can be compared with, movies and seasons. Hidden folders never
+// take part, whoever asks.
+func (s *Service) Units(ctx context.Context) ([]Unit, error) {
+	v, err := s.view(ctx, domain.AnyoneActor())
+	if err != nil {
+		return nil, err
+	}
+	at := map[Unit]int{}
+	var out []Unit
+	for _, f := range v.files {
+		if !f.Match.Assigned() || f.TMDBID <= 0 || !f.Role.Library() || Aside(f) != "" || (f.TitleKind == media.MediaSeries && f.Season <= 0) {
+			continue
+		}
+		key := Unit{Kind: f.TitleKind, TMDBID: f.TMDBID}
+		if f.TitleKind == media.MediaSeries {
+			key.Season = f.Season
+		}
+		i, ok := at[key]
+		if !ok {
+			i = len(out)
+			at[key], out = i, append(out, key)
+			out[i].Ready = true
+		}
+		out[i].Size += f.Size
+		out[i].Files++
+		out[i].Ready = out[i].Ready && f.Probe == domain.ProbeOK && f.Confirmed
+	}
+	return out, nil
+}
+
 // Summaries tells the list of titles what the media folders have.
 func (s *Service) Summaries(ctx context.Context, actor domain.Actor) (map[string]library.FileSummary, error) {
 	if !actor.Can(domain.LibraryView) {

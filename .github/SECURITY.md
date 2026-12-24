@@ -45,6 +45,9 @@ may take a couple of weeks.
   reach for them.
 - Whatever changes something in SABnzbd passes one place that checks permission, preview
   mode and whether programs may delete.
+- The scheduled check only asks indexers and writes a list without links. It leaves out folders
+  that only administrators may see, and nothing it finds can be loaded without a search and a
+  confirmation.
 - NZB files are fetched by MediaManager. A redirect may lead to the indexer that is
   entered in Prowlarr or to a public address, never into the own network. Links and keys
   do not appear in logs, errors, pages, answers or the audit log.

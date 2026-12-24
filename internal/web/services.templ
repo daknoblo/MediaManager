@@ -71,6 +71,7 @@ templ connectionsBody(d ConnectionsData) {
 				<button class="btn-primary justify-self-start" type="submit">{ t.T("svc.save") }</button>
 			</form>
 		</section>
+		@surveySettings(t, d.Settings.Survey, d.State.Prowlarr.Configured)
 	</div>
 }
 

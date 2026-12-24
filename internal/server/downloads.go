@@ -402,13 +402,6 @@ func (s *Server) handleSaveSafety(w http.ResponseWriter, r *http.Request) {
 	s.finishDownloads(w, r, "/settings/safety", "saved", "", err)
 }
 
-func onOff(v bool) string {
-	if v {
-		return "on"
-	}
-	return "off"
-}
-
 // profileTokens reads the own tokens for programs.
 func (s *Server) profileTokens(r *http.Request) web.TokensData {
 	var d web.TokensData

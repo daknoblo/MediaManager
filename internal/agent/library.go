@@ -72,6 +72,13 @@ type Overview struct {
 		BytesPerSecond int64 `json:"bytes_per_second"`
 		LeftBytes      int64 `json:"left_bytes"`
 	} `json:"downloads"`
+	Gained struct {
+		Files     int   `json:"files" jsonschema:"deleted so far"`
+		Bytes     int64 `json:"bytes" jsonschema:"space gained by replacing and deleting, less what came instead"`
+		Replaced  int64 `json:"replaced_bytes"`
+		Versions  int64 `json:"versions_bytes"`
+		Downloads int64 `json:"downloads_bytes"`
+	} `json:"space_gained"`
 	Services struct {
 		SABnzbd  ServiceState `json:"sabnzbd"`
 		Prowlarr ServiceState `json:"prowlarr"`
@@ -100,6 +107,12 @@ func (a *Service) overview(ctx context.Context, actor domain.Actor, _ *call, _ e
 		return out, err
 	}
 	l.Gaps = len(gaps)
+	b, err := a.Changes.Balance(ctx, actor)
+	if err != nil {
+		return out, err
+	}
+	g := &out.Gained
+	g.Files, g.Bytes, g.Replaced, g.Versions, g.Downloads = b.Total().Files, b.Total().Bytes, b.Replaced.Bytes, b.Versions.Bytes, b.Downloads.Bytes
 	d, err := a.Acquisition.Totals(ctx, actor)
 	if err != nil {
 		return out, err

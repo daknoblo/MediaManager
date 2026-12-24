@@ -105,6 +105,11 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 		if d.Gaps, err = s.gapCount(ctx); err != nil {
 			s.log.Error("gaps unavailable", "err", err)
 		}
+		if s.acquire != nil && actor.Can(domain.Download) {
+			if d.Found, err = s.acquire.Improvements(ctx, actor); err != nil {
+				s.log.Error("improvements unavailable", "err", err)
+			}
+		}
 	}
 	if d.Live, err = s.startLive(r); err != nil {
 		s.planningFailed(w, r, err)

@@ -42,6 +42,9 @@ administrator decides when that is more than a preview.
 - **Search and downloads:** finds releases through Prowlarr for gaps, wishes and titles
   that could be smaller or better, explains which ones fit your quality profile, and hands
   the one you confirm over to SABnzbd. Shows and controls its queue.
+- **Scheduled check:** if you turn it on, looks at a few titles a day whether something smaller
+  or better exists, within the limits of your indexers, and makes a list with the possible
+  saving. It never loads anything by itself.
 - **Sorting:** recognizes finished downloads, shows where they belong and what the library
   has already, and moves them there. Unclear ones wait for a decision. Runs beside another
   program first and compares the results. Every change can be continued after an

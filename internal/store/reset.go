@@ -61,11 +61,11 @@ func (s *Store) ResetData(ctx context.Context, scope ResetScope) (result ResetSt
 		_, err = tx.ExecContext(ctx, `UPDATE files SET match='new', reason='' WHERE match='review' AND reason IN ('unknown','ambiguous','otherYear')`)
 	case ResetMedia:
 		_, err = tx.ExecContext(ctx, `DELETE FROM files; DELETE FROM quality_advice; UPDATE folders SET scanned_at=NULL, attempted_at=NULL, problem='';
-            DELETE FROM intake_items`)
+            DELETE FROM intake_items; UPDATE surveys SET done_at=NULL, names='[]', hits='[]'`)
 	case ResetFactory:
 		_, err = tx.ExecContext(ctx, `DELETE FROM folders; DELETE FROM quality_advice; DELETE FROM inventory_settings;
             DELETE FROM searches; DELETE FROM downloads; DELETE FROM removals;
-            DELETE FROM file_plans; DELETE FROM folder_notes; DELETE FROM sort_decisions; DELETE FROM file_origins`)
+            DELETE FROM file_plans; DELETE FROM folder_notes; DELETE FROM sort_decisions; DELETE FROM file_origins; DELETE FROM surveys`)
 	}
 	if err != nil {
 		return ResetState{}, err

@@ -56,6 +56,8 @@ type downloadsRow struct {
 	Prowlarr       string `json:"prowlarr"`
 	Category       string `json:"category"`
 	ReservePercent int    `json:"reservePercent"`
+
+	Survey SurveySettings `json:"survey"`
 }
 
 func encodeRows(st stored) (map[string]store.Setting, error) {
@@ -76,7 +78,7 @@ func encodeRows(st stored) (map[string]store.Setting, error) {
 		keyCache:   st.Cache,
 		keySources: sources,
 		keyDownloads: downloadsRow{SABnzbd: st.Downloads.SABnzbd.URL, Prowlarr: st.Downloads.Prowlarr.URL, Category: st.Downloads.Category,
-			ReservePercent: st.Downloads.ReservePercent},
+			ReservePercent: st.Downloads.ReservePercent, Survey: st.Downloads.Survey},
 		keySafety: st.Safety,
 	} {
 		data, err := json.Marshal(value)
@@ -129,7 +131,7 @@ func decodeRows(rows map[string]store.Setting) (st stored, ok bool, err error) {
 	// start, so that nobody loses the limits they set.
 	defaults := Defaults()
 	st.Safety = defaults.Safety
-	downloads := downloadsRow{Category: defaults.Downloads.Category, ReservePercent: defaults.Downloads.ReservePercent}
+	downloads := downloadsRow{Category: defaults.Downloads.Category, ReservePercent: defaults.Downloads.ReservePercent, Survey: defaults.Downloads.Survey}
 	for key, target := range map[string]any{keyDownloads: &downloads, keySafety: &st.Safety} {
 		if row, found := rows[key]; found {
 			if err := json.Unmarshal([]byte(row.Value), target); err != nil {
@@ -138,7 +140,7 @@ func decodeRows(rows map[string]store.Setting) (st stored, ok bool, err error) {
 		}
 	}
 	st.Downloads.SABnzbd.URL, st.Downloads.Prowlarr.URL = downloads.SABnzbd, downloads.Prowlarr
-	st.Downloads.Category, st.Downloads.ReservePercent = downloads.Category, downloads.ReservePercent
+	st.Downloads.Category, st.Downloads.ReservePercent, st.Downloads.Survey = downloads.Category, downloads.ReservePercent, downloads.Survey
 	st.Downloads.SABnzbd.APIKeyEnc, st.Downloads.Prowlarr.APIKeyEnc = rows[secretSABnzbd].Value, rows[secretProwlarr].Value
 	st.TMDB.APIKeyEnc = rows[secretTMDB].Value
 	st.AI.APIKeyEnc = rows[secretAI].Value

@@ -76,6 +76,10 @@ If the container is reached under another name than `mediamanager`, add it to
 - **How far something is:** `list_progress` returns the same
   [chain](downloads.md#on-the-way) as the interface: step, state, reason, and in
   `next_operation` what leads on. `get_title`, `list_gaps` and `list_wishes` contain it as well.
+- **Smaller or better:** `list_improvements` returns what the
+  [scheduled check](downloads.md#scheduled-check) has found. Its releases have no number:
+  `search_releases` finds the current ones. `get_overview` says how much space replacing and
+  deleting has gained.
 - **Deciding:** `list_review_items` shows downloads that need a decision and files whose
   title is unclear. `resolve_review_item` chooses the title, sorts the download or leaves
   it. The rules are those of the [interface](sorting.md).

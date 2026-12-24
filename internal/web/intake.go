@@ -111,6 +111,7 @@ func (d PlanData) back() string {
 // ChangesData is the model of the journal.
 type ChangesData struct {
 	Layout   Layout
+	Balance  fileops.Balance
 	List     []fileops.Change
 	Strays   []fileops.StrayFile
 	Number   int

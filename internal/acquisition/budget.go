@@ -16,6 +16,9 @@ const (
 	budgetAge     = time.Minute // Prowlarr is not asked more often
 	indexersIdle  = 5 * time.Minute
 	indexersShown = time.Minute
+
+	countedLate = 30 * time.Second // Prowlarr counts a search shortly after it has answered
+	countedLost = 5 * time.Minute  // or without an answer, once it has given up itself
 )
 
 // IndexerState is an indexer with what it still allows. The numbers come from
@@ -24,6 +27,8 @@ type IndexerState struct {
 	prowlarr.Indexer
 	Used    prowlarr.Usage
 	Blocked time.Time // Prowlarr does not ask it until then
+	// open are own searches the numbers do not contain yet, recent those they may not contain.
+	open, recent int
 }
 
 // Usable reports whether Prowlarr asks the indexer at all.
@@ -32,16 +37,16 @@ func (i IndexerState) Usable(now time.Time) bool {
 }
 
 // Queries reports whether another search is allowed. A background search leaves
-// the reserve alone.
+// the reserve alone, and gives way if it is not certain what was counted.
 func (i IndexerState) Queries(background bool, reserve int) bool {
-	most := i.QueryLimit
+	most, used := i.QueryLimit, i.Used.Queries+i.open
 	if most == 0 {
 		return true
 	}
 	if background {
-		most = most * (100 - reserve) / 100
+		most, used = most*(100-reserve)/100, used+i.recent
 	}
-	return i.Used.Queries+1 <= most
+	return used+1 <= most
 }
 
 // Grabs reports whether another download is allowed.
@@ -60,6 +65,67 @@ type budget struct {
 	version  string
 	warnings int
 	list     []IndexerState
+	claims   []*claim
+}
+
+// claim is a search that was sent to an indexer. Until Prowlarr has certainly counted it,
+// its numbers are not the whole truth.
+type claim struct {
+	indexer  int64
+	answered bool
+	until    time.Time // zero while there is no answer
+}
+
+// claim reserves one search for each of the indexers that still allow it, all in one step,
+// so that searches at the same time cannot use the last one twice. settle has to be called
+// once it is known whether there was an answer.
+func (b *budget) claim(ixs []*IndexerState, background bool, reserve int, now func() time.Time) (allowed []*IndexerState, settle func(answered bool)) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var made []*claim
+	for _, ix := range ixs {
+		for i := range b.list {
+			if v := &b.list[i]; v.ID == ix.ID {
+				*ix = *v // others can have been faster
+				if skip(*ix, background, reserve, now()) == "" {
+					v.Used.Queries++
+				}
+			}
+		}
+		if skip(*ix, background, reserve, now()) != "" {
+			continue
+		}
+		ix.Used.Queries++
+		c := &claim{indexer: ix.ID}
+		made, allowed = append(made, c), append(allowed, ix)
+	}
+	b.claims = append(b.claims, made...)
+	return allowed, func(answered bool) {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		for _, c := range made {
+			c.answered, c.until = answered, now().Add(countedLost)
+			if answered {
+				c.until = now().Add(countedLate)
+			}
+		}
+	}
+}
+
+// uncounted adds to fresh numbers what they may lack. since is when they were asked for.
+func (b *budget) uncounted(list []IndexerState, since time.Time) {
+	b.claims = slices.DeleteFunc(b.claims, func(c *claim) bool { return !c.until.IsZero() && c.until.Before(since) })
+	for i := range list {
+		for _, c := range b.claims {
+			switch {
+			case c.indexer != list[i].ID:
+			case c.answered:
+				list[i].recent++
+			default:
+				list[i].open++
+			}
+		}
+	}
 }
 
 func (b *budget) reset() {
@@ -72,14 +138,13 @@ func (b *budget) reset() {
 	}
 }
 
-// used notes own requests until Prowlarr is asked again.
-func (b *budget) used(id int64, queries, grabs int) {
+// grabbed notes an own download until Prowlarr is asked again.
+func (b *budget) grabbed(id int64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for i := range b.list {
 		if b.list[i].ID == id {
-			b.list[i].Used.Queries += queries
-			b.list[i].Used.Grabs += grabs
+			b.list[i].Used.Grabs++
 		}
 	}
 }
@@ -154,6 +219,7 @@ func (s *Service) budgets(ctx context.Context, age time.Duration) ([]IndexerStat
 		defer s.carryOn(ctx)
 	}
 	b.health.good(now)
+	b.uncounted(list, now)
 	b.failures, b.list, b.version, b.warnings = 0, list, version, warnings
 	return slices.Clone(list), nil
 }

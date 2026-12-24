@@ -306,12 +306,16 @@ type searchRun struct {
 	names      []string
 	background bool
 	reserve    int
+	once       bool // one question for each indexer, even if there is no answer to it
 	all        []IndexerState
 
+	steps  map[int64]*store.SearchStep
 	asked  int
 	report []store.SearchStep
 	hits   []store.Hit
 	seen   map[string]bool
+	// answered are the indexers that were asked with success.
+	answered map[int64]bool
 }
 
 // do asks by ID first and by name only where that gave nothing. Every request counts,
@@ -319,6 +323,7 @@ type searchRun struct {
 func (r *searchRun) do(ctx context.Context) error {
 	r.seen = map[string]bool{}
 	steps := map[int64]*store.SearchStep{}
+	r.steps, r.answered = steps, map[int64]bool{}
 	var byID, byName []*IndexerState
 	now := r.s.now()
 	for i := range r.all {
@@ -358,16 +363,22 @@ func (r *searchRun) do(ctx context.Context) error {
 			return err
 		}
 		for _, ix := range byID {
+			if steps[ix.ID].Skipped != "" {
+				continue
+			}
 			steps[ix.ID].ByID, steps[ix.ID].Found = true, found[ix.ID]
-			if found[ix.ID] == 0 {
+			if found[ix.ID] == 0 && !r.once {
 				byName = append(byName, ix)
 			}
 		}
 	}
-	for _, text := range r.texts() {
+	for i, text := range r.texts() {
+		if r.once && i > 0 {
+			break
+		}
 		var open []*IndexerState
 		for _, ix := range byName {
-			if steps[ix.ID].Found == 0 && ix.Queries(r.background, r.reserve) {
+			if steps[ix.ID].Found == 0 && steps[ix.ID].Skipped == "" {
 				open = append(open, ix)
 			}
 		}
@@ -395,19 +406,38 @@ func (r *searchRun) knows(ix *IndexerState) bool {
 	return (r.title.IMDbID != "" && slices.Contains(ids, "imdbid")) || slices.Contains(ids, "tmdbid") || (r.title.TVDBID > 0 && slices.Contains(ids, "tvdbid"))
 }
 
+// ask puts one question to those of the indexers that still allow it. The others are noted
+// as skipped, unless they have answered something before.
 func (r *searchRun) ask(ctx context.Context, q prowlarr.Query, ixs []*IndexerState) (map[int64]int, error) {
+	if r.once && r.asked > 0 {
+		// The first question can have taken minutes, and others use the same limits.
+		if _, err := r.s.budgets(ctx, 0); err != nil {
+			return nil, err
+		}
+	}
+	allowed, settle := r.s.budget.claim(ixs, r.background, r.reserve, r.s.now)
 	hosts := map[int64]bool{}
-	for _, ix := range ixs {
+	for _, ix := range allowed {
 		q.Indexers = append(q.Indexers, ix.ID)
 		hosts[ix.ID] = true
-		ix.Used.Queries++
-		r.s.budget.used(ix.ID, 1, 0)
+	}
+	for _, ix := range ixs {
+		if step := r.steps[ix.ID]; !hosts[ix.ID] && !r.answered[ix.ID] {
+			step.Skipped = skip(*ix, r.background, r.reserve, r.s.now())
+		}
+	}
+	if len(allowed) == 0 {
+		return nil, nil
 	}
 	list, err := r.p.Search(ctx, q)
+	settle(err == nil)
 	if err != nil {
 		return nil, err
 	}
-	r.asked += len(ixs)
+	r.asked += len(allowed)
+	for id := range hosts {
+		r.answered[id] = true
+	}
 	found := map[int64]int{}
 	for _, v := range list {
 		if v.Link == "" || !hosts[v.IndexerID] || len(v.Title) > 500 {

@@ -245,6 +245,7 @@ type Indexer struct {
 	Redirect               string   // where its files lead to, empty for the file itself
 	Size                   int64
 	Disabled, HourlyLimits bool
+	Late                   int // searches that were counted, but do not show in the numbers yet
 }
 
 // Offer is a release an indexer has.
@@ -257,6 +258,10 @@ type Offer struct {
 type Prowlarr struct {
 	// Answer invents releases instead of using the lists of the indexers.
 	Answer func(url.Values) []Offer
+	// Before is called for every indexer that is asked, before it counts that.
+	Before func(ix *Indexer)
+	// Lost carries searches out and counts them, but the answer never arrives.
+	Lost bool
 
 	*httptest.Server
 	mu       sync.Mutex
@@ -338,7 +343,7 @@ func (f *Prowlarr) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/v1/indexerstats":
 		list := []any{}
 		for _, ix := range f.Indexers {
-			list = append(list, map[string]any{"indexerId": ix.ID, "numberOfQueries": ix.Queries, "numberOfRssQueries": 0, "numberOfGrabs": ix.Grabs})
+			list = append(list, map[string]any{"indexerId": ix.ID, "numberOfQueries": ix.Queries - ix.Late, "numberOfRssQueries": 0, "numberOfGrabs": ix.Grabs})
 		}
 		answer(map[string]any{"indexers": list})
 	case "/api/v1/indexerstatus":
@@ -355,6 +360,12 @@ func (f *Prowlarr) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		for _, ix := range f.Indexers {
 			if !slices.Contains(q["indexerIds"], strconv.FormatInt(ix.ID, 10)) {
 				continue
+			}
+			if f.Before != nil {
+				f.Before(ix)
+			}
+			if ix.QueryLimit > 0 && ix.Queries >= ix.QueryLimit {
+				continue // Prowlarr itself does not ask any more, and says nothing about it
 			}
 			ix.Queries++
 			if f.Broken {
@@ -382,6 +393,10 @@ func (f *Prowlarr) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				list = append(list, map[string]any{"guid": fmt.Sprintf("guid-%d-%s", ix.ID, name), "title": name, "indexerId": ix.ID, "indexer": ix.Name, "protocol": "usenet", "size": size,
 					"publishDate": "2025-01-02T03:04:05Z", "downloadUrl": fmt.Sprintf("%s/%d/download?%s", f.URL, ix.ID, link.Encode())})
 			}
+		}
+		if f.Lost {
+			hangUp(w)
+			return
 		}
 		answer(list)
 	default:

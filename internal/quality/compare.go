@@ -118,6 +118,38 @@ func (p Profile) Foresee(offer Promise, have []*domain.File) Comparison {
 	return out
 }
 
+// Improves returns those of the gains the profile asks for: more lines up to what is wanted,
+// a high dynamic range if it matters, and the wanted languages.
+func (p Profile) Improves(gains []Note, have []*domain.File) []Note {
+	least := 0
+	for i, f := range have {
+		if n := f.Tech.Lines(); i == 0 || n < least {
+			least = n
+		}
+	}
+	var out []Note
+	for _, n := range gains {
+		switch n.Code {
+		case MoreHeight:
+			if p.Height > 0 && float64(least) >= float64(p.Height)*tolerance {
+				continue
+			}
+		case MoreRange:
+			if !p.KeepRange {
+				continue
+			}
+		case MoreLanguage:
+			if !p.KeepLanguages && !slices.Contains(n.Args, any(p.Language)) {
+				continue
+			}
+		default:
+			continue
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
 // Together sums up what was said about one new file and several others.
 func Together(verdicts ...string) string {
 	has := func(v string) bool { return slices.Contains(verdicts, v) }

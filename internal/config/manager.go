@@ -51,6 +51,8 @@ type stored struct {
 		Prowlarr       storedService `json:"prowlarr"`
 		Category       string        `json:"category"`
 		ReservePercent int           `json:"reservePercent"`
+
+		Survey SurveySettings `json:"survey"`
 	} `json:"downloads"`
 	Safety SafetySettings `json:"safety"`
 }
@@ -363,7 +365,7 @@ func (m *Manager) decryptStored(st stored) (Settings, bool) {
 	s.Downloads = DownloadSettings{
 		SABnzbd:  ServiceSettings{URL: st.Downloads.SABnzbd.URL, APIKey: decrypt(st.Downloads.SABnzbd.APIKeyEnc)},
 		Prowlarr: ServiceSettings{URL: st.Downloads.Prowlarr.URL, APIKey: decrypt(st.Downloads.Prowlarr.APIKeyEnc)},
-		Category: st.Downloads.Category, ReservePercent: st.Downloads.ReservePercent,
+		Category: st.Downloads.Category, ReservePercent: st.Downloads.ReservePercent, Survey: st.Downloads.Survey,
 	}
 	s.Safety = st.Safety
 	for _, src := range st.Sources {
@@ -422,7 +424,7 @@ func storedFromSettings(s Settings) stored {
 	st.Scan = s.Scan
 	st.Cache = s.Cache
 	st.Downloads.SABnzbd.URL, st.Downloads.Prowlarr.URL = s.Downloads.SABnzbd.URL, s.Downloads.Prowlarr.URL
-	st.Downloads.Category, st.Downloads.ReservePercent = s.Downloads.Category, s.Downloads.ReservePercent
+	st.Downloads.Category, st.Downloads.ReservePercent, st.Downloads.Survey = s.Downloads.Category, s.Downloads.ReservePercent, s.Downloads.Survey
 	st.Safety = s.Safety
 	for _, src := range s.Sources {
 		ss := storedSource{ID: src.ID, Type: src.Type, Name: src.Name, Enabled: src.Enabled, ScanIntervalMinutes: cloneInt(src.ScanIntervalMinutes), Revision: src.Revision, CredentialGeneration: src.CredentialGeneration, Libraries: append([]Library(nil), src.Libraries...)}

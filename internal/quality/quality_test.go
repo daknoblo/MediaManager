@@ -173,3 +173,22 @@ func TestReleasesAreComparedWithWhatIsThere(t *testing.T) {
 		}
 	}
 }
+
+func TestImprovesOnlyWhatTheProfileAsksFor(t *testing.T) {
+	have := []*domain.File{file(1, spec{gb: 10, width: 1920, height: 1080, languages: []string{"en"}})}
+	gains := []Note{{MoreHeight, []any{2160}}, {MoreRange, []any{domain.RangePQ}}, {MoreLanguage, []any{"de"}}, {MoreLanguage, []any{"fr"}}, {MoreChannels, []any{6}}, {MoreBitrate, []any{50}}}
+	for name, c := range map[string]struct {
+		profile Profile
+		want    []string
+	}{
+		"the best there is":  {Profile{}, []string{MoreHeight}},
+		"enough lines":       {Profile{Height: 1080, KeepRange: true}, []string{MoreRange}},
+		"one language":       {Profile{Height: 1080, Language: "de"}, []string{MoreLanguage}},
+		"every language":     {Profile{Height: 1080, KeepLanguages: true}, []string{MoreLanguage, MoreLanguage}},
+		"nothing is missing": {Profile{Height: 720}, nil},
+	} {
+		if got := codes(c.profile.Improves(gains, have)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}

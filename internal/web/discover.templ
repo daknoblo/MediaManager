@@ -464,6 +464,9 @@ templ startLibrary(t *i18n.Translator, d StartData) {
 				@startNumber("/versions", t.T("start.savingNumber"), sizeText(t, d.Files.Saving))
 			}
 		</dl>
+		if n := d.Found.Smaller + d.Found.Better; n > 0 {
+			<a class="text-sm text-indigo-300 hover:underline" href="/improvements" data-improvements>{ t.T("start.improvements", d.Found.Smaller, sizeText(t, d.Found.Saving), d.Found.Better) } →</a>
+		}
 		<div class="flex items-start gap-3">
 			<span class={ "status-dot mt-1.5 shrink-0", templ.KV("status-dot-running", s.Running) }></span>
 			<div class="min-w-0 flex-1 text-sm">

@@ -60,7 +60,7 @@ bash scripts/network-drive-test.sh   # Samba and the Linux client; needs the ker
 | `internal/tasks` | stored tasks and schedules, recovery after a restart |
 | `internal/connectors/…`, `httpx` | clients for Jellyfin, TMDB, SABnzbd and Prowlarr |
 | `internal/releases` | what the name of a release says, and whether it is worth loading |
-| `internal/acquisition` | searches, limits of indexers, hand-over to SABnzbd, its queue; `fakes` for tests |
+| `internal/acquisition` | searches, limits of indexers, scheduled check, hand-over to SABnzbd, its queue; `fakes` for tests |
 | `internal/fileops` | the only way to change something outside, media files included: permission, preview mode, deletion by programs, journal and recovery |
 | `internal/sorting` | finished downloads: complete or not, title, target, collisions, automation, comparison |
 | `internal/chain` | how far a title, season or episode is, derived from searches, downloads, sorting and inventory; every page and program asks here |
@@ -142,6 +142,14 @@ in SABnzbd in `internal/fileops`; the linter refuses it elsewhere. An outage is
 
 To try it out, start `go run ./cmd/fakes -root <media directory>` and enter the printed
 addresses and keys.
+
+### Limits of indexers
+
+Every search counts somewhere else, so `budget.claim` is the only way to ask an indexer: it
+decides and books in one step. A question without an answer stays booked for some minutes,
+because Prowlarr may count it later. Requests that count use `httpx.NewOnceClient`: Go repeats
+a GET by itself when a connection it used before breaks. `TestTheSurveyNeverTouchesTheReserve`
+plays weeks with another program, outages, lost answers and restarts.
 
 ### Operations for programs
 

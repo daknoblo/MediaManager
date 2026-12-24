@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/daknoblo/MediaManager/internal/acquisition"
 	"github.com/daknoblo/MediaManager/internal/chain"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/i18n"
@@ -491,6 +492,7 @@ type StartData struct {
 
 	Live   StartLiveData
 	Files  inventory.Totals // only for accounts that may see the library
+	Found  acquisition.Improvements
 	Gaps   int
 	Wishes bool // the viewer may wish for something
 }

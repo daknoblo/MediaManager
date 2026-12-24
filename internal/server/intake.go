@@ -342,7 +342,12 @@ func (s *Server) handleChanges(w http.ResponseWriter, r *http.Request) {
 		s.intakeFailed(w, r, err)
 		return
 	}
-	s.render(w, r, web.Changes(web.ChangesData{Layout: s.layout(r, web.NavChanges), List: list, Strays: strays, Number: page, Pages: max(1, (total+changesPerPage-1)/changesPerPage), Feedback: intakeFeedback(q)}))
+	balance, err := s.changes.Balance(r.Context(), auth.ActorFrom(r.Context()))
+	if err != nil {
+		s.intakeFailed(w, r, err)
+		return
+	}
+	s.render(w, r, web.Changes(web.ChangesData{Layout: s.layout(r, web.NavChanges), Balance: balance, List: list, Strays: strays, Number: page, Pages: max(1, (total+changesPerPage-1)/changesPerPage), Feedback: intakeFeedback(q)}))
 }
 
 func (s *Server) handleGiveBack(w http.ResponseWriter, r *http.Request) {

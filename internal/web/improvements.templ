@@ -1,0 +1,173 @@
+package web
+
+import (
+	"strconv"
+
+	"github.com/daknoblo/MediaManager/internal/acquisition"
+	"github.com/daknoblo/MediaManager/internal/config"
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/i18n"
+	"github.com/daknoblo/MediaManager/internal/media"
+)
+
+templ Improvements(d ImprovementsData) {
+	@Page(d.Layout, improvementsBody(d))
+}
+
+templ improvementsBody(d ImprovementsData) {
+	{{ t := d.Layout.T }}
+	{{ s := d.State }}
+	<div class="grid gap-4">
+		<div>
+			<h1 class="text-2xl font-semibold">{ t.T("nav.improvements") }</h1>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("survey.hint") }</p>
+		</div>
+		@downloadsFeedback(t, d.Feedback)
+		if !s.Configured {
+			@needsServices(t)
+		} else {
+			<section class="card grid gap-3" aria-label={ t.T("survey.state") } data-survey={ onOff(s.Enabled) }>
+				<div class="flex flex-wrap items-start justify-between gap-3">
+					<p role="status" class="text-sm">
+						if !s.Enabled {
+							<span class="text-slate-300">{ t.T("survey.off") }</span>
+						} else {
+							<span class="text-slate-200">{ surveyText(t, s) }</span>
+							if text := surveyPause(t, s); text != "" {
+								<span class="block text-amber-200">{ text }</span>
+							}
+						}
+					</p>
+					if Can(ctx, domain.Settings) {
+						<a class={ templ.KV("btn-primary", !s.Enabled), templ.KV("btn-ghost", s.Enabled) } href="/settings/downloads#survey">{ t.T("survey.settings") }</a>
+					}
+				</div>
+				if s.Units > 0 && s.Asked > 0 {
+					<div class="grid gap-1">
+						<progress class="progress" max={ strconv.Itoa(s.Units) } value={ strconv.Itoa(s.Asked) } aria-label={ t.T("survey.progress") }></progress>
+						<p class="text-xs text-slate-500">{ t.T("survey.asked", s.Asked, s.Units) }</p>
+					</div>
+				}
+			</section>
+		}
+		if s.Smaller+s.Better > 0 {
+			<nav class="flex flex-wrap gap-2" aria-label={ t.T("files.show") }>
+				<a class={ "chip", templ.KV("chip-active", d.Purpose == domain.PurposeSmaller) } href="/improvements">{ t.T("survey.smaller") } <span class="text-slate-400">{ strconv.Itoa(s.Smaller) }</span></a>
+				<a class={ "chip", templ.KV("chip-active", d.Purpose == domain.PurposeBetter) } href="/improvements?show=better">{ t.T("survey.better") } <span class="text-slate-400">{ strconv.Itoa(s.Better) }</span></a>
+			</nav>
+			if d.Purpose == domain.PurposeSmaller && s.Saving > 0 {
+				<p class="text-sm text-slate-300">{ t.T("survey.saving", sizeText(t, s.Saving)) }</p>
+			}
+		}
+		if len(d.rows()) == 0 {
+			if s.Smaller+s.Better > 0 || (s.Enabled && s.Asked > 0) {
+				<p class="card text-sm text-slate-300">{ t.T("survey.none") }</p>
+			} else if s.Enabled && s.Units > 0 {
+				<p class="card text-sm text-slate-300">{ t.T("survey.begins") }</p>
+			} else if s.Enabled {
+				<p class="card text-sm text-slate-300">{ t.T("survey.noUnits") }</p>
+			}
+		} else {
+			<ul class="grid gap-3">
+				for _, v := range d.rows() {
+					@improvement(t, v)
+				}
+			</ul>
+			if d.pages() > 1 {
+				@pager(t, d.number(), d.pages(), d.number() < d.pages(), d.url)
+			}
+		}
+	</div>
+}
+
+templ improvement(t *i18n.Translator, v acquisition.Improvement) {
+	<li class="card flex items-start gap-3 p-3 text-sm sm:p-4" data-improvement={ string(v.Purpose) }>
+		<div class="w-12 shrink-0">
+			@poster(v.Title.Poster, v.Title.Kind, "rounded text-base")
+		</div>
+		<div class="grid min-w-0 flex-1 gap-2">
+			<div class="flex flex-wrap items-start justify-between gap-2">
+				<h2 class="min-w-0 font-semibold">
+					<a class="hover:underline" href={ templ.SafeURL(media.TitlePath(v.Title.Kind, v.Title.TMDBID)) }>{ titleText(v.Title) }</a>
+					<span class="font-normal text-slate-400">{ scopeText(t, v.Title.Kind, v.Scope) }</span>
+				</h2>
+				if v.Saved > 0 {
+					<span class="shrink-0 text-emerald-300">{ t.T("survey.saves", sizeText(t, v.Saved)) }</span>
+				}
+			</div>
+			<dl class="grid gap-x-4 gap-y-2 sm:grid-cols-2">
+				<div class="min-w-0">
+					<dt class="text-xs text-slate-500">{ t.T("survey.have") }</dt>
+					<dd class="flex flex-wrap items-center gap-2">
+						<span class="font-medium">{ sizeText(t, v.Now) }</span>
+						if len(v.Have) == 1 {
+							@fileTech(t, v.Have[0])
+						} else {
+							<span class="text-xs text-slate-400">{ plural(t, "files.amount", len(v.Have)) }</span>
+							@fileTech(t, v.Have[0])
+						}
+					</dd>
+				</div>
+				<div class="min-w-0">
+					<dt class="text-xs text-slate-500">{ t.T("survey.found", FormatTimeValue(v.At)) }</dt>
+					<dd class="grid gap-1">
+						<span><span class="font-medium">{ sizeText(t, v.Size) }</span> <span class="text-xs text-slate-500">{ v.Indexer }</span></span>
+						<span class="text-xs text-slate-300 [overflow-wrap:anywhere]">{ v.Release }</span>
+					</dd>
+				</div>
+			</dl>
+			<ul class="text-xs">
+				for _, n := range v.Reasons {
+					<li class="text-emerald-200">{ noteText(t, n) }</li>
+				}
+				for _, n := range v.Hints {
+					<li class="text-slate-400">{ noteText(t, n) }</li>
+				}
+				if v.Others > 0 {
+					<li class="text-slate-500">{ plural(t, "survey.others", v.Others) }</li>
+				}
+			</ul>
+			<div class="flex flex-wrap items-center gap-2">
+				if v.Active {
+					<a class="text-indigo-300 hover:underline" href={ templ.SafeURL(progressPath(v.Title)) }>{ t.T("rel.active") }</a>
+				} else {
+					@searchForm(t, v.Title.Kind, v.Title.TMDBID, v.Scope, v.Purpose, 0, t.T("survey.choose"), "btn-primary")
+				}
+				<form method="post" action="/improvements/dismiss">
+					@MutationEpoch()
+					<input type="hidden" name="kind" value={ kindParam(v.Title.Kind) }/>
+					<input type="hidden" name="id" value={ strconv.FormatInt(v.Title.TMDBID, 10) }/>
+					<input type="hidden" name="season" value={ strconv.Itoa(v.Scope.Season) }/>
+					<input type="hidden" name="show" value={ string(v.Purpose) }/>
+					<button class="btn-ghost" type="submit">{ t.T("survey.dismiss") }</button>
+				</form>
+			</div>
+		</div>
+	</li>
+}
+
+// surveySettings switches the survey, on the page with the limits it has to respect.
+templ surveySettings(t *i18n.Translator, v config.SurveySettings, ready bool) {
+	<section id="survey" class="card grid scroll-mt-24 gap-3" aria-labelledby="survey-title">
+		<h3 id="survey-title" class="text-lg font-semibold">{ t.T("survey.title") }</h3>
+		<p class="text-sm text-slate-400">{ t.T("survey.explain") }</p>
+		<form method="post" action="/settings/downloads/survey" class="grid gap-3">
+			@MutationEpoch()
+			@settingBox("enabled", t.T("survey.enable"), t.T("survey.enableHint"), v.Enabled, false)
+			<label class="grid max-w-xs gap-1 text-sm">
+				<span class="text-slate-300">{ t.T("survey.perDay") }</span>
+				<input class="input" type="number" name="per_day" min="1" max={ strconv.Itoa(config.MostSurveys) } step="1" value={ strconv.Itoa(v.PerDay) } required/>
+			</label>
+			<p class="text-xs text-slate-500">{ t.T("survey.perDayHint") }</p>
+			if !ready {
+				<p class="text-sm text-amber-200">{ t.T("survey.needsProwlarr") }</p>
+			}
+			<div class="flex flex-wrap gap-2">
+				<button class="btn-primary" type="submit">{ t.T("svc.save") }</button>
+				if Can(ctx, domain.Download) {
+					<a class="btn-ghost" href="/improvements">{ t.T("nav.improvements") }</a>
+				}
+			</div>
+		</form>
+	</section>
+}

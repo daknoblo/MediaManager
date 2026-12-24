@@ -71,6 +71,30 @@ includes what other programs use through the same Prowlarr.
 - Before each hand-over the download limit is checked. If nothing is left, the download
   waits and continues by itself.
 
+## Scheduled check
+
+MediaManager can look regularly whether the indexers have something smaller or better than
+what is in your library. **It is off** until somebody with the permission *Settings* turns it
+on under **Administration > Settings > Downloads** and says how many movies and seasons it may
+check per day (20 to begin with, 500 at most).
+
+- It asks for the largest titles it has never asked for first, then for those it is longest ago
+  for, and for none more often than every 30 days. The day's amount is spread over the day.
+- Every title costs one request at each indexer. The last 10 % of a limit always stay free, or
+  your reserve if it is larger. Before each question the real use is read from Prowlarr, so
+  other programs at the same indexers count as well. If an indexer has no limit in Prowlarr,
+  only the amount per day applies.
+- While somebody searches, or something is searched for a wish, it waits. It also waits if an
+  answer got lost, because Prowlarr may still count the question. A restart gives nothing back.
+- Folders only administrators see are never asked about.
+
+The result is under **Library > Improvements**, for people with the permission *Load*: what is
+there, what was found, why it would be smaller or better by your
+[quality profile](files.md#quality-profile), and how much space it would save. The list only
+holds as long as the files and the profile are the same. **Nothing is ever loaded by itself**,
+and the list has no links: *Search and choose* starts an ordinary search, where you confirm a
+release. *Hide* drops an entry until something else is found.
+
 ## Load
 
 **Load** hands the release over to SABnzbd. MediaManager fetches the NZB file itself, so

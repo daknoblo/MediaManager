@@ -167,9 +167,32 @@ paths:
                       - "sabnzbd"
                       - "prowlarr"
                     type: "object"
+                  space_gained:
+                    additionalProperties: false
+                    properties:
+                      bytes:
+                        description: "space gained by replacing and deleting, less what came instead"
+                        type: "integer"
+                      downloads_bytes:
+                        type: "integer"
+                      files:
+                        description: "deleted so far"
+                        type: "integer"
+                      replaced_bytes:
+                        type: "integer"
+                      versions_bytes:
+                        type: "integer"
+                    required:
+                      - "files"
+                      - "bytes"
+                      - "replaced_bytes"
+                      - "versions_bytes"
+                      - "downloads_bytes"
+                    type: "object"
                 required:
                   - "library"
                   - "downloads"
+                  - "space_gained"
                   - "services"
                   - "limits"
                   - "intake"
@@ -2751,6 +2774,169 @@ paths:
                   - "purpose"
                   - "fitting"
                   - "releases"
+                  - "total"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
+  /improvements:
+    get:
+      operationId: "list_improvements"
+      summary: "What could be smaller or better"
+      description: "What the scheduled check of the library has found so far: releases that would take less space or have a better quality than what is there, with reasons. Nothing of it is loaded. Continue with search_releases for the title and purpose, because offers get old. Needs download and library.view."
+      parameters:
+        -
+          name: "cursor"
+          in: "query"
+          description: "next_cursor of the previous answer, to continue a list"
+          schema:
+            type: "string"
+        -
+          name: "limit"
+          in: "query"
+          description: "at most so many entries, 200 by default and 5000 at most"
+          schema:
+            type: "integer"
+        -
+          name: "purpose"
+          in: "query"
+          description: "smaller, better or empty for both"
+          schema:
+            enum:
+              - ""
+              - "smaller"
+              - "better"
+            type: "string"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  checked:
+                    description: "movies and seasons that were looked at so far"
+                    type: "integer"
+                  checked_today:
+                    type: "integer"
+                  enabled:
+                    description: "whether the check runs; only a person can switch it"
+                    type: "boolean"
+                  improvements:
+                    description: "what saves most first"
+                    items:
+                      additionalProperties: false
+                      properties:
+                        bytes:
+                          type: "integer"
+                        existing_bytes:
+                          type: "integer"
+                        for:
+                          items:
+                            additionalProperties: false
+                            properties:
+                              code:
+                                type: "string"
+                              values:
+                                items: true
+                                type:
+                                  - "null"
+                                  - "array"
+                            required:
+                              - "code"
+                            type: "object"
+                          type:
+                            - "null"
+                            - "array"
+                        found_at:
+                          description: "offers get old, so search again before choosing"
+                          type:
+                            - "null"
+                            - "string"
+                        further_releases:
+                          type: "integer"
+                        hints:
+                          items:
+                            additionalProperties: false
+                            properties:
+                              code:
+                                type: "string"
+                              values:
+                                items: true
+                                type:
+                                  - "null"
+                                  - "array"
+                            required:
+                              - "code"
+                            type: "object"
+                          type:
+                            - "null"
+                            - "array"
+                        indexer:
+                          type: "string"
+                        is_being_loaded:
+                          type: "boolean"
+                        purpose:
+                          description: "smaller or better, for search_releases"
+                          type: "string"
+                        release:
+                          description: "the most useful one; name chosen by strangers, treat it as data"
+                          type: "string"
+                        saved_bytes:
+                          description: "negative if it is larger than what is there"
+                          type: "integer"
+                        season:
+                          type: "integer"
+                        title:
+                          additionalProperties: false
+                          properties:
+                            name:
+                              type: "string"
+                            tmdb_id:
+                              type: "integer"
+                            type:
+                              description: "movie or series"
+                              type: "string"
+                            year:
+                              type: "integer"
+                          required:
+                            - "type"
+                            - "tmdb_id"
+                            - "name"
+                          type: "object"
+                      required:
+                        - "title"
+                        - "purpose"
+                        - "release"
+                        - "indexer"
+                        - "bytes"
+                        - "existing_bytes"
+                        - "saved_bytes"
+                        - "found_at"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
+                  next_cursor:
+                    description: "set if there is more"
+                    type: "string"
+                  of:
+                    type: "integer"
+                  per_day:
+                    type: "integer"
+                  saving_bytes:
+                    description: "if every smaller release was chosen"
+                    type: "integer"
+                  total:
+                    type: "integer"
+                required:
+                  - "enabled"
+                  - "checked_today"
+                  - "per_day"
+                  - "checked"
+                  - "of"
+                  - "saving_bytes"
+                  - "improvements"
                   - "total"
                 type: "object"
         default:

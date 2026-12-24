@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/daknoblo/MediaManager/internal/acquisition"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/quality"
@@ -21,12 +22,13 @@ func TestCodesAboutDownloadsHaveMessages(t *testing.T) {
 		"dl.problem.": {domain.ProblemSetup, domain.ProblemOffline, domain.ProblemKey, domain.ProblemHost, domain.ProblemAnswer, domain.ProblemQuota, domain.ProblemReserve, domain.ProblemGrabs,
 			domain.ProblemNoIndexer, domain.ProblemIndexer, domain.ProblemUnsure, domain.ProblemExpired, domain.ProblemFile, domain.ProblemPlace, domain.ProblemCategory, domain.ProblemWhatIf,
 			domain.ProblemRejected, domain.ProblemSameName, domain.ProblemBusy, domain.ProblemNotFound, domain.ProblemOtherPlace, domain.ProblemLoad, domain.ProblemMetadata},
-		"rel.problem.": {domain.ProblemSetup, domain.ProblemOffline, domain.ProblemKey, domain.ProblemAnswer, domain.ProblemQuota, domain.ProblemReserve, domain.ProblemNoIndexer, domain.ProblemUnsure, domain.ProblemMetadata},
-		"svc.problem.": {domain.ProblemSetup, domain.ProblemOffline, domain.ProblemKey, domain.ProblemHost, domain.ProblemAnswer, domain.ProblemNoIndexer},
-		"rel.skipped.": {domain.ProblemQuota, domain.ProblemReserve, domain.ProblemNoIndexer},
-		"rel.origin.":  {domain.OriginPerson, domain.OriginAgent, domain.OriginWish},
-		"dl.job.":      jobStates,
-		"dl.priority.": jobPriorities,
+		"rel.problem.":  {domain.ProblemSetup, domain.ProblemOffline, domain.ProblemKey, domain.ProblemAnswer, domain.ProblemQuota, domain.ProblemReserve, domain.ProblemNoIndexer, domain.ProblemUnsure, domain.ProblemMetadata},
+		"svc.problem.":  {domain.ProblemSetup, domain.ProblemOffline, domain.ProblemKey, domain.ProblemHost, domain.ProblemAnswer, domain.ProblemNoIndexer},
+		"survey.pause.": {acquisition.PauseSearches, acquisition.PauseLost, domain.ProblemReserve, domain.ProblemQuota},
+		"rel.skipped.":  {domain.ProblemQuota, domain.ProblemReserve, domain.ProblemNoIndexer},
+		"rel.origin.":   {domain.OriginPerson, domain.OriginAgent, domain.OriginWish},
+		"dl.job.":       jobStates,
+		"dl.priority.":  jobPriorities,
 		"quality.note.": {releases.OtherTitle, releases.OtherYear, releases.OtherSeason, releases.OtherEpisode, releases.NoEpisode, releases.WholeSeason, releases.OnlyPart, releases.OtherCut, releases.Recorded,
 			releases.NoSize, releases.NotSmaller, releases.HardlySmall, releases.NotBetter, releases.TooSmall, releases.ExtraFile, releases.Smaller, releases.Larger, releases.FitsProfile, releases.SeveralParts, releases.NameDiffers, releases.Compressed, releases.OnlyWritten},
 		"settings.tab.": {"downloads", "safety"},

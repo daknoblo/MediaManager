@@ -692,6 +692,9 @@ templ changesBody(d ChangesData) {
 				</ul>
 			</section>
 		}
+		if d.Balance.Total().Files > 0 && d.Number <= 1 {
+			@spaceGained(t, d.Balance)
+		}
 		if len(d.List) == 0 {
 			<p class="card text-sm text-slate-300">{ t.T("changes.none") }</p>
 		} else {
@@ -705,6 +708,42 @@ templ changesBody(d ChangesData) {
 			@pager(t, d.Number, d.Pages, d.Number < d.Pages, func(n int) string { return "/changes?page=" + strconv.Itoa(n) })
 		}
 	</div>
+}
+
+// spaceGained says what replacing and deleting has brought, altogether and by month.
+templ spaceGained(t *i18n.Translator, b fileops.Balance) {
+	{{ total := b.Total() }}
+	<section class="card grid gap-4" aria-labelledby="balance" data-balance={ strconv.FormatInt(total.Bytes, 10) }>
+		<div>
+			<h2 id="balance" class="font-semibold">{ t.T("balance.title") }</h2>
+			<p class="text-xs text-slate-500">{ t.T("balance.hint") }</p>
+		</div>
+		<dl class="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+			@comparisonNumber(t.T("balance.total"), signedSize(t, total.Bytes), plural(t, "files.amount", total.Files))
+			@comparisonNumber(t.T("balance.replaced"), signedSize(t, b.Replaced.Bytes), t.T("balance.replacedHint", b.Replaced.Files))
+			@comparisonNumber(t.T("balance.versions"), signedSize(t, b.Versions.Bytes), plural(t, "files.amount", b.Versions.Files))
+			@comparisonNumber(t.T("balance.downloads"), signedSize(t, b.Downloads.Bytes), plural(t, "files.amount", b.Downloads.Files))
+		</dl>
+		<details open?={ len(b.Months) > 1 }>
+			<summary class="cursor-pointer text-sm text-slate-300">{ t.T("balance.months") }</summary>
+			<table class="mt-2 w-full text-left text-sm">
+				<thead class="sr-only">
+					<tr><th>{ t.T("balance.month") }</th><th>{ t.T("balance.total") }</th><th></th></tr>
+				</thead>
+				<tbody>
+					for _, m := range shownMonths(b) {
+						<tr>
+							<td class="whitespace-nowrap py-1 pr-3 text-slate-400">{ t.T("month." + strconv.Itoa(int(m.Month.Month()))) } { strconv.Itoa(m.Month.Year()) }</td>
+							<td class="whitespace-nowrap py-1 pr-3 text-right font-medium">{ signedSize(t, m.Bytes) }</td>
+							<td class="w-full py-1">
+								<progress class="progress min-w-0" max="100" value={ strconv.Itoa(m.share) } aria-hidden="true"></progress>
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</details>
+	</section>
 }
 
 templ changeLine(t *i18n.Translator, c fileops.Change) {

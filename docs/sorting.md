@@ -133,7 +133,11 @@ the download or another download ended there as well, the files stay.
 
 ## What can go wrong
 
-**Downloads > Changes** lists every file that was moved or deleted, when, and for whom.
+**Downloads > Changes** lists every file that was moved or deleted, when, and for whom. Above
+the list it says how much space that has brought: by replacing files, less what the new ones
+take, by deleting further versions, and by deleting downloads and remainders, altogether and by
+month. It is worked out from the log of the changes, so previews do not count, and a factory
+reset begins at zero.
 
 Every step is written down before it begins. After a crash, a restart or a lost
 connection MediaManager looks at the drive, then finishes the step or takes it back. Until

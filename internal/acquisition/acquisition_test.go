@@ -45,7 +45,11 @@ func (catalog) Movie(_ context.Context, id int64) (tmdb.Movie, error) {
 	case 3:
 		m.Title, m.OriginalTitle, m.ReleaseDate = "Zukunft", "Future", "2999-01-01"
 	default:
-		return tmdb.Movie{}, tmdb.ErrNotFound
+		if id < 100 || id >= 200 {
+			return tmdb.Movie{}, tmdb.ErrNotFound
+		}
+		m.Title, m.IMDbID = "Reihe "+itoa(id), "tt0000"+itoa(id)
+		m.OriginalTitle = m.Title
 	}
 	return m, nil
 }

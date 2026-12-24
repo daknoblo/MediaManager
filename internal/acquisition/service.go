@@ -114,6 +114,8 @@ type Service struct {
 		sync.Mutex
 		by map[int64]fitting // by search
 	}
+	surveyMu  sync.Mutex
+	surveying surveying
 	// changing serializes changes of jobs, so that every answer shows its own result.
 	changing sync.Mutex
 }
@@ -139,6 +141,14 @@ func New(cfg *config.Manager, st *store.Store, ops *fileops.Service, model *titl
 		queue.Handle(typ, tasks.Handler{Lane: handoffLane, MaxAttempts: 5, Private: true, Run: s.handoffTask})
 	}
 	queue.Handle(TaskWishes, tasks.Handler{Lane: "maintenance", MaxAttempts: 2, Private: true, Run: func(ctx context.Context, _ domain.Task) error { return s.searchWishes(ctx) }})
+	// Its own lane: whoever searches does not wait for it. What it does is on its own page.
+	queue.Handle(TaskSurvey, tasks.Handler{Lane: surveyLane, MaxAttempts: 1, Private: true, Run: func(ctx context.Context, _ domain.Task) error { return s.survey(ctx) }})
+	queue.Plan(TaskSurvey, tasks.Timetable{Type: TaskSurvey, Every: func() time.Duration {
+		if d := cfg.Get().Downloads; !d.Survey.Enabled || !d.Prowlarr.Ready() {
+			return 0
+		}
+		return surveyEvery
+	}})
 	queue.Handle(TaskCleanup, tasks.Handler{Lane: "maintenance", MaxAttempts: 2, Run: func(ctx context.Context, _ domain.Task) error {
 		return st.PurgeSearches(ctx, s.now().Add(-searchKept))
 	}})

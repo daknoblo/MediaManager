@@ -16,7 +16,7 @@ import (
 )
 
 // DownloadsDone are the codes of successful changes about downloads and searches.
-var DownloadsDone = []string{"loading", "existing", "changed", "partly", "removed", "deleted", "deleting", "readOnly", "retried", "cancelled", "saved", "preview", "agentsMayNotDelete", "reading"}
+var DownloadsDone = []string{"loading", "existing", "changed", "partly", "removed", "deleted", "deleting", "readOnly", "retried", "cancelled", "saved", "preview", "agentsMayNotDelete", "reading", "hidden"}
 
 // DownloadsData is the model of the page about downloads.
 type DownloadsData struct {

@@ -1,0 +1,474 @@
+package acquisition
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/daknoblo/MediaManager/internal/config"
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/inventory"
+	"github.com/daknoblo/MediaManager/internal/media"
+	"github.com/daknoblo/MediaManager/internal/quality"
+	"github.com/daknoblo/MediaManager/internal/releases"
+	"github.com/daknoblo/MediaManager/internal/store"
+)
+
+// TaskSurvey looks for smaller and better releases of what is there, a few titles at a
+// time. It only makes a list: nothing it finds can be loaded without a search of its own.
+const TaskSurvey = "releases.survey"
+
+const (
+	surveyLane    = "survey"
+	surveyEvery   = 15 * time.Minute
+	surveyDay     = 24 * time.Hour
+	surveyAgain   = 30 * surveyDay // the same title is not asked for more often
+	surveyReserve = 10             // percent of each limit it never touches, whatever is set
+	surveyKept    = 5              // releases remembered for each purpose
+)
+
+// Reasons why it is not looked for anything at the moment, besides those of searches.
+const (
+	PauseSearches = "searches" // somebody waits for a search, which comes first
+	PauseLost     = "lost"     // an answer got lost, Prowlarr may still count the question
+	PauseDone     = "done"     // enough for a day
+)
+
+// surveying is what the survey knows without the database.
+type surveying struct {
+	pause   string
+	changes int // of what was found
+	built   struct {
+		files   uint64
+		changes int
+		profile quality.Profile
+		at      time.Time
+		list    []Improvement
+	}
+}
+
+type surveyKey struct {
+	kind   string
+	id     int64
+	season int
+}
+
+func keyOf(u inventory.Unit) surveyKey         { return surveyKey{u.Kind, u.TMDBID, u.Season} }
+func keyOfSurveyed(v store.Surveyed) surveyKey { return surveyKey{v.Kind, v.TMDBID, v.Season} }
+
+// surveyPlan says what to ask for next and how much a day still allows.
+type surveyPlan struct {
+	next  []inventory.Unit
+	today int
+	pause string
+	gone  []store.Surveyed
+}
+
+// planSurvey chooses the titles that were never asked for, the largest first, and then those
+// it is longest ago for. What a day allows is spread over the day and counted from what was
+// stored, so a restart gives nothing back.
+func planSurvey(units []inventory.Unit, known []store.Surveyed, perDay int, now time.Time) surveyPlan {
+	var out surveyPlan
+	by, last := map[surveyKey]store.Surveyed{}, time.Time{}
+	for _, v := range known {
+		by[keyOfSurveyed(v)] = v
+		if now.Sub(v.AskedAt) < surveyDay {
+			out.today++
+		}
+		if v.AskedAt.After(last) {
+			last = v.AskedAt
+		}
+		if v.Open() && now.Sub(v.AskedAt) < countedLost {
+			out.pause = PauseLost
+		}
+	}
+	there := map[surveyKey]bool{}
+	for _, u := range units {
+		there[keyOf(u)] = true
+		if !u.Ready {
+			continue
+		}
+		v, asked := by[keyOf(u)]
+		if !asked || (now.Sub(v.AskedAt) >= surveyDay && now.Sub(v.DoneAt) >= surveyAgain) {
+			out.next = append(out.next, u)
+		}
+	}
+	for _, v := range known {
+		if !there[keyOfSurveyed(v)] && now.Sub(v.AskedAt) > 2*surveyDay {
+			out.gone = append(out.gone, v) // the days that count are over
+		}
+	}
+	slices.SortStableFunc(out.next, func(a, b inventory.Unit) int {
+		return cmp.Or(by[keyOf(a)].DoneAt.Compare(by[keyOf(b)].DoneAt), cmp.Compare(b.Size, a.Size))
+	})
+	batch := perDay*int(surveyEvery/time.Minute)/int(surveyDay/time.Minute) + 1
+	due := batch
+	if !last.IsZero() {
+		due = int((now.Sub(last) + time.Minute) / (surveyDay / time.Duration(perDay)))
+	}
+	if out.today >= perDay && out.pause == "" {
+		out.pause = PauseDone
+	}
+	n := min(due, batch, perDay-out.today, len(out.next))
+	if out.pause != "" {
+		n = 0
+	}
+	out.next = out.next[:max(0, n)]
+	return out
+}
+
+func (s *Service) setPause(code string) {
+	s.surveyMu.Lock()
+	defer s.surveyMu.Unlock()
+	s.surveying.pause = code
+}
+
+// survey looks for the titles whose turn it is. Whatever stops it is tried again with the
+// next run.
+func (s *Service) survey(ctx context.Context) error {
+	settings := s.cfg.Get().Downloads
+	if !settings.Survey.Enabled || !settings.Prowlarr.Ready() {
+		return nil
+	}
+	units, err := s.files.Units(ctx)
+	if err != nil {
+		return err
+	}
+	known, err := s.store.Surveys(ctx)
+	if err != nil {
+		return err
+	}
+	plan := planSurvey(units, known, settings.Survey.PerDay, s.now())
+	for _, v := range plan.gone {
+		if err := s.store.DropSurvey(ctx, v.Kind, v.TMDBID, v.Season); err != nil {
+			return err
+		}
+	}
+	s.setPause(plan.pause)
+	for _, u := range plan.next {
+		// People come first, and so does what they wished for.
+		open, err := s.store.OpenSearches(ctx)
+		if err != nil {
+			return err
+		}
+		if len(open) > 0 {
+			s.setPause(PauseSearches)
+			return nil
+		}
+		if !s.cfg.Get().Downloads.Survey.Enabled {
+			return nil
+		}
+		pause, err := s.surveyOne(ctx, u)
+		if err != nil || ctx.Err() != nil {
+			return cmp.Or(ctx.Err(), err)
+		}
+		if pause != "" {
+			s.setPause(pause)
+			return nil
+		}
+	}
+	return nil
+}
+
+// surveyOne asks every indexer that allows it once. It returns why the others have to wait.
+func (s *Service) surveyOne(ctx context.Context, u inventory.Unit) (pause string, err error) {
+	settings := s.cfg.Get()
+	scope := domain.Scope{Season: u.Season}
+	t, err := s.store.Title(ctx, u.Kind, u.TMDBID, store.UseNone)
+	if err != nil {
+		return "", err
+	}
+	if t == nil {
+		return domain.ProblemMetadata, nil
+	}
+	search := store.Search{Title: *t, Scope: scope}
+	title, names, err := s.searchTitle(ctx, settings, search)
+	if err != nil {
+		return domain.ProblemMetadata, nil //nolint:nilerr // TMDB does not answer, the next run tries again
+	}
+	reserve := max(surveyReserve, settings.Downloads.ReservePercent)
+	// Nobody else may have used the last searches since the numbers were read.
+	list, err := s.budgets(ctx, 0)
+	if err != nil {
+		return problemOf(err), nil
+	}
+	first := ""
+	if !slices.ContainsFunc(list, func(ix IndexerState) bool {
+		why := skip(ix, true, reserve, s.now())
+		first = cmp.Or(first, why)
+		return why == ""
+	}) {
+		return cmp.Or(first, domain.ProblemNoIndexer), nil
+	}
+	if err := s.store.SurveyAsked(ctx, u.Kind, u.TMDBID, u.Season, s.now()); err != nil {
+		return "", err
+	}
+	run := searchRun{s: s, p: s.indexers(settings.Downloads.Prowlarr), search: search, title: title, names: names, background: true, reserve: reserve, once: true, all: list}
+	if err := run.do(ctx); err != nil {
+		return problemOf(err), nil
+	}
+	if problem := run.problem(ctx); problem != "" {
+		return problem, nil // nobody knows whether there is really nothing
+	}
+	have, err := s.present(ctx, domain.AnyoneActor(), u.Kind, u.TMDBID, scope, 0)
+	if err != nil {
+		return "", err
+	}
+	profile, err := s.files.Profile(ctx, domain.SystemActor())
+	if err != nil {
+		return "", err
+	}
+	found := store.Surveyed{Kind: u.Kind, TMDBID: u.TMDBID, Season: u.Season, DoneAt: s.now(), Names: names}
+	var hits []store.SurveyHit
+	for _, h := range run.hits {
+		hits = append(hits, store.SurveyHit{Identity: h.Identity, Name: h.Name, Indexer: h.Indexer, Size: h.Size, ByID: h.ByID, Published: h.Published})
+	}
+	for _, purpose := range []domain.Purpose{domain.PurposeSmaller, domain.PurposeBetter} {
+		for _, o := range s.weigh(ctx, search, names, purpose, profile, have, hits) {
+			if !slices.ContainsFunc(found.Hits, func(h store.SurveyHit) bool { return h.Identity == o.Identity }) {
+				found.Hits = append(found.Hits, o.SurveyHit)
+			}
+		}
+	}
+	if err := s.store.SurveyDone(ctx, found); err != nil {
+		return "", err
+	}
+	s.surveyMu.Lock()
+	s.surveying.changes++
+	s.surveyMu.Unlock()
+	return "", nil
+}
+
+type weighed struct {
+	store.SurveyHit
+	releases.Verdict
+}
+
+// weigh returns the releases worth telling for one purpose, the most useful first.
+func (s *Service) weigh(ctx context.Context, q store.Search, names []string, purpose domain.Purpose, p quality.Profile, have []*domain.File, hits []store.SurveyHit) []weighed {
+	if len(have) == 0 {
+		return nil
+	}
+	q.Names, q.Purpose = names, purpose
+	goal := s.goal(ctx, q, p, have)
+	var out []weighed
+	for _, h := range hits {
+		v := goal.Assess(h.Name, h.Size, h.ByID)
+		if !v.Fits || (purpose == domain.PurposeBetter && len(p.Improves(v.For, have)) == 0) {
+			continue
+		}
+		out = append(out, weighed{h, v})
+	}
+	slices.SortStableFunc(out, func(a, b weighed) int { return goal.Rank(a.Verdict, b.Verdict, a.Size, b.Size) })
+	return out[:min(len(out), surveyKept)]
+}
+
+// Improvement is a release that would be smaller or better than what is there, as far as
+// its name says.
+type Improvement struct {
+	Title   media.Title
+	Scope   domain.Scope
+	Purpose domain.Purpose
+	Release string // name, without a password
+	Indexer string
+	Size    int64
+	Date    time.Time // it was published
+	Reasons []quality.Note
+	Hints   []quality.Note
+	Saved   int64
+	Others  int // further releases that fit
+	Have    []*domain.File
+	Now     int64 // size of what is there
+	At      time.Time
+
+	Active bool // something for it is being loaded already
+}
+
+// Improvements is what the survey has found so far, and how far it is.
+type Improvements struct {
+	Enabled    bool
+	Configured bool
+	PerDay     int
+	Today      int
+	Units      int // movies and seasons that take part
+	Asked      int // of them at least once
+	Last       time.Time
+	Pause      string // why nothing is looked for at the moment
+	List       []Improvement
+	Smaller    int
+	Better     int
+	Saving     int64 // if all smaller ones were chosen
+}
+
+// Improvements lists what could be smaller or better. It only contains what everybody who
+// views the library may see, also for administrators: nothing else is ever asked for.
+func (s *Service) Improvements(ctx context.Context, actor domain.Actor) (Improvements, error) {
+	if !actor.Can(domain.Download) || !actor.Can(domain.LibraryView) {
+		return Improvements{}, domain.ErrForbidden
+	}
+	settings := s.cfg.Get().Downloads
+	out := Improvements{Enabled: settings.Survey.Enabled, Configured: settings.Prowlarr.Ready(), PerDay: settings.Survey.PerDay}
+	units, err := s.files.Units(ctx)
+	if err != nil {
+		return out, err
+	}
+	known, err := s.store.Surveys(ctx)
+	if err != nil {
+		return out, err
+	}
+	there := map[surveyKey]bool{}
+	for _, u := range units {
+		there[keyOf(u)] = true
+	}
+	out.Units = len(units)
+	for _, v := range known {
+		if s.now().Sub(v.AskedAt) < surveyDay {
+			out.Today++
+		}
+		if v.AskedAt.After(out.Last) {
+			out.Last = v.AskedAt
+		}
+		if there[keyOfSurveyed(v)] && !v.DoneAt.IsZero() {
+			out.Asked++
+		}
+	}
+	list, err := s.improvements(ctx, known, there)
+	if err != nil {
+		return out, err
+	}
+	active, err := s.store.ActiveDownloads(ctx)
+	if err != nil {
+		return out, err
+	}
+	see, err := s.sight(ctx, actor)
+	if err != nil {
+		return out, err
+	}
+	active = see.visible(active)
+	for _, v := range list {
+		v.Active = slices.ContainsFunc(active, func(d store.Download) bool { return d.Title.Key() == v.Title.Key() && overlaps(d.Scope, v.Scope) })
+		if v.Purpose == domain.PurposeSmaller {
+			out.Smaller++
+			out.Saving += v.Saved
+		} else {
+			out.Better++
+		}
+		out.List = append(out.List, v)
+	}
+	s.surveyMu.Lock()
+	out.Pause = s.surveying.pause
+	s.surveyMu.Unlock()
+	return out, nil
+}
+
+// improvements judges what was found by what is there now: a file can have been replaced and
+// the profile changed since. The result is kept until one of them is different.
+func (s *Service) improvements(ctx context.Context, known []store.Surveyed, there map[surveyKey]bool) ([]Improvement, error) {
+	profile, err := s.files.Profile(ctx, domain.SystemActor())
+	if err != nil {
+		return nil, err
+	}
+	files := s.store.FilesVersion()
+	s.surveyMu.Lock()
+	b, changes := s.surveying.built, s.surveying.changes
+	s.surveyMu.Unlock()
+	if !b.at.IsZero() && b.files == files && b.changes == changes && b.profile == profile && s.now().Sub(b.at) < 10*time.Minute {
+		return b.list, nil
+	}
+	var out []Improvement
+	for _, v := range known {
+		if len(v.Hits) == 0 || !there[keyOfSurveyed(v)] {
+			continue
+		}
+		hits := slices.DeleteFunc(slices.Clone(v.Hits), func(h store.SurveyHit) bool { return slices.Contains(v.Dismissed, h.Identity) })
+		if len(hits) == 0 {
+			continue
+		}
+		t, err := s.store.Title(ctx, v.Kind, v.TMDBID, store.UseNone)
+		if err != nil {
+			return nil, err
+		}
+		if t == nil {
+			continue
+		}
+		q := store.Search{Title: *t, Scope: domain.Scope{Season: v.Season}}
+		have, err := s.present(ctx, domain.AnyoneActor(), v.Kind, v.TMDBID, q.Scope, 0)
+		if err != nil {
+			return nil, err
+		}
+		for _, purpose := range []domain.Purpose{domain.PurposeSmaller, domain.PurposeBetter} {
+			fit := s.weigh(ctx, q, v.Names, purpose, profile, have, hits)
+			if len(fit) == 0 {
+				continue
+			}
+			best := fit[0]
+			i := Improvement{Title: *t, Scope: q.Scope, Purpose: purpose, Indexer: best.Indexer, Size: best.Size, Date: best.Published, Reasons: best.For, Hints: best.Hints,
+				Saved: best.Saved, Others: len(fit) - 1, Have: have, At: v.DoneAt}
+			i.Release, _ = releases.Password(best.Name)
+			for _, h := range have {
+				i.Now += h.Size
+			}
+			out = append(out, i)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Improvement) int {
+		return cmp.Or(cmp.Compare(b.Saved, a.Saved), cmp.Compare(strings.ToLower(a.Title.Name), strings.ToLower(b.Title.Name)), cmp.Compare(a.Scope.Season, b.Scope.Season))
+	})
+	s.surveyMu.Lock()
+	n := &s.surveying.built
+	n.files, n.changes, n.profile, n.at, n.list = files, changes, profile, s.now(), out
+	s.surveyMu.Unlock()
+	return out, nil
+}
+
+// Dismiss hides what was found for a movie or season until something else is found.
+func (s *Service) Dismiss(ctx context.Context, actor domain.Actor, kind string, id int64, season int) error {
+	if !actor.Can(domain.Download) || !actor.Can(domain.LibraryView) {
+		return domain.ErrForbidden
+	}
+	units, err := s.files.Units(ctx)
+	if err != nil {
+		return err
+	}
+	known, err := s.store.Surveys(ctx)
+	if err != nil {
+		return err
+	}
+	at := surveyKey{kind, id, season}
+	i := slices.IndexFunc(known, func(v store.Surveyed) bool { return keyOfSurveyed(v) == at })
+	if i < 0 || !slices.ContainsFunc(units, func(u inventory.Unit) bool { return keyOf(u) == at }) {
+		return domain.ErrNotFound
+	}
+	var identities []string
+	for _, h := range known[i].Hits {
+		identities = append(identities, h.Identity)
+	}
+	if err := s.store.DismissSurvey(ctx, kind, id, season, identities); err != nil {
+		return err
+	}
+	s.surveyMu.Lock()
+	s.surveying.changes++
+	s.surveyMu.Unlock()
+	return nil
+}
+
+// SetSurvey switches the survey and says how much it may do in a day.
+func (s *Service) SetSurvey(_ context.Context, actor domain.Actor, v config.SurveySettings) error {
+	if !actor.Can(domain.Settings) {
+		return domain.ErrForbidden
+	}
+	if v.PerDay < 1 || v.PerDay > config.MostSurveys {
+		return ErrInvalid
+	}
+	_, err := s.cfg.UpdateGlobals(func(c *config.Settings) error {
+		c.Downloads.Survey = v
+		return nil
+	})
+	if err == nil {
+		s.setPause("")
+		s.queue.Wake()
+	}
+	return err
+}

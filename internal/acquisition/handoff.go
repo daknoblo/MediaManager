@@ -318,7 +318,7 @@ func (s *Service) load(ctx context.Context, d store.Download) ([]byte, error) {
 	if ixs[i].Blocked.After(s.now()) {
 		return nil, s.hold(ctx, d, domain.ProblemIndexer, min(ixs[i].Blocked.Sub(s.now()), waitGrabs))
 	}
-	s.budget.used(d.IndexerID, 0, 1)
+	s.budget.grabbed(d.IndexerID)
 	data, err := s.indexers(s.cfg.Get().Downloads.Prowlarr).File(ctx, d.Link, ixs[i].Host)
 	switch {
 	case err == nil:

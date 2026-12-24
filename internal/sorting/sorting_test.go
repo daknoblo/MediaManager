@@ -585,6 +585,9 @@ func TestWhatTheLibraryHasAlready(t *testing.T) {
 		if p := f.confirm(f.deleter, out.Plan.ID); p.State != domain.PlanDone {
 			t.Fatalf("%+v", p)
 		}
+		if b := must(f.ops.Balance(t.Context(), f.watcher)); b.Replaced.Files != 1 || b.Replaced.Bytes >= 0 || b.Replaced.Bytes < -40_000 || b.Versions.Files != 0 || len(b.Months) != 1 {
+			t.Errorf("a larger file was put in place of another: %+v", b)
+		}
 		// Subtitles are never taken for the video, neither the new nor the old ones.
 		if f.has(old) || !f.has(housePlace+house+".mkv") || !f.has(housePlace+house+".de.srt") || !f.has(housePlace+"Glasshouse.2015.720p.srt") {
 			t.Fatal(f.tree())
@@ -894,6 +897,20 @@ func TestVersionsCanBeDeletedButNeverTheLast(t *testing.T) {
 	}
 	if groups, err := f.files.AllVersions(ctx, f.admin); err != nil || len(groups) != 0 {
 		t.Fatalf("%v %v", groups, err)
+	}
+	// Only what is really gone counts, and only for those who may know about it.
+	if b := must(f.ops.Balance(ctx, f.watcher)); b.Versions.Files != 2 || b.Versions.Bytes < 20_000 || b.Total() != b.Versions {
+		t.Errorf("%+v", b)
+	}
+	folders := must(f.st.Folders(ctx))
+	if err := f.files.UpdateFolder(ctx, f.admin, folders[slices.IndexFunc(folders, func(d domain.Folder) bool { return d.Path == "films" })].ID, domain.RoleMovies, true); err != nil {
+		t.Fatal(err)
+	}
+	if b := must(f.ops.Balance(ctx, f.watcher)); b.Total().Files != 0 {
+		t.Errorf("a hidden folder shows: %+v", b)
+	}
+	if b := must(f.ops.Balance(ctx, f.admin)); b.Total().Files != 2 {
+		t.Errorf("%+v", b)
 	}
 }
 

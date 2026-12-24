@@ -98,7 +98,18 @@ type DownloadSettings struct {
 	// ReservePercent of the requests an indexer allows stays for people:
 	// background searches stop before it.
 	ReservePercent int `json:"reservePercent"`
+	// Survey looks for smaller and better releases of what is there.
+	Survey SurveySettings `json:"survey"`
 }
+
+// SurveySettings say how often it is looked for other releases without anybody asking.
+type SurveySettings struct {
+	Enabled bool `json:"enabled"`
+	PerDay  int  `json:"perDay"` // movies and seasons, and so requests of each indexer
+}
+
+// MostSurveys is the largest amount for a day that can be chosen.
+const MostSurveys = 500
 
 // SafetySettings limit what has an effect outside MediaManager. They are only
 // looked at in internal/fileops.
@@ -185,7 +196,7 @@ func Defaults() Settings {
 			CleanupEnabled:         true,
 			CleanupMaxAgeDays:      30,
 		},
-		Downloads: DownloadSettings{Category: DefaultCategory, ReservePercent: 10},
+		Downloads: DownloadSettings{Category: DefaultCategory, ReservePercent: 10, Survey: SurveySettings{PerDay: 20}},
 		Safety:    SafetySettings{WhatIf: true, LoadInPreview: true},
 	}
 }
