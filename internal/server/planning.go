@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/daknoblo/MediaManager/internal/auth"
+	"github.com/daknoblo/MediaManager/internal/chain"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/media"
@@ -151,6 +152,15 @@ func (s *Server) startLive(r *http.Request) (web.StartLiveData, error) {
 	if err != nil {
 		return d, err
 	}
+	asked := 0
+	for _, c := range d.Board.Asks {
+		if c.State == chain.Asked {
+			asked++
+		}
+	}
+	if news.Open > asked {
+		note("/wishes", web.Plural(t, "start.openWishes", news.Open))
+	}
 	if news.Unseen > 0 {
 		note("/wishes", web.Plural(t, "start.decisions", news.Unseen))
 	}
@@ -201,7 +211,7 @@ func (s *Server) handleWatchlist(w http.ResponseWriter, r *http.Request) {
 			d.Next[key] = e.Date
 		}
 	}
-	s.render(w, r, web.Watchlist(d))
+	s.render(w, s.withChains(r), web.Watchlist(d))
 }
 
 func (s *Server) handleSetStatus(w http.ResponseWriter, r *http.Request) {

@@ -7,6 +7,9 @@ import (
 	"time"
 
 	"github.com/daknoblo/MediaManager/internal/config"
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/media"
+	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 // Another program calls directories as it likes. Its files are found without reading the
@@ -82,5 +85,111 @@ func TestWhatMediaManagerSortsIsNeitherComparedNorLost(t *testing.T) {
 	tracks, err := f.Tracks(t.Context(), f.watcher)
 	if err != nil || len(tracks.List) != 1 || !tracks.List[0].Sorted {
 		t.Errorf("%+v %v", tracks.List, err)
+	}
+}
+
+func (f *fixture) move(from, to string) {
+	f.t.Helper()
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(f.root, to)), 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(f.root, from), filepath.Join(f.root, to)); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *fixture) known(at string) *domain.File {
+	f.t.Helper()
+	files, err := f.st.Files(f.t.Context())
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	for _, v := range files {
+		if v.Folder+"/"+v.Path == at {
+			return v
+		}
+	}
+	f.t.Fatalf("%s is not known", at)
+	return nil
+}
+
+// What MediaManager made of the old name does not count for a file another program has given
+// another episode. It would become a version of the real one, and that one could go.
+func TestARenumberedEpisodeIsNoVersion(t *testing.T) {
+	for name, placed := range map[string]string{"another episode": "Neon Harbour S01E06.mkv", "two episodes": "Neon Harbour S01E05-E06.mkv"} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.usual()
+			f.safety(config.SafetySettings{WhatIf: true})
+			only := "shows/Neon Harbour/Season 1/Neon Harbour S01E05.mkv"
+			f.put(only, "720 100 h264", 20_000)
+			f.scan()
+			f.put("in/Neon.Harbour.S01E05.1080p.WEB.mkv", "1080 100 h264", 40_000)
+			f.ready()
+			f.move("in/Neon.Harbour.S01E05.1080p.WEB.mkv", "shows/Neon Harbour/Season 1/"+placed)
+			f.look(time.Minute)
+			f.scan()
+			if v := f.known("shows/Neon Harbour/Season 1/" + placed); len(v.Episodes) == 1 && v.Episodes[0] == 5 {
+				t.Errorf("taken for S%02dE%v", v.Season, v.Episodes)
+			}
+			if name == "another episode" {
+				f.safety(config.SafetySettings{})
+				if _, _, err := f.RemoveVersions(t.Context(), f.deleter, []int64{f.known(only).ID}); err == nil {
+					t.Error("the only copy is offered for deletion")
+				}
+			}
+		})
+	}
+}
+
+func TestADecisionAboutAFileIsNotOverwritten(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	f.safety(config.SafetySettings{WhatIf: true})
+	f.put("in/Glasshouse.2015.1080p.mkv", "1080 100 h264", 40_000)
+	f.ready()
+	at := "films/Glasshouse/Glasshouse.2015.1080p.mkv"
+	f.move("in/Glasshouse.2015.1080p.mkv", at)
+	f.scan()
+	v := f.known(at)
+	if err := f.st.AssignFiles(t.Context(), nil, []store.Assignment{{FileID: v.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.ConcludeScan(t.Context(), v.FolderID, nil, []int64{v.ID}, domain.ProblemPartial); err != nil {
+		t.Fatal(err)
+	}
+	f.look(time.Minute)
+	if v := f.known(at); v.Match != domain.FileIgnored {
+		t.Errorf("%s, title %d", v.Match, v.TMDBID)
+	}
+}
+
+// The year a file came with is remembered even if its media folder gets another path.
+func TestAYearOutlivesAnotherPathOfTheFolder(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	entry := "Glasshouse.1998.1080p-GRP"
+	f.put("films/Glasshouse (2015)/glasshouse-old.mkv", "720 100 h264", 20_000)
+	f.put("in/"+entry+"/glasshouse.mkv", "1080 100 h264", 40_000)
+	f.scan()
+	f.ready()
+	if err := f.Rename(t.Context(), f.deleter, f.entry(entry).ID, media.MediaMovie, 2); err != nil {
+		t.Fatal(err)
+	}
+	f.must(f.deleter, entry, Order{Clash: ClashBoth})
+	if err := f.files.RemoveFolder(t.Context(), f.admin, f.known("films/Glasshouse (2015)/glasshouse.mkv").FolderID); err != nil {
+		t.Fatal(err)
+	}
+	f.move("films", "movies")
+	f.folder("movies", domain.RoleMovies, false)
+	f.scan()
+	groups, err := f.files.AllVersions(t.Context(), f.admin)
+	if err != nil || len(groups) != 0 {
+		t.Errorf("%d groups, %v", len(groups), err)
+	}
+	for _, name := range []string{"glasshouse", "glasshouse-old"} {
+		if _, _, err := f.RemoveVersions(t.Context(), f.deleter, []int64{f.known("movies/Glasshouse (2015)/" + name + ".mkv").ID}); err == nil {
+			t.Errorf("%s is offered for deletion", name)
+		}
 	}
 }

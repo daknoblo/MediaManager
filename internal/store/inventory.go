@@ -543,11 +543,24 @@ func (s *Store) Files(ctx context.Context) ([]*domain.File, error) {
 		return nil, err
 	}
 	origins, err := s.Origins(ctx)
-	if err != nil || len(origins) == 0 {
+	if err != nil || len(origins.places) == 0 {
 		return files, err
 	}
+	folders, err := s.Folders(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for _, f := range files {
-		f.Origins = origins.Of(f.Folder+"/"+f.Path, f.Size)
+		for _, at := range origins.Of(f.Folder+"/"+f.Path, f.Size, f.ModTime.UnixNano()) {
+			// That a download folder is called like a year says nothing about what is in it.
+			for _, d := range folders {
+				if len(at) > len(d.Path) && at[len(d.Path)] == '/' && placeKey(at[:len(d.Path)]) == placeKey(d.Path) {
+					at = at[len(d.Path)+1:]
+					break
+				}
+			}
+			f.Origins = append(f.Origins, at)
+		}
 	}
 	return files, nil
 }

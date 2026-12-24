@@ -30,7 +30,9 @@ type TitleProgressData struct {
 
 // Moving reports whether something can change by itself.
 func (d TitleProgressData) Moving() bool {
-	return slices.ContainsFunc(d.Chains, func(c chain.Chain) bool { return c.Mood != chain.Done && c.Step != chain.StepWanted })
+	return slices.ContainsFunc(d.Chains, func(c chain.Chain) bool {
+		return c.Mood != chain.Done && c.Mood != chain.Idle && (c.Step != chain.StepWanted || c.State == chain.Approved)
+	})
 }
 
 func (d TitleProgressData) partial() string {
@@ -57,9 +59,6 @@ func underWay(ctx context.Context, kind string, id int64, scope domain.Scope) *c
 func chainState(t *i18n.Translator, c chain.Chain) string {
 	if !c.Plain {
 		return t.T("chain.state." + c.State)
-	}
-	if c.Step == chain.StepSort {
-		return t.T("chain.plain.later")
 	}
 	return t.T("chain.plain." + c.State)
 }

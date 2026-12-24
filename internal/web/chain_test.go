@@ -51,6 +51,9 @@ func TestChainsHaveWords(t *testing.T) {
 		for step, list := range states {
 			for _, state := range list {
 				for _, plain := range []bool{false, true} {
+					if plain && ((step == chain.StepSort && state != chain.Loaded) || state == chain.Unclear) {
+						continue // nobody is told that
+					}
 					draw(state, chain.Chain{Title: title, Step: step, State: state, Plain: plain, Have: 1, Need: 2, Fits: 2, Verdict: "worse"})
 				}
 			}

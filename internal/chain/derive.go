@@ -51,22 +51,34 @@ func (f *facts) derive(p *part, there library.Presence) Chain {
 	upgrade := c.Purpose != "" && c.Purpose != domain.PurposeMissing
 	later := q != nil && (d == nil || q.CreatedAt.After(d.CreatedAt))
 	handled := q != nil && t != nil && t.Changed.After(q.FinishedAt)
+	arrived := t != nil && t.Arrived()
+	// Entries are only told about for some time. After that nobody knows more than what is there.
+	forgotten := d != nil && t == nil && d.State == domain.DownloadDone && f.now.Sub(d.FinishedAt) > sorting.TrackedFor
 	// A better version is only there once it was sorted.
-	better := upgrade && d != nil && (d.State == domain.DownloadFailed || (d.State == domain.DownloadDone && t == nil))
+	better := upgrade && !forgotten && d != nil && (d.State == domain.DownloadFailed || (d.State == domain.DownloadDone && !arrived))
+	undecided := p.wish != nil && p.wish.state == domain.WishOpen && !complete
 	switch {
+	case undecided && f.plain:
+		// What others have begun with it is nothing somebody learns from an own wish.
+		f.wanted(&c, p)
 	case d != nil && d.State.Active():
 		f.loading(&c, d)
 	case t != nil && open(t):
 		f.sorting(&c, t)
 	case later && q.State.Open():
 		f.searching(&c, q)
+	case undecided:
+		f.wanted(&c, p)
 	case later && q.State == domain.SearchDone && (!complete || upgrade) && !handled:
 		f.found(&c, p, q, complete)
 	case complete && !better:
 		c.is(StepThere, There, Done, cmpTime(ended(d, t), last(p)))
-		c.Other = t != nil && t.State == sorting.StateGone && !t.Sorted
+		c.Arrived = arrived || (d != nil && d.State == domain.DownloadDone && t == nil && !upgrade)
+		c.Other = arrived && t.State == sorting.StateGone && !t.Sorted
 	case t != nil:
 		f.over(&c, t)
+	case forgotten:
+		f.rest(&c, d.FinishedAt)
 	case d != nil && d.State == domain.DownloadDone:
 		f.arriving(&c, d)
 	case d != nil && d.State == domain.DownloadFailed:
@@ -438,16 +450,27 @@ func (f *facts) rest(c *Chain, at time.Time) {
 	f.may(c, DoSearch, domain.Download)
 }
 
+// roughly are the states people learn who may not view the library. Which program has a file
+// and why it is not sorted yet is nothing for them.
+func (c Chain) roughly() string {
+	switch {
+	case c.Step == StepSort:
+		return Loaded
+	case c.State == Unclear:
+		return Queued
+	default:
+		return c.State
+	}
+}
+
 // plainly leaves out what only people who may view the library learn: names, numbers and
 // reasons say more than how far something is.
 func (c Chain) plainly() Chain {
-	out := Chain{Title: c.Title, Scope: c.Scope, Episodes: c.Episodes, Step: c.Step, First: c.First, State: c.State, Mood: c.Mood, Percent: c.Percent, Wished: c.Wished, Changed: c.Changed, Preview: c.Preview, Plain: true}
-	if c.Do == DoApprove {
-		out.Do = c.Do
-	}
-	if c.Mood != Asks || c.Do == DoApprove {
-		out.Needs = c.Needs
-	} else {
+	out := Chain{Title: c.Title, Scope: c.Scope, Step: c.Step, First: StepWanted, State: c.roughly(), Mood: c.Mood, Percent: c.Percent, Wished: c.Wished, Changed: c.Changed, Plain: true}
+	switch {
+	case c.State == Asked:
+		out.Do, out.Needs = c.Do, c.Needs
+	case c.Mood != Done:
 		out.Mood = Waits
 	}
 	return out

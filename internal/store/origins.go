@@ -28,47 +28,63 @@ func placeKey(at string) string { return strings.ToLower(norm.NFC.String(at)) }
 // they are the names it was given by whoever made it.
 const mostPlaces = 20
 
-type origin struct {
-	size   int64
-	places []string
-}
+type (
+	placed struct {
+		at   string
+		size int64
+	}
+	content struct{ size, modTime int64 }
+)
 
 // Origins says where files of the library came from.
-type Origins map[string]origin
+type Origins struct {
+	places   map[placed][]string
+	contents map[content][]string
+}
 
-// Of returns the earlier paths of a file, all below the root.
-func (o Origins) Of(at string, size int64) []string {
-	if v, ok := o[placeKey(at)]; ok && v.size == size {
-		return v.places
+// Of returns the earlier paths of a file, all below the root. A file nobody has seen at this
+// place is recognized by size and time, so that nothing is forgotten if a whole media folder
+// gets another path. Taking one for another by mistake only keeps files apart.
+func (o Origins) Of(at string, size, modTime int64) []string {
+	if v, ok := o.places[placed{placeKey(at), size}]; ok {
+		return v
 	}
-	return nil
+	if modTime == 0 {
+		return nil
+	}
+	return o.contents[content{size, modTime}]
 }
 
 // Origins returns the earlier places of all files.
 func (s *Store) Origins(ctx context.Context) (Origins, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT path, size, places FROM file_origins`)
+	out := Origins{map[placed][]string{}, map[content][]string{}}
+	rows, err := s.db.QueryContext(ctx, `SELECT path, size, mtime_ns, places FROM file_origins ORDER BY path`)
 	if err != nil {
-		return nil, fmt.Errorf("store: read origins: %w", err)
+		return out, fmt.Errorf("store: read origins: %w", err)
 	}
 	defer rows.Close()
-	out := Origins{}
 	for rows.Next() {
-		var at string
-		var v origin
-		var places []byte
-		if err := rows.Scan(&at, &v.size, &places); err != nil {
-			return nil, fmt.Errorf("store: read origins: %w", err)
+		var at placed
+		var modTime int64
+		var raw []byte
+		if err := rows.Scan(&at.at, &at.size, &modTime, &raw); err != nil {
+			return out, fmt.Errorf("store: read origins: %w", err)
 		}
-		if err := json.Unmarshal(places, &v.places); err != nil {
-			return nil, fmt.Errorf("store: read origins: %w", err)
+		var places []string
+		if err := json.Unmarshal(raw, &places); err != nil {
+			return out, fmt.Errorf("store: read origins: %w", err)
 		}
-		out[at] = v
+		out.places[at] = places
+		if modTime != 0 {
+			c := content{at.size, modTime}
+			out.contents[c] = append(slices.Clip(out.contents[c]), places...)
+		}
 	}
 	return out, rows.Err()
 }
 
 // cameFrom remembers that a file was somewhere else before, with all it was known by there.
-func cameFrom(ctx context.Context, q querier, at string, size int64, before string) error {
+func cameFrom(ctx context.Context, q querier, at string, size, modTime int64, before string) error {
 	if placeKey(at) == placeKey(before) {
 		return nil
 	}
@@ -101,16 +117,16 @@ func cameFrom(ctx context.Context, q querier, at string, size int64, before stri
 	if err != nil {
 		return err
 	}
-	if _, err := q.ExecContext(ctx, `INSERT INTO file_origins(path, size, places) VALUES(?, ?, ?) ON CONFLICT(path) DO UPDATE SET size = excluded.size, places = excluded.places`, placeKey(at), size, string(raw)); err != nil {
+	if _, err := q.ExecContext(ctx, `INSERT INTO file_origins(path, size, mtime_ns, places) VALUES(?, ?, ?, ?) ON CONFLICT(path, size) DO UPDATE SET mtime_ns = excluded.mtime_ns, places = excluded.places`, placeKey(at), size, modTime, string(raw)); err != nil {
 		return fmt.Errorf("store: save origin: %w", err)
 	}
 	return nil
 }
 
 // CameFrom remembers where a file was before somebody else moved it.
-func (s *Store) CameFrom(ctx context.Context, at string, size int64, before string) error {
+func (s *Store) CameFrom(ctx context.Context, at string, size, modTime int64, before string) error {
 	defer s.files.Add(1)
-	return s.tx(ctx, func(q querier) error { return cameFrom(ctx, q, at, size, before) })
+	return s.tx(ctx, func(q querier) error { return cameFrom(ctx, q, at, size, modTime, before) })
 }
 
 // inherit passes on what is remembered about the same content at other places: somebody
@@ -149,7 +165,7 @@ func inherit(ctx context.Context, q querier, folder string, f SeenFile) error {
 				continue
 			}
 		}
-		if err := cameFrom(ctx, q, folder+"/"+f.Path, f.Size, at); err != nil {
+		if err := cameFrom(ctx, q, folder+"/"+f.Path, f.Size, f.ModTime, at); err != nil {
 			return err
 		}
 	}

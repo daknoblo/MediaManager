@@ -155,6 +155,7 @@ type Chain struct {
 	Verdict string
 	Preview bool // files are only shown where they would go
 	Other   bool // another program has sorted it
+	Arrived bool // it has come this way, and was not there all the time
 	Wished  bool
 
 	Search   int64

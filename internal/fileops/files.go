@@ -253,9 +253,9 @@ func disputed(folders []domain.Folder, origins store.Origins, steps []domain.Ste
 	if s.Kind != domain.StepDelete || s.Rule != "" {
 		return false
 	}
-	source, note, size := s.Source, s.Note, s.Stamp.Size
+	source, note, stamp := s.Source, s.Note, s.Stamp
 	if s.Needs >= 0 && !naming.Video(source) && steps[s.Needs].Kind == domain.StepDelete {
-		source, note, size = steps[s.Needs].Source, steps[s.Needs].Note, steps[s.Needs].Stamp.Size // it goes because its video does
+		source, note, stamp = steps[s.Needs].Source, steps[s.Needs].Note, steps[s.Needs].Stamp // it goes because its video does
 	}
 	foreign := func(places []string) bool {
 		return slices.ContainsFunc(places, func(at string) bool {
@@ -265,12 +265,22 @@ func disputed(folders []domain.Folder, origins store.Origins, steps []domain.Ste
 			return naming.Foreign(at, note.Year, note.Title, note.Original)
 		})
 	}
-	goes := append([]string{source}, origins.Of(source, size)...)
+	of := func(at string, stamp domain.Stamp) []string {
+		var out []string
+		for _, was := range origins.Of(at, stamp.Size, stamp.ModTime) {
+			if h := home(folders, was); h != nil {
+				was = strings.TrimPrefix(was, h.Path+"/") // the name of a download folder says nothing
+			}
+			out = append(out, was)
+		}
+		return out
+	}
+	goes := append([]string{source}, of(source, stamp)...)
 	return slices.ContainsFunc(s.Survivors, func(v domain.Survivor) bool {
-		stays := append([]string{v.Path}, origins.Of(v.Path, v.Stamp.Size)...)
+		stays := append([]string{v.Path}, of(v.Path, v.Stamp)...)
 		for _, o := range steps {
 			if o.Kind == domain.StepMove && strings.EqualFold(o.Target, v.Path) {
-				stays = append(append(stays, o.Source), origins.Of(o.Source, o.Stamp.Size)...)
+				stays = append(append(stays, o.Source), of(o.Source, o.Stamp)...)
 			}
 		}
 		return naming.Apart(goes, stays) || foreign(goes) != foreign(stays)

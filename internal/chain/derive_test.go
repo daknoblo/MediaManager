@@ -113,7 +113,7 @@ func TestEverySituationIsExplained(t *testing.T) {
 		if w := watcher.derive(&test.part, library.Presence{Owned: test.there}); w.Mood == Asks || w.State != c.State || w.Step != c.Step || (c.Mood == Asks && w.Needs == "") {
 			t.Errorf("%s, for somebody who may only look: %+v", name, w)
 		}
-		if p := c.plainly(); p.Why != (Why{}) || p.Item+p.Download+p.Search != 0 || p.Plan != "" || p.Verdict != "" || p.Name != "" || p.State != c.State {
+		if p := c.plainly(); p.Why != (Why{}) || p.Item+p.Download+p.Search != 0 || p.Plan != "" || p.Verdict != "" || p.Name != "" || p.State != c.roughly() {
 			t.Errorf("%s says too much: %+v", name, p)
 		}
 	}
@@ -153,6 +153,55 @@ func TestSeriesCountWhatIsThere(t *testing.T) {
 		}
 		if got != want {
 			t.Errorf("%v: %d, want %d", scope, got, want)
+		}
+	}
+}
+
+// What was found in an independent review: wishes, better versions and what people learn who
+// may not view the library.
+func TestNothingElseHidesOrInvents(t *testing.T) {
+	now, day := time.Now(), 24*time.Hour
+	movie := media.Title{Kind: media.MediaMovie, TMDBID: 7, Name: "Glasshouse", ReleaseDate: "2015-03-01"}
+	up := acquisition.Health{Configured: true, At: now}
+	base := facts{actor: person(domain.Permissions...), now: now}
+	base.trail.SABnzbd, base.trail.Prowlarr = up, up
+	base.tracks.Folders = []string{"in"}
+	ago := func(d time.Duration) time.Time { return now.Add(-d) }
+	search := func(state domain.SearchState, at time.Time) []acquisition.Trace {
+		return []acquisition.Trace{{Search: store.Search{ID: 5, Title: movie, Purpose: domain.PurposeMissing, State: state, CreatedAt: at, FinishedAt: at}}}
+	}
+	load := func(purpose domain.Purpose, state domain.DownloadState, at time.Time) []acquisition.Loaded {
+		return []acquisition.Loaded{{Download: store.Download{ID: 3, Title: movie, Purpose: purpose, State: state, CreatedAt: at, FinishedAt: at}, At: "in/Glasshouse"}}
+	}
+	gone := func(outcome string) []sorting.Track {
+		return []sorting.Track{{Item: 9, State: sorting.StateGone, DownloadID: 3, Title: movie, Outcome: outcome, Changed: ago(time.Minute)}}
+	}
+	open := &wish{title: movie, state: domain.WishOpen, at: now}
+	for name, test := range map[string]struct {
+		p     part
+		there bool
+		plain bool
+		want  string
+	}{
+		"an old search does not hide an open wish":     {part{searches: search(domain.SearchDone, ago(20*day)), wish: open}, false, false, Asked},
+		"nor does an old failure":                      {part{downloads: load(domain.PurposeMissing, domain.DownloadFailed, ago(20*day)), wish: open}, false, false, Asked},
+		"what others search for is not told":           {part{searches: search(domain.SearchRunning, now), wish: open}, false, true, Asked},
+		"a better version is still looked for":         {part{downloads: load(domain.PurposeBetter, domain.DownloadDone, ago(time.Hour)), tracks: gone(sorting.OutcomeSearching)}, true, false, Elsewhere},
+		"a better version got lost":                    {part{downloads: load(domain.PurposeBetter, domain.DownloadDone, ago(time.Hour)), tracks: gone(sorting.OutcomeGone)}, true, false, Lost},
+		"a better version was sorted by somebody else": {part{downloads: load(domain.PurposeBetter, domain.DownloadDone, ago(time.Hour)), tracks: gone(sorting.OutcomeSame)}, true, false, There},
+		"a better version from long ago":               {part{downloads: load(domain.PurposeBetter, domain.DownloadDone, ago(40*day))}, true, false, There},
+		"something from long ago is missing again":     {part{downloads: load(domain.PurposeMissing, domain.DownloadDone, ago(40*day))}, false, false, Missing},
+	} {
+		f := base
+		f.plain = test.plain
+		test.p.title = movie
+		if c := f.derive(&test.p, library.Presence{Owned: test.there}); c.State != test.want {
+			t.Errorf("%s: %s, want %s", name, c.State, test.want)
+		}
+	}
+	for _, state := range []string{WouldSort, Elsewhere, Lost, Decide, Unwatched} {
+		if c := (Chain{Title: movie, Step: StepSort, State: state, Mood: Shown, Needs: NeedsAdmin, Do: DoSort, Preview: true, Other: true}).plainly(); c.State != Loaded || c.Mood != Waits || c.Needs != "" || c.Do != "" || c.Preview || c.Other {
+			t.Errorf("%s is told as %+v", state, c)
 		}
 	}
 }

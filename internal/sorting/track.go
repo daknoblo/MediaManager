@@ -41,6 +41,11 @@ type Track struct {
 // Known reports whether the title of the entry is known.
 func (t Track) Known() bool { return t.Title.TMDBID > 0 }
 
+// Arrived reports whether what was in the entry is in the library now.
+func (t Track) Arrived() bool {
+	return t.State == StateDone || t.Sorted || (t.State == StateGone && slices.Contains([]string{OutcomeSame, OutcomeName, OutcomeTitle, OutcomeOther, OutcomeFolder, OutcomeKept}, t.Outcome))
+}
+
 // Scope is the part of the title the entry has.
 func (t Track) Scope() domain.Scope {
 	switch {
@@ -69,7 +74,8 @@ func (t Tracks) Watched(at string) bool {
 	return slices.ContainsFunc(t.Folders, func(f string) bool { return strings.HasPrefix(strings.ToLower(at), strings.ToLower(f)+"/") })
 }
 
-const trackedFor = 30 * 24 * time.Hour
+// TrackedFor is how long entries that are over are still told about.
+const TrackedFor = 30 * 24 * time.Hour
 
 // parsed keeps the reading of a proposal, which is large and hardly ever changes.
 type parsed struct {
@@ -125,7 +131,7 @@ func (s *Service) Tracks(ctx context.Context, actor domain.Actor) (Tracks, error
 		}
 	}
 	s.mu.Unlock()
-	items, err := s.store.RecentIntake(ctx, s.now().Add(-trackedFor))
+	items, err := s.store.RecentIntake(ctx, s.now().Add(-TrackedFor))
 	if err != nil || len(items) == 0 {
 		return out, err
 	}

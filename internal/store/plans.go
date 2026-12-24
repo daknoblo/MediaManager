@@ -179,7 +179,7 @@ func (s *Store) SaveStep(ctx context.Context, v domain.Step) error {
 		}
 		if v.Kind == domain.StepMove && v.State == domain.StepDone {
 			defer s.files.Add(1)
-			return cameFrom(ctx, q, v.Target, v.Stamp.Size, v.Source)
+			return cameFrom(ctx, q, v.Target, v.Stamp.Size, v.Stamp.ModTime, v.Source)
 		}
 		return nil
 	})

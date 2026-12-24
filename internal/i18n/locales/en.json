@@ -2124,7 +2124,6 @@
   "chain.plain.failed": "Something went wrong while loading, somebody takes care of it",
   "chain.plain.removed": "There was a problem, somebody takes care of it",
   "chain.plain.loaded": "Loaded, still has to be sorted",
-  "chain.plain.later": "Loaded, still has to be sorted",
   "chain.plain.partly": "Partly available",
   "chain.plain.there": "Available now",
   "chain.event.requested": "Chosen to be loaded",
@@ -2179,5 +2178,7 @@
   "dl.done.reading": "The media folders are being read. What has changed shows up here afterwards.",
   "chain.above": "Under way, see above",
   "chain.stepOf": "Step %d of %d: %s",
-  "dashboard.libraries": "State of each library"
+  "dashboard.libraries": "State of each library",
+  "start.openWishes": "%d wishes wait for a decision.",
+  "start.openWishes.one": "1 wish waits for a decision."
 }

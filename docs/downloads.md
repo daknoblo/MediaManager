@@ -134,4 +134,5 @@ programs can neither get around nor change them. Only administrators can allow m
 An approved [wish](planning.md#wishes) starts a search, and repeats it every day until
 something suitable is found. Somebody with the permission *Load* then chooses a release
 under **Planning > Wishes**. The person who asked sees how far it is, but no names of
-releases, programs or people.
+releases, programs or people. Somebody with *Load* sees what was found for a wish and has
+to: without that nobody could choose. Who wished for it stays with those who decide.

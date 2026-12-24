@@ -108,6 +108,15 @@ func (s *Service) facts(ctx context.Context, actor domain.Actor, kind string, id
 	if f.trail, err = s.acquire.Trail(ctx, f.view, kind, id); err != nil {
 		return f, err
 	}
+	if !actor.Can(domain.WishApprove) && !actor.Can(domain.Download) {
+		// Only wishes are searched for by themselves. Whoever does not deal with them must
+		// not conclude that there is one.
+		f.trail.Searches = slices.DeleteFunc(f.trail.Searches, func(q acquisition.Trace) bool {
+			return q.Origin == domain.OriginWish && !slices.ContainsFunc(f.wishes, func(w wish) bool {
+				return same(w.title, q.Title) && Chain{Scope: q.Scope}.Overlaps(w.scope)
+			})
+		})
+	}
 	f.tracks, err = s.sorting.Tracks(ctx, f.view)
 	return f, err
 }
@@ -330,9 +339,9 @@ func (s *Service) Divide(list []Chain) Board {
 			b.Going = append(b.Going, c)
 		case c.Mood == Shown:
 			b.Shown = append(b.Shown, c)
-		case c.Mood == Done && recent(c) && (c.Plain || c.Download > 0 || c.Item > 0):
+		case c.Mood == Done && recent(c) && (c.Plain || c.Arrived):
 			b.Done = append(b.Done, c)
-		case c.Mood == Idle && recent(c) && (c.begun() || (c.State == Partly && c.Download+c.Item > 0)):
+		case c.Mood == Idle && recent(c) && (c.begun() || (c.State == Partly && c.Arrived)):
 			b.Rest = append(b.Rest, c)
 		}
 	}

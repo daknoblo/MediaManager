@@ -379,7 +379,11 @@ templ StartLive(d StartLiveData) {
 		}
 		if d.Plain {
 			if list := b.All(); len(list) > 0 {
-				@startChains(t, "my-wishes", t.T("start.myWishes"), "/wishes", t.T("nav.wishes"), list)
+				if Can(ctx, domain.WishApprove) {
+					@startChains(t, "my-wishes", t.T("nav.wishes"), "/wishes", t.T("progress.all"), list)
+				} else {
+					@startChains(t, "my-wishes", t.T("start.myWishes"), "/wishes", t.T("nav.wishes"), list)
+				}
 			}
 			@startNotes(t, d.Notes)
 		} else {

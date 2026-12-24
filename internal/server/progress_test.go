@@ -164,7 +164,8 @@ func TestAWishBecomesAFileInTheLibrary(t *testing.T) {
 	f.is(t, "loading", everybody...)
 	f.arrive(t)
 	f.look(t)
-	f.is(t, "ready", testAdmin, "viewer@example.com", "wisher@example.com")
+	f.is(t, "ready", testAdmin, "viewer@example.com")
+	f.is(t, "loaded", "wisher@example.com")
 	f.sort(t)
 	if !f.exists(target) || f.exists("loading/"+glasshouse+"/"+glasshouse+".mkv") {
 		t.Fatal(f.tree(t))
@@ -199,7 +200,8 @@ func TestInPreviewModeAnotherProgramCompletesTheChain(t *testing.T) {
 	f.arrive(t)
 	before := f.tree(t)
 	f.look(t)
-	f.is(t, "wouldSort", testAdmin, "viewer@example.com", "wisher@example.com")
+	f.is(t, "wouldSort", testAdmin, "viewer@example.com")
+	f.is(t, "loaded", "wisher@example.com")
 	if html := f.page(t, "/title/movie/7", testAdmin); !strings.Contains(html, `data-why="preview.what_if"`) || !strings.Contains(html, `data-mood="shown"`) {
 		t.Error("the page does not say that this is the end in preview mode")
 	}
@@ -399,6 +401,14 @@ func TestTheChainKeepsSecrets(t *testing.T) {
 	// Whoever does not decide about wishes does not learn that there is one.
 	for _, who := range []string{"viewer@example.com", "loader@example.com", "other@example.com"} {
 		seen(t, who, "wisher@example.com", `data-chain="approved"`, "Glasshouse was wished")
+	}
+	// The search that starts by itself would give the wish away.
+	f.runTasks(t, testAdmin, "/title/movie/7", `data-chain="choose"`)
+	for _, who := range []string{"viewer@example.com", "other@example.com"} {
+		seen(t, who, `data-chain`)
+	}
+	if got := f.states(t, "/progress", "loader@example.com"); !slices.Equal(got, []string{"choose"}) {
+		t.Errorf("whoever loads cannot choose: %v", got)
 	}
 	f.load(t)
 	seen(t, "other@example.com", `data-chain`)

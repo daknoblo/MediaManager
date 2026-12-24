@@ -23,6 +23,13 @@ templ ownedBadge(t *i18n.Translator, owned bool) {
 	}
 }
 
+// wayBadge says how far something is on its way, where the page has asked for it.
+templ wayBadge(t *i18n.Translator, kind string, id int64) {
+	if c := underWay(ctx, kind, id, domain.Scope{}); c != nil {
+		@chainBadge(t, *c)
+	}
+}
+
 templ stateBadge(t *i18n.Translator, state string) {
 	switch state {
 		case media.OwnershipComplete:
@@ -66,12 +73,14 @@ templ titleCardBody(t *i18n.Translator, c TitleCard) {
 		if c.Note != "" {
 			<p class="mt-0.5 text-xs text-indigo-300">{ c.Note }</p>
 		}
-		if c.Owned || c.State != "" || c.Files != nil {
+		if c.Owned || c.State != "" || c.Files != nil || underWay(ctx, c.Kind, c.ID, domain.Scope{}) != nil {
 			<div class="mt-1 flex flex-wrap gap-1">
+				@wayBadge(t, c.Kind, c.ID)
 				if c.State != "" {
 					@stateBadge(t, c.State)
 				} else if c.Owned {
 					@ownedBadge(t, c.Owned)
+				@wayBadge(t, c.Kind, c.ID)
 				}
 				if c.Files != nil {
 					if c.Files.Hidden {

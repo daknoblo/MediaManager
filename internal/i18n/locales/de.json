@@ -2124,7 +2124,6 @@
   "chain.plain.failed": "Beim Laden ging etwas schief, jemand kümmert sich",
   "chain.plain.removed": "Es gab ein Problem, jemand kümmert sich",
   "chain.plain.loaded": "Geladen, wird noch einsortiert",
-  "chain.plain.later": "Geladen, wird noch einsortiert",
   "chain.plain.partly": "Teilweise vorhanden",
   "chain.plain.there": "Jetzt da",
   "chain.event.requested": "Zum Laden ausgewählt",
@@ -2179,5 +2178,7 @@
   "dl.done.reading": "Die Medienordner werden eingelesen. Danach steht hier, was sich geändert hat.",
   "chain.above": "Läuft schon, siehe oben",
   "chain.stepOf": "Schritt %d von %d: %s",
-  "dashboard.libraries": "Stand je Bibliothek"
+  "dashboard.libraries": "Stand je Bibliothek",
+  "start.openWishes": "%d Wünsche warten auf eine Entscheidung.",
+  "start.openWishes.one": "1 Wunsch wartet auf eine Entscheidung."
 }

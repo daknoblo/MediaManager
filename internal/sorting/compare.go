@@ -11,6 +11,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/disk"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/fileops"
+	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/naming"
 	"github.com/daknoblo/MediaManager/internal/store"
 )
@@ -145,10 +146,14 @@ func (s *Service) settle(ctx context.Context) error {
 		}
 		if found != "" {
 			dirs[d.Item] = append(dirs[d.Item], path.Dir(found))
-			if err := s.store.CameFrom(ctx, found, d.Size, d.Source); err != nil {
+			at := d.ModTime
+			if stamp, exists, err := s.ops.Stamp(ctx, found); err == nil && exists {
+				at = stamp.ModTime // whoever copied it may have given it another time
+			}
+			if err := s.store.CameFrom(ctx, found, d.Size, at, d.Source); err != nil {
 				return err
 			}
-			if err := s.arrived(ctx, d, found, library); err != nil {
+			if err := s.arrived(ctx, d, found, library, folders); err != nil {
 				return err
 			}
 		}
@@ -181,7 +186,7 @@ func (s *Service) settle(ctx context.Context) error {
 
 // arrived tells the inventory about a file another program has put into the library, so that
 // nobody has to wait for the next scan.
-func (s *Service) arrived(ctx context.Context, d store.SortDecision, found string, library []*domain.File) error {
+func (s *Service) arrived(ctx context.Context, d store.SortDecision, found string, library []*domain.File, folders []domain.Folder) error {
 	if slices.ContainsFunc(library, func(f *domain.File) bool { return f.Folder+"/"+f.Path == found && f.Size == d.Size && f.Confirmed }) {
 		return nil
 	}
@@ -193,7 +198,33 @@ func (s *Service) arrived(ctx context.Context, d store.SortDecision, found strin
 	if err := json.Unmarshal(d.Title, &about); err != nil {
 		return nil //nolint:nilerr // the scan finds out what it is
 	}
+	if !agrees(about, d.Target, found, folders) || slices.ContainsFunc(library, func(f *domain.File) bool { return fileops.Alike(f.Folder+"/"+f.Path, found) }) {
+		about = domain.StepNote{} // what the inventory knows or the next scan finds out counts
+	}
 	return s.files.Changed(ctx, domain.Step{Kind: domain.StepMove, Source: d.Source, Target: found, Stamp: stamp, Note: about})
+}
+
+// agrees reports whether another program has taken a file for the same as MediaManager. If it
+// has given it another episode or title, only the new name counts: what MediaManager made of
+// the old one could otherwise turn it into a version of something else.
+func agrees(about domain.StepNote, target, found string, folders []domain.Folder) bool {
+	if target != "" && fileops.Alike(target, found) {
+		return true
+	}
+	for _, f := range folders {
+		if len(found) <= len(f.Path) || !fileops.Alike(found[:len(f.Path)], f.Path) || found[len(f.Path)] != '/' {
+			continue
+		}
+		n := naming.Parse(f.Role, found[len(f.Path)+1:])
+		if !naming.Same(n.Title, about.Title) && !naming.Same(n.Title, about.Original) || (n.Year > 0 && about.Year > 0 && n.Year != about.Year) {
+			return false
+		}
+		if about.TitleKind == media.MediaSeries {
+			return n.Kind == domain.FileEpisode && n.Season == about.Season && slices.Equal(n.Episodes, about.Episodes)
+		}
+		return n.Kind == domain.FileMovie
+	}
+	return false
 }
 
 func (s *Service) problem(folder int64) string {

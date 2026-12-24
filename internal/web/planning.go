@@ -551,7 +551,7 @@ func titleHref(ctx context.Context, address string) string {
 // then, and a second search would only be in the way.
 func (d TitleData) begun() bool {
 	return d.Detail.Title.Kind == media.MediaMovie && slices.ContainsFunc(d.Progress.Chains, func(c chain.Chain) bool {
-		return c.Step != chain.StepWanted && c.Step != chain.StepThere
+		return c.Step != chain.StepWanted && c.Step != chain.StepThere && c.Mood != chain.Idle
 	})
 }
 
