@@ -346,8 +346,8 @@ func limitRequestBody(next http.Handler) http.Handler {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
 		default:
 			limit := int64(maxRequestBody)
-			if r.URL.Path == importPath || r.URL.Path == takeoverPath {
-				limit = maxUpload
+			if upload, ok := uploads[r.URL.Path]; ok {
+				limit = upload.limit
 				r = r.WithContext(context.WithValue(r.Context(), restKey{}, r.Body))
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, limit)

@@ -371,3 +371,41 @@ func TestUnsuitableRegionIsPointedOut(t *testing.T) {
 		t.Errorf("%d titles are loaded again, %v", len(open), err)
 	}
 }
+
+func TestACollectionIsTakenOver(t *testing.T) {
+	f := newAccessFixture(t)
+	st := testStore(f.Server)
+	if err := st.MutateVirtual(t.Context(), media.VirtualEntry{Type: media.Movie, TMDBID: 7, Title: "Glashaus"}, false); err != nil {
+		t.Fatal(err)
+	}
+	send := func(text string) string {
+		var body bytes.Buffer
+		form := multipart.NewWriter(&body)
+		_ = form.WriteField("_epoch", f.cfg.Gate().Token())
+		part, _ := form.CreateFormFile("file", "export.json")
+		_, _ = part.Write([]byte(text))
+		_ = form.Close()
+		return f.send("POST", collectionPath, testAdmin, nil, func(r *http.Request) {
+			r.Body, r.ContentLength = io.NopCloser(&body), int64(body.Len())
+			r.Header.Set("Content-Type", form.FormDataContentType())
+		}).Header().Get("Location")
+	}
+	const good = `{"type":"Series","tmdbId":42,"title":"Harbour Lights","year":2020,"poster":"/abc.jpg","addedAt":"2026-01-01T00:00:00Z"}`
+	for name, text := range map[string]string{"no JSON": "Title,Date", "no collection": `{"watchCollection":[]}`, "an unknown kind": `{"watchCollection":[` + good + `,{"type":"Song","tmdbId":1,"title":"x"}]}`, "no name": `{"watchCollection":[{"type":"Movie","tmdbId":1}]}`} {
+		if to := send(text); to != "/collection?error=format#import" {
+			t.Errorf("%s: %s", name, to)
+		}
+	}
+	if list, _, err := st.VirtualEntries(t.Context()); err != nil || len(list) != 1 {
+		t.Fatalf("something of a refused file was taken: %+v %v", list, err)
+	}
+	// Exports have the whole inventory in them and can be large.
+	file := `{"catalog":{"items":[{"name":"` + strings.Repeat("x", 2*maxUpload) + `"}]},"watchCollection":[{"type":"Movie","tmdbId":7,"title":"Glasshouse","year":2015,"poster":"https://elsewhere.example/x.jpg"},` + good + `],"run":null}`
+	if to := send(file); to != "/collection?added=1&known=1#import" {
+		t.Fatal(to)
+	}
+	list, _, err := st.VirtualEntries(t.Context())
+	if err != nil || len(list) != 2 || list[0].Title != "Glashaus" || list[1].Poster != "/abc.jpg" {
+		t.Errorf("%+v %v", list, err)
+	}
+}

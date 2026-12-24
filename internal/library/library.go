@@ -2,9 +2,12 @@ package library
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -296,6 +299,59 @@ func (s *Service) Track(ctx context.Context, actor domain.Actor, kind string, id
 	}
 	entry.Title, entry.Year, entry.Poster = t.Name, t.Year, t.Poster
 	return entry, s.store.MutateVirtual(ctx, entry, false)
+}
+
+// ErrFormat reports a file without a collection.
+var ErrFormat = errors.New("the file has no collection")
+
+const (
+	mostTracked = 10_000
+	longestName = 400
+)
+
+var posterPath = regexp.MustCompile(`^/[A-Za-z0-9_-]{1,100}\.(?:jpg|png)$`)
+
+// TrackAll adds the virtual collection of an export, of waim or of another installation. It
+// only adds: what is there stays as it is. known are titles that were there before.
+func (s *Service) TrackAll(ctx context.Context, actor domain.Actor, file io.Reader) (added, known int, err error) {
+	if !actor.Can(domain.Download) {
+		return 0, 0, domain.ErrForbidden
+	}
+	var export struct {
+		Collection []media.VirtualEntry `json:"watchCollection"`
+	}
+	if json.NewDecoder(file).Decode(&export) != nil || len(export.Collection) == 0 || len(export.Collection) > mostTracked {
+		return 0, 0, ErrFormat
+	}
+	there, _, err := s.store.VirtualEntries(ctx)
+	if err != nil {
+		return 0, 0, err
+	}
+	have := map[string]bool{}
+	for _, v := range there {
+		have[media.Key(v.Type, v.TMDBID)] = true
+	}
+	for i := range export.Collection {
+		v := &export.Collection[i]
+		if v.Title = strings.TrimSpace(v.Title); (v.Type != media.Movie && v.Type != media.Series) || v.TMDBID <= 0 || v.Title == "" || len(v.Title) > longestName {
+			return 0, 0, ErrFormat // nothing of a file that is not understood
+		}
+		if !posterPath.MatchString(v.Poster) {
+			v.Poster = ""
+		}
+	}
+	for _, v := range export.Collection {
+		if key := media.Key(v.Type, v.TMDBID); !have[key] {
+			if err := s.store.MutateVirtual(ctx, v, false); err != nil {
+				return added, known, err
+			}
+			have[key] = true
+			added++
+		} else {
+			known++
+		}
+	}
+	return added, known, nil
 }
 
 // Confirm returns the details of a title. Unless everybody can see why it is

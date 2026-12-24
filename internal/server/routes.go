@@ -131,6 +131,7 @@ func (s *Server) routes() []route {
 
 		{"POST /collection/add", download, "collection.add", s.handleWatchAdd},
 		{"POST /collection/remove", download, "collection.remove", s.handleWatchRemove},
+		{"POST " + collectionPath, download, "collection.import", s.handleCollectionImport},
 
 		{"GET /progress", view, "", s.handleProgress},
 		{"GET /partials/progress", view, "", s.handlePartialProgress},

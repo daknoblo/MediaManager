@@ -198,6 +198,25 @@ templ collectionBody(d CollectionData) {
 			@collectionEntry(d.Layout.T, entry, true, d.Ownership[media.Key(entry.Type,entry.TMDBID)])
 		}
 	</div>
+	if Can(ctx, domain.Download) {
+		<details id="import" class="card mt-6 scroll-mt-24" open?={ d.Taken+d.Failed != "" }>
+			<summary class="cursor-pointer font-semibold">{ d.Layout.T.T("sources.takeOver") }</summary>
+			<div class="mt-3 grid gap-3 text-sm">
+				if d.Taken != "" {
+					<p role="status" class="alert-ok rounded-lg px-4 py-3">{ d.Taken }</p>
+				}
+				if d.Failed != "" {
+					<p role="alert" class="alert-error rounded-lg px-4 py-3">{ d.Layout.T.T("sources.takeOver." + d.Failed) }</p>
+				}
+				<p class="text-slate-300">{ d.Layout.T.T("sources.takeOverHint") }</p>
+				<form method="post" action="/collection/import" enctype="multipart/form-data" class="flex flex-wrap items-center gap-3">
+					@MutationEpoch()
+					<input class="input min-w-0 file:mr-3 file:rounded-md file:border-0 file:bg-slate-700 file:px-3 file:py-1 file:text-sm file:text-slate-100" type="file" name="file" accept=".json,application/json" aria-label={ d.Layout.T.T("sources.takeOver") } required/>
+					<button class="btn-ghost" type="submit">{ d.Layout.T.T("import.start") }</button>
+				</form>
+			</div>
+		</details>
+	}
 }
 
 templ collectionEntry(t *i18n.Translator, v media.VirtualEntry, remove bool, ownership string) {

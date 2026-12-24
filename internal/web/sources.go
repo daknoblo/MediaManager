@@ -116,4 +116,6 @@ type CollectionData struct {
 	Configured bool
 	Updating   bool
 	Ownership  map[string]string
+	Taken      string // how many titles a file has brought
+	Failed     string // code of what was wrong with a file
 }

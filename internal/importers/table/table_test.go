@@ -33,7 +33,7 @@ func TestTablesInManyShapes(t *testing.T) {
 		"seconds":          {"t,d\nGlasshouse,1738324800\nGlasshouse,1738324800000\n", Mapping{Title: 0, Date: 1}, []importers.Record{movie, movie}},
 		"all in the title": {"t,x\nNeon Harbour: Staffel 2: Ebbe,1\n", Mapping{Title: 0},
 			[]importers.Record{{Title: "Neon Harbour: Staffel 2: Ebbe", Series: "Neon Harbour", Season: 2, Episode: "Ebbe"}}},
-		"no date":                {"t,d\nGlasshouse,\n", Mapping{Title: 0, Date: 1}, []importers.Record{{Title: "Glasshouse"}}},
+		"no date": {"t,d\nGlasshouse,\n", Mapping{Title: 0, Date: 1}, []importers.Record{{Title: "Glasshouse"}}},
 		"the export of this one": {"Date,Type,Title,Season,Episode,Source,TMDB\n2025-01-31,movie,'=Glasshouse,,,trakt,movie/7\n2025-01-31,series,Neon Harbour,2,3,trakt,series/42\n", Mapping{Title: 2, Date: 0, Season: 3, Number: 4, TMDB: 6},
 			[]importers.Record{{Title: "=Glasshouse", Date: day, Kind: media.MediaMovie, TMDBID: 7}, {Title: "Neon Harbour: S02E03", Date: day, Series: "Neon Harbour", Season: 2, Number: 3, Kind: media.MediaSeries, TMDBID: 42}}},
 	} {

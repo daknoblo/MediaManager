@@ -12,6 +12,17 @@ import (
 	"github.com/daknoblo/MediaManager/internal/web"
 )
 
+// uploads are the requests that take files, which are larger than all others, with the page
+// that says what went wrong.
+var uploads = map[string]struct {
+	limit int64
+	back  string
+}{
+	importPath:     {maxUpload, "/history?error=%s#import"},
+	takeoverPath:   {maxUpload, takeoverPath + "?error=%s"},
+	collectionPath: {32 << 20, "/collection?error=%s#import"}, // with the whole inventory
+}
+
 // Readers also hold admission, so an export cannot straddle config/database
 // reset boundaries. CSRF and body limits wrap this middleware, not vice versa.
 func (s *Server) admission(next http.Handler) http.Handler {
@@ -30,13 +41,7 @@ func (s *Server) admission(next http.Handler) http.Handler {
 			return
 		}
 		defer release()
-		back := ""
-		switch r.URL.Path {
-		case importPath:
-			back = "/history?error=%s#import"
-		case takeoverPath:
-			back = takeoverPath + "?error=%s"
-		}
+		upload, back := uploads[r.URL.Path], uploads[r.URL.Path].back
 		if r.Method == http.MethodPost && back != "" {
 			// Nothing of a file is read before there is room for it.
 			wait := time.NewTimer(uploadWait)
@@ -57,7 +62,7 @@ func (s *Server) admission(next http.Handler) http.Handler {
 			// Files stay in memory: the limit of the request is lower.
 			err := r.ParseForm()
 			if err == nil && strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
-				err = r.ParseMultipartForm(maxUpload)
+				err = r.ParseMultipartForm(max(maxUpload, upload.limit))
 			}
 			var tooLarge *http.MaxBytesError
 			if errors.As(err, &tooLarge) && back != "" {

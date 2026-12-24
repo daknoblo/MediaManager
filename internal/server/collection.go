@@ -15,6 +15,33 @@ import (
 	"github.com/daknoblo/MediaManager/internal/web"
 )
 
+// collectionPath takes the collection of waim, which MediaManager began as, or of another
+// installation.
+const collectionPath = "/collection/import"
+
+func (s *Server) handleCollectionImport(w http.ResponseWriter, r *http.Request) {
+	back := func(code string) {
+		noteOutcome(r, outcomeOf(http.StatusBadRequest), code)
+		http.Redirect(w, r, "/collection?error="+code+"#import", http.StatusSeeOther)
+	}
+	upload, _, err := r.FormFile("file")
+	if err != nil {
+		back("format")
+		return
+	}
+	defer upload.Close()
+	added, known, err := s.library.TrackAll(r.Context(), auth.ActorFrom(r.Context()), upload)
+	switch {
+	case errors.Is(err, library.ErrFormat):
+		back("format")
+	case err != nil:
+		s.collectionError(w, r, err)
+	default:
+		s.changedCatalog()
+		http.Redirect(w, r, "/collection?added="+strconv.Itoa(added)+"&known="+strconv.Itoa(known)+"#import", http.StatusSeeOther)
+	}
+}
+
 func (s *Server) handleCollection(w http.ResponseWriter, r *http.Request) {
 	t := s.translator(r)
 	entries, revision, err := s.library.Tracked(r.Context())
@@ -25,6 +52,16 @@ func (s *Server) handleCollection(w http.ResponseWriter, r *http.Request) {
 	d := web.CollectionData{Layout: s.layout(r, web.NavCollection), Entries: entries, Query: strings.TrimSpace(r.URL.Query().Get("q")), Kind: r.URL.Query().Get("kind"), Configured: s.cfg.Get().TMDB.APIKey != ""}
 	if d.Kind != media.Series {
 		d.Kind = media.Movie
+	}
+	if q := r.URL.Query(); q.Get("added") != "" {
+		added, _ := strconv.Atoi(q.Get("added"))
+		known, _ := strconv.Atoi(q.Get("known"))
+		d.Taken = t.T("sources.taken", added, known)
+	} else if code := q.Get("error"); code != "" {
+		d.Failed = "format"
+		if code == "tooLarge" || code == "busy" {
+			d.Failed = code
+		}
 	}
 	run, err := s.currentRun(r.Context())
 	if err != nil {
