@@ -190,6 +190,15 @@ func (s *Service) otherYear(ctx context.Context, n domain.FileName, t *media.Tit
 	return s.differs(ctx, n, t)
 }
 
+// yearOf is the year TMDB knows, or the one that came with a title.
+func (s *Service) yearOf(ctx context.Context, t *media.Title) (int, error) {
+	known, err := s.titles.Lookup(ctx, t.Kind, t.TMDBID)
+	if err != nil || known == nil || known.Year <= 0 {
+		return t.Year, err
+	}
+	return known.Year, nil
+}
+
 // differs is like otherYear, but asks nobody.
 func (s *Service) differs(ctx context.Context, n domain.FileName, t *media.Title) (bool, error) {
 	known, err := s.titles.Lookup(ctx, t.Kind, t.TMDBID)
@@ -284,8 +293,29 @@ func (s *Service) identify(ctx context.Context, settings config.Settings, finder
 		}
 	}
 	refused := g.refused != nil
+	if refused {
+		// "Example 2000" can be a movie of 1975 and "Example" one of 2000. If only the
+		// server knows a title with this number, a person has to say which it is.
+		year, err := s.yearOf(ctx, g.refused)
+		if err != nil {
+			return nil, "", err
+		}
+		if !naming.OtherYear(n, g.kind, year, g.refused.Name) {
+			return nil, domain.DoubtYear, nil
+		}
+	}
 	fits := func(t *media.Title) (bool, error) {
 		other, err := s.otherYear(ctx, n, t)
+		if err == nil && !other && g.refused != nil && g.kind == media.MediaSeries {
+			// Another series of the same name has to have this season.
+			known, err := s.titles.Lookup(ctx, t.Kind, t.TMDBID)
+			if err != nil {
+				return false, err
+			}
+			if known != nil && len(known.Seasons) > 0 && !slices.ContainsFunc(known.Seasons, func(v media.Season) bool { return v.Number == n.Season }) {
+				return false, nil
+			}
+		}
 		refused = refused || other
 		return !other, err
 	}
@@ -299,7 +329,7 @@ func (s *Service) identify(ctx context.Context, settings config.Settings, finder
 	if settings.TMDB.APIKey == "" {
 		return nil, "", titles.ErrNotConfigured
 	}
-	reason := domain.DoubtUnknown
+	reason, unsure := domain.DoubtUnknown, false
 	for _, v := range guesses {
 		t, several, err := search(ctx, finders, g.kind, v.title, v.year)
 		if err != nil {
@@ -311,14 +341,14 @@ func (s *Service) identify(ctx context.Context, settings config.Settings, finder
 			}
 		}
 		if several {
-			reason = domain.DoubtAmbiguous
+			reason, unsure = domain.DoubtAmbiguous, unsure || v.year > 0
 		}
 	}
-	if g.refused != nil && reason == domain.DoubtUnknown {
+	if g.refused != nil && !unsure {
 		// There is no series from that year, so it can be the year of the season.
-		year := g.refused.Year
-		if known, err := s.titles.Lookup(ctx, g.kind, g.refused.TMDBID); err == nil && known != nil && known.Year > 0 {
-			year = known.Year
+		year, err := s.yearOf(ctx, g.refused)
+		if err != nil {
+			return nil, "", err
 		}
 		if naming.SeasonYear(n, g.kind, year) {
 			return g.refused, "", nil

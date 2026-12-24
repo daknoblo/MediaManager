@@ -248,18 +248,28 @@ func remains(steps []domain.Step, s domain.Step) bool {
 // disputed reports whether a file would go because of one that is from another year, as the
 // names say. A movie and its remake are no versions of each other, whatever they were
 // taken for. A file that was just moved is asked for the name it came with as well.
-func disputed(steps []domain.Step, s domain.Step) bool {
+func disputed(folders []domain.Folder, steps []domain.Step, s domain.Step) bool {
 	if s.Kind != domain.StepDelete || s.Rule != "" {
 		return false
 	}
-	source := s.Source
+	source, note := s.Source, s.Note
 	if s.Needs >= 0 && !naming.Video(source) && steps[s.Needs].Kind == domain.StepDelete {
-		source = steps[s.Needs].Source // it goes because its video does
+		source, note = steps[s.Needs].Source, steps[s.Needs].Note // it goes because its video does
+	}
+	foreign := func(at string) bool {
+		if h := home(folders, at); h != nil {
+			at = strings.TrimPrefix(at, h.Path+"/")
+		}
+		return naming.Foreign(at, note.Year, note.Title, note.Original)
 	}
 	return slices.ContainsFunc(s.Survivors, func(v domain.Survivor) bool {
-		return naming.Contradict(source, v.Path) || slices.ContainsFunc(steps, func(o domain.Step) bool {
-			return o.Kind == domain.StepMove && strings.EqualFold(o.Target, v.Path) && naming.Contradict(source, o.Source)
-		})
+		came := v.Path
+		for _, o := range steps {
+			if o.Kind == domain.StepMove && strings.EqualFold(o.Target, v.Path) {
+				came = o.Source
+			}
+		}
+		return naming.Contradict(source, v.Path) || naming.Contradict(source, came) || foreign(source) != foreign(came)
 	})
 }
 
@@ -339,7 +349,7 @@ func (f *Files) Propose(ctx context.Context, actor domain.Actor, kind domain.Pla
 			}
 			_, v.Moved = made(v.Path)
 		}
-		if disputed(p.Steps, *s) {
+		if disputed(folders, p.Steps, *s) {
 			return p, "", ErrPlan
 		}
 		if !automatic(actor, *s, home(folders, s.Source)) {
@@ -567,16 +577,16 @@ func (f *Files) step(ctx context.Context, p domain.Plan, s *domain.Step, who dom
 	if s.Rule != "" && !begun && !remains(p.Steps, *s) {
 		return stop(domain.StopRule)
 	}
+	folders, err := f.store.Folders(ctx)
+	if err != nil {
+		return err
+	}
 	r := &runner{d: f.drive, settle: f.settle, save: f.save}
-	if disputed(p.Steps, *s) {
+	if disputed(folders, p.Steps, *s) {
 		if !begun {
 			return stop(domain.StopYear)
 		}
 		r.veto = domain.StopYear // it only stays if it is still there
-	}
-	folders, err := f.store.Folders(ctx)
-	if err != nil {
-		return err
 	}
 	// What came with a video only goes once everything has arrived, whoever decided it.
 	came := s.Rule != "" || (p.Kind == domain.PlanSort && s.Kind == domain.StepDelete && len(s.Survivors) == 0)

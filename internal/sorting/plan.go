@@ -197,7 +197,7 @@ func (s *Service) Confirm(ctx context.Context, actor domain.Actor, id string) (d
 
 // note says what a file is, for the inventory.
 func note(f File) domain.StepNote {
-	n := domain.StepNote{TitleKind: f.TitleKind, TMDBID: f.TMDBID, Title: f.Title, Year: f.Year, Season: f.Season, Episodes: f.Episodes, ByPerson: f.ByPerson, Guessed: f.Guessed}
+	n := domain.StepNote{TitleKind: f.TitleKind, TMDBID: f.TMDBID, Title: f.Title, Original: f.Original, Year: f.Year, Season: f.Season, Episodes: f.Episodes, ByPerson: f.ByPerson, Guessed: f.Guessed}
 	if f.Probe == domain.ProbeOK {
 		n.Tech = &f.Tech
 	}
@@ -658,7 +658,7 @@ func (s *Service) RemoveVersions(ctx context.Context, actor domain.Actor, ids []
 			at := f.Folder + "/" + f.Path
 			needs := len(steps)
 			steps = append(steps, domain.Step{Kind: domain.StepDelete, Source: at, Stamp: stampOfFile(f), Needs: -1, Survivors: slices.Clone(survivors),
-				Note: domain.StepNote{TitleKind: f.TitleKind, TMDBID: f.TMDBID, Title: f.TitleName, Year: f.TitleYear, Season: f.Season, Episodes: f.Episodes}})
+				Note: domain.StepNote{TitleKind: f.TitleKind, TMDBID: f.TMDBID, Title: f.TitleName, Original: f.TitleOriginal, Year: f.TitleYear, Season: f.Season, Episodes: f.Episodes}})
 			beside, err := s.beside(ctx, at)
 			if err != nil {
 				return domain.Plan{}, "", err

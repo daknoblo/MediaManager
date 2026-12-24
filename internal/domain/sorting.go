@@ -66,6 +66,7 @@ type StepNote struct {
 	TitleKind string     `json:"titleKind,omitempty"`
 	TMDBID    int64      `json:"tmdbId,omitempty"`
 	Title     string     `json:"title,omitempty"`
+	Original  string     `json:"original,omitempty"` // in the original language
 	Year      int        `json:"year,omitempty"`
 	Season    int        `json:"season,omitempty"`
 	Episodes  []int      `json:"episodes,omitempty"`

@@ -1,11 +1,13 @@
 package naming
 
 import (
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/media"
@@ -103,38 +105,47 @@ func untagged(name string) string {
 	return editionTag.ReplaceAllString(idTag.ReplaceAllString(name, " "), " ")
 }
 
-// claims returns the years the place of a file speaks of, without any exception: its name
-// and the nearest directory that has one.
-func claims(file string) statement {
-	parts := strings.Split(compose.Replace(file), "/")
-	var out statement
-	read := func(name string) (years []int, lead int) {
-		for _, y := range yearsIn(name) {
-			if y.lead {
-				lead = y.year
-			} else {
-				years = append(years, y.year)
-			}
+// spoken returns every number of a name that can be a year, however it is written. The one
+// at the start is kept apart, unless there is nothing else.
+func spoken(name string) (years []int, lead int) {
+	name = untagged(name)
+	for _, m := range yearPlain.FindAllStringIndex(name, -1) {
+		before, after := name[:m[0]], name[m[1]:]
+		if (before != "" && isWord(before, false)) || (after != "" && unicode.IsNumber([]rune(after)[0])) || sized(after) {
+			continue // letters can follow, as in "1998HD"
 		}
-		if year := attached(name); year > 0 {
+		year, _ := strconv.Atoi(name[m[0]:m[1]])
+		switch {
+		case !possible(year):
+		case strings.Trim(before, " ._-([{") == "" && strings.Trim(after, " ._-)]}") != "":
+			lead = year
+		default:
 			years = append(years, year)
 		}
-		return years, lead
 	}
-	out.own, out.lead = read(untagged(parts[len(parts)-1]))
+	if year := attached(name); year > 0 {
+		years = append(years, year)
+	}
+	return years, lead
+}
+
+// claims returns the years the place of a file speaks of, without any exception: its name
+// and all its directories.
+func claims(file string) statement {
+	parts := strings.Split(compose.Replace(file), "/")
+	last := len(parts) - 1
+	stem := strings.TrimSuffix(parts[last], path.Ext(parts[last]))
+	var out statement
+	out.own, out.lead = spoken(stem)
+	if len(out.own) == 1 && strings.Trim(stem, " ._-()[]") == strconv.Itoa(out.own[0]) {
+		out.own, out.lead = nil, out.own[0] // a file that is only called "1917"
+	}
 	out.all = slices.Clone(out.own)
-	for _, dir := range slices.Backward(parts[:len(parts)-1]) {
-		if specialsDir[strings.ToLower(strings.TrimSpace(dir))] || seasonDir.MatchString(dir) || partDirectory.MatchString(dir) {
-			continue
-		}
-		above, first := read(untagged(dir))
+	for _, dir := range slices.Backward(parts[:last]) {
+		above, first := spoken(dir)
+		out.all = append(out.all, above...)
 		if out.lead == 0 {
 			out.lead = first
-		}
-		// Only a number at the start says little, the next one can say more.
-		if len(above) > 0 {
-			out.all = append(out.all, above...)
-			break
 		}
 	}
 	return out
@@ -170,6 +181,9 @@ func Foreign(file string, year int, names ...string) bool {
 	years := c.own
 	if len(years) == 0 {
 		years = c.all
+	}
+	if len(years) == 0 && c.lead > 0 {
+		years = []int{c.lead}
 	}
 	return year > 0 && len(years) > 0 && !slices.ContainsFunc(years, func(y int) bool { return near(y, year) || named(y, names) })
 }

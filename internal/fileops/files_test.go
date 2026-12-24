@@ -1455,6 +1455,8 @@ func TestAFileOfAnotherYearIsNoReason(t *testing.T) {
 	l := newLibrary(t)
 	l.usual()
 	l.put(remake, 90)
+	const plain = "movies/plain.mkv"
+	l.put(plain, 60)
 	late := place + "/late.mkv" // the name it came with counts
 	l.put("downloads/Glasshouse.2004.1080p-GRP/late.mkv", 80)
 	for name, steps := range map[string][]domain.Step{
@@ -1462,6 +1464,7 @@ func TestAFileOfAnotherYearIsNoReason(t *testing.T) {
 		"one of several":     {remove(old, -1, movie, remake)},
 		"a replacement":      {move("downloads/Glasshouse.2004.1080p-GRP/late.mkv", late), remove(old, 0, late)},
 		"a discarded remake": {remove(remake, -1, old)},
+		"no year next to another one than the title": {{Kind: domain.StepDelete, Source: plain, Needs: -1, Survivors: []domain.Survivor{{Path: remake}}, Note: domain.StepNote{Title: "Glasshouse", Year: 2015}}},
 	} {
 		if _, _, err := l.Propose(t.Context(), l.person, domain.PlanVersions, "", steps); !errors.Is(err, ErrPlan) {
 			t.Errorf("%s: %v", name, err)

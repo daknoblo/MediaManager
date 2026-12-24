@@ -129,6 +129,12 @@ func TestFilesOfDifferentYearsContradict(t *testing.T) {
 		{"Films 2024/1998/film.mkv", "Films 2024/2020/film.mkv", true},
 		{"f/Glasshouse.1998.720p-TEAM2012/team2012-glasshouse.mkv", "f/Glasshouse.2020.720p-TEAM2012/team2012-glasshouse.mkv", true},
 		{"f/Quarry.2000.1975.720p-GRP/quarry.2000.mkv", "f/Quarry.2000.2008.1080p-GRP/quarry.2000.mkv", true},
+		{"s/Neon Harbour/Season 1 (1987)/S01E01.mkv", "s/Neon Harbour/Season 1 (2015)/S01E01.mkv", true},
+		{"s/Neon Harbour/S01.1987.1080p-GRP/a.mkv", "s/Neon Harbour/S01.2015.1080p-GRP/a.mkv", true},
+		{"f/Quarry.2000.720p.mkv", "f/1975/Quarry.2000.1080p.mkv", true},
+		{"f/Glasshouse.1998.720p-GRP/Team2012/gh.mkv", "f/Glasshouse.2020.720p-GRP/Team2012/gh.mkv", true},
+		{"f/Glasshouse.1998HD.mkv", "f/Glasshouse.2020HD.mkv", true},
+		{"f/1917/1917.mkv", "f/1917 (2019)/1917.2019.mkv", true}, // a directory that is only a year is one
 		{"f/Glasshouse 1920 x 800.mkv", "f/Glasshouse.2020.mkv", false},
 		{"f/Glasshouse 1920x1080.mkv", "f/Glasshouse.2020.mkv", false},
 		{"s/Neon Harbour (1987)/Season 01/S01E01.mkv", "s/Neon Harbour (2015)/Season 01/S01E01.mkv", true},
@@ -143,7 +149,7 @@ func TestFilesOfDifferentYearsContradict(t *testing.T) {
 func TestAFileCanBeForeignToItsTitle(t *testing.T) {
 	for file, want := range map[string]bool{
 		"Glasshouse.mkv": false, "Glasshouse.1998.mkv": false, "Glasshouse.1998.Remastered.2020.mkv": false, "Glasshouse (1998)/a.mkv": false,
-		"Glasshouse.2020.Remastered.mkv": true, "Glasshouse (2020)/720p/a.mkv": true, "Glasshouse.2020.mkv": true,
+		"2001.Glasshouse.mkv": true, "1998/Glasshouse.mkv": false, "2020/Glasshouse.mkv": true, "Glasshouse.2020.Remastered.mkv": true, "Glasshouse (2020)/720p/a.mkv": true, "Glasshouse.2020.mkv": true,
 	} {
 		if got := Foreign(file, 1998, "Glasshouse"); got != want {
 			t.Errorf("%s: %v", file, got)

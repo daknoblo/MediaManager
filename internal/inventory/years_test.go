@@ -349,3 +349,34 @@ func TestANumberInTheOriginalTitle(t *testing.T) {
 		}
 	}
 }
+
+// If only the server knows a title with the number, nobody else can say which one it is.
+func TestANumberOnlyTheServerKnows(t *testing.T) {
+	f := newFixture(t)
+	at := "Filme/Limestone.2000.1080p.mkv"
+	f.server(onServer("a", "16", "Limestone 2000", 1975, at))
+	f.put(at, 100, "")
+	id := f.folder("Filme", domain.RoleMovies, false)
+	for range 2 {
+		f.read(id)
+		if r := f.find(at); r.Match != domain.FileReview || r.Reason != domain.DoubtYear {
+			t.Errorf("%+v", r.File)
+		}
+	}
+}
+
+// A series of the same name without this season is not meant.
+func TestAnotherSeriesNeedsTheSeason(t *testing.T) {
+	f := newFixture(t)
+	five, one := 5, 1
+	at := "Serien/Amber Row/Season 5/Amber.Row.2015.S05E01.mkv"
+	f.server(media.Item{ID: "a", Name: "Amber Row", Type: media.Series, ProductionYear: 2010, ProviderIDs: map[string]string{"Tmdb": "18"}, Episodes: []media.Item{{ParentIndexNumber: &five, IndexNumber: &one, Path: "/media/" + at}}})
+	f.put(at, 100, "")
+	id := f.folder("Serien", domain.RoleSeries, false)
+	for range 2 {
+		f.read(id)
+		if r := f.find(at); r.TMDBID != 18 || r.Match != domain.FileFound {
+			t.Errorf("%+v", r.File)
+		}
+	}
+}
