@@ -69,11 +69,13 @@ the port to them.
    release dates apply to the region.
 2. **Media management:** add your Jellyfin server and select its
    libraries. Without a media server, add titles to the virtual collection.
-3. Optional: mount your media read-only and choose [media folders](files.md).
+3. Optional: mount your media, read-only at first, and choose [media folders](files.md).
 4. Start a scan under **Library > Gaps**.
 5. Optional: connect SABnzbd and Prowlarr for [downloads](downloads.md).
-6. Optional: set up [AI](configuration.md#ai) for suggestions.
-7. **Administration > Users:** give a role to everyone else, see [accounts](accounts.md).
+6. Optional: let finished downloads be [sorted](sorting.md). Until an administrator
+   switches the preview mode off, you only see what would happen.
+7. Optional: set up [AI](configuration.md#ai) for suggestions.
+8. **Administration > Users:** give a role to everyone else, see [accounts](accounts.md).
 
 ## Update
 
@@ -87,6 +89,12 @@ If an update changes the database, MediaManager first saves a copy in
 newer database. To go back, stop the container, replace
 `appdata/mediamanager.db` with the copy, delete `mediamanager.db-wal` and
 `mediamanager.db-shm`, and start the older image.
+
+From the first version that can [sort](sorting.md) on, the preview mode is on after an
+update, whatever was chosen before. Files are only moved or deleted once an administrator
+switches it off. Loading continues as before. Before you go back to an older image, wait
+until nothing is listed as waiting under **Intake > Changes**: it does not know about a
+file that is being moved.
 
 `MM_DATA_DIR` and `/data` must not contain each other. If you changed `MM_DATA_DIR` to
 `/data`, set `MM_MEDIA_DIR` to another directory.

@@ -2,8 +2,8 @@
 
 MediaManager can read your media folders and show what is in them: resolution,
 codec, HDR, audio tracks and subtitles of every file, which titles exist more than
-once and how much space could be saved. It only reads. Nothing is deleted, moved,
-renamed or created, and all recommendations are suggestions.
+once and how much space could be saved. All recommendations are suggestions. Reading
+changes nothing; moving and deleting files is described under [sorting](sorting.md).
 
 ## Mount the media
 
@@ -16,12 +16,14 @@ folders, and restart the container:
       - /path/to/your/media:/data:ro
 ```
 
-`:ro` mounts it for reading only. Without this line everything else works as before.
+`:ro` mounts it for reading only, which is enough for everything on this page and for the
+preview of [sorting](sorting.md). Remove it when MediaManager should move files. Without
+this line everything else works as before.
 
 The container runs as the user who owns `/data`, so that it may read files that are
 closed to others. If root owns the directory or nothing is mounted, it uses user
 65532. To choose yourself, set `MM_UID` and `MM_GID`; `0` is refused. `./appdata` is
-handed over to the chosen user at every start, `/data` is never changed.
+handed over to the chosen user at every start; owner and permissions in `/data` stay.
 
 If the media are on a network drive, mount the drive before the container starts.
 If it is mounted later, restart the container.
@@ -34,7 +36,7 @@ directory and choose what each folder is for:
 | Used for | Effect |
 | --- | --- |
 | Movies, Series, Documentaries | recognized, assigned to titles, compared |
-| Downloads | recognized and listed, but does not count as part of the library |
+| Downloads | recognized and offered for [sorting](sorting.md), but does not count as part of the library |
 | Other | listed for administrators only; never recognized, no request to TMDB or an AI |
 
 Folders must not overlap, and symbolic links are not followed.
@@ -70,7 +72,7 @@ Names such as `Title (2015).mkv`, `Title S01E02.mkv`, `S01E02-E03`, `1x02` or fo
 named `Season 1` are understood, as are `[tmdbid-123]` and `{tmdb-123}`. A media server
 that knows the same file helps. If the name is not enough, the file is listed under
 **Library > Files > Unclear files**, where you choose the title, or say that it is none.
-Your choice stays after the next scan. This needs the permission *Start scans*.
+Your choice stays after the next scan. This needs the permission *Sort*.
 
 ## Versions
 
@@ -84,6 +86,8 @@ never versions of each other:
 - files in a download folder,
 - files much shorter than the movie.
 
+With the permission *Delete* you can [delete versions](sorting.md#delete-versions) here.
+
 ## Quality profile
 
 **Administration > Settings > Quality** says what matters to you: resolution, HDR,
@@ -96,7 +100,7 @@ There is no suggestion if the lengths differ, a version could not be examined, t
 folder was not read completely, or no version fits the profile.
 
 If an [AI](configuration.md#ai) is set up and allowed here, people with the permission
-*Start scans* can ask for its opinion on a title. It receives technical data only, no
+*Sort* can ask for its opinion on a title. It receives technical data only, no
 titles, file names or folders, and only when somebody presses the button.
 
 ## Media server and folders

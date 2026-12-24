@@ -25,10 +25,14 @@ may take a couple of weeks.
 - Lists, histories and wishes are read for the signed-in account only; no route
   takes the ID of another one. Logs, the audit log and errors name no titles from them.
 - Uploaded histories are limited in size and lines, read in memory and not kept.
-- A language model gets titles and genres only for people who agreed, and technical data
-  of files without names if that is turned on.
-- Media are only read. Folders are opened below the media directory, symbolic links are
-  not followed, and `ffprobe` runs without root and without network protocols, with limits
+- A language model gets titles and genres only for people who agreed, technical data of
+  files without names if that is turned on, and names of unclear downloads if that is
+  turned on. Its answers never delete anything.
+- Media files are only moved and deleted by one package that checks permission, preview
+  mode and whether programs may delete, right before each file. After installing and
+  updating it changes nothing until an administrator allows it.
+- Folders are opened below the media directory, symbolic links are not followed, and
+  `ffprobe` runs without root and without network protocols, with limits
   for time and output.
 - Files of folders that only administrators may see are left out of every list, number,
   search and title page on the server. Logs do not name them.

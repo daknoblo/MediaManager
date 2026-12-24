@@ -3,8 +3,7 @@
 MediaManager searches through [Prowlarr](https://prowlarr.com/) and loads with
 [SABnzbd](https://sabnzbd.org/). Both are optional. It never loads anything by itself:
 a person chooses a release and confirms it, or tells a [program](programs.md) to do
-exactly that. Finished downloads stay where SABnzbd puts them; this version does not
-sort them into the library.
+exactly that. Finished downloads can be [sorted](sorting.md) into the library.
 
 ## Connect
 
@@ -38,7 +37,8 @@ The folder should be
 - **not part of the library**, so that a media server does not pick up half of a season.
 
 The settings page says where downloads would end up and what is wrong with it. You can
-add the folder as a [media folder](files.md#choose-folders) with the role *Downloads*.
+add the folder as a [media folder](files.md#choose-folders) with the role *Downloads*, so
+that finished downloads are [sorted](sorting.md).
 
 ## Search
 
@@ -85,19 +85,21 @@ After every change SABnzbd is read again, and the page shows what it really did.
 
 *Remove* leaves the files that were loaded. *Delete with files* needs the permission
 *Delete* as well and first shows what would be deleted. SABnzbd never deletes complete
-downloads this way.
+downloads this way; MediaManager deletes their files itself if they are in a folder with
+the role *Downloads*, and leaves them otherwise.
 
 If SABnzbd or Prowlarr does not answer, the last state stays with its age, and searches
 and downloads continue as soon as they are back.
 
 ## Preview mode and deletion by programs
 
-**Administration > Settings > Safety** has two switches. They apply everywhere, and
-programs can neither see around nor change them.
+**Administration > Settings > Safety** has three switches. They apply everywhere, and
+programs can neither get around nor change them. Only administrators can allow more.
 
 | Switch | Default | Effect |
 | --- | --- | --- |
-| Preview mode | off | Nothing is handed over, controlled or deleted. Pages and answers show what would have happened. Searching still works. |
+| Preview mode | on, also after an update | No file is moved or deleted, and no media server is asked to scan. Pages and answers show what would have happened, see [sorting](sorting.md). |
+| Load in preview mode as well | on; after an update as it was | Downloads are handed over and SABnzbd is controlled even in preview mode. Loading only adds files. Deleting stays a preview. |
 | Agents may delete | off | Without it, a program that asks for deletion only gets a preview, even if its role may delete. |
 
 ## Wishes

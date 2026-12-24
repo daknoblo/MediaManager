@@ -41,6 +41,7 @@ make test                       # Go tests, browser script tests, release guards
 golangci-lint run ./...         # style and package boundaries
 docker build -t mediamanager-smoke:local .
 bash scripts/container-smoke.sh
+bash scripts/network-drive-test.sh   # Samba and the Linux client; needs the kernel module cifs
 ```
 
 ## Packages
@@ -60,7 +61,8 @@ bash scripts/container-smoke.sh
 | `internal/connectors/…`, `httpx` | clients for Jellyfin, TMDB, SABnzbd and Prowlarr |
 | `internal/releases` | what the name of a release says, and whether it is worth loading |
 | `internal/acquisition` | searches, limits of indexers, hand-over to SABnzbd, its queue; `fakes` for tests |
-| `internal/fileops` | the only way to change something outside: permission, preview mode, deletion by programs |
+| `internal/fileops` | the only way to change something outside, media files included: permission, preview mode, deletion by programs, journal and recovery |
+| `internal/sorting` | finished downloads: complete or not, title, target, collisions, automation, comparison |
 | `internal/agent` | what programs can do, each operation once with its permission |
 | `internal/api` | HTTP interface and MCP server on the internal port |
 | `internal/foundry`, `ai` | Azure sign-in and deployments; one connection to a language model for all features |
@@ -107,11 +109,27 @@ refuses tables and files that look like one. Tests build theirs from invented ti
 
 ### Media folders
 
-`internal/disk` is the only package that opens something in the media directory, always
-through `os.Root`, and it has no function that writes. A test and the linter keep it that
-way, and the smoke test compares the media before and after a scan. Pages get files from
+`internal/disk` opens files in the media directory for reading, always through `os.Root`,
+and has no function that writes. A test and the linter keep it that way, and the smoke
+test compares the media before and after a scan and in preview mode. Pages get files from
 `internal/inventory`, which filters by the acting person before it counts anything. Scans of
 folders that are hidden from others are `Private` tasks, and log lines name folders by number.
+
+### Changing files
+
+Only `internal/fileops` changes media files; the linter refuses it elsewhere. A change is
+a plan of steps (move, delete, remove an empty directory) that somebody was shown and
+confirmed. `steps.go` stores each phase before the drive is touched and decides from what
+the drive shows, never from what should have happened: an error does not say whether a
+network drive did something. `drive_unix.go` holds the system calls, and none of them can
+overwrite. If you change anything there, run the test that interrupts every access:
+
+```bash
+MM_TEST_EVERY=1 go test ./internal/fileops   # several minutes; without the variable every fifth
+```
+
+`MM_TEST_DRIVE=<directory>` runs the tests on another drive, and `MM_TEST_SEED` repeats a
+random sequence that failed. Never point either at a directory with real media.
 
 ### Downloads
 

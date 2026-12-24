@@ -1,0 +1,148 @@
+# Sorting downloads and deleting files
+
+MediaManager can move finished downloads into your library and delete versions you no
+longer need. **After installing or updating it only shows what it would do.** Files are
+changed once an administrator has switched the preview mode off.
+
+There is no trash. Whatever is deleted is gone at once and for good.
+
+## Start with a preview
+
+1. Mount your media as described under [files](files.md#mount-the-media). `:ro` is enough.
+2. Give the folder SABnzbd puts finished downloads in the role *Downloads*, and your
+   libraries the roles *Movies*, *Series* or *Documentaries*.
+3. Enter the TMDB key if it is missing. Without it no title is recognized.
+
+New entries of the download folder now appear under **Intake > Sort**, each with title,
+target and certainty. Nothing is moved. If another program still sorts your downloads,
+let it continue: **Intake > Comparison** shows for every file where MediaManager wanted
+it and where it is now.
+
+| Result | Meaning |
+| --- | --- |
+| Same | exactly where MediaManager wanted it |
+| Other file name | same directory, other name |
+| Other subdirectory, title directory or media folder | look at these before you switch over |
+| Sorted nevertheless | MediaManager wanted to leave or delete it, but it is in the library |
+| Not found | deleted, or in a place that is no media folder |
+| Being looked for | it disappeared a moment ago and is found with the next scan |
+
+The comparison needs a scan after the other program has moved something. If it is well
+under way, read the folders once a day at least.
+
+## Switch over
+
+1. Look through the comparison. Everything that differs should have a reason you know.
+2. **Stop the other program.** Two programs that sort the same folder get in each
+   other's way. No file is lost, but some end up where nobody expects them.
+3. Remove `:ro` from the media line in the Compose file and restart. The user the
+   container runs as has to be allowed to write, see [below](#permissions).
+4. As an administrator, open **Administration > Settings > Safety**, switch the preview
+   mode off and confirm it.
+5. Sort a few entries by hand. Switch the automation on when you trust the results.
+
+The preview mode can be switched on again at any time. What has been confirmed but not
+begun then waits; a file that is being moved at this moment is finished.
+
+## How an entry gets its place
+
+MediaManager looks into the download folders every minute and does not rely on messages
+from the drive, which network drives do not send. An entry is complete when
+
+- SABnzbd says so, for downloads it still knows, or
+- nothing has changed for ten minutes (adjustable) and no file looks unfinished.
+
+Names are understood like in the [library](files.md#recognition). Titles come from TMDB;
+the title a download was requested for counts as well. The target is
+`Title (Year)/file` for movies and `Title (Year)/Season 01/file` for episodes.
+Directories that exist already are used, whatever they are called. **File names stay as
+they are.** Subtitles, NFO files and pictures of the same name go with their video.
+
+What is doubtful waits for a decision: several titles fit, the year or the episode is
+unknown, the length does not fit, there is an archive or a disc, no folder fits, or the
+library has it already. On the page of the entry you choose title, folder and directory,
+and for every file whether it moves, stays or is deleted. *Leave it here* keeps the entry
+where it is until something about it changes.
+
+### The library has it already
+
+This is recognized by title and episode, not by the file name. The new file is compared
+by your [quality profile](files.md#quality-profile): better, worse, equal, or not
+comparable.
+
+| Choice | What happens |
+| --- | --- |
+| Keep both | the new file is put next to the other, with a number if the name is taken |
+| Replace | the new file is moved and checked first, only then the old one is deleted |
+| Discard | the new file is deleted, the library stays as it is |
+
+*Replace* is not offered if the old file has something the new one lacks, such as a
+second episode. *Replace* and *Discard* need the permission *Delete* and a confirmation.
+
+## Automation
+
+**Administration > Settings > Sorting**. Everything here is off at first.
+
+- **Sort automatically:** moves entries in which every file is at least as certain as the
+  threshold (90 %). Whatever the library has already always waits for a person.
+- **Delete remainders as well:** deletes what is certainly worthless next to a video that has
+  arrived safely: short samples, pictures of the release, link files, checksums and
+  repair data. Never episodes, movies, archives or anything unknown.
+- **Ignore:** entries with these words or patterns, such as `*.iso`, are ignored.
+- **Notes about folders:** what a folder is for, in your words.
+- **AI:** if an [AI](configuration.md#ai) is set up and allowed here, it is asked about
+  names nobody else understands. It receives names of the files, your hint and the folder
+  notes, but nothing about folders that only administrators see. Its answer counts only
+  if TMDB knows the title, and it never leads to a deletion.
+- **Have media servers read again afterwards:** asks your Jellyfin servers to read their libraries, once for
+  everything that was sorted within two minutes.
+
+### Take over from AutoFileMover
+
+**Settings > Sorting > Take over from AutoFileMover** reads folder notes, patterns,
+threshold and AI hint from a copy of its database (`autofilemover.db`, and
+`autofilemover.db-wal` if it exists). You see what was found before anything is saved.
+The original is not touched, and the automation stays off.
+
+## Delete versions
+
+**Library > Versions** offers the versions of a movie or episode for deletion. You see
+first what goes and what stays, and confirm it within 15 minutes. One version that could
+be examined always remains. Right before a file is deleted, MediaManager checks again
+that it is still the file you saw and that the one that stays is there.
+
+Finished downloads are deleted under **Downloads** with *Delete with files*. That
+includes everything in the directory of the download.
+
+## What can go wrong
+
+**Intake > Changes** lists every file that was moved or deleted, when, and for whom.
+
+Every step is written down before it begins. After a crash, a restart or a lost
+connection MediaManager looks at the drive, then finishes the step or takes it back. Until
+then a file can have a name that starts with `.mm-`. Do not delete such files while
+something is waiting.
+
+- Nothing is ever overwritten. If the name is taken at the last moment, the file stays
+  where it is.
+- A file only goes to its target complete. Between two drives it is copied, read again
+  and compared before the original is deleted.
+- If a file changes or disappears between your decision and the move, the step stops.
+- Directories are only removed if they are empty.
+
+| Message | What to do |
+| --- | --- |
+| The media are mounted for reading only | remove `:ro`, restart |
+| No permission | see below |
+| The drive cannot move without the risk of overwriting | use a drive that supports renaming without overwriting or hard links |
+| The drive does not answer | nothing; it continues by itself |
+
+### Permissions
+
+The container runs as the owner of `/data`, or as `MM_UID` and `MM_GID`. This user has to
+be allowed to write in the download folders and libraries. On a network drive that is
+decided by the options of the mount, such as `uid`, `gid`, `file_mode` and `dir_mode`.
+Downloads and libraries should be below the same mount. Otherwise every file is copied.
+
+If you want to be sure that nothing can change your media, keep `:ro`. The preview mode is
+then complete, and sorting and deleting are not offered.

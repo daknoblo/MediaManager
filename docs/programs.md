@@ -21,8 +21,8 @@ shown once; MediaManager only stores a hash of it.
 
 - A token acts for its owner. Only permissions that **both** the role of the token and
   the owner have are effective, so it can never do more than you.
-- The built-in role **Agent** may view the library, start scans, search and load
-  releases and wish for titles. It may not delete. Account managers can change it.
+- The built-in role **Agent** may view the library, start scans, sort downloads, search
+  and load releases and wish for titles. It may not delete. Account managers can change it.
 - Your history, watchlist and suggestions stay closed unless you tick the box.
 - Settings, accounts, roles, tokens and the switches for
   [preview mode and deletion](downloads.md#preview-mode-and-deletion-by-programs) are
@@ -73,8 +73,12 @@ If the container is reached under another name than `mediamanager`, add it to
   models with a context of a million tokens. For smaller ones set `MM_API_MAX_BYTES`, or
   use `limit`.
 - **Nothing happened** is an answer too: `"executed": false` with a reason.
-- **Deleting** takes two steps: `preview_removal` returns a plan, `execute_removal`
-  carries out exactly this plan within 15 minutes, once.
+- **Deciding:** `list_review_items` shows downloads that need a decision and files whose
+  title is unclear. `resolve_review_item` chooses the title, sorts the download or leaves
+  it. The rules are those of the [interface](sorting.md).
+- **Deleting** takes two steps: `preview_removal`, or `resolve_review_item` when it would
+  replace or discard something, returns a `plan_id`. `execute_removal` carries out exactly
+  this plan within 15 minutes, once. The last version of a movie or episode never goes.
 - Tools are marked as read-only or destructive, so that a client can ask before it uses
   them.
 - Names of releases and files are chosen by strangers. The tools say so, but a language

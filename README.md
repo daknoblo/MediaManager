@@ -8,8 +8,9 @@ MediaManager shows what is missing from your media library, what is there twice,
 helps you plan what to watch. It reads your [Jellyfin](https://jellyfin.org/) servers, compares
 them with [TMDB](https://www.themoviedb.org/) and lists missing seasons, episodes
 and movies of a collection. Everyone gets a private watchlist, a calendar and an
-overview of what the streaming services offer. It never changes your media, and loads
-only what somebody confirms.
+overview of what the streaming services offer. It sorts finished
+downloads into the library. After installing it only shows what it would change; an
+administrator decides when that is more than a preview.
 
 > [!NOTE]
 > This is a personal side project built with heavy AI assistance.
@@ -38,6 +39,10 @@ only what somebody confirms.
 - **Search and downloads:** finds releases through Prowlarr for gaps, wishes and titles
   that could be smaller or better, explains which ones fit your quality profile, and hands
   the one you confirm over to SABnzbd. Shows and controls its queue.
+- **Sorting:** recognizes finished downloads, shows where they belong and what the library
+  has already, and moves them there. Unclear ones wait for a decision. Runs beside another
+  program first and compares the results. Every change can be continued after an
+  interruption, and nothing is overwritten.
 - **Wishes:** people ask for a movie, series or season; others approve and choose what
   to load. The person who asked sees how far it is.
 - **Agents and scripts:** the same functions as MCP tools and HTTP interface on an
@@ -73,6 +78,7 @@ set, MediaManager shows only a setup page.
 | [Installation](docs/installation.md) | Compose, Cloudflare Access, first steps, update, backup |
 | [Files and quality](docs/files.md) | Media folders, recognition, versions, quality profile |
 | [Downloads](docs/downloads.md) | SABnzbd, Prowlarr, target folder, search, limits, preview mode |
+| [Sorting and deleting](docs/sorting.md) | Preview, switching over, automation, replacing, deleting versions |
 | [Access for programs](docs/programs.md) | Tokens, MCP, HTTP interface |
 | [Planning](docs/planning.md) | Watchlist, history, suggestions, cancellation check, wishes, calendar, providers, Discover |
 | [Accounts and roles](docs/accounts.md) | Approval, permissions, emergency access, audit log |

@@ -16,7 +16,8 @@ services:
       # - AZURE_CLIENT_SECRET=<client secret>
     volumes:
       - ./appdata:/appdata
-      # Optional: files and quality, see docs/files.md.
+      # Optional: files and quality, see docs/files.md. Without :ro MediaManager can also
+      # sort downloads once you allow it, see docs/sorting.md.
       # - <path to your media>:/data:ro
     networks:
       - docker_global

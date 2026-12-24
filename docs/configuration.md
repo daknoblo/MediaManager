@@ -31,8 +31,9 @@ again; the key is created on first start as `master.key`.
 
 ### Media management
 
-Add one or more Jellyfin servers with address and API key. MediaManager only
-reads from them. Choose the libraries to compare and an interval for each
+Add one or more Jellyfin servers with address and API key. MediaManager
+reads from them, and asks them for a scan after [sorting](sorting.md#automation) if that
+is on. The API key must belong to an administrator for that. Choose the libraries to compare and an interval for each
 server; `0` means manual scans only. Changing the address requires the API key
 again, so that a stored key never reaches another server.
 
@@ -47,6 +48,11 @@ See [files and quality](files.md). Only administrators choose folders.
 SABnzbd, Prowlarr, category and reserve are described under [downloads](downloads.md), as
 are the preview mode and whether programs may delete.
 
+### Sorting
+
+Automation, threshold, patterns, folder notes and what happens after sorting are
+described under [sorting](sorting.md#automation).
+
 ### Metadata
 
 - **TMDB:** API key or read access token, requests per second (5 by default),
@@ -57,7 +63,7 @@ are the preview mode and whether programs may delete.
 
 Optional and off by default. It is set up once for everything that uses a language
 model: the personal [suggestions](planning.md#suggestions) and the opinion on
-[versions](files.md#quality-profile). Everything else works without it. Suggestions
+[versions](files.md#quality-profile) and unclear [downloads](sorting.md#automation). Everything else works without it. Suggestions
 send titles and genres, only for people who agreed; the opinion on versions sends
 technical data without titles. The agreement is for one address or Azure resource. After
 any change of it everybody is asked again, even if the former one comes back.
