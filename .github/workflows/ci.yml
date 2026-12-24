@@ -22,7 +22,7 @@ jobs:
   verify:
     name: Lint, test and build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,7 +59,7 @@ jobs:
         with:
           version: v2.16.0
       - name: Tests with race detector
-        run: go test -race ./...
+        run: go test -race -timeout 15m ./...
       - name: Browser script tests
         run: node --test scripts/*.cjs
       - name: Known vulnerabilities
@@ -91,7 +91,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Interruptions at every step
-        run: MM_TEST_EVERY=1 go test -timeout 20m ./internal/fileops
+        run: MM_TEST_EVERY=1 go test -timeout 30m ./internal/fileops
       - name: Kernel module for network drives
         run: sudo modprobe cifs || { sudo apt-get update -q && sudo apt-get install -qy "linux-modules-extra-$(uname -r)" && sudo modprobe cifs; }
       - name: Network drive

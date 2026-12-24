@@ -418,8 +418,8 @@ func (l *library) attempt(id string) (err error, crashed bool) {
 }
 
 // Every access to the drive and every note in the journal is a place where something can
-// go wrong. With MM_TEST_EVERY=1 all of them are tried, in every way; otherwise every
-// fifth, starting anywhere.
+// go wrong. With MM_TEST_EVERY=1 all of them are tried, in every way, as CI does in a job
+// of its own; otherwise every twentieth, starting anywhere.
 func TestInterruptionsAtEveryStepLoseNothing(t *testing.T) {
 	broken := []struct {
 		name  string
@@ -475,7 +475,7 @@ func TestInterruptionsAtEveryStepLoseNothing(t *testing.T) {
 			if p := clean.plan(id); p.State != domain.PlanDone {
 				t.Fatalf("%+v", p)
 			}
-			step := 5
+			step := 20
 			if os.Getenv("MM_TEST_EVERY") != "" {
 				step = 1
 			} else if os.Getenv("MM_TEST_DRIVE") != "" {

@@ -143,7 +143,7 @@ network drive did something. `drive_unix.go` holds the system calls, and none of
 overwrite. If you change anything there, run the test that interrupts every access:
 
 ```bash
-MM_TEST_EVERY=1 go test ./internal/fileops   # several minutes; without the variable every fifth
+MM_TEST_EVERY=1 go test -timeout 30m ./internal/fileops   # several minutes; without the variable every twentieth
 ```
 
 `MM_TEST_DRIVE=<directory>` runs the tests on another drive, and `MM_TEST_SEED` repeats a
