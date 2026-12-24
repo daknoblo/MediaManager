@@ -29,8 +29,8 @@ administrator decides when that is more than a preview.
   browse. *Discover* lists their whole offer with filters for type, genre, year
   and rating; title pages show who has a title. Subscription, rental and purchase
   are kept apart.
-- **History:** import what you watched from Netflix or let Jellyfin add it. Unclear
-  titles are settled in a short review.
+- **History:** import what you watched from files of Netflix, Trakt or any other service, or
+  let Jellyfin add it. Unclear titles are settled in a short review.
 - **Suggestions:** picked for each person from history, watchlist and ratings, with
   a reason for every title, and limited to the own subscriptions if wanted.
   Optionally with picks from an AI model, for those who agree.

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"mime/multipart"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -23,20 +24,29 @@ import (
 // upload sends a file like the form without JavaScript does.
 func (f *accessFixture) upload(t *testing.T, email string, file []byte) (code int, location string) {
 	t.Helper()
+	w := f.uploadWith(t, email, file)
+	return w.Code, w.Header().Get("Location")
+}
+
+// uploadWith hands in a file with further fields of the form.
+func (f *accessFixture) uploadWith(t *testing.T, email string, file []byte, fields ...string) *httptest.ResponseRecorder {
+	t.Helper()
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	_ = form.WriteField("_epoch", f.cfg.Gate().Token())
+	for i := 0; i+1 < len(fields); i += 2 {
+		_ = form.WriteField(fields[i], fields[i+1])
+	}
 	part, err := form.CreateFormFile("file", "history.csv")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, _ = part.Write(file)
 	_ = form.Close()
-	w := f.send("POST", importPath, email, nil, func(r *http.Request) {
+	return f.send("POST", importPath, email, nil, func(r *http.Request) {
 		r.Body, r.ContentLength = io.NopCloser(&body), int64(body.Len())
 		r.Header.Set("Content-Type", form.FormDataContentType())
 	})
-	return w.Code, w.Header().Get("Location")
 }
 
 // runTasks works in the background until the page contains the text.
@@ -156,6 +166,33 @@ func TestHistoryStaysWithItsOwner(t *testing.T) {
 		if body := f.send("GET", path, "alice@example.com", nil).Body.String(); strings.Contains(body, "Secret") {
 			t.Errorf("%s still shows the deleted history", path)
 		}
+	}
+}
+
+func TestTheColumnsOfAnUnknownTableAreAsked(t *testing.T) {
+	f, logs := historyFixture(t)
+	file := []byte("Seen,What,<b>Extra</b>\n3/2/2024,Secret favourite,\"<script>x</script>\"\n")
+	w := f.uploadWith(t, "alice@example.com", file)
+	body := w.Body.String()
+	if w.Code != http.StatusOK || !strings.Contains(body, "data-table") || !strings.Contains(body, "Secret favourite") || strings.Contains(body, "<b>Extra") || strings.Contains(body, "<script>x") {
+		t.Fatalf("%d %s", w.Code, body)
+	}
+	// Only the order of day and month is left to answer, everything else stays chosen.
+	fields := []string{"from", "disneyplus", "column_title", "1", "column_date", "0"}
+	body = f.uploadWith(t, "alice@example.com", file, fields...).Body.String()
+	if !strings.Contains(body, `name="dates"`) || !strings.Contains(body, `<option value="disneyplus" selected`) || !strings.Contains(body, `<option value="1" selected`) {
+		t.Fatal(body)
+	}
+	if w = f.uploadWith(t, "alice@example.com", file, append(fields, "dates", "day")...); w.Header().Get("Location") != "/history#import" {
+		t.Fatalf("%d %s", w.Code, w.Header().Get("Location"))
+	}
+	for _, bad := range [][]string{{"from", "somewhere", "column_title", "1"}, {"from", "table", "column_title", "9"}} {
+		if w := f.uploadWith(t, "bob@example.com", file, bad...); w.Code != http.StatusSeeOther || !strings.Contains(w.Header().Get("Location"), "error=") {
+			t.Errorf("%v: %d %s", bad, w.Code, w.Header().Get("Location"))
+		}
+	}
+	if strings.Contains(logs.String(), "Secret") {
+		t.Error("the log names a title")
 	}
 }
 

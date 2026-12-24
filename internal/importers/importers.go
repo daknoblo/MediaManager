@@ -25,6 +25,11 @@ type Record struct {
 	Part    string // name of the season if it has no number
 	Episode string // title of the episode
 	Number  int    // of the episode, 0 if unknown
+	// The title itself, if the file names it by a number of TMDB. Then nothing has to be
+	// recognized. Kind is one of media.MediaMovie and media.MediaSeries.
+	Kind   string
+	TMDBID int64
+	Year   int
 }
 
 // Result is everything an importer read from a file.
@@ -39,6 +44,10 @@ type Result struct {
 type Options struct {
 	DayFirst *bool  // order of day and month where the file leaves it open
 	Profile  string // whose lines to read if the file covers several people
+	// Columns say what the columns of a table mean, and From where it comes from. With them,
+	// no other format is tried. See importers/table.
+	Columns map[string]int
+	From    string
 }
 
 // Reasons a file cannot be read. None of them repeats its content.

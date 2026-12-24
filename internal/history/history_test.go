@@ -17,6 +17,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/importers"
+	"github.com/daknoblo/MediaManager/internal/importers/table"
 	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/source"
@@ -517,5 +518,57 @@ func TestExportIsSafeForSpreadsheets(t *testing.T) {
 		if got := harmless(text); got != want {
 			t.Errorf("%q became %q", text, got)
 		}
+	}
+}
+
+// A file with numbers of TMDB leaves nothing to be recognized, also if names are the same.
+// What somebody exports here can be taken over by another account.
+func TestTitlesTheFileNamesAreNotLookedFor(t *testing.T) {
+	f := newFixture(t)
+	entry := func(day int, kind, what string) string {
+		return fmt.Sprintf(`{"id":%d,"watched_at":"2025-02-%02dT12:00:00.000Z","action":"watch","type":%q,%s}`, day, day, kind, what)
+	}
+	show := func(id, number int, title string) string {
+		return fmt.Sprintf(`"show":{"title":"The Canal Office","year":2005,"ids":{"tmdb":%d}},"episode":{"season":1,"number":%d,"title":%q}`, id, number, title)
+	}
+	text := "[" + strings.Join([]string{entry(1, "episode", show(3, 2, "Stocktaking")), entry(2, "episode", show(4, 2, "")), entry(3, "movie", `"movie":{"title":"Quiet","year":2014,"ids":{"tmdb":105}}`),
+		entry(4, "movie", `"movie":{"title":"Quiet","year":2016,"ids":{"tmdb":106}}`), entry(5, "movie", `"movie":{"title":"Copper Days","ids":{"tmdb":null}}`)}, ",") + "]"
+	if u := f.upload(t, f.alice, text); u.Added != 5 {
+		t.Fatalf("%+v", u)
+	}
+	if o := f.overview(t, f.alice); o.Import.Source != "trakt" || o.Counts.Titles[domain.MatchFound] != 5 || o.Groups != 0 || o.Counts.Unknown != 0 {
+		t.Fatalf("%+v", o)
+	}
+	f.accept(t, f.alice)
+	if _, err := f.Import(t.Context(), f.alice, []byte(text), importers.Options{}); !errors.Is(err, ErrNothingNew) {
+		t.Fatalf("the same file: %v", err)
+	}
+	var out bytes.Buffer
+	if err := f.Export(t.Context(), f.alice, &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"series/3", "series/4", "movie/105", "movie/106", "movie/109"} {
+		if !strings.Contains(out.String(), want+"\n") {
+			t.Errorf("%s is missing: %s", want, out.String())
+		}
+	}
+	var ask *table.ColumnsError
+	if _, err := f.Import(t.Context(), f.bob, out.Bytes(), importers.Options{}); !errors.As(err, &ask) || len(ask.Guess) != 5 {
+		t.Fatalf("%v", err)
+	}
+	if _, err := f.Import(t.Context(), f.bob, out.Bytes(), importers.Options{Columns: ask.Guess, From: "elsewhere"}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("%v", err)
+	}
+	if _, err := f.Import(t.Context(), f.bob, out.Bytes(), importers.Options{Columns: ask.Guess, From: "table"}); err != nil {
+		t.Fatal(err)
+	}
+	f.run(t, f.match, f.bob)
+	f.accept(t, f.bob)
+	var again bytes.Buffer
+	if err := f.Export(t.Context(), f.bob, &again); err != nil {
+		t.Fatal(err)
+	}
+	if strings.ReplaceAll(again.String(), ",table,", ",trakt,") != out.String() {
+		t.Errorf("%s\nbecame\n%s", out.String(), again.String())
 	}
 }

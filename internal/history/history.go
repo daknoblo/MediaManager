@@ -26,6 +26,8 @@ import (
 	"github.com/daknoblo/MediaManager/internal/identify"
 	"github.com/daknoblo/MediaManager/internal/importers"
 	"github.com/daknoblo/MediaManager/internal/importers/netflix"
+	"github.com/daknoblo/MediaManager/internal/importers/table"
+	"github.com/daknoblo/MediaManager/internal/importers/trakt"
 	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/source"
@@ -95,7 +97,7 @@ func New(cfg *config.Manager, st *store.Store, model *titles.Service, lib *libra
 		log = slog.Default()
 	}
 	s := &Service{cfg: cfg, store: st, titles: model, library: lib, queue: queue, log: log, now: time.Now, changed: changed,
-		importers: []importers.Importer{netflix.Importer{}}, server: source.New, reading: make(chan struct{}, 2),
+		importers: []importers.Importer{netflix.Importer{}, trakt.Importer{}}, server: source.New, reading: make(chan struct{}, 2),
 		catalog: func(settings config.Settings, language string) catalog { return titles.ClientFor(settings, language) }}
 	handle := func(typ string, run func(context.Context, int64) error) {
 		queue.Handle(typ, tasks.Handler{Lane: lane, Private: true, MaxAttempts: 8, Run: func(ctx context.Context, t domain.Task) error {
@@ -156,19 +158,15 @@ func (s *Service) Import(ctx context.Context, actor domain.Actor, data []byte, o
 	case <-ctx.Done():
 		return Upload{}, ctx.Err()
 	}
-	importer := importers.Find(s.importers, data)
-	if importer == nil {
-		return Upload{}, importers.ErrFormat
-	}
-	result, err := importer.Parse(data, o)
+	from, result, err := s.read(data, o)
 	if err != nil {
 		return Upload{}, err
 	}
-	names, rows := arrange(importer.Source(), result.Records)
+	names, rows := arrange(from, result.Records)
 	if len(names) > maxNames {
 		return Upload{}, importers.ErrTooLarge
 	}
-	saved, err := s.store.AddImport(ctx, actor.UserID, store.Import{Source: importer.Source(), Language: result.Language, Skipped: result.Skipped, Invalid: result.Invalid}, names, rows)
+	saved, err := s.store.AddImport(ctx, actor.UserID, store.Import{Source: from, Language: result.Language, Skipped: result.Skipped, Invalid: result.Invalid}, names, rows)
 	if err != nil {
 		return Upload{}, err
 	}
@@ -176,6 +174,29 @@ func (s *Service) Import(ctx context.Context, actor domain.Actor, data []byte, o
 		return Upload{Known: saved.Known}, ErrNothingNew
 	}
 	return Upload{Added: saved.Added, Known: saved.Known}, s.enqueue(ctx, TaskMatch, actor.UserID)
+}
+
+// read finds out what a file is and reads it. A table nobody knows leads to a question about
+// its columns.
+func (s *Service) read(data []byte, o importers.Options) (from string, result importers.Result, err error) {
+	if o.Columns != nil {
+		if !slices.Contains(table.Sources, o.From) {
+			return "", result, ErrInvalid
+		}
+		result, err = table.Parse(data, o.Columns, o, s.now())
+		return o.From, result, err
+	}
+	if importer := importers.Find(s.importers, data); importer != nil {
+		result, err = importer.Parse(data, o)
+		return importer.Source(), result, err
+	}
+	if len(data) > importers.MaxBytes {
+		return "", result, importers.ErrTooLarge
+	}
+	if ask := table.Ask(data); ask != nil {
+		return "", result, ask
+	}
+	return "", result, importers.ErrFormat
 }
 
 // arrange groups records by the name they carry. Lines get a key that stays the
@@ -193,11 +214,19 @@ func arrange(from string, records []importers.Record) ([]store.ImportTitle, []st
 			first, _, _ := strings.Cut(r.Title, ":")
 			t.Cluster = identify.Identity(first)
 		}
+		if r.TMDBID > 0 {
+			// Two titles can have the same name, but not the same number.
+			t.Key = r.Kind + " tmdb " + strconv.FormatInt(r.TMDBID, 10)
+			t.Kind, t.TMDBID, t.Title, t.Year = r.Kind, r.TMDBID, t.Name, r.Year
+		}
 		if !known[t.Key] {
 			known[t.Key] = true
 			names = append(names, t)
 		}
 		day := identify.Identity(r.Title) + "\x00" + r.Date
+		if r.TMDBID > 0 {
+			day = t.Key + "\x00" + day
+		}
 		times[day]++
 		sum := sha256.Sum256([]byte(from + "\x00" + day + "\x00" + strconv.Itoa(times[day])))
 		rows = append(rows, store.ImportRow{Key: t.Key, Dedupe: hex.EncodeToString(sum[:16]), Title: r.Title, Date: r.Date, Season: r.Season, Episode: r.Episode, Number: r.Number})

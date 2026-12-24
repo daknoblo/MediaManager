@@ -8,6 +8,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/history"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/importers"
+	"github.com/daknoblo/MediaManager/internal/importers/table"
 	"github.com/daknoblo/MediaManager/internal/media"
 )
 
@@ -21,6 +22,8 @@ type HistoryData struct {
 	Error      string // code of a problem
 	Profiles   []string
 	AskDates   bool
+	Table      *table.ColumnsError // what its columns mean is asked
+	From       string              // where the table is from
 }
 
 var historyMessages = map[string]bool{"applied": true, "discarded": true, "saved": true, "deleted": true, "nothingNew": true}
@@ -41,6 +44,28 @@ func (d HistoryData) url(kind string, page int) string {
 		n = strconv.Itoa(page)
 	}
 	return link("/history", "q", d.List.Query, "kind", kind, "page", n) + "#watched"
+}
+
+// from is the service a table is from, as far as somebody has said it.
+func (d HistoryData) from() string {
+	if d.From != "" {
+		return d.From
+	}
+	return "table"
+}
+
+// chosen reports whether a column is taken for a meaning so far.
+func (d HistoryData) chosen(meaning string, column int) bool {
+	at, ok := d.Table.Guess[meaning]
+	return ok && at == column
+}
+
+// columnName names a column, also if the table does not.
+func columnName(t *i18n.Translator, name string, at int) string {
+	if name == "" {
+		return t.T("import.columnNumber", at+1)
+	}
+	return name
 }
 
 // maxUploadText is the largest file in megabytes.

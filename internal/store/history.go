@@ -128,6 +128,20 @@ func (s *Store) AddImport(ctx context.Context, userID int64, imp Import, titles 
 				continue
 			}
 			var id int64
+			if t.TMDBID > 0 {
+				// The file itself says which title it is. What a person has decided about it stays.
+				title, err := ensureTitle(ctx, q, media.Title{Kind: t.Kind, TMDBID: t.TMDBID, Name: t.Title, Year: t.Year})
+				if err != nil {
+					return err
+				}
+				if err := q.QueryRowContext(ctx, `INSERT INTO import_titles(user_id, source, key, cluster, name, series, state, title_id, confidence, episodes) VALUES(?, ?, ?, ?, ?, ?, 'matched', ?, 1, ?)
+                    ON CONFLICT(user_id, source, key) DO UPDATE SET episodes = excluded.episodes AND state = 'matched' RETURNING id`,
+					userID, imp.Source, t.Key, t.Cluster, t.Name, t.Series, title, t.Kind == media.MediaSeries).Scan(&id); err != nil {
+					return fmt.Errorf("store: save imported title: %w", err)
+				}
+				ids[t.Key] = id
+				continue
+			}
 			// New lines of a known series need their episodes.
 			if err := q.QueryRowContext(ctx, `INSERT INTO import_titles(user_id, source, key, cluster, name, series, state) VALUES(?, ?, ?, ?, ?, ?, 'new')
                 ON CONFLICT(user_id, source, key) DO UPDATE SET episodes = state = 'matched' RETURNING id`,

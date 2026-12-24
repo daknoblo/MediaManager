@@ -14,6 +14,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/history"
 	"github.com/daknoblo/MediaManager/internal/importers"
+	"github.com/daknoblo/MediaManager/internal/importers/table"
 	"github.com/daknoblo/MediaManager/internal/web"
 )
 
@@ -138,13 +139,14 @@ func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
 		back("format")
 		return
 	}
-	options := importers.Options{Profile: r.FormValue("profile")}
+	options := importers.Options{Profile: r.FormValue("profile"), Columns: tableColumns(r), From: r.FormValue("from")}
 	if order := r.FormValue("dates"); order == "day" || order == "month" {
 		first := order == "day"
 		options.DayFirst = &first
 	}
 	result, err := s.history.Import(r.Context(), auth.ActorFrom(r.Context()), data, options)
 	var profiles *importers.ProfilesError
+	var columns *table.ColumnsError
 	switch {
 	case err == nil:
 		http.Redirect(w, r, "/history#import", http.StatusSeeOther)
@@ -153,14 +155,39 @@ func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &profiles):
 		noteOutcome(r, outcomeOf(http.StatusBadRequest), "profiles")
 		s.renderHistory(w, r, web.HistoryData{Profiles: profiles.Profiles})
+	case errors.As(err, &columns):
+		noteOutcome(r, outcomeOf(http.StatusBadRequest), "columns")
+		s.renderHistory(w, r, web.HistoryData{Table: columns})
 	case errors.Is(err, importers.ErrDates):
 		noteOutcome(r, outcomeOf(http.StatusBadRequest), "dates")
-		s.renderHistory(w, r, web.HistoryData{AskDates: true})
+		d := web.HistoryData{AskDates: true}
+		if options.Columns != nil {
+			// The answers so far stay, only the file has to be chosen again.
+			if d.Table = table.Ask(data); d.Table != nil {
+				d.Table.Guess, d.From = options.Columns, options.From
+			}
+		}
+		s.renderHistory(w, r, d)
 	case errors.Is(err, history.ErrNothingNew):
 		http.Redirect(w, r, "/history?done=nothingNew&known="+strconv.Itoa(result.Known)+"#import", http.StatusSeeOther)
 	default:
 		back(s.historyCode(r, err))
 	}
+}
+
+// tableColumns reads what somebody has said about the columns of a table, or nil if nobody
+// was asked.
+func tableColumns(r *http.Request) map[string]int {
+	if r.FormValue("from") == "" {
+		return nil
+	}
+	out := map[string]int{}
+	for _, m := range table.Meanings {
+		if n, err := strconv.Atoi(r.FormValue("column_" + m)); err == nil {
+			out[m] = n
+		}
+	}
+	return out
 }
 
 func (s *Server) finishHistory(w http.ResponseWriter, r *http.Request, target, done string, err error) {

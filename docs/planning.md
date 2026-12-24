@@ -46,20 +46,28 @@ What you have watched, from two sources. No page shows it to anybody else, not e
 to administrators. They do assign the accounts on media servers, and whoever has
 access to the server can read the database.
 
-### Import from Netflix
+### Import a file
 
-1. Sign in to Netflix in a browser, open your account, your profile and **Viewing
-   activity**, and choose **Download all** at the bottom.
-2. Upload the CSV file under **Planning > History**.
-3. Look at the preview. Nothing counts before you add it.
+MediaManager never signs in to another service for you. You download what the service has
+about you and upload that file under **Planning > History**. Then you see a preview, and
+nothing counts before you add it.
+
+| Service | What to download | How it is read |
+| --- | --- | --- |
+| Netflix | Account > your profile > **Viewing activity** > **Download all**, or `ViewingActivity.csv` from the data copy Netflix sends on request | recognized by itself |
+| Trakt | **Settings > Data > Raw Export**: the ZIP file as it is, or only its `watched-history` files | recognized by itself. It names titles by their TMDB number, so there is nothing to look for |
+| Prime Video, Disney+, others | the copy of your data, if it has a table of what you watched | as CSV. The page shows the first lines and asks what the columns mean |
+| Another MediaManager | **Download as CSV** in the history | as CSV. The columns are chosen already |
+
+Neither Amazon nor Disney describes the format of these files, and nobody has tested
+MediaManager with real ones. That is why it asks instead of guessing. Only the title is needed; without a
+date, a title counts as watched on an unknown day.
 
 Download the file before you cancel a subscription; afterwards it is hard to get.
 
-MediaManager reads the short file with title and date and the table
-`ViewingActivity.csv` from the data copy Netflix sends on request. Language,
-separator, encoding and the order of day and month are detected. If the order
+Language, separator, encoding and the order of day and month are detected. If the order
 stays unclear, the page asks. Limits are 8 MB, 100,000 lines and 10,000 different
-titles. The file is read in memory and not kept.
+titles. The file is read in memory and not kept, so choose it again after a question.
 
 Titles are looked up on TMDB. Exact names are matched automatically. If several
 titles share a name, their episodes decide. Everything else waits under **Unclear

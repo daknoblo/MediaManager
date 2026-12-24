@@ -67,7 +67,7 @@ bash scripts/network-drive-test.sh   # Samba and the Linux client; needs the ker
 | `internal/agent` | what programs can do, each operation once with its permission |
 | `internal/api` | HTTP interface and MCP server on the internal port |
 | `internal/foundry`, `ai` | Azure sign-in and deployments; one connection to a language model for all features |
-| `internal/importers`, `importers/netflix` | reading histories; interface for further sources |
+| `internal/importers`, `importers/…` | reading histories from Netflix, Trakt and any table; interface for further sources |
 | `internal/identify` | comparing names of titles |
 | `internal/history` | imports, matching, review, watched state of media servers |
 | `internal/wishes` | wishes and decisions |
@@ -162,8 +162,10 @@ by the acting person.
 ### Another source for histories
 
 Implement `importers.Importer`: recognize the file and return its records as
-title, day and, if the source knows them, series, season and episode. Matching,
-review, preview and duplicates are independent of the source.
+title, day and, if the source knows them, series, season and episode, or the TMDB number.
+Matching, review, preview and duplicates are independent of the source. Only add a format
+that its service documents, or that its public source code shows as in `importers/trakt`. For
+everything else there is `importers/table`, which asks what the columns mean.
 
 ### Tasks
 

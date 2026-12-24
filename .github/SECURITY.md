@@ -24,7 +24,8 @@ may take a couple of weeks.
   must use a known host name.
 - Lists, histories and wishes are read for the signed-in account only; no route
   takes the ID of another one. Logs, the audit log and errors name no titles from them.
-- Uploaded histories are limited in size and lines, read in memory and not kept.
+- Uploaded histories are limited in size and lines, also once they are unpacked, read in
+  memory and not kept. MediaManager never signs in to a streaming service.
 - A language model gets titles and genres only for people who agreed, technical data of
   files without names if that is turned on, and names of unclear downloads if that is
   turned on. Its answers never delete anything.
