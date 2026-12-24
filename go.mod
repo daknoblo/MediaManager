@@ -7,7 +7,7 @@ require (
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/google/jsonschema-go v0.4.3
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	golang.org/x/net v0.62.0
+	golang.org/x/net v0.64.0
 	golang.org/x/time v0.16.0
 	modernc.org/sqlite v1.64.0
 )
