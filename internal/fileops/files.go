@@ -290,7 +290,7 @@ func disputed(folders []domain.Folder, origins store.Origins, steps []domain.Ste
 				stays = append(append(stays, below(o.Source)), of(o.Source, o.Stamp)...)
 			}
 		}
-		return naming.Apart(goes, stays) || foreign(goes) != foreign(stays)
+		return naming.Apart(goes, stays) || foreign(goes) != foreign(stays) || naming.Cut(goes...) != naming.Cut(stays...)
 	})
 }
 

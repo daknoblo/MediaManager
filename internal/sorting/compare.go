@@ -199,10 +199,12 @@ func (s *Service) arrived(ctx context.Context, d store.SortDecision, found strin
 		return nil //nolint:nilerr // the scan finds out what it is
 	}
 	switch {
+	case about.Guessed:
+		about = domain.StepNote{} // a language model is asked, but nothing follows from its answer alone
 	case !agrees(about, d.Target, found, folders):
 		// The next scan reads the new name. What somebody said about the old one is over as well.
 		about = domain.StepNote{}
-		if err := s.store.ForgetPlace(ctx, d.FolderID, d.Source); err != nil {
+		if err := s.store.ForgetPlace(ctx, d.Source); err != nil {
 			return err
 		}
 	case slices.ContainsFunc(library, func(f *domain.File) bool {
@@ -225,6 +227,9 @@ func agrees(about domain.StepNote, target, found string, folders []domain.Folder
 			continue
 		}
 		n := naming.Parse(f.Role, found[len(f.Path)+1:])
+		if n.TMDBID > 0 && n.TMDBID != about.TMDBID {
+			return false
+		}
 		if !naming.Same(n.Title, about.Title) && !naming.Same(n.Title, about.Original) || (n.Year > 0 && about.Year > 0 && n.Year != about.Year) {
 			return false
 		}

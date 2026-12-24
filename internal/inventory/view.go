@@ -257,10 +257,13 @@ func byYear(files []*domain.File) [][]*domain.File {
 
 // Contradict reports whether two files are no versions of each other, whatever they are
 // assigned to: their names speak of different years, or only one of them speaks of another
-// year than their title.
+// year than their title, or they are different cuts.
 func Contradict(a, b *domain.File) bool {
-	return naming.Apart(Places(a), Places(b)) || Foreign(a) != Foreign(b)
+	return naming.Apart(Places(a), Places(b)) || Foreign(a) != Foreign(b) || Cut(a) != Cut(b)
 }
+
+// Cut returns the cut of a file, also if only an earlier name speaks of it.
+func Cut(f *domain.File) string { return cmp.Or(f.Name.Edition, naming.Cut(f.Origins...)) }
 
 // Places returns where a file is and where it was before it was sorted. A download often has
 // its year only in the name of its directory, which the library replaces by that of the title.

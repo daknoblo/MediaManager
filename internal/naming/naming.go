@@ -302,6 +302,19 @@ func Edition(name string) string {
 	return strings.Join(slices.Compact(codes), "+")
 }
 
+// Cut returns the cut the first of several places of a file speaks of. A file that was a
+// director's cut when it arrived still is one, whatever it is called now.
+func Cut(places ...string) string {
+	for _, at := range places {
+		dir, name := path.Split(at)
+		stem := strings.TrimSuffix(name, path.Ext(name))
+		if cut := cmp.Or(Edition(stem), Edition(path.Base(dir))); cut != "" {
+			return cut
+		}
+	}
+	return ""
+}
+
 // firstWord returns the end of the first word.
 func firstWord(s string) int {
 	started := false

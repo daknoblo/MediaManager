@@ -83,8 +83,8 @@ comparable. **Downloads > Sort** shows the result before you open an entry.
 second episode, or if the new one could not be examined or is clearly too short, and
 *Discard* not in the opposite case. If the names of the two files say different years,
 neither is offered: they are probably two movies with the same name. MediaManager also
-remembers the name a file had as a download, whoever sorted it, so the year is not
-forgotten if you keep both. *Replace* and *Discard* need the permission *Delete* and a confirmation.
+remembers the name a file had as a download, whoever sorted it, so neither the year nor a
+cut such as *Director's Cut* is forgotten if you keep both. *Replace* and *Discard* need the permission *Delete* and a confirmation.
 
 ## Automation
 

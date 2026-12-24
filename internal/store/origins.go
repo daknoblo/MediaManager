@@ -40,6 +40,8 @@ type (
 	}
 )
 
+func base(at string) string { return at[strings.LastIndexByte(at, '/')+1:] }
+
 // Origins says where files of the library came from.
 type Origins struct {
 	places   map[placed][]string
@@ -47,18 +49,24 @@ type Origins struct {
 	names    map[named][]string
 }
 
-// Of returns the earlier paths of a file, all below the root. A file nobody has seen at this
-// place is recognized by its size with its time or its name, so that nothing is forgotten if a
+// Of returns the earlier paths of a file, all below the root. A file is
+// also recognized by its size with its time or its name, so that nothing is forgotten if a
 // whole media folder gets another path or is copied. Taking one for another by mistake only
 // keeps files apart.
 func (o Origins) Of(at string, size, modTime int64) []string {
-	if v, ok := o.places[placed{placeKey(at), size}]; ok {
-		return v
-	}
 	key := placeKey(at)
-	out := slices.Clone(o.names[named{key[strings.LastIndexByte(key, '/')+1:], size}])
+	var out []string
+	add := func(places []string) {
+		for _, p := range places {
+			if !slices.Contains(out, p) {
+				out = append(out, p)
+			}
+		}
+	}
+	add(o.places[placed{key, size}])
+	add(o.names[named{base(key), size}])
 	if modTime != 0 {
-		out = append(out, o.contents[content{size, modTime}]...)
+		add(o.contents[content{size, modTime}])
 	}
 	return out
 }
@@ -83,7 +91,7 @@ func (s *Store) Origins(ctx context.Context) (Origins, error) {
 			return out, fmt.Errorf("store: read origins: %w", err)
 		}
 		out.places[at] = places
-		n := named{at.at[strings.LastIndexByte(at.at, '/')+1:], at.size}
+		n := named{base(at.at), at.size}
 		out.names[n] = append(slices.Clip(out.names[n]), places...)
 		if modTime != 0 {
 			c := content{at.size, modTime}
@@ -161,6 +169,26 @@ func inherit(ctx context.Context, q querier, folder string, f SeenFile) error {
 		before, download[at] = append(before, at), fresh
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	// The same file at a place that is no media folder any more. Its time is another one if it
+	// was copied.
+	known, err := q.QueryContext(ctx, `SELECT path, mtime_ns FROM file_origins WHERE size = ?`, f.Size)
+	if err != nil {
+		return fmt.Errorf("store: find earlier places: %w", err)
+	}
+	defer known.Close()
+	for known.Next() {
+		var at string
+		var modTime int64
+		if err := known.Scan(&at, &modTime); err != nil {
+			return fmt.Errorf("store: find earlier places: %w", err)
+		}
+		if modTime == f.ModTime || base(at) == base(placeKey(f.Path)) {
+			before = append(before, at)
+		}
+	}
+	if err := errors.Join(known.Err(), known.Close()); err != nil {
 		return err
 	}
 	for _, at := range before {

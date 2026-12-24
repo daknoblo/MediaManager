@@ -369,7 +369,7 @@ func (s *Service) clashes(ctx context.Context, item *store.IntakeItem, f *File, 
 // the same movie in the same cut, or one of its episodes. The number of an episode alone
 // means nothing, it is always one of a certain series.
 func sameContent(fresh, old *domain.File) bool {
-	if fresh.TitleKind != old.TitleKind || fresh.TMDBID != old.TMDBID || fresh.Name.Edition != old.Name.Edition {
+	if fresh.TitleKind != old.TitleKind || fresh.TMDBID != old.TMDBID || fresh.Name.Edition != inventory.Cut(old) {
 		return false
 	}
 	if fresh.Name.Part > 0 && old.Name.Part > 0 && fresh.Name.Part != old.Name.Part {

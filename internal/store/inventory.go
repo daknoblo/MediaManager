@@ -275,7 +275,9 @@ func saveName(ctx context.Context, q querier, id int64, name domain.FileName, pa
 	return nil
 }
 
-// adopt takes over what is known about another file with the same content.
+// adopt takes over what is known about another file with the same content. What a person has
+// decided only counts as long as the name says the same as before: whoever puts an episode
+// into another season knows something else about it.
 func adopt(ctx context.Context, q querier, folder domain.Folder, f SeenFile) error {
 	if f.Size == 0 {
 		return nil
@@ -305,7 +307,8 @@ func adopt(ctx context.Context, q querier, folder domain.Folder, f SeenFile) err
 		return fmt.Errorf("store: adopt technical data: %w", err)
 	}
 	if folder.Role != domain.RoleOther && (match == domain.FileManual || match == domain.FileIgnored) {
-		if _, err := q.ExecContext(ctx, `UPDATE files SET (match, reason, title_id, season, episodes) = (SELECT match, reason, title_id, season, episodes FROM files WHERE id = ?) WHERE id = ? AND match <> 'manual'`, twin, f.ID); err != nil {
+		if _, err := q.ExecContext(ctx, `UPDATE files SET (match, reason, title_id, season, episodes) = (SELECT match, reason, title_id, season, episodes FROM files WHERE id = ?1) WHERE id = ?2 AND match <> 'manual'
+            AND (SELECT json_extract(parsed, '$.season', '$.episodes', '$.tmdbId') FROM files WHERE id = ?1) IS json_extract(parsed, '$.season', '$.episodes', '$.tmdbId')`, twin, f.ID); err != nil {
 			return fmt.Errorf("store: adopt assignment: %w", err)
 		}
 	}
@@ -654,9 +657,9 @@ func (s *Store) ForgetAssignment(ctx context.Context, ids []int64) error {
 }
 
 // ForgetPlace has the file at a place below the root looked at again as if nobody had decided.
-func (s *Store) ForgetPlace(ctx context.Context, folder int64, at string) error {
+func (s *Store) ForgetPlace(ctx context.Context, at string) error {
 	var id int64
-	err := s.db.QueryRowContext(ctx, `SELECT f.id FROM files f JOIN folders d ON d.id = f.folder_id WHERE d.id = ? AND d.path || '/' || f.path = ?`, folder, at).Scan(&id)
+	err := s.db.QueryRowContext(ctx, `SELECT f.id FROM files f JOIN folders d ON d.id = f.folder_id WHERE d.path || '/' || f.path = ?`, at).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
