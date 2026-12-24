@@ -13,6 +13,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/quality"
+	"github.com/daknoblo/MediaManager/internal/sorting"
 )
 
 var (
@@ -76,11 +77,14 @@ type Overview struct {
 		Prowlarr ServiceState `json:"prowlarr"`
 	} `json:"services"`
 	Limits struct {
-		WhatIf          bool `json:"what_if" jsonschema:"nothing outside MediaManager is changed, every change is only previewed"`
+		WhatIf          bool `json:"what_if" jsonschema:"no media file is moved or deleted, every change is only previewed"`
 		AgentsMayDelete bool `json:"agents_may_delete"`
+		LoadInPreview   bool `json:"loads_in_preview" jsonschema:"downloads are handed over although what_if is on"`
+		ReadOnly        bool `json:"media_read_only" jsonschema:"no media file can be changed, whatever the other limits say"`
 	} `json:"limits"`
-	Permissions  []string `json:"permissions" jsonschema:"of this token"`
-	PersonalData bool     `json:"personal_data" jsonschema:"whether this token may use history, lists and suggestions of its owner"`
+	Intake       map[string]int `json:"intake" jsonschema:"entries of the download folders by state, see list_review_items"`
+	Permissions  []string       `json:"permissions" jsonschema:"of this token"`
+	PersonalData bool           `json:"personal_data" jsonschema:"whether this token may use history, lists and suggestions of its owner"`
 }
 
 func (a *Service) overview(ctx context.Context, actor domain.Actor, _ *call, _ empty) (Overview, error) {
@@ -104,7 +108,13 @@ func (a *Service) overview(ctx context.Context, actor domain.Actor, _ *call, _ e
 	sab, indexers := a.Acquisition.Services()
 	out.Services.SABnzbd, out.Services.Prowlarr = serviceState(sab), serviceState(indexers)
 	safety := a.Acquisition.Safety()
-	out.Limits.WhatIf, out.Limits.AgentsMayDelete = safety.WhatIf, safety.AgentsMayDelete
+	out.Limits.WhatIf, out.Limits.AgentsMayDelete, out.Limits.LoadInPreview = safety.WhatIf, safety.AgentsMayDelete, safety.LoadInPreview
+	out.Limits.ReadOnly = a.Changes.ReadOnly(ctx)
+	intake, err := a.Sorting.List(ctx, actor, "", 1, 1)
+	if err != nil {
+		return out, err
+	}
+	out.Intake = intake.Counts
 	out.Permissions = []string{}
 	for _, p := range domain.Permissions {
 		if actor.Can(p) {
@@ -493,47 +503,79 @@ type reviewItem struct {
 }
 
 type reviewList struct {
-	Items []reviewItem `json:"items"`
+	Items     []reviewItem  `json:"items" jsonschema:"unclear files of the library"`
+	Downloads []intakeEntry `json:"downloads" jsonschema:"entries of the download folders"`
 	Page
 }
 
-func (a *Service) listReview(ctx context.Context, actor domain.Actor, _ *call, in Listing) (reviewList, error) {
-	groups, err := a.Files.Unclear(ctx, actor)
-	if err != nil {
-		return reviewList{}, err
-	}
-	all := make([]reviewItem, 0, len(groups))
-	for _, g := range groups {
-		item := reviewItem{FileID: g.First(), Type: g.Kind, Name: g.Title, Year: g.Year, Reason: g.Reason, Count: len(g.Files)}
-		if g.TMDBID > 0 {
-			item.Known = &Title{Type: g.Kind, TMDBID: g.TMDBID, Name: g.Known}
+const downloadsBeside = 50
+
+func (a *Service) listReview(ctx context.Context, actor domain.Actor, _ *call, in reviewInput) (reviewList, error) {
+	out := reviewList{Items: []reviewItem{}, Downloads: []intakeEntry{}}
+	switch in.What {
+	case "", "files":
+		groups, err := a.Files.Unclear(ctx, actor)
+		if err != nil {
+			return out, err
 		}
-		for _, f := range g.Files[:min(len(g.Files), 50)] {
-			item.Files = append(item.Files, f.Folder+"/"+f.Path)
+		if out.Items, out.Page, err = cut(a, unclearFiles(groups), in.Listing); err != nil {
+			return out, err
 		}
-		all = append(all, item)
+		if in.What == "" && in.Cursor == "" {
+			entries, err := a.intakeEntries(ctx, actor, sorting.ShowReview, downloadsBeside)
+			if err != nil {
+				return out, err
+			}
+			out.Downloads, _, err = cut(a, entries, Listing{Limit: downloadsBeside})
+			return out, err
+		}
+		return out, nil
+	default:
+		show := map[string]string{"downloads": sorting.ShowReview, "certain": sorting.ShowCertain, "waiting": sorting.ShowWaiting}[in.What]
+		entries, err := a.intakeEntries(ctx, actor, show, 1<<30)
+		if err != nil {
+			return out, err
+		}
+		out.Downloads, out.Page, err = cut(a, entries, in.Listing)
+		return out, err
 	}
-	var out reviewList
-	out.Items, out.Page, err = cut(a, all, in)
-	return out, err
 }
 
 type resolveInput struct {
-	FileID   int64  `json:"file_id"`
-	Type     string `json:"type,omitempty" jsonschema:"movie or series, with tmdb_id"`
-	TMDBID   int64  `json:"tmdb_id,omitempty" jsonschema:"from search_titles with source tmdb"`
-	Season   int    `json:"season,omitempty" jsonschema:"with episodes, if the file name says nothing or something wrong"`
-	Episodes []int  `json:"episodes,omitempty"`
-	Same     bool   `json:"same_title,omitempty" jsonschema:"apply it to all unclear files of the same entry"`
-	Ignore   bool   `json:"ignore,omitempty" jsonschema:"the file is no movie or episode"`
+	FileID    int64  `json:"file_id,omitempty" jsonschema:"an unclear file of the library, or"`
+	ItemID    int64  `json:"item_id,omitempty" jsonschema:"an entry of a download folder"`
+	Type      string `json:"type,omitempty" jsonschema:"movie or series, with tmdb_id"`
+	TMDBID    int64  `json:"tmdb_id,omitempty" jsonschema:"from search_titles with source tmdb"`
+	Season    int    `json:"season,omitempty" jsonschema:"with episodes, if the file name says nothing or something wrong"`
+	Episodes  []int  `json:"episodes,omitempty"`
+	Same      bool   `json:"same_title,omitempty" jsonschema:"only for a file: apply it to all unclear files of the same entry"`
+	Ignore    bool   `json:"ignore,omitempty" jsonschema:"only for a file: it is no movie or episode"`
+	Action    string `json:"action,omitempty" jsonschema:"only for a download: sort moves it into the library, keep leaves it where it is and asks no more"`
+	OnClash   string `json:"if_library_has_it,omitempty" jsonschema:"only with sort: both keeps both, replace deletes the old file once the new one is safe, discard deletes the new file"`
+	FolderID  int64  `json:"folder_id,omitempty" jsonschema:"only with sort: another media folder than suggested"`
+	Directory string `json:"directory,omitempty" jsonschema:"only with sort: another name for the directory of the title"`
 }
 
 type resolveOutput struct {
-	Files int `json:"files" jsonschema:"how many files were assigned"`
+	Files    int               `json:"files,omitempty" jsonschema:"how many files of the library were assigned"`
+	Download *resolvedDownload `json:"download,omitempty"`
 }
 
 func (a *Service) resolveReview(ctx context.Context, actor domain.Actor, c *call, in resolveInput) (resolveOutput, error) {
+	if (in.FileID == 0) == (in.ItemID == 0) {
+		return resolveOutput{}, invalid("choose either file_id or item_id")
+	}
+	if in.ItemID != 0 {
+		if in.Same || in.Ignore {
+			return resolveOutput{}, invalid("same_title and ignore belong to file_id")
+		}
+		d, err := a.resolveDownload(ctx, actor, c, in)
+		return resolveOutput{Download: d}, err
+	}
+	if in.Action != "" || in.OnClash != "" || in.FolderID != 0 || in.Directory != "" {
+		return resolveOutput{}, invalid("action, if_library_has_it, folder_id and directory belong to item_id")
+	}
 	c.about("file", in.FileID)
 	n, err := a.Files.Assign(ctx, actor, inventory.Decision{File: in.FileID, Same: in.Same, Ignore: in.Ignore, Kind: in.Type, TMDBID: in.TMDBID, Number: len(in.Episodes) > 0, Season: in.Season, Episodes: in.Episodes})
-	return resolveOutput{n}, err
+	return resolveOutput{Files: n}, err
 }

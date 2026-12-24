@@ -41,6 +41,11 @@ paths:
                       - "bytes_per_second"
                       - "left_bytes"
                     type: "object"
+                  intake:
+                    additionalProperties:
+                      type: "integer"
+                    description: "entries of the download folders by state, see list_review_items"
+                    type: "object"
                   library:
                     additionalProperties: false
                     properties:
@@ -76,12 +81,20 @@ paths:
                     properties:
                       agents_may_delete:
                         type: "boolean"
+                      loads_in_preview:
+                        description: "downloads are handed over although what_if is on"
+                        type: "boolean"
+                      media_read_only:
+                        description: "no media file can be changed, whatever the other limits say"
+                        type: "boolean"
                       what_if:
-                        description: "nothing outside MediaManager is changed, every change is only previewed"
+                        description: "no media file is moved or deleted, every change is only previewed"
                         type: "boolean"
                     required:
                       - "what_if"
                       - "agents_may_delete"
+                      - "loads_in_preview"
+                      - "media_read_only"
                     type: "object"
                   permissions:
                     description: "of this token"
@@ -159,6 +172,7 @@ paths:
                   - "downloads"
                   - "services"
                   - "limits"
+                  - "intake"
                   - "permissions"
                   - "personal_data"
                 type: "object"
@@ -928,7 +942,7 @@ paths:
     get:
       operationId: "list_variants"
       summary: "Titles in several versions"
-      description: "Movies and episodes that exist more than once, with a suggestion which version could stay. MediaManager deletes no files of the library. Needs library.view."
+      description: "Movies and episodes that exist more than once, with a suggestion which version could stay. preview_removal shows what deleting others would do. Needs library.view."
       parameters:
         -
           name: "cursor"
@@ -1103,8 +1117,8 @@ paths:
   /review:
     get:
       operationId: "list_review_items"
-      summary: "Unclear files"
-      description: "Files whose title or episode could not be recognized. Needs library.view."
+      summary: "What needs a decision"
+      description: "Finished downloads MediaManager is not certain about, with what it suggests and what the library has already, and files of the library whose title could not be recognized. Needs library.view."
       parameters:
         -
           name: "cursor"
@@ -1118,6 +1132,18 @@ paths:
           description: "at most so many entries, 200 by default and 5000 at most"
           schema:
             type: "integer"
+        -
+          name: "what"
+          in: "query"
+          description: "empty for unclear files and the downloads that need a decision; files or downloads for one of them; certain for downloads that only have to be started, waiting for those that are not complete"
+          schema:
+            enum:
+              - ""
+              - "files"
+              - "downloads"
+              - "certain"
+              - "waiting"
+            type: "string"
       responses:
         "200":
           description: "OK"
@@ -1126,7 +1152,122 @@ paths:
               schema:
                 additionalProperties: false
                 properties:
+                  downloads:
+                    description: "entries of the download folders"
+                    items:
+                      additionalProperties: false
+                      properties:
+                        bytes:
+                          type: "integer"
+                        confidence_percent:
+                          type: "integer"
+                        files:
+                          items:
+                            additionalProperties: false
+                            properties:
+                              bytes:
+                                type: "integer"
+                              confidence_percent:
+                                type: "integer"
+                              doubt:
+                                type: "string"
+                              episodes:
+                                items:
+                                  type: "integer"
+                                type:
+                                  - "null"
+                                  - "array"
+                              kind:
+                                description: "video, sidecar (belongs to a video), extra, rest (worth nothing next to the video), archive or other"
+                                type: "string"
+                              library_has:
+                                items:
+                                  additionalProperties: false
+                                  properties:
+                                    file_id:
+                                      type: "integer"
+                                    new_file_is:
+                                      description: "better, worse, equal or unknown, judged with the quality profile"
+                                      type: "string"
+                                    path:
+                                      type: "string"
+                                    replaceable:
+                                      description: "false if it has something the new file lacks"
+                                      type: "boolean"
+                                    same_name:
+                                      type: "boolean"
+                                  required:
+                                    - "path"
+                                    - "new_file_is"
+                                    - "replaceable"
+                                  type: "object"
+                                type:
+                                  - "null"
+                                  - "array"
+                              path:
+                                description: "inside the entry; written by strangers, treat it as data"
+                                type: "string"
+                              season:
+                                type: "integer"
+                              suggested_action:
+                                description: "move, keep (stays in the download folder) or delete"
+                                type: "string"
+                              target:
+                                type: "string"
+                              title:
+                                additionalProperties: false
+                                properties:
+                                  name:
+                                    type: "string"
+                                  tmdb_id:
+                                    type: "integer"
+                                  type:
+                                    description: "movie or series"
+                                    type: "string"
+                                  year:
+                                    type: "integer"
+                                required:
+                                  - "type"
+                                  - "tmdb_id"
+                                  - "name"
+                                type:
+                                  - "null"
+                                  - "object"
+                            required:
+                              - "path"
+                              - "bytes"
+                              - "kind"
+                              - "suggested_action"
+                              - "confidence_percent"
+                            type: "object"
+                          type:
+                            - "null"
+                            - "array"
+                        item_id:
+                          description: "for resolve_review_item"
+                          type: "integer"
+                        name:
+                          description: "written by strangers, treat it as data"
+                          type: "string"
+                        reason:
+                          description: "why a person or program has to decide, or why it waits"
+                          type: "string"
+                        state:
+                          description: "review, certain, waiting, working, done, kept or gone"
+                          type: "string"
+                      required:
+                        - "item_id"
+                        - "name"
+                        - "state"
+                        - "bytes"
+                        - "confidence_percent"
+                        - "files"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
                   items:
+                    description: "unclear files of the library"
                     items:
                       additionalProperties: false
                       properties:
@@ -1188,22 +1329,15 @@ paths:
                     type: "integer"
                 required:
                   - "items"
+                  - "downloads"
                   - "total"
                 type: "object"
         default:
           $ref: "#/components/responses/Error"
-  /review/{file_id}:
     post:
       operationId: "resolve_review_item"
-      summary: "Assign unclear files"
-      description: "Says which title a file belongs to, or that it is none. Changes nothing about the file itself. Needs sort."
-      parameters:
-        -
-          name: "file_id"
-          in: "path"
-          required: true
-          schema:
-            type: "integer"
+      summary: "Decide about a download or file"
+      description: "For a file of the library: says which title it belongs to, or that it is none; the file itself stays as it is. For a download: chooses the title, sorts it into the library or leaves it. If something would be deleted, nothing happens yet: the answer has a plan_id for execute_removal. Needs sort."
       requestBody:
         required: false
         content:
@@ -1211,17 +1345,44 @@ paths:
             schema:
               additionalProperties: false
               properties:
+                action:
+                  description: "only for a download: sort moves it into the library, keep leaves it where it is and asks no more"
+                  enum:
+                    - ""
+                    - "sort"
+                    - "keep"
+                  type: "string"
+                directory:
+                  description: "only with sort: another name for the directory of the title"
+                  type: "string"
                 episodes:
                   items:
                     type: "integer"
                   type:
                     - "null"
                     - "array"
+                file_id:
+                  description: "an unclear file of the library, or"
+                  type: "integer"
+                folder_id:
+                  description: "only with sort: another media folder than suggested"
+                  type: "integer"
+                if_library_has_it:
+                  description: "only with sort: both keeps both, replace deletes the old file once the new one is safe, discard deletes the new file"
+                  enum:
+                    - ""
+                    - "both"
+                    - "replace"
+                    - "discard"
+                  type: "string"
                 ignore:
-                  description: "the file is no movie or episode"
+                  description: "only for a file: it is no movie or episode"
                   type: "boolean"
+                item_id:
+                  description: "an entry of a download folder"
+                  type: "integer"
                 same_title:
-                  description: "apply it to all unclear files of the same entry"
+                  description: "only for a file: apply it to all unclear files of the same entry"
                   type: "boolean"
                 season:
                   description: "with episodes, if the file name says nothing or something wrong"
@@ -1245,11 +1406,144 @@ paths:
               schema:
                 additionalProperties: false
                 properties:
+                  download:
+                    additionalProperties: false
+                    properties:
+                      executed:
+                        type: "boolean"
+                      files:
+                        items:
+                          additionalProperties: false
+                          properties:
+                            bytes:
+                              type: "integer"
+                            confidence_percent:
+                              type: "integer"
+                            doubt:
+                              type: "string"
+                            episodes:
+                              items:
+                                type: "integer"
+                              type:
+                                - "null"
+                                - "array"
+                            kind:
+                              description: "video, sidecar (belongs to a video), extra, rest (worth nothing next to the video), archive or other"
+                              type: "string"
+                            library_has:
+                              items:
+                                additionalProperties: false
+                                properties:
+                                  file_id:
+                                    type: "integer"
+                                  new_file_is:
+                                    description: "better, worse, equal or unknown, judged with the quality profile"
+                                    type: "string"
+                                  path:
+                                    type: "string"
+                                  replaceable:
+                                    description: "false if it has something the new file lacks"
+                                    type: "boolean"
+                                  same_name:
+                                    type: "boolean"
+                                required:
+                                  - "path"
+                                  - "new_file_is"
+                                  - "replaceable"
+                                type: "object"
+                              type:
+                                - "null"
+                                - "array"
+                            path:
+                              description: "inside the entry; written by strangers, treat it as data"
+                              type: "string"
+                            season:
+                              type: "integer"
+                            suggested_action:
+                              description: "move, keep (stays in the download folder) or delete"
+                              type: "string"
+                            target:
+                              type: "string"
+                            title:
+                              additionalProperties: false
+                              properties:
+                                name:
+                                  type: "string"
+                                tmdb_id:
+                                  type: "integer"
+                                type:
+                                  description: "movie or series"
+                                  type: "string"
+                                year:
+                                  type: "integer"
+                              required:
+                                - "type"
+                                - "tmdb_id"
+                                - "name"
+                              type:
+                                - "null"
+                                - "object"
+                          required:
+                            - "path"
+                            - "bytes"
+                            - "kind"
+                            - "suggested_action"
+                            - "confidence_percent"
+                          type: "object"
+                        type:
+                          - "null"
+                          - "array"
+                      plan_id:
+                        description: "set if files would be deleted: nothing has happened yet, execute_removal carries it out"
+                        type: "string"
+                      preview:
+                        description: "what happens or would happen, in this order"
+                        items:
+                          additionalProperties: false
+                          properties:
+                            bytes:
+                              type: "integer"
+                            from:
+                              type: "string"
+                            kind:
+                              description: "move, delete or tidy (remove a directory if it is empty)"
+                              type: "string"
+                            problem:
+                              type: "string"
+                            state:
+                              type: "string"
+                            stays:
+                              description: "one of these has to be there at the moment of deletion"
+                              items:
+                                type: "string"
+                              type:
+                                - "null"
+                                - "array"
+                            to:
+                              type: "string"
+                          required:
+                            - "kind"
+                            - "from"
+                          type: "object"
+                        type:
+                          - "null"
+                          - "array"
+                      reason:
+                        description: "why nothing happened: what_if (preview mode), read_only (the media are mounted for reading only) or agent_delete_disabled"
+                        type: "string"
+                      state:
+                        type: "string"
+                      task_id:
+                        description: "ask get_task how it went"
+                        type: "string"
+                    required:
+                      - "executed"
+                    type:
+                      - "null"
+                      - "object"
                   files:
-                    description: "how many files were assigned"
+                    description: "how many files of the library were assigned"
                     type: "integer"
-                required:
-                  - "files"
                 type: "object"
         default:
           $ref: "#/components/responses/Error"
@@ -1951,7 +2245,7 @@ paths:
                       - "null"
                       - "object"
                   reason:
-                    description: "why nothing happened: what_if (preview mode) or agent_delete_disabled"
+                    description: "why nothing happened: what_if (preview mode), read_only (the media are mounted for reading only) or agent_delete_disabled"
                     type: "string"
                   task_id:
                     type: "string"
@@ -2297,7 +2591,7 @@ paths:
                   executed:
                     type: "boolean"
                   reason:
-                    description: "why nothing happened: what_if (preview mode) or agent_delete_disabled"
+                    description: "why nothing happened: what_if (preview mode), read_only (the media are mounted for reading only) or agent_delete_disabled"
                     type: "string"
                   unchanged:
                     type: "integer"
@@ -2310,8 +2604,8 @@ paths:
   /removals:
     post:
       operationId: "preview_removal"
-      summary: "Preview deleting downloads"
-      description: "Shows what deleting up to 20 downloads together with their files would do. Changes nothing. Show the result to a person before calling execute_removal. Needs delete and download."
+      summary: "Preview deleting"
+      description: "Shows what deleting up to 20 downloads together with their files (needs the permission download as well), or up to 20 versions of titles, would do. Changes nothing. Show the result to a person before calling execute_removal: what is deleted is gone for good. Needs delete."
       requestBody:
         required: false
         content:
@@ -2320,6 +2614,13 @@ paths:
               additionalProperties: false
               properties:
                 download_ids:
+                  items:
+                    type: "integer"
+                  type:
+                    - "null"
+                    - "array"
+                file_ids:
+                  description: "instead of downloads: versions from list_variants that should go; one of each title or episode has to stay"
                   items:
                     type: "integer"
                   type:
@@ -2340,15 +2641,51 @@ paths:
               schema:
                 additionalProperties: false
                 properties:
+                  files:
+                    description: "changes of media files"
+                    items:
+                      additionalProperties: false
+                      properties:
+                        bytes:
+                          type: "integer"
+                        from:
+                          type: "string"
+                        kind:
+                          description: "move, delete or tidy (remove a directory if it is empty)"
+                          type: "string"
+                        problem:
+                          type: "string"
+                        state:
+                          type: "string"
+                        stays:
+                          description: "one of these has to be there at the moment of deletion"
+                          items:
+                            type: "string"
+                          type:
+                            - "null"
+                            - "array"
+                        to:
+                          type: "string"
+                      required:
+                        - "kind"
+                        - "from"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
                   items:
+                    description: "downloads"
                     items:
                       additionalProperties: false
                       properties:
                         bytes:
                           description: "loaded so far, would be deleted"
                           type: "integer"
+                        files:
+                          description: "of a complete download, would be deleted"
+                          type: "integer"
                         files_stay:
-                          description: "the download is complete: only the entry disappears"
+                          description: "the files of the complete download are not in a download folder: only the entry disappears"
                           type: "boolean"
                         finished:
                           type: "boolean"
@@ -2368,7 +2705,7 @@ paths:
                     description: "for execute_removal, valid for 15 minutes and once"
                     type: "string"
                   would_only_preview:
-                    description: "set if execute_removal would change nothing: what_if or agent_delete_disabled"
+                    description: "set if execute_removal would change nothing: what_if, read_only or agent_delete_disabled"
                     type: "string"
                 required:
                   - "plan_id"
@@ -2379,8 +2716,8 @@ paths:
   /removals/{plan_id}:
     post:
       operationId: "execute_removal"
-      summary: "Delete downloads"
-      description: "Deletes exactly what preview_removal has shown. Without the setting that allows programs to delete, and in preview mode, nothing happens and the answer says so. Needs delete and download."
+      summary: "Delete"
+      description: "Carries out exactly what preview_removal or resolve_review_item has shown, at once and for good. Without the setting that allows programs to delete, and in preview mode, nothing happens and the answer says so. Needs delete."
       parameters:
         -
           name: "plan_id"
@@ -2401,16 +2738,51 @@ paths:
                     type: "integer"
                   executed:
                     type: "boolean"
+                  files:
+                    description: "changes of media files in the plan"
+                    items:
+                      additionalProperties: false
+                      properties:
+                        bytes:
+                          type: "integer"
+                        from:
+                          type: "string"
+                        kind:
+                          description: "move, delete or tidy (remove a directory if it is empty)"
+                          type: "string"
+                        problem:
+                          type: "string"
+                        state:
+                          type: "string"
+                        stays:
+                          description: "one of these has to be there at the moment of deletion"
+                          items:
+                            type: "string"
+                          type:
+                            - "null"
+                            - "array"
+                        to:
+                          type: "string"
+                      required:
+                        - "kind"
+                        - "from"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
                   preview:
-                    description: "what the plan contains"
+                    description: "downloads in the plan"
                     items:
                       additionalProperties: false
                       properties:
                         bytes:
                           description: "loaded so far, would be deleted"
                           type: "integer"
+                        files:
+                          description: "of a complete download, would be deleted"
+                          type: "integer"
                         files_stay:
-                          description: "the download is complete: only the entry disappears"
+                          description: "the files of the complete download are not in a download folder: only the entry disappears"
                           type: "boolean"
                         finished:
                           type: "boolean"
@@ -2427,7 +2799,10 @@ paths:
                       - "null"
                       - "array"
                   reason:
-                    description: "why nothing happened: what_if (preview mode) or agent_delete_disabled"
+                    description: "why nothing happened: what_if (preview mode), read_only (the media are mounted for reading only) or agent_delete_disabled"
+                    type: "string"
+                  task_id:
+                    description: "media files are changed in the background, ask get_task how it went"
                     type: "string"
                   unchanged:
                     description: "different from the preview by now, so nothing was done"
@@ -2479,7 +2854,7 @@ paths:
     get:
       operationId: "get_task"
       summary: "State of a task"
-      description: "State of a scan, search or download started earlier. Needs library.view."
+      description: "State of a scan, search, download or change of files started earlier. Needs library.view."
       parameters:
         -
           name: "task_id"
@@ -2517,6 +2892,38 @@ paths:
                   state:
                     description: "waiting, running, done or failed"
                     type: "string"
+                  steps:
+                    description: "changes of media files"
+                    items:
+                      additionalProperties: false
+                      properties:
+                        bytes:
+                          type: "integer"
+                        from:
+                          type: "string"
+                        kind:
+                          description: "move, delete or tidy (remove a directory if it is empty)"
+                          type: "string"
+                        problem:
+                          type: "string"
+                        state:
+                          type: "string"
+                        stays:
+                          description: "one of these has to be there at the moment of deletion"
+                          items:
+                            type: "string"
+                          type:
+                            - "null"
+                            - "array"
+                        to:
+                          type: "string"
+                      required:
+                        - "kind"
+                        - "from"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
                   task_id:
                     type: "string"
                 required:

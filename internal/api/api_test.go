@@ -40,6 +40,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/planning"
 	"github.com/daknoblo/MediaManager/internal/probe"
 	"github.com/daknoblo/MediaManager/internal/scheduler"
+	"github.com/daknoblo/MediaManager/internal/sorting"
 	"github.com/daknoblo/MediaManager/internal/store"
 	"github.com/daknoblo/MediaManager/internal/tasks"
 	"github.com/daknoblo/MediaManager/internal/titles"
@@ -82,6 +83,8 @@ type fixture struct {
 	prow     *fakes.Prowlarr
 	logs     *lockedBuffer
 	admin    domain.Actor
+	sorter   *sorting.Service
+	root     string
 	names    int
 }
 
@@ -132,17 +135,25 @@ func newFixture(t *testing.T, most int) *fixture {
 	model := titles.New(cfg, st, log).WithAPI(func(config.Settings) titles.API { return catalog{} })
 	lib := library.New(cfg, st, model, log)
 	queue := tasks.New(st, cfg.Gate(), log)
-	files := inventory.New(cfg, st, disk.New("/data"), probe.New(), model, lib, ai.New(cfg, foundry.Identity{}, log), queue, log, nil)
+	root := filepath.Join(dir, "media")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	reader := disk.New(root)
+	files := inventory.New(cfg, st, reader, probe.New(), model, lib, ai.New(cfg, foundry.Identity{}, log), queue, log, nil)
 	lib.WithFiles(files)
 	f.files, f.titles = files, model
 	plan := planning.New(cfg, st, model, lib, queue, log)
 	wish := wishes.New(st, plan, lib, log)
-	acquire := acquisition.New(cfg, st, fileops.New(cfg), model, lib, files, wish, queue, log)
+	effects := fileops.New(cfg)
+	changes := fileops.NewFiles(effects, st, root, queue, trail, log)
+	acquire := acquisition.New(cfg, st, effects, model, lib, files, wish, queue, log).WithMedia(changes)
+	f.root, f.sorter = root, sorting.New(sorting.Parts{Config: cfg, Store: st, Disk: reader, Files: files, Changes: changes, Effects: effects, Titles: model, Downloads: acquire, AI: ai.New(cfg, foundry.Identity{}, log), Queue: queue, Log: log})
 	ctx, stop := context.WithCancel(context.Background())
 	ended := make(chan struct{})
 	go func() { defer close(ended); queue.Run(ctx) }()
 	t.Cleanup(func() { stop(); <-ended })
-	a := agent.New(agent.Services{Acquisition: acquire, Files: files, Library: lib, Planning: plan, Wishes: wish, Scheduler: scheduler.New(cfg, st, log), Config: cfg}, trail, log, most)
+	a := agent.New(agent.Services{Acquisition: acquire, Files: files, Sorting: f.sorter, Changes: changes, Library: lib, Planning: plan, Wishes: wish, Scheduler: scheduler.New(cfg, st, log), Config: cfg}, trail, log, most)
 	srv := httptest.NewServer(New(Options{Accounts: f.accounts, Agent: a, Audit: trail, Log: log}))
 	t.Cleanup(srv.Close)
 	f.url = srv.URL
@@ -356,6 +367,8 @@ func TestRightsMatrix(t *testing.T) {
 				want = slices.Contains(c.can, domain.LibraryView)
 			case "list_wishes":
 				want = slices.Contains(c.can, domain.Wish)
+			case "execute_removal": // the plan could be about a download
+				want = want && slices.Contains(c.can, domain.Download)
 			}
 			// These rights are never effective for a program, whoever owns it.
 			if op.Access == domain.Settings || op.Access == domain.Users {

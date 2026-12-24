@@ -21,11 +21,15 @@ import (
 	"github.com/daknoblo/MediaManager/internal/acquisition"
 	"github.com/daknoblo/MediaManager/internal/audit"
 	"github.com/daknoblo/MediaManager/internal/config"
+	"github.com/daknoblo/MediaManager/internal/disk"
 	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/fileops"
 	"github.com/daknoblo/MediaManager/internal/inventory"
 	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/planning"
 	"github.com/daknoblo/MediaManager/internal/scheduler"
+	"github.com/daknoblo/MediaManager/internal/sorting"
+	"github.com/daknoblo/MediaManager/internal/titles"
 	"github.com/daknoblo/MediaManager/internal/wishes"
 )
 
@@ -43,6 +47,8 @@ const CallTimeout = 40 * time.Second
 type Services struct {
 	Acquisition *acquisition.Service
 	Files       *inventory.Service
+	Sorting     *sorting.Service
+	Changes     *fileops.Files
 	Library     *library.Service
 	Planning    *planning.Service
 	Wishes      *wishes.Service
@@ -123,6 +129,7 @@ const (
 	CodeLoaded      = "already_loaded"
 	CodeLimit       = "indexer_limit"
 	CodeStale       = "search_too_old"
+	CodeOutdated    = "out_of_date"
 	CodeSetup       = "not_configured"
 	CodeUnavailable = "service_unavailable"
 	CodeUnchanged   = "not_carried_out"
@@ -281,7 +288,15 @@ func (a *Service) explain(op *Op, err error) *Error {
 		return &Error{CodeUnchanged, "SABnzbd confirmed the change but did not carry it out"}
 	case errors.Is(err, acquisition.ErrPerson):
 		return &Error{CodeForbidden, "only a person can decide that, in MediaManager: it may load the same twice"}
-	case errors.Is(err, acquisition.ErrState), errors.Is(err, inventory.ErrBusy):
+	case errors.Is(err, sorting.ErrChanged), errors.Is(err, fileops.ErrStale):
+		return &Error{CodeOutdated, "the files are different from what was shown, or the plan is too old; ask again before deciding"}
+	case errors.Is(err, sorting.ErrLast):
+		return &Error{CodeConflict, "one version that could be examined has to stay"}
+	case errors.Is(err, acquisition.ErrFiles), errors.Is(err, disk.ErrIO), errors.Is(err, disk.ErrTimeout), errors.Is(err, disk.ErrRoot):
+		return &Error{CodeUnavailable, "the media drive does not answer; nothing happened, try again later"}
+	case errors.Is(err, titles.ErrNotFound):
+		return &Error{CodeNotFound, "TMDB does not know this title"}
+	case errors.Is(err, acquisition.ErrState), errors.Is(err, inventory.ErrBusy), errors.Is(err, sorting.ErrBusy):
 		return &Error{CodeConflict, "not possible in the current state"}
 	case errors.Is(err, domain.ErrDuplicate):
 		return &Error{CodeConflict, "it exists already"}
@@ -289,7 +304,7 @@ func (a *Service) explain(op *Op, err error) *Error {
 		return &Error{CodeConflict, "the library has it already"}
 	case errors.Is(err, wishes.ErrListFull):
 		return &Error{CodeConflict, "the list is full"}
-	case errors.Is(err, acquisition.ErrInvalid), errors.Is(err, planning.ErrInvalid), errors.Is(err, inventory.ErrInvalid):
+	case errors.Is(err, acquisition.ErrInvalid), errors.Is(err, planning.ErrInvalid), errors.Is(err, inventory.ErrInvalid), errors.Is(err, sorting.ErrInvalid), errors.Is(err, fileops.ErrPlan):
 		return &Error{CodeInvalid, "the values do not fit together"}
 	case errors.Is(err, planning.ErrBusy), errors.Is(err, library.ErrBusy):
 		return &Error{CodeBusy, "too many requests, try again shortly"}

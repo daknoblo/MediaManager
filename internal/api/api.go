@@ -325,7 +325,7 @@ func status(code string) int {
 		return http.StatusBadRequest
 	case agent.CodeNotFound:
 		return http.StatusNotFound
-	case agent.CodeConflict, agent.CodeActive, agent.CodeLoaded, agent.CodeStale, agent.CodeSetup, agent.CodeUnchanged:
+	case agent.CodeConflict, agent.CodeActive, agent.CodeLoaded, agent.CodeStale, agent.CodeOutdated, agent.CodeSetup, agent.CodeUnchanged:
 		return http.StatusConflict
 	case agent.CodeBusy, agent.CodeLimit:
 		return http.StatusTooManyRequests

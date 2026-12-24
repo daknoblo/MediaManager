@@ -192,7 +192,7 @@ type requestInput struct {
 // effect is the answer to everything that may only be shown.
 type effect struct {
 	Executed bool   `json:"executed"`
-	Reason   string `json:"reason,omitempty" jsonschema:"why nothing happened: what_if (preview mode) or agent_delete_disabled"`
+	Reason   string `json:"reason,omitempty" jsonschema:"why nothing happened: what_if (preview mode), read_only (the media are mounted for reading only) or agent_delete_disabled"`
 }
 
 // shown notes a preview for the audit log.
@@ -416,6 +416,7 @@ func (a *Service) controlDownload(ctx context.Context, actor domain.Actor, c *ca
 type previewInput struct {
 	DownloadIDs []int64  `json:"download_ids,omitempty"`
 	JobIDs      []string `json:"job_ids,omitempty"`
+	FileIDs     []int64  `json:"file_ids,omitempty" jsonschema:"instead of downloads: versions from list_variants that should go; one of each title or episode has to stay"`
 }
 
 type removalItem struct {
@@ -423,24 +424,35 @@ type removalItem struct {
 	Name     string `json:"name"`
 	Bytes    int64  `json:"bytes" jsonschema:"loaded so far, would be deleted"`
 	Finished bool   `json:"finished,omitempty"`
-	Kept     bool   `json:"files_stay,omitempty" jsonschema:"the download is complete: only the entry disappears"`
+	Kept     bool   `json:"files_stay,omitempty" jsonschema:"the files of the complete download are not in a download folder: only the entry disappears"`
+	Files    int    `json:"files,omitempty" jsonschema:"of a complete download, would be deleted"`
 }
 
 type previewOutput struct {
 	PlanID string        `json:"plan_id" jsonschema:"for execute_removal, valid for 15 minutes and once"`
-	Items  []removalItem `json:"items"`
-	Reason string        `json:"would_only_preview,omitempty" jsonschema:"set if execute_removal would change nothing: what_if or agent_delete_disabled"`
+	Items  []removalItem `json:"items" jsonschema:"downloads"`
+	Files  []stepInfo    `json:"files,omitempty" jsonschema:"changes of media files"`
+	Reason string        `json:"would_only_preview,omitempty" jsonschema:"set if execute_removal would change nothing: what_if, read_only or agent_delete_disabled"`
 }
 
 func removalItems(in []acquisition.RemovalItem) []removalItem {
 	out := []removalItem{}
 	for _, i := range in {
-		out = append(out, removalItem{i.Job, i.Name, i.Loaded, i.Finished, i.Kept})
+		out = append(out, removalItem{i.Job, i.Name, i.Loaded, i.Finished, i.Kept, i.Files})
 	}
 	return out
 }
 
 func (a *Service) previewRemoval(ctx context.Context, actor domain.Actor, c *call, in previewInput) (previewOutput, error) {
+	if len(in.FileIDs) > 0 {
+		if len(in.DownloadIDs)+len(in.JobIDs) > 0 {
+			return previewOutput{}, invalid("downloads and file_ids need a plan of their own each")
+		}
+		return a.removeVersions(ctx, actor, c, in.FileIDs)
+	}
+	if len(in.DownloadIDs)+len(in.JobIDs) == 0 {
+		return previewOutput{}, invalid("name the downloads or files")
+	}
 	r, err := a.Acquisition.PreviewRemoval(ctx, actor, in.JobIDs, in.DownloadIDs)
 	if err != nil {
 		return previewOutput{}, err
@@ -451,7 +463,7 @@ func (a *Service) previewRemoval(ctx context.Context, actor domain.Actor, c *cal
 	}
 	c.about("jobs", strings.Join(jobs, ","))
 	c.outcome, c.detail = audit.Preview, r.Reason
-	return previewOutput{r.ID, removalItems(r.Items), r.Reason}, nil
+	return previewOutput{PlanID: r.ID, Items: removalItems(r.Items), Reason: r.Reason}, nil
 }
 
 type executeInput struct {
@@ -462,10 +474,15 @@ type executeOutput struct {
 	effect
 	Changed   int           `json:"changed"`
 	Unchanged int           `json:"unchanged,omitempty" jsonschema:"different from the preview by now, so nothing was done"`
-	Preview   []removalItem `json:"preview" jsonschema:"what the plan contains"`
+	Preview   []removalItem `json:"preview" jsonschema:"downloads in the plan"`
+	Files     []stepInfo    `json:"files,omitempty" jsonschema:"changes of media files in the plan"`
+	TaskID    string        `json:"task_id,omitempty" jsonschema:"media files are changed in the background, ask get_task how it went"`
 }
 
 func (a *Service) executeRemoval(ctx context.Context, actor domain.Actor, c *call, in executeInput) (executeOutput, error) {
+	if id, ok := filePlan(in.PlanID); ok {
+		return a.executePlan(ctx, actor, c, id)
+	}
 	plan, r, err := a.Acquisition.ExecuteRemoval(ctx, actor, in.PlanID)
 	if err != nil {
 		return executeOutput{}, err
@@ -477,6 +494,9 @@ func (a *Service) executeRemoval(ctx context.Context, actor domain.Actor, c *cal
 	c.about("jobs", strings.Join(jobs, ","))
 	out := executeOutput{Changed: r.Changed, Unchanged: r.Unchanged, Preview: removalItems(plan.Items)}
 	out.shown(c, r.Reason)
+	if len(r.Plans) > 0 {
+		out.TaskID = changeTask(r.Plans[0])
+	}
 	return out, nil
 }
 
@@ -518,6 +538,7 @@ type taskOutput struct {
 	SearchID   int64      `json:"search_id,omitempty" jsonschema:"ask get_search for the result"`
 	DownloadID int64      `json:"download_id,omitempty" jsonschema:"ask download_status for more"`
 	Finished   *time.Time `json:"finished_at,omitempty"`
+	Steps      []stepInfo `json:"steps,omitempty" jsonschema:"changes of media files"`
 }
 
 func (a *Service) getTask(ctx context.Context, actor domain.Actor, _ *call, in taskInput) (taskOutput, error) {
@@ -525,6 +546,8 @@ func (a *Service) getTask(ctx context.Context, actor domain.Actor, _ *call, in t
 	kind, number, _ := strings.Cut(in.TaskID, "-")
 	id, _ := strconv.ParseInt(number, 10, 64)
 	switch {
+	case kind == "change":
+		return a.changeState(ctx, actor, number, out)
 	case in.TaskID == taskLibrary:
 		if !actor.Can(domain.LibraryView) {
 			return out, domain.ErrForbidden
