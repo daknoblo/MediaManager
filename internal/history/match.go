@@ -244,7 +244,7 @@ func (m *matcher) cluster(ctx context.Context, names []name) (map[int64]store.Ma
 
 // known finds the episodes of a name whose series is certain already.
 func (m *matcher) known(ctx context.Context, n name) (store.Match, error) {
-	match := store.Match{State: domain.MatchFound, Title: media.Title{Kind: n.Kind, TMDBID: n.TMDBID, Name: n.Title}}
+	match := store.Match{State: domain.MatchFound, Title: media.Title{Kind: n.Kind, TMDBID: n.TMDBID, Name: store.Nameless(n.TMDBID)}} // n.Title can be the text of the file
 	if n.Kind != media.MediaSeries {
 		return match, nil
 	}

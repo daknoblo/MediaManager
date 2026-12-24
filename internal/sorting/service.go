@@ -603,12 +603,15 @@ func (s *Service) visit(ctx context.Context, folder domain.Folder, item *store.I
 	}
 	mark := signature(files)
 	arrival := arrivals.Of(folder.Path + "/" + item.Name)
-	if item.State == StateGone && item.Signature == mark && item.Reason != leftSorted {
+	if item.State == StateGone && item.Signature == mark {
 		// It was not really gone, such as when the drive was away for a moment. What a person has
-		// said about it still holds.
-		if settled = item.Reason == leftKept; settled {
-			item.State, item.Reason = StateKept, ""
-		} else {
+		// said about it still holds, also about what stayed when the rest was sorted.
+		switch item.Reason {
+		case leftKept:
+			item.State, item.Reason, settled = StateKept, "", true
+		case leftSorted:
+			item.State, item.Reason, settled = StateDone, "", true
+		default:
 			item.State, item.Reason, item.StableSince, item.Proposal = StateWaiting, "", now, nil
 		}
 	}

@@ -65,3 +65,27 @@ func TestTextOfAnImportStaysWithItsOwner(t *testing.T) {
 		t.Error("the name of the collection is lost")
 	}
 }
+
+// Somebody without any permission must not find out which titles are stored by importing
+// their numbers.
+func TestAnImportDoesNotTellWhatIsStored(t *testing.T) {
+	f := newFilesFixture(t) // "Pale Horizon" (4) exists only in the hidden folder
+	settings := f.cfg.Get()
+	settings.TMDB.APIKey = "fixture"
+	if err := f.cfg.Save(settings); err != nil {
+		t.Fatal(err)
+	}
+	columns := url.Values{"from": {"table"}, "column_title": {"0"}, "column_tmdb": {"1"}}
+	if code, to := upload(t, f, "/history/import", "user@example.com", "a.csv", []byte("title,tmdb\nmy own words,movie/4\nother words,movie/9\n"), columns); code != http.StatusSeeOther {
+		t.Fatal(code, to)
+	}
+	for _, page := range []string{"/history/matches", "/history/matches?q=Pale"} {
+		body := f.send("GET", page, "user@example.com", nil).Body.String()
+		if strings.Contains(body, "Pale Horizon") {
+			t.Errorf("%s names a title of the hidden folder", page)
+		}
+		if page == "/history/matches" && (!strings.Contains(body, "my own words") || !strings.Contains(body, "other words")) {
+			t.Error("the own names are missing")
+		}
+	}
+}

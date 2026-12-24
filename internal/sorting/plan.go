@@ -68,8 +68,13 @@ func (s *Service) Sort(ctx context.Context, actor domain.Actor, id int64, o Orde
 	if err := s.current(ctx, &item, o.Signature); err != nil {
 		return Outcome{}, err
 	}
-	if proposalOf(&item).Parser != naming.Version {
-		// It was made before an update. Nobody has seen yet what holds now.
+	old, err := s.outdated(ctx, &item, proposalOf(&item))
+	if err != nil {
+		return Outcome{}, err
+	}
+	if old || proposalOf(&item).Parser != naming.Version {
+		// It was made before an update, or before somebody said something else on the page of
+		// the file. Nobody has seen yet what holds now.
 		if err := s.studyAgain(ctx, &item); err != nil {
 			return Outcome{}, err
 		}

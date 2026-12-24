@@ -75,6 +75,9 @@ These are deliberate and need no report:
   the media data.
 - If SABnzbd sees the media under other paths than MediaManager, hidden folders are only
   recognized by their name. Use the same path in both.
+- Whoever takes over a history with TMDB numbers can notice for a moment which of these titles
+  MediaManager knew before, because the details of the others are only fetched then. Why it
+  knew them stays open.
 - Names of releases come from strangers and reach the language models that use the tools.
 - Log output can contain server addresses. It is visible with the settings
   permission.

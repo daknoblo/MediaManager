@@ -131,7 +131,7 @@ func (s *Store) AddImport(ctx context.Context, userID int64, imp Import, titles 
 			if t.TMDBID > 0 {
 				// The file itself says which title it is. What a person has decided about it stays.
 				// Titles are shared by everybody, so the text of the file must not get there.
-				title, err := ensureTitle(ctx, q, media.Title{Kind: t.Kind, TMDBID: t.TMDBID, Name: nameless(t.TMDBID)})
+				title, err := ensureTitle(ctx, q, media.Title{Kind: t.Kind, TMDBID: t.TMDBID, Name: Nameless(t.TMDBID)})
 				if err != nil {
 					return err
 				}
@@ -186,8 +186,13 @@ func (s *Store) Imports(ctx context.Context, userID int64, limit int) ([]Import,
 	return out, rows.Err()
 }
 
+// numbered is true for titles the file itself named by their number. What is stored about them
+// is not shown: it would tell which numbers are known here, and so what others have.
+const numbered = `(m.decided = 0 AND t.id IS NOT NULL AND m.key = t.kind || ' tmdb ' || t.tmdb_id)`
+
 const importTitleColumns = `m.id, m.source, m.key, m.cluster, m.name, m.series, m.state, m.confidence, m.decided, m.episodes, m.candidates,
-    COALESCE(t.kind, ''), COALESCE(t.tmdb_id, 0), COALESCE(t.name, ''), COALESCE(t.year, 0), COALESCE(t.poster, ''),
+    COALESCE(t.kind, ''), COALESCE(t.tmdb_id, 0), CASE WHEN ` + numbered + ` THEN m.name ELSE COALESCE(t.name, '') END,
+    CASE WHEN ` + numbered + ` THEN 0 ELSE COALESCE(t.year, 0) END, CASE WHEN ` + numbered + ` THEN '' ELSE COALESCE(t.poster, '') END,
     (SELECT COUNT(*) FROM import_rows r WHERE r.import_title_id = m.id),
     (SELECT COUNT(*) FROM import_rows r WHERE r.import_title_id = m.id AND r.found_number IS NOT NULL),
     COALESCE((SELECT MIN(watched_on) FROM import_rows r WHERE r.import_title_id = m.id), ''),
@@ -233,7 +238,7 @@ func (s *Store) ImportTitle(ctx context.Context, userID, id int64) (*ImportTitle
 // MatchedTitles returns what names were found to stand for, most lines first.
 func (s *Store) MatchedTitles(ctx context.Context, userID int64, query string, limit, offset int) (titles []ImportTitle, total int, err error) {
 	like := "%" + escapeLike(query) + "%"
-	const where = `m.user_id = ?1 AND m.state = 'matched' AND (m.name LIKE ?2 ESCAPE '\' OR t.name LIKE ?2 ESCAPE '\')`
+	const where = `m.user_id = ?1 AND m.state = 'matched' AND (m.name LIKE ?2 ESCAPE '\' OR (t.name LIKE ?2 ESCAPE '\' AND NOT ` + numbered + `))`
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM import_titles m JOIN titles t ON t.id = m.title_id WHERE `+where, userID, like).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("store: count imported titles: %w", err)
 	}

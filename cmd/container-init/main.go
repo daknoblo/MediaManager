@@ -128,8 +128,27 @@ func directory(key, fallback string) string {
 	return fallback
 }
 
+// mountsBelow returns what is mounted inside dir, as paths below it. table is what the kernel
+// says in /proc/self/mountinfo.
+func mountsBelow(dir, table string) map[string]bool {
+	out := map[string]bool{}
+	dir = strings.TrimSuffix(real(dir), "/") + "/"
+	for line := range strings.Lines(table) {
+		fields := strings.Fields(line)
+		if len(fields) < 5 {
+			continue
+		}
+		at := strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`).Replace(fields[4])
+		if below, ok := strings.CutPrefix(at, dir); ok && below != "" {
+			out[below] = true
+		}
+	}
+	return out
+}
+
 // prepare hands dir and everything in it to uid:gid with private permissions.
-// Anything that could lead outside the directory is an error.
+// Anything that could lead outside the directory is an error. What is mounted inside of it
+// stays as it is: it can be media.
 func prepare(dir string, uid, gid int) (result error) {
 	if !filepath.IsAbs(dir) || filepath.Clean(dir) == "/" {
 		return fmt.Errorf("MM_DATA_DIR must be an absolute path below /")
@@ -149,8 +168,17 @@ func prepare(dir string, uid, gid int) (result error) {
 		return err
 	}
 	defer func() { result = errors.Join(result, root.Close()) }()
+	table, _ := os.ReadFile("/proc/self/mountinfo") // only Linux has it
+	mounts := mountsBelow(dir, string(table))
 	device, first := uint64(0), true
 	return fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, err error) (result error) {
+		if mounts[path] {
+			log.Printf("%s/%s is mounted there and stays as it is", dir, path)
+			if entry != nil && entry.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
 		if err != nil {
 			return err
 		}

@@ -219,14 +219,17 @@ func (s *Store) SaveSeen(ctx context.Context, folder domain.Folder, parser int, 
 			if f.ID == 0 {
 				// It may have been sorted in since the scan began.
 				if err := q.QueryRowContext(ctx, `INSERT INTO files(folder_id, path, size, mtime_ns, first_seen, last_seen) VALUES(?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(folder_id, path) DO UPDATE SET state = 'present', last_seen = excluded.last_seen, size = excluded.size, mtime_ns = excluded.mtime_ns RETURNING id`,
+                    ON CONFLICT(folder_id, path) DO UPDATE SET state = 'present', last_seen = excluded.last_seen,
+                        first_seen = CASE WHEN state = 'gone' OR size <> excluded.size OR mtime_ns <> excluded.mtime_ns THEN excluded.first_seen ELSE first_seen END,
+                        size = excluded.size, mtime_ns = excluded.mtime_ns RETURNING id`,
 					folder.ID, f.Path, f.Size, f.ModTime, now, now).Scan(&f.ID); err != nil {
 					return fmt.Errorf("store: save file: %w", err)
 				}
 			} else {
-				query := `UPDATE files SET state = 'present', last_seen = ?, size = ?, mtime_ns = ? WHERE id = ?`
+				query := `UPDATE files SET state = 'present', last_seen = ?1, size = ?2, mtime_ns = ?3 WHERE id = ?4`
 				if f.Changed {
-					query = `UPDATE files SET state = 'present', last_seen = ?, size = ?, mtime_ns = ?, probe = '', probe_error = '', technical = '{}' WHERE id = ?`
+					// Something else at the same place has not been there for long.
+					query = `UPDATE files SET state = 'present', last_seen = ?1, first_seen = ?1, size = ?2, mtime_ns = ?3, probe = '', probe_error = '', technical = '{}' WHERE id = ?4`
 				}
 				if _, err := q.ExecContext(ctx, query, now, f.Size, f.ModTime, f.ID); err != nil {
 					return fmt.Errorf("store: save file: %w", err)
@@ -268,8 +271,8 @@ func saveName(ctx context.Context, q querier, id int64, name domain.FileName, pa
 	}
 	if _, err := q.ExecContext(ctx, `UPDATE files SET parsed = ?1, parser = ?2,
             season = CASE WHEN match = 'manual' THEN season ELSE ?3 END, episodes = CASE WHEN match = 'manual' THEN episodes ELSE ?4 END,
-            title_id = CASE WHEN match = 'manual' THEN title_id ELSE NULL END, reason = CASE WHEN match IN ('manual', 'ignored') THEN reason ELSE '' END,
-            match = CASE WHEN match IN ('manual', 'ignored') THEN match ELSE ?5 END WHERE id = ?6`,
+            title_id = CASE WHEN match = 'manual' THEN title_id ELSE NULL END, reason = CASE WHEN match IN ('manual', 'ignored') OR (match = 'review' AND reason = 'moved') THEN reason ELSE '' END,
+            match = CASE WHEN match IN ('manual', 'ignored') OR (match = 'review' AND reason = 'moved') THEN match ELSE ?5 END WHERE id = ?6`,
 		string(parsed), parser, max(name.Season, 0), string(episodes), match, id); err != nil {
 		return fmt.Errorf("store: save name of file: %w", err)
 	}
@@ -283,7 +286,7 @@ func adopt(ctx context.Context, q querier, folder domain.Folder, f SeenFile) err
 	if f.Size == 0 {
 		return nil
 	}
-	rows, err := q.QueryContext(ctx, `SELECT id, path, match, mtime_ns = ?2 FROM files WHERE size = ?1 AND id <> ?3 AND (mtime_ns = ?2 OR match IN ('manual', 'ignored')) ORDER BY mtime_ns = ?2 DESC, id DESC LIMIT 200`, f.Size, f.ModTime, f.ID)
+	rows, err := q.QueryContext(ctx, `SELECT id, path, CASE WHEN match = 'review' AND reason = 'moved' THEN 'asked' ELSE match END, mtime_ns = ?2 FROM files WHERE size = ?1 AND id <> ?3 AND (mtime_ns = ?2 OR match IN ('manual', 'ignored') OR (match = 'review' AND reason = 'moved')) ORDER BY mtime_ns = ?2 DESC, id DESC LIMIT 200`, f.Size, f.ModTime, f.ID)
 	if err != nil {
 		return fmt.Errorf("store: find moved file: %w", err)
 	}
@@ -291,6 +294,7 @@ func adopt(ctx context.Context, q querier, folder domain.Folder, f SeenFile) err
 	var twin int64
 	var match domain.FileMatch
 	decided := false
+	const asked = domain.FileMatch("asked") // somebody was to say which file it is and has not yet
 	for rows.Next() {
 		var id int64
 		var name string
@@ -301,7 +305,7 @@ func adopt(ctx context.Context, q querier, folder domain.Folder, f SeenFile) err
 		}
 		switch {
 		case path.Base(name) != path.Base(f.Path):
-		case !same:
+		case !same, m == asked && twin == 0:
 			decided = true
 		case twin == 0:
 			twin, match = id, m
@@ -310,7 +314,7 @@ func adopt(ctx context.Context, q querier, folder domain.Folder, f SeenFile) err
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return err
 	}
-	if twin == 0 {
+	if twin == 0 || (decided && match != domain.FileManual && match != domain.FileIgnored) {
 		// The same name and size, but another time: a copy of a file a person has decided about,
 		// or just one that looks alike. Somebody has to say which.
 		if decided && folder.Role.Library() {
@@ -318,7 +322,9 @@ func adopt(ctx context.Context, q querier, folder domain.Folder, f SeenFile) err
 				return fmt.Errorf("store: ask about a moved file: %w", err)
 			}
 		}
-		return nil
+		if twin == 0 {
+			return nil
+		}
 	}
 	if _, err := q.ExecContext(ctx, `UPDATE files SET (probe, probe_error, probe_version, technical) = (SELECT probe, probe_error, probe_version, technical FROM files WHERE id = ?) WHERE id = ? AND probe = ''`, twin, f.ID); err != nil {
 		return fmt.Errorf("store: adopt technical data: %w", err)

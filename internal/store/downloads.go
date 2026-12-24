@@ -318,6 +318,7 @@ const overlaps = `d.title_id = ?1 AND ((d.season = 0 AND d.episode = 0) OR (?2 =
 // reports false. ErrActive names another one for the same part of the title. Downloads in
 // unseen do not count: whoever asks may not know about them.
 func (s *Store) AddDownload(ctx context.Context, v Download, unseen []int64, task func(id int64) (domain.Task, error)) (id int64, fresh bool, err error) {
+	defer s.loads.Add(1)
 	skip, err := json.Marshal(append([]int64{}, unseen...))
 	if err != nil {
 		return 0, false, err
@@ -486,6 +487,7 @@ func (s *Store) MoveDownload(ctx context.Context, id int64, from []domain.Downlo
 		known = string(raw)
 	}
 	now := stamp(time.Now())
+	defer s.loads.Add(1)
 	err = s.tx(ctx, func(q querier) error {
 		var submitted, finished any
 		if c.Submitted {
@@ -580,6 +582,9 @@ func (s *Store) UseRemoval(ctx context.Context, id string) (bool, error) {
 	n, err := res.RowsAffected()
 	return n > 0, err
 }
+
+// DownloadsVersion is different whenever something about downloads is, within this process.
+func (s *Store) DownloadsVersion() uint64 { return s.loads.Load() }
 
 // DownloadsSinceConcealed returns the oldest download only administrators may know about
 // and everything after it, the oldest first, with as much as is needed to tell their

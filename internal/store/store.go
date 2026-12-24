@@ -26,6 +26,7 @@ type Store struct {
 	inventory atomic.Uint64
 	// files changes whenever media folders or what is known about files does.
 	files atomic.Uint64
+	loads atomic.Uint64 // the same for downloads
 }
 
 // InventoryVersion identifies the state of the saved inventories within this

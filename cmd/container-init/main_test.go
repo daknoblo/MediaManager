@@ -142,6 +142,18 @@ func TestDataAndMediaStayApart(t *testing.T) {
 	}
 }
 
+func TestMountsInsideAreFound(t *testing.T) {
+	const table = `22 1 0:21 / / rw - overlay overlay rw
+30 22 8:1 /srv/app /appdata rw,relatime - ext4 /dev/sda1 rw
+31 30 8:1 /srv/media /appdata/my\040media ro,relatime - ext4 /dev/sda1 rw
+32 22 8:1 /x /appdata-other rw - ext4 /dev/sda1 rw
+broken
+`
+	if got := mountsBelow("/appdata", table); len(got) != 1 || !got["my media"] {
+		t.Errorf("%v", got)
+	}
+}
+
 func TestALinkAboveTheDataDirectoryIsFollowed(t *testing.T) {
 	root := t.TempDir()
 	media := filepath.Join(root, "data")

@@ -116,6 +116,11 @@ type Service struct {
 	}
 	surveyMu  sync.Mutex
 	surveying surveying
+	// What concealedFiles has worked out, and from which state.
+	secretMu   sync.Mutex
+	secret     func(at string, since time.Time) bool
+	secretKey  string
+	secretMark string
 	// changing serializes changes of jobs, so that every answer shows its own result.
 	changing sync.Mutex
 }

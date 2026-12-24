@@ -234,7 +234,7 @@ func (s *Service) study(ctx context.Context, folder domain.Folder, item *store.I
 	for _, f := range p.videos() {
 		r := found[inFolder(item, *f)]
 		p.Lookup = p.Lookup || !r.Asked
-		if err := s.identify(ctx, f, r, arrival, choice, p.AI); err != nil {
+		if err := s.identify(ctx, item, f, r, arrival, choice, p.AI); err != nil {
 			return p, err
 		}
 		if examine {
@@ -277,8 +277,40 @@ func publishes(p Proposal, hidden sight, concealed bool) bool {
 	return concealed && slices.ContainsFunc(p.Files, func(f File) bool { return f.Target != "" && !hidden.folders.Inside(f.Target) })
 }
 
+// said returns what a person has decided about a file on its own page while it is still in the
+// download folder, or nil.
+func (s *Service) said(ctx context.Context, item *store.IntakeItem, f File) (*domain.File, error) {
+	v, err := s.store.FileAt(ctx, source(item, f))
+	if err != nil || v == nil || v.Size != f.Size || v.ModTime.UnixNano() != f.ModTime {
+		return nil, err
+	}
+	if v.Match == domain.FileIgnored || (v.Match == domain.FileManual && v.TMDBID > 0) {
+		return v, nil
+	}
+	return nil, nil
+}
+
+// outdated reports whether somebody has decided something else about a file since an entry was
+// looked at.
+func (s *Service) outdated(ctx context.Context, item *store.IntakeItem, p Proposal) (bool, error) {
+	if choiceOf(item).TMDBID > 0 {
+		return false, nil
+	}
+	for _, f := range p.videos() {
+		v, err := s.said(ctx, item, *f)
+		if err != nil {
+			return false, err
+		}
+		if v != nil && (v.Match == domain.FileIgnored) != !f.Known() || v != nil && v.Match == domain.FileManual &&
+			(v.TitleKind != f.TitleKind || v.TMDBID != f.TMDBID || v.Season != f.Season || !slices.Equal(v.Episodes, f.Episodes)) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // identify settles the title of a video.
-func (s *Service) identify(ctx context.Context, f *File, r inventory.Recognition, arrival acquisition.Arrival, choice Choice, answer *Answer) error {
+func (s *Service) identify(ctx context.Context, item *store.IntakeItem, f *File, r inventory.Recognition, arrival acquisition.Arrival, choice Choice, answer *Answer) error {
 	f.Season, f.Episodes = max(0, f.Name.Season), f.Name.Episodes
 	f.Reason, f.Confidence = r.Doubt, 0
 	use := func(t *media.Title) {
@@ -302,6 +334,25 @@ func (s *Service) identify(ctx context.Context, f *File, r inventory.Recognition
 		} else if t.Kind == media.MediaSeries && (f.Name.Season < 0 || len(f.Name.Episodes) == 0) {
 			f.Reason, f.Confidence = domain.DoubtEpisode, 0
 		}
+		return nil
+	}
+	if v, err := s.said(ctx, item, *f); err != nil {
+		return err
+	} else if v != nil {
+		f.ByPerson, f.Reason, f.Confidence = true, "", 100
+		if v.Match == domain.FileIgnored {
+			f.Reason, f.Confidence = domain.DoubtTitle, 0
+			return nil
+		}
+		t, err := s.titles.Lookup(ctx, v.TitleKind, v.TMDBID)
+		if err != nil {
+			return err
+		}
+		if t == nil {
+			t = &media.Title{Kind: v.TitleKind, TMDBID: v.TMDBID, Name: v.TitleName, Year: v.TitleYear}
+		}
+		use(t)
+		f.Season, f.Episodes = v.Season, v.Episodes
 		return nil
 	}
 	t := r.Title

@@ -36,7 +36,7 @@ func (s *Service) Conflicts(ctx context.Context, actor domain.Actor) ([]Conflict
 		if !f.Role.Library() || f.Match == domain.FileIgnored || !f.Name.Kind.Main() || (f.Name.OwnYear == 0 && f.Name.AboveYear == 0) {
 			continue
 		}
-		t := servers.byPath(f.Folder, f.Path, kindOf(f.Name.Kind))
+		t, _ := servers.byPath(f.Folder, f.Path, kindOf(f.Name.Kind))
 		if t == nil || (f.TitleKind == t.Kind && f.TMDBID == t.TMDBID) {
 			continue
 		}

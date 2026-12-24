@@ -3,7 +3,6 @@
 package sorting
 
 import (
-	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -102,14 +101,7 @@ func TestACorrectionIsNotForgotten(t *testing.T) {
 			f.scan()
 			f.assign(from, media.MediaSeries, 11, 1, 6)
 			if how == "not examined yet" {
-				db, err := sql.Open("sqlite", "file:"+f.st.Path())
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := db.Exec(`UPDATE files SET probe = 'retry' WHERE id = ?`, f.known(from).ID); err != nil {
-					t.Fatal(err)
-				}
-				_ = db.Close()
+				f.sql(`UPDATE files SET probe = 'retry' WHERE id = ?`, f.known(from).ID)
 			}
 			f.move(from, to)
 			if how == "with a new time" {

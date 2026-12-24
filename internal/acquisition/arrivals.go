@@ -132,19 +132,32 @@ func (s *Service) Concealment(ctx context.Context) (Concealment, error) {
 // concealedFiles tells the inventory which files of the download folders others must not hear
 // about. mark is different whenever that can have changed.
 func (s *Service) concealedFiles(ctx context.Context) (of func(at string, since time.Time) bool, mark string, err error) {
-	list, err := s.store.DownloadsSinceConcealed(ctx)
-	if err != nil || len(list) == 0 {
-		return nil, "", err
+	s.secretMu.Lock()
+	defer s.secretMu.Unlock()
+	// Read before the rest, so that a change in between is noticed the next time.
+	mark = fmt.Sprint(s.store.DownloadsVersion(), " ", s.store.FilesVersion())
+	if s.secretMark == mark {
+		return s.secret, s.secretKey, nil
 	}
-	folders, err := s.store.Folders(ctx)
+	list, err := s.store.DownloadsSinceConcealed(ctx)
 	if err != nil {
 		return nil, "", err
 	}
-	h := fnv.New64a()
-	for _, d := range list {
-		_, _ = fmt.Fprintf(h, "%d %q %q %v %d\n", d.ID, d.Release, d.Storage, d.Concealed, d.FinishedAt.UnixNano())
+	of = nil
+	key := ""
+	if len(list) > 0 {
+		folders, err := s.store.Folders(ctx)
+		if err != nil {
+			return nil, "", err
+		}
+		h := fnv.New64a()
+		for _, d := range list {
+			_, _ = fmt.Fprintf(h, "%d %q %q %v %d\n", d.ID, d.Release, d.Storage, d.Concealed, d.FinishedAt.UnixNano())
+		}
+		of, key = concealment(s.files.Root(), folders, list).Of, strconv.FormatUint(h.Sum64(), 36)
 	}
-	return concealment(s.files.Root(), folders, list).Of, strconv.FormatUint(h.Sum64(), 36), nil
+	s.secret, s.secretKey, s.secretMark = of, key, mark
+	return of, key, nil
 }
 
 // concealment goes through downloads, the oldest first. An entry stays concealed until

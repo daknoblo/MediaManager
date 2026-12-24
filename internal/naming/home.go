@@ -27,9 +27,24 @@ func titleDirs(kind, file string) []string {
 	return dirs
 }
 
-// Below returns how many parts of the path of a file begin with the directory of its title.
+// Place returns the directory of the title a file lies with, or nothing if it lies with others.
+func Place(kind, file string) string {
+	dirs := titleDirs(kind, file)
+	if len(dirs) == 1 && kind == media.MediaSeries && seasonDir.MatchString(dirs[0]) {
+		return "" // the season of whatever the media folder is
+	}
+	return strings.Join(dirs, "/")
+}
+
+// Below returns how many parts at the end of the path of a file have to be the same elsewhere
+// to say that it is the same file: from the directory of its title on, or with the media
+// folder if there is none.
 func Below(kind, file string) int {
-	return strings.Count(file, "/") + 2 - max(1, len(titleDirs(kind, file)))
+	parts := strings.Count(file, "/") + 1
+	if at := Place(kind, file); at != "" {
+		return parts - strings.Count(at, "/")
+	}
+	return parts + 1
 }
 
 // Elsewhere reports whether a file lies in a directory that is not clearly that of its title,
@@ -64,13 +79,13 @@ func calledLike(title string, names []string) bool {
 // directory names. Releases often have short names of their own, so it also counts what the
 // places say where it was before.
 func SaysOther(file string, n domain.FileName, origins []string, names ...string) bool {
-	if n.AltTitle == "" || calledLike(n.AltTitle, names) {
-		return false
+	own := n.AltTitle
+	if n.MaybePart > 0 {
+		// "Example Part 2" is not "Example", even if both can be read from the name.
+		own, _ = Title(strings.TrimSuffix(path.Base(file), path.Ext(file)))
 	}
-	if n.MaybePart > 0 { // without the number it is the first reading that counts
-		if title, _ := Title(strings.TrimSuffix(path.Base(file), path.Ext(file))); calledLike(title, names) {
-			return false
-		}
+	if own == "" || calledLike(own, names) {
+		return false
 	}
 	for _, at := range origins {
 		for _, part := range strings.Split(strings.TrimSuffix(at, path.Ext(at)), "/") {

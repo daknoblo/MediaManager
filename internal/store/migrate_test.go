@@ -430,3 +430,38 @@ func TestLoadMigrationsUsesFileNumbers(t *testing.T) {
 		t.Fatal("duplicate version accepted")
 	}
 }
+
+// What was sorted and deleted of a concealed download before the update is concealed after it.
+func TestOldPlansOfConcealedDownloadsAreConcealed(t *testing.T) {
+	all, err := loadMigrations(migrationsFS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "mediamanager.db")
+	openAt(t, path, all, 28)
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+        INSERT INTO titles(id, kind, tmdb_id, name) VALUES(1, 'movie', 7, 'Glasshouse');
+        INSERT INTO downloads(title_id, purpose, identity, release, indexer_id, indexer, size, link, origin, concealed, state, job, storage, created_at, updated_at) VALUES
+            (1, 'better', 'a', 'Glasshouse.2015-GRP', 1, 'One', 1, '', 'person', 1, 'done', 'job1', '/data/loading/Glasshouse.2015-GRP', 'x', 'x'),
+            (1, 'better', 'b', 'Other.2015-GRP', 1, 'One', 1, '', 'person', 0, 'done', 'job2', '/data/loading/Other.2015-GRP', 'x', 'x');
+        INSERT INTO file_plans(id, kind, ref, actor_type, actor, state, created_at) VALUES('load', 'download', 'job1', 'user', 'a', 'done', 'x'), ('sort', 'sort', '5', 'user', 'a', 'done', 'x'),
+            ('open', 'sort', '6', 'user', 'a', 'done', 'x'), ('other', 'download', 'job2', 'user', 'a', 'done', 'x'), ('flat', 'sort', '7', 'user', 'a', 'done', 'x');
+        INSERT INTO file_steps(plan_id, seq, kind, source, target, size, note, state) VALUES('load', 0, 'delete', 'loading/Glasshouse.2015-GRP/x/a.mkv', '', 1, '{}', 'done'), ('sort', 0, 'delete', 'loading/Glasshouse.2015-GRP/a.nfo', '', 1, '{}', 'done'),
+            ('open', 0, 'delete', 'loading/Other.2015-GRP/a.nfo', '', 1, '{}', 'done'), ('other', 0, 'delete', 'loading/Other.2015-GRP/a.mkv', '', 1, '{}', 'done'), ('flat', 0, 'move', 'loading/b.mkv', 'films/b.mkv', 1, '{}', 'done');`); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	var concealed string
+	if err := s.db.QueryRowContext(t.Context(), `SELECT group_concat(id, ' ') FROM (SELECT id FROM file_plans WHERE concealed = 1 ORDER BY id)`).Scan(&concealed); err != nil || concealed != "load sort" {
+		t.Errorf("concealed: %q, %v", concealed, err)
+	}
+}

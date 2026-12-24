@@ -76,7 +76,8 @@ original. Then the title is searched by name and year, whatever named the first 
 year more or less does not matter, and a number at the start of a name or in the title is
 no year. If the name is not enough, the file is listed under
 **Library > Files > Unclear files**, where you choose the title, or say that it is none.
-Your choice stays after the next scan, even if the years differ. This needs the permission *Sort*.
+Your choice stays after the next scan, even if the years differ, and it counts when a file that
+is still in the download folder is sorted. This needs the permission *Sort*.
 
 ### Assigned, but not certain
 
@@ -89,8 +90,8 @@ in its favor. That happens if
 - its own name says another title than its folder, such as `Deep.Ice.2016.mkv` in
   `Glasshouse (2015)`. Short names like `grp-gh.mkv` count as well, unless MediaManager knows
   the name of the download it came from,
-- it has no year, several titles have this name and the best known one was taken. This ends by
-  itself once a media server names the title.
+- it has no year and several titles have this name. This ends by itself once a media server
+  has the same file, or another one in the same folder.
 
 The page of the file has the button *The assignment is right*. After an update, files without
 a year stay uncertain until the folder has been read again.

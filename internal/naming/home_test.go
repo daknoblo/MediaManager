@@ -77,6 +77,15 @@ func TestSaysOther(t *testing.T) {
 	if SaysOther(second, Parse(domain.RoleMovies, second), nil, "The Example Part 2") {
 		t.Error("a number in the title is no other title")
 	}
+	const sequel = "The Example (2001)/The Example Part 2.mkv"
+	if !SaysOther(sequel, Parse(domain.RoleMovies, sequel), nil, "The Example") {
+		t.Error("a sequel is another title")
+	}
+	for file, want := range map[string]int{"A (2001)/a.mkv": 2, "Season 1/a.mkv": 3, "A/Season 1/a.mkv": 3, "x/A/Season 1/a.mkv": 3, "a.mkv": 2} {
+		if got := Below(media.MediaSeries, file); got != want {
+			t.Errorf("%s: %d parts", file, got)
+		}
+	}
 	for file, want := range map[string]bool{
 		"The Example/Season 1/The.Example.S01E05.mkv": false,
 		"The Example/Season 1/S01E05.mkv":             false,

@@ -325,7 +325,15 @@ func TestScanFindsTitlesVersionsAndSavings(t *testing.T) {
 	if episode.TMDBID != 11 || episode.Season != 1 || !slices.Equal(episode.Episodes, []int{1}) || len(episode.Files) != 2 || episode.Keep != nil || episode.Blocked != BlockedTitle {
 		t.Errorf("there are several series of this name, and nothing says which: %+v", episode)
 	}
-	f.server(media.Item{ID: "s", Name: "Neon Harbour", Type: media.Series, ProductionYear: 2015, ProviderIDs: map[string]string{"Tmdb": "11"}})
+	known := media.Item{ID: "s", Name: "Neon Harbour", Type: media.Series, ProductionYear: 2015, ProviderIDs: map[string]string{"Tmdb": "11"}}
+	f.server(known)
+	f.read(series)
+	if list, err = f.Versions(t.Context(), f.viewer, 1); err != nil || list.Groups[1].Keep != nil {
+		t.Errorf("that the server has one of this name says nothing about these files: %+v, %v", list.Groups[1], err)
+	}
+	one, first := 1, 1
+	known.Episodes = []media.Item{{ParentIndexNumber: &one, IndexNumber: &first, Path: "/media/tv/Neon Harbour/Season 1/Neon.Harbour.S01E01.720p.mkv"}}
+	f.server(known)
 	f.read(series)
 	list, err = f.Versions(t.Context(), f.viewer, 1)
 	if err != nil || len(list.Groups) != 2 {

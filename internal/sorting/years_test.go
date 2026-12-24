@@ -81,7 +81,7 @@ func TestATitleOfAnotherYearIsDoubtful(t *testing.T) {
 	of := func(name string, r inventory.Recognition, arrival acquisition.Arrival, answer *Answer) File {
 		t.Helper()
 		v := File{Listed: Listed{Path: name}, Kind: KindVideo, Name: naming.Parse(domain.RoleDownload, name)}
-		if err := f.identify(t.Context(), &v, r, arrival, Choice{}, answer); err != nil {
+		if err := f.identify(t.Context(), &store.IntakeItem{}, &v, r, arrival, Choice{}, answer); err != nil {
 			t.Fatal(err)
 		}
 		f.weigh(&v, false)

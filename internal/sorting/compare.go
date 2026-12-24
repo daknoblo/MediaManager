@@ -115,6 +115,12 @@ func (s *Service) settle(ctx context.Context) error {
 	video := func(d store.SortDecision) bool { return naming.Video(path.Base(d.Source)) }
 	for _, d := range open {
 		if there[d.Source] {
+			if !d.LeftAt.IsZero() { // it was only away for a moment
+				d.LeftAt, d.Outcome, d.Found = time.Time{}, OutcomeOpen, ""
+				if err := settle(d); err != nil {
+					return err
+				}
+			}
 			continue
 		}
 		if d.LeftAt.IsZero() {

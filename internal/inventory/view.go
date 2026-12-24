@@ -210,6 +210,9 @@ func Instead(stays, goes *domain.File) bool {
 	if stays.Runtime > 0 {
 		least = 0.7
 	}
+	if len(stays.Episodes) > max(1, len(goes.Episodes)) && goes.Tech.Duration <= 0 {
+		return false // nothing says whether it really has all of them
+	}
 	each := func(f *domain.File) float64 { return f.Tech.Duration / float64(max(1, len(f.Episodes))) }
 	return Whole(stays) && stays.Tech.Duration >= goes.Tech.Duration*least && each(stays) >= each(goes)*least
 }
@@ -679,15 +682,21 @@ func (s *Service) Summaries(ctx context.Context, actor domain.Actor) (map[string
 	if err != nil {
 		return nil, err
 	}
+	secret := func(string, time.Time) bool { return false }
+	if s.concealed != nil {
+		if of, _, err := s.concealed(ctx); err != nil {
+			return nil, err
+		} else if of != nil {
+			secret = of
+		}
+	}
 	out := make(map[string]library.FileSummary, len(v.titles))
 	for key, files := range v.titles {
 		f := files[0]
 		sum := library.FileSummary{Kind: f.TitleKind, TMDBID: f.TMDBID, Name: f.TitleName, Year: f.TitleYear, Poster: f.Poster, Files: len(files), Hidden: true}
 		for _, f := range files {
-			if f.Role == domain.RoleDownload && !f.AdminOnly {
-				sum.Hidden = false // not sorted yet, which is no secret
-			}
-			sum.Hidden = sum.Hidden && f.AdminOnly
+			// What is not sorted yet is no secret, unless it was loaded for a hidden folder.
+			sum.Hidden = sum.Hidden && (f.AdminOnly || loadedInSecret(f, secret))
 			if lines := f.Tech.Lines(); lines > sum.Lines {
 				sum.Lines, sum.Range = lines, f.Tech.Range
 			}

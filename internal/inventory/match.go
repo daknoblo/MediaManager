@@ -102,7 +102,7 @@ func (s *Service) match(ctx context.Context, folder domain.Folder) error {
 	var rest []*domain.File
 	refused := map[*domain.File]*media.Title{}
 	for _, f := range files {
-		title := servers.byPath(folder.Path, f.Path, kindOf(f.Name.Kind))
+		title, same := servers.byPath(folder.Path, f.Path, kindOf(f.Name.Kind))
 		if title != nil {
 			other, err := s.otherYear(ctx, f.Name, title)
 			if err != nil {
@@ -116,7 +116,7 @@ func (s *Service) match(ctx context.Context, folder domain.Folder) error {
 			rest = append(rest, f)
 			continue
 		}
-		if err := s.found(ctx, []*domain.File{f}, title, false); err != nil {
+		if err := s.found(ctx, []*domain.File{f}, title, !same && yearless(f.Name)); err != nil {
 			return err
 		}
 	}
@@ -159,14 +159,44 @@ func fileIDs(files []*domain.File) []int64 {
 	return out
 }
 
+// yearless reports whether nothing in a name tells a title from another one that is called
+// the same.
+func yearless(n domain.FileName) bool {
+	return n.Year == 0 && n.OwnYear == 0 && n.AboveYear == 0 && n.TMDBID == 0
+}
+
 // reassure looks again at files whose title may be one of several: whether there still are
-// several, or a media server knows better.
+// several, or a media server has the same file, or another one of the same directory.
 func (s *Service) reassure(ctx context.Context, folder domain.Folder, settings config.Settings, servers *serverIndex) error {
 	files, err := s.store.UnsureFiles(ctx, folder.ID)
 	if err != nil || len(files) == 0 {
 		return err
 	}
-	finders := s.finders(settings)
+	all, err := s.store.Files(ctx)
+	if err != nil {
+		return err
+	}
+	same := map[int64]bool{}
+	places := map[string]bool{}
+	place := func(f *domain.File) string {
+		at := naming.Place(f.TitleKind, f.Path)
+		if at == "" {
+			return ""
+		}
+		return strings.ToLower(at) + "\x00" + media.Key(f.TitleKind, f.TMDBID)
+	}
+	for _, f := range all {
+		if f.FolderID != folder.ID || f.Match != domain.FileFound {
+			continue
+		}
+		if t, certain := servers.byPath(folder.Path, f.Path, f.TitleKind); t != nil && certain && t.TMDBID == f.TMDBID {
+			same[f.ID] = true
+			if at := place(f); at != "" {
+				places[at] = true
+			}
+		}
+	}
+	finders, down := s.finders(settings), false
 	type answer struct {
 		id    int64
 		clear bool
@@ -174,16 +204,12 @@ func (s *Service) reassure(ctx context.Context, folder domain.Folder, settings c
 	answers := map[string]answer{}
 	var sure []int64
 	for _, f := range files {
-		if t := servers.byPath(folder.Path, f.Path, f.TitleKind); t != nil && t.TMDBID == f.TMDBID {
+		if same[f.ID] || places[place(f)] {
 			sure = append(sure, f.ID)
 			continue
 		}
 		for _, name := range []string{f.Name.Title, f.Name.AltTitle} {
-			if t := servers.byName(f.TitleKind, name, 0); t != nil && t.TMDBID == f.TMDBID {
-				sure = append(sure, f.ID)
-				break
-			}
-			if name == "" || settings.TMDB.APIKey == "" {
+			if name == "" || settings.TMDB.APIKey == "" || down {
 				continue
 			}
 			key := f.TitleKind + " " + naming.Key(name)
@@ -195,7 +221,8 @@ func (s *Service) reassure(ctx context.Context, folder domain.Folder, settings c
 					return ctx.Err()
 				}
 				if err != nil {
-					break // it stays uncertain
+					down = true // it stays uncertain, and so does everything after it
+					continue
 				}
 				if a.clear = t != nil && !several; a.clear {
 					a.id = t.TMDBID
@@ -382,6 +409,14 @@ func (s *Service) identify(ctx context.Context, settings config.Settings, finder
 	for _, v := range guesses {
 		if t := servers.byName(g.kind, v.title, v.year); t != nil {
 			if ok, err := fits(t); ok || err != nil {
+				if err == nil && v.year == 0 {
+					// The server has one of this name, but there can be others.
+					only, several, err := search(ctx, finders, g.kind, v.title, 0)
+					if ctx.Err() != nil {
+						return nil, "", ctx.Err()
+					}
+					g.unsure = err != nil || several || only == nil || only.TMDBID != t.TMDBID
+				}
 				return t, "", err
 			}
 		}
@@ -552,8 +587,9 @@ func split(file string) []string {
 }
 
 // byPath compares the end of the paths, because servers see the files in another
-// place.
-func (x *serverIndex) byPath(folder, file, kind string) *media.Title {
+// place. It also reports whether the whole place of the title is the same, so that it is
+// certain that both are the same file.
+func (x *serverIndex) byPath(folder, file, kind string) (*media.Title, bool) {
 	parts := split(folder + "/" + file)
 	base := parts[len(parts)-1]
 	best, shared := (*media.Title)(nil), 0
@@ -569,22 +605,23 @@ func (x *serverIndex) byPath(folder, file, kind string) *media.Title {
 			best = nil
 		}
 	}
-	if best != nil && shared < naming.Below(kind, file) && naming.Elsewhere(file, "", kind, best.TMDBID, best.Year, best.Name) {
+	same := shared >= naming.Below(kind, file)
+	if best != nil && !same && naming.Elsewhere(file, "", kind, best.TMDBID, best.Year, best.Name) {
 		best = nil // only its name and season are the same, or it was moved since the server has looked
 	}
 	// The name alone is enough if it says something.
 	if best != nil && best.Kind == kind && (shared > 1 || len(naming.Key(strings.TrimSuffix(base, path.Ext(base)))) >= 12) {
-		return best
+		return best, same
 	}
 	if kind == media.MediaMovie && len(parts) > 1 {
 		// Servers name only one of several versions in a directory.
 		if t := x.dirs[parts[len(parts)-2]]; t != nil && len(parts) > 2 {
 			if name, year := naming.Title(parts[len(parts)-2]); year > 0 && naming.Same(name, t.Name) {
-				return t
+				return t, true
 			}
 		}
 	}
-	return nil
+	return nil, false
 }
 
 func (x *serverIndex) byName(kind, name string, year int) *media.Title {
