@@ -132,6 +132,7 @@ func (v Settings) Ignored(name string) bool {
 // Downloads is what this package has to know about SABnzbd.
 type Downloads interface {
 	Arrivals(ctx context.Context) (acquisition.Arrivals, error)
+	Concealment(ctx context.Context) (acquisition.Concealment, error)
 }
 
 // Service sorts downloads.

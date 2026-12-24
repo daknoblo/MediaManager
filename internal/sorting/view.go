@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/daknoblo/MediaManager/internal/acquisition"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/inventory"
 	"github.com/daknoblo/MediaManager/internal/store"
@@ -58,18 +60,41 @@ func entryOf(item store.IntakeItem) Entry {
 	return e
 }
 
-// sight is what only administrators may know about.
+// sight is what only administrators may know about. It is worked out anew from what is
+// known at the moment and never stored with an entry, where it could get lost.
 type sight struct {
-	folders inventory.Hidden
-	entries map[string]bool // something was done with them in a hidden folder
+	folders   inventory.Hidden
+	entries   map[string]bool // something was done with them in a hidden folder
+	downloads acquisition.Concealment
 }
 
 func (s *Service) sight(ctx context.Context) (out sight, err error) {
 	if out.folders, err = s.files.Hidden(ctx); err != nil {
 		return out, err
 	}
-	out.entries, err = s.store.ConcealedEntries(ctx)
+	if out.downloads, err = s.downloads.Concealment(ctx); err != nil {
+		return out, err
+	}
+	list, err := s.store.ConcealedEntries(ctx)
+	out.entries = map[string]bool{}
+	for _, at := range list {
+		out.entries[strings.ToLower(at)] = true
+	}
 	return out, err
+}
+
+// place reports whether a place can be known to everybody: neither it nor anything it is
+// in is concealed.
+func (h sight) place(at string) bool {
+	if h.folders.Inside(at) {
+		return false
+	}
+	for ; at != "." && at != ""; at = path.Dir(at) {
+		if h.entries[strings.ToLower(at)] || h.downloads.Of(at) {
+			return false
+		}
+	}
+	return true
 }
 
 // may reports whether somebody may know about an entry. One that has to do with a hidden
@@ -78,11 +103,8 @@ func (h sight) may(actor domain.Actor, item *store.IntakeItem) bool {
 	if actor.Administrator() {
 		return true
 	}
-	if item.AdminOnly || h.entries[ref(item)] {
-		return false
-	}
 	p := proposalOf(item)
-	return !p.Concealed && !slices.ContainsFunc(p.Files, func(f File) bool { return h.folders.Inside(f.Target) })
+	return !item.AdminOnly && !p.Concealed && h.place(item.Folder+"/"+item.Name) && !slices.ContainsFunc(p.Files, func(f File) bool { return h.folders.Inside(f.Target) })
 }
 
 // visible returns an entry somebody may know about.

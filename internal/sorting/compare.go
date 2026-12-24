@@ -307,7 +307,7 @@ func (s *Service) Comparison(ctx context.Context, actor domain.Actor, outcome st
 	out := Comparison{Counts: map[string]int{}, Outcome: outcome}
 	var list []Decision
 	for _, d := range all {
-		if !actor.Administrator() && (hidden.entries[store.EntryKey(d.FolderID, d.Item)] || hidden.folders.Inside(d.Source) || hidden.folders.Inside(d.Target) || hidden.folders.Inside(d.Found)) {
+		if !actor.Administrator() && (!hidden.place(d.Source) || hidden.folders.Inside(d.Target) || hidden.folders.Inside(d.Found)) {
 			continue
 		}
 		v := Decision{SortDecision: d}

@@ -1232,10 +1232,57 @@ func TestLeftoversStayConcealed(t *testing.T) {
 	if v := must(f.sight(t.Context())); v.may(domain.AnyoneActor(), &item) {
 		t.Error("a language model would get the names")
 	}
+	if _, err := f.st.ResetData(t.Context(), store.ResetMedia); err != nil {
+		t.Fatal(err)
+	}
+	f.ready()
+	hidden("after a reset")
 	if err := f.files.RemoveFolder(t.Context(), f.admin, item.FolderID); err != nil {
 		t.Fatal(err)
 	}
 	hidden("without the download folder")
+}
+
+// loading is what an administrator loads for a hidden folder.
+type loading struct {
+	Downloads
+	hidden acquisition.Concealment
+}
+
+func (l loading) Concealment(context.Context) (acquisition.Concealment, error) { return l.hidden, nil }
+
+func TestAConcealedDownloadIsConcealedFromTheStart(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	f.downloads = loading{f.downloads, acquisition.NewConcealment([]string{"Deep.Ice.2016.1080p-GRP"}, []string{"in/renamed"})}
+	for _, name := range []string{"Deep.Ice.2016.1080p-GRP", "Deep Ice 2016 1080p-GRP.1", "renamed", "The.Cartographer.2011"} {
+		f.put("in/"+name+"/film.mkv", "1080 100 h264", 30_000)
+	}
+	f.look(0)
+	if got := f.sees(f.watcher, ShowWaiting); !slices.Equal(got, []string{"The.Cartographer.2011"}) {
+		t.Fatalf("while it is loading: %v", got)
+	}
+	f.ready()
+	if got := append(f.sees(f.watcher, ShowReview), f.sees(f.watcher, ShowCertain)...); !slices.Equal(got, []string{"The.Cartographer.2011"}) {
+		t.Fatalf("afterwards: %v", got)
+	}
+}
+
+func TestNotesGoWithAHiddenFolder(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	id := f.folder("secret films", domain.RoleMovies, true)
+	for _, at := range []string{"secret films", "secret films/old", "films"} {
+		if err := f.SetNote(t.Context(), f.admin, at, "about "+at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.files.RemoveFolder(t.Context(), f.admin, id); err != nil {
+		t.Fatal(err)
+	}
+	if got := must(f.st.FolderNotes(t.Context())); len(got) != 1 || got["films"] == "" {
+		t.Fatal(got)
+	}
 }
 
 // An entry that was about to go into a folder that is hidden and then removed does not

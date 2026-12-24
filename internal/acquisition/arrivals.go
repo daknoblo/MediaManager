@@ -101,3 +101,52 @@ func releaseOf(name string) string {
 
 // OnArrival registers what happens when SABnzbd finished something. Configure before Run.
 func (s *Service) OnArrival(fn func()) { s.arrived = fn }
+
+// Concealment knows the entries of download folders that belong to downloads only
+// administrators may know about, from the moment they were requested.
+type Concealment struct {
+	names  map[string]bool
+	places map[string]bool
+}
+
+// Concealment returns what is known at the moment.
+func (s *Service) Concealment(ctx context.Context) (Concealment, error) {
+	releases, storage, err := s.store.ConcealedDownloads(ctx)
+	if err != nil {
+		return Concealment{}, err
+	}
+	var places []string
+	for _, p := range storage {
+		if at, ok := target(s.files.Root(), p); ok {
+			places = append(places, at)
+		}
+	}
+	return NewConcealment(releases, places), nil
+}
+
+// NewConcealment takes names of releases and places below the root.
+func NewConcealment(releases, places []string) Concealment {
+	out := Concealment{names: map[string]bool{}, places: map[string]bool{}}
+	for _, r := range releases {
+		out.names[strings.ToLower(releaseOf(r))] = true
+	}
+	for _, p := range places {
+		out.places[strings.ToLower(p)] = true
+	}
+	return out
+}
+
+// Of reports whether an entry is concealed. at is its path below the root.
+func (c Concealment) Of(at string) bool {
+	if len(c.names) == 0 && len(c.places) == 0 {
+		return false
+	}
+	name := strings.ToLower(releaseOf(strings.TrimPrefix(path.Base(at), "_UNPACK_")))
+	if i := strings.LastIndexByte(name, ' '); i > 0 && strings.Trim(name[i+1:], "0123456789") == "" && c.names[name[:i]] {
+		return true // its name was taken
+	}
+	if ext := path.Ext(at); ext != "" && c.names[strings.ToLower(releaseOf(strings.TrimSuffix(path.Base(at), ext)))] {
+		return true
+	}
+	return c.names[name] || c.places[strings.ToLower(at)]
+}

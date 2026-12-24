@@ -223,8 +223,22 @@ func (s *Service) ask(ctx context.Context, item *store.IntakeItem, settings Sett
 	text, err := s.ai.Ask(ctx, ai.Question{Task: ai.Sorting, System: strings.Replace(askSystem, "%q", language, 1), User: string(raw), Destination: settings.AIService,
 		Allowed: func(ctx context.Context) error {
 			now, err := s.Settings(ctx)
-			if err != nil || !s.mayAsk(ctx, now, item) {
+			if err != nil {
 				return errors.Join(ai.ErrNotAllowed, err)
+			}
+			// The question can have waited, so nothing of what was read before counts.
+			current, err := s.store.IntakeItem(ctx, item.ID)
+			if err != nil || current.Signature != item.Signature || !s.mayAsk(ctx, now, &current) {
+				return errors.Join(ai.ErrNotAllowed, err)
+			}
+			hidden, err := s.files.Hidden(ctx)
+			if err != nil {
+				return errors.Join(ai.ErrNotAllowed, err)
+			}
+			for at := range q.Notes {
+				if hidden.Inside(at) {
+					return ai.ErrNotAllowed
+				}
 			}
 			return nil
 		}})

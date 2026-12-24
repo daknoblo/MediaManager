@@ -242,7 +242,6 @@ func (s *Service) study(ctx context.Context, folder domain.Folder, item *store.I
 	if err := s.arrange(ctx, view, item, &p, choice); err != nil {
 		return p, err
 	}
-	p.Concealed = p.Concealed || (arrival.Download != nil && arrival.Download.Concealed)
 	s.companions(ctx, item, &p, settings, examine)
 	p.Reason = reasonOf(p, settings, arrival, disc, archive)
 	return p, nil

@@ -222,25 +222,28 @@ const concealedPlan = `(p.concealed = 1 OR p.id IN (
         SELECT x.plan_id FROM file_steps x JOIN folders d ON d.admin_only = 1 WHERE mm_inside(x.source, d.path) OR mm_inside(x.target, d.path) OR
             EXISTS (SELECT 1 FROM json_each(x.survivors) v WHERE mm_inside(json_extract(v.value, '$.path'), d.path))))`
 
-// EntryKey names an entry by its place.
-func EntryKey(folder int64, name string) string { return fmt.Sprint(folder, "/", name) }
-
-// ConcealedEntries returns the entries of the intake something was done with that only
-// administrators may know about, by ID and by EntryKey.
-func (s *Store) ConcealedEntries(ctx context.Context) (map[string]bool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT p.ref, COALESCE(i.folder_id, 0), COALESCE(i.name, '') FROM file_plans p LEFT JOIN intake_items i ON i.id = CAST(p.ref AS INTEGER) WHERE p.kind = 'sort' AND p.state <> 'open' AND `+concealedPlan)
+// ConcealedEntries returns the places of the entries something was done with that only
+// administrators may know about. Places last longer than the numbers of entries.
+func (s *Store) ConcealedEntries(ctx context.Context) ([]string, error) {
+	// An entry is what is tidied up in the end, or the only file.
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT COALESCE((SELECT t.source FROM file_steps t WHERE t.plan_id = p.id AND t.kind = 'tidy' LIMIT 1),
+            (SELECT f.source FROM file_steps f WHERE f.plan_id = p.id ORDER BY f.seq LIMIT 1), '')
+        FROM file_plans p WHERE p.kind = 'sort' AND p.state <> 'open' AND `+concealedPlan)
 	if err != nil {
 		return nil, fmt.Errorf("store: concealed entries: %w", err)
 	}
+	return texts(rows)
+}
+
+func texts(rows *sql.Rows) ([]string, error) {
 	defer rows.Close()
-	out := map[string]bool{}
+	var out []string
 	for rows.Next() {
-		var ref, name string
-		var folder int64
-		if err := rows.Scan(&ref, &folder, &name); err != nil {
-			return nil, fmt.Errorf("store: concealed entries: %w", err)
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return nil, fmt.Errorf("store: read: %w", err)
 		}
-		out[ref], out[EntryKey(folder, name)] = true, true
+		out = append(out, v)
 	}
 	return out, rows.Err()
 }

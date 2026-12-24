@@ -580,3 +580,21 @@ func (s *Store) UseRemoval(ctx context.Context, id string) (bool, error) {
 	n, err := res.RowsAffected()
 	return n > 0, err
 }
+
+// ConcealedDownloads returns the names of releases, and where they ended, that only
+// administrators may know about.
+func (s *Store) ConcealedDownloads(ctx context.Context) (releases, places []string, err error) {
+	for query, to := range map[string]*[]string{
+		`SELECT DISTINCT release FROM downloads WHERE concealed = 1`:                   &releases,
+		`SELECT DISTINCT storage FROM downloads WHERE concealed = 1 AND storage <> ''`: &places,
+	} {
+		rows, err := s.db.QueryContext(ctx, query)
+		if err != nil {
+			return nil, nil, fmt.Errorf("store: concealed downloads: %w", err)
+		}
+		if *to, err = texts(rows); err != nil {
+			return nil, nil, err
+		}
+	}
+	return releases, places, nil
+}

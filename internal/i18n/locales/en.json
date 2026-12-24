@@ -1217,7 +1217,7 @@
   "folder.accept": "Take off the list",
   "folder.hidden": "Visible to administrators only",
   "folder.remove": "Stop using this folder",
-  "folder.removeHint": "MediaManager forgets the folder, its files and your assignments. The files themselves stay as they are.",
+  "folder.removeHint": "MediaManager forgets the folder, its files and your assignments, and the notes about it if only administrators see it. The files themselves stay as they are.",
   "folder.otherHint": "“Other” is visible to administrators only from the start. Neither TMDB nor an AI is asked about these files.",
   "folders.hint": "Choose which folders MediaManager reads and what they are for. Folders must not overlap.",
   "folders.noTool": "ffprobe is missing or must not run. Files are found but not examined.",

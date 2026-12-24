@@ -1217,7 +1217,7 @@
   "folder.accept": "Aus dem Bestand nehmen",
   "folder.hidden": "Nur für Admins sichtbar",
   "folder.remove": "Ordner nicht mehr verwenden",
-  "folder.removeHint": "MediaManager vergisst den Ordner, seine Dateien und deine Zuordnungen. Die Dateien selbst bleiben unverändert.",
+  "folder.removeHint": "MediaManager vergisst den Ordner, seine Dateien und deine Zuordnungen, außerdem Notizen dazu, wenn nur Admins ihn sehen. Die Dateien selbst bleiben unverändert.",
   "folder.otherHint": "„Sonstige“ ist von Anfang an nur für Admins sichtbar. Für diese Dateien wird weder TMDB noch eine KI gefragt.",
   "folders.hint": "Wähle, welche Ordner MediaManager lesen soll und wofür sie da sind. Ordner dürfen sich nicht überschneiden.",
   "folders.noTool": "ffprobe fehlt oder darf nicht starten. Dateien werden gefunden, aber nicht untersucht.",
