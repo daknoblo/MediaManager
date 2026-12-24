@@ -752,7 +752,7 @@ func TestTwoPathsToTheSameFile(t *testing.T) {
 	}
 	id := l.confirm(remove(old, -1, twin))
 	l.drive.fault = func(op, at string, after bool) error {
-		if from, to, _ := strings.Cut(at, pathPair); op == "rename" && after {
+		if from, to, _ := strings.Cut(at, pathPair); (op == "rename" || op == "hide") && after {
 			// What a second mount of the same directory would do.
 			switch {
 			case from == old:
@@ -1075,7 +1075,7 @@ func TestGivingBackUnderAnotherName(t *testing.T) {
 		id := l.confirm(remove(at, -1, movie))
 		did := false
 		l.drive.fault = func(op, place string, after bool) error {
-			if !did && op == "rename" && after {
+			if !did && (op == "rename" || op == "hide") && after {
 				did = true
 				l.may[movie] = true // by another program, which also takes the name
 				if err := os.Remove(filepath.Join(l.root, movie)); err != nil {
@@ -1108,7 +1108,11 @@ func TestNobodyIsOverwritten(t *testing.T) {
 		from, to := fmt.Sprintf("downloads/File %d.mkv", i), fmt.Sprintf("movies/File %d.mkv", i)
 		l.put(from, 2000)
 		id := l.confirm(move(from, to))
-		pause := time.Duration(rand.IntN(300)) * time.Microsecond
+		longest := 300
+		if os.Getenv("MM_TEST_DRIVE") != "" {
+			longest = 8000
+		}
+		pause := time.Duration(rand.IntN(longest)) * time.Microsecond
 		var once sync.Once
 		theirs := make(chan bool, 1)
 		l.drive.fault = func(op, _ string, after bool) error {
