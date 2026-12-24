@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       keep:
-        description: How many commit images to keep
+        description: How many commit images of each branch to keep
         default: "20"
       dry-run:
         description: Only list what would be deleted

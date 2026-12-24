@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -334,6 +335,68 @@ func TestUpgradeFromTheSixthStageKeepsThePreview(t *testing.T) {
 	var kept string
 	if err := s.db.QueryRowContext(t.Context(), `SELECT json_extract(value, '$.whatIf') || (SELECT COUNT(*) FROM sort_decisions) || (SELECT state FROM intake_items) FROM settings WHERE key = 'safety'`).Scan(&kept); err != nil || kept != "13certain" {
 		t.Errorf("%q, %v", kept, err)
+	}
+}
+
+func TestUpgradeFromTheSeventhStageKeepsThePreview(t *testing.T) {
+	all, err := loadMigrations(migrationsFS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "mediamanager.db")
+	openAt(t, path, all, 26)
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const everything = `SELECT value FROM settings UNION ALL SELECT source || target || outcome || found || decided_by FROM sort_decisions
+        UNION ALL SELECT name || state || reason FROM intake_items UNION ALL SELECT path || size || match FROM files UNION ALL SELECT source || target || state FROM file_steps`
+	read := func(q interface {
+		QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	}) []string {
+		rows, err := q.QueryContext(t.Context(), everything)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var v string
+			if err := rows.Scan(&v); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, v)
+		}
+		return out
+	}
+	if _, err := db.Exec(`
+        INSERT INTO settings(key, value, updated_at) VALUES('safety', '{"whatIf":true,"loadInPreview":false,"agentsMayDelete":false}', 'x');
+        INSERT INTO folders(path, role, admin_only, created_at) VALUES('in', 'download', 0, 'x'), ('films', 'movies', 0, 'x');
+        INSERT INTO files(folder_id, path, size, mtime_ns, match, first_seen, last_seen) VALUES(2, 'A (2011)/a.mkv', 10, 1, 'manual', 'x', 'x');
+        INSERT INTO intake_items(folder_id, name, directory, state, stable_since, first_seen, updated_at) VALUES(1, 'A.2011', 1, 'certain', 'x', 'x', 'x');
+        INSERT INTO sort_decisions(folder_id, item, source, size, mtime_ns, action, target, decided_at, left_at, outcome, found) VALUES
+            (1, 'A.2011', 'in/A.2011/a.mkv', 10, 1, 'move', 'films/A (2011)/a.mkv', 'x', 'x', 'same', 'films/A (2011)/a.mkv'),
+            (1, 'D', 'in/D.mkv', 40, 1, 'move', 'films/D/D.mkv', 'x', NULL, '', '');
+        INSERT INTO file_plans(id, kind, actor_type, actor, state, created_at) VALUES('p', 'sort', 'user', 'a', 'confirmed', 'x');
+        INSERT INTO file_steps(plan_id, seq, kind, source, target, size, note, state) VALUES('p', 0, 'move', 'in/B.mkv', 'films/B/B.mkv', 20, '{}', 'planned');`); err != nil {
+		t.Fatal(err)
+	}
+	before := read(db)
+	_ = db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if after := read(s.db); !slices.Equal(before, after) || len(after) != 6 {
+		t.Errorf("before %q\nafter  %q", before, after)
+	}
+	files, err := s.Files(t.Context())
+	if err != nil || len(files) != 1 || files[0].Settled != "" {
+		t.Errorf("nobody has confirmed the folder of an older assignment: %v, %v", files, err)
+	}
+	if asked, err := s.Surveys(t.Context()); err != nil || len(asked) != 0 {
+		t.Errorf("%d titles were asked for, %v", len(asked), err)
 	}
 }
 

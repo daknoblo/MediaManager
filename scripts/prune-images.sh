@@ -3,7 +3,8 @@
 #
 # Every push publishes sha-… (main) or sha-dev-… (develop) next to :latest or
 # :dev. Only versions that carry nothing but such tags are candidates, and the
-# newest KEEP stay for rollbacks. The platform images behind a deleted version
+# newest KEEP of each branch stay for rollbacks: many pushes to develop must not
+# take away the way back on main. The platform images behind a deleted version
 # have no tag of their own; they are removed once no remaining tag refers to them.
 set -euo pipefail
 
@@ -35,8 +36,8 @@ gh api --paginate "$api?per_page=100" \
 awk -F'\t' '$4 != ""' "$work/all" > "$work/tagged"
 awk -F'\t' '{ n = split($4, tags, ","); for (i = 1; i <= n; i++) if (tags[i] !~ /^sha-/) next; print }' \
   "$work/tagged" | sort -t"$(printf '\t')" -k3,3r > "$work/commits"
-tail -n +"$((keep + 1))" "$work/commits" > "$work/doomed"
-echo "$(wc -l < "$work/commits" | tr -d ' ') commit images, keeping the newest $keep"
+awk -F'\t' -v keep="$keep" '++seen[$4 ~ /sha-dev-/] > keep' "$work/commits" > "$work/doomed"
+echo "$(wc -l < "$work/commits" | tr -d ' ') commit images, keeping the newest $keep of each branch"
 
 while IFS=$'\t' read -r id _ _ tags; do
   remove "$id" "$tags"

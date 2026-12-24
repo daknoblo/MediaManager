@@ -208,7 +208,8 @@ version.
 the running container. Packages of Alpine are always the current ones; gaps in them
 that nobody has fixed yet do not block. The image for both platforms, with SBOM and signed
 provenance, only gets its tags if its layers are the tested ones. A weekly run renews
-`:latest`. `prune-images.yml` removes old commit images every week.
+`:latest`. `prune-images.yml` removes old commit images every week and keeps the newest 20 of
+each branch.
 
 Pull requests target `develop`. The maintainer merges `develop` into `main` and
 tags with `make release BUMP=patch|minor|major`.
