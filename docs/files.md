@@ -85,8 +85,9 @@ never versions of each other:
 
 - samples, trailers and extras,
 - parts such as `CD1` and `CD2` or `Part 1` and `Part 2`,
-- files whose names say different years, whatever they are assigned to, such as a movie
-  and its remake,
+- files whose names or directories say different years, whatever they are assigned to,
+  such as a movie and its remake. In doubt they are kept apart, for example a new release
+  with its own year in the name,
 - different cuts, such as the Director's Cut and the theatrical version,
 - an episode and a file with several episodes,
 - files in a download folder,

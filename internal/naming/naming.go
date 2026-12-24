@@ -18,7 +18,7 @@ import (
 
 // Version changes whenever Parse reads names differently, so that stored readings
 // are renewed.
-const Version = 3
+const Version = 4
 
 // videos are the extensions that count as video files.
 var videos = map[string]bool{"mkv": true, "mp4": true, "m4v": true, "mov": true, "avi": true, "webm": true, "ts": true, "mts": true, "m2ts": true,
@@ -575,7 +575,7 @@ func lastYear(s string, limit int) (at, year int) {
 	if limit < 0 {
 		limit = len(s)
 	}
-	for _, y := range slices.Backward(yearsIn(s)) {
+	for _, y := range slices.Backward(titleYears(s)) {
 		if !y.lead && y.to <= limit {
 			return y.from, y.year
 		}

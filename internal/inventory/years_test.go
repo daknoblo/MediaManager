@@ -4,6 +4,7 @@ package inventory
 
 import (
 	"database/sql"
+	"errors"
 	"slices"
 	"testing"
 
@@ -141,7 +142,7 @@ func TestAMediaServerCanBeWrong(t *testing.T) {
 // Whatever was assigned before the names were compared is looked at again, without opening
 // a file, and does not count until then.
 func TestWrongAssignmentsAreTakenBackAfterAnUpdate(t *testing.T) {
-	for _, parser := range []int{1, 2, 3} {
+	for _, parser := range []int{1, 2, 3, 4} {
 		f := confused(t)
 		f.put("Filme/Unnamed.2017.mkv", 100, "720 100 h264 de")
 		id := f.folder("Filme", domain.RoleMovies, false)
@@ -150,7 +151,7 @@ func TestWrongAssignmentsAreTakenBackAfterAnUpdate(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.prober.count()
-		f.sql(`UPDATE files SET parser = ?, parsed = json_remove(parsed, '$.ownYear', '$.aboveYear') WHERE ? < 3`, parser, parser)
+		f.sql(`UPDATE files SET parser = ?, parsed = json_remove(parsed, '$.ownYear', '$.aboveYear') WHERE ? < 4`, parser, parser)
 		f.sql(`UPDATE files SET match = 'found', reason = '', title_id = (SELECT id FROM titles WHERE tmdb_id = 2) WHERE match <> 'manual' AND path LIKE 'Glasshouse%'`)
 		f.sql(`UPDATE files SET match = 'found', reason = '', title_id = (SELECT id FROM titles WHERE tmdb_id = 8) WHERE path LIKE 'Lantern%'`)
 		f.forget()
@@ -260,6 +261,63 @@ func TestACorrectedServerIsBelieved(t *testing.T) {
 	f.read(id)
 	if r := f.find(lantern); r.TMDBID != 9 || r.Match != domain.FileFound {
 		t.Errorf("%+v", r.File)
+	}
+}
+
+// If nobody can be asked, what is in the list stays there.
+func TestAPauseOfTMDBHidesNothing(t *testing.T) {
+	f := confused(t)
+	id := f.folder("Filme", domain.RoleMovies, false)
+	f.read(id)
+	f.tmdb.fail = errors.New("no connection")
+	_ = f.scan(t.Context(), scanPayload{Folder: id})
+	if r := f.find(lantern); r.Match != domain.FileReview || r.Reason != domain.DoubtYear {
+		t.Errorf("%+v", r.File)
+	}
+}
+
+// The second season of a series that was made again is not the fifth of the old one, but
+// the year of a season is no other series.
+func TestTheYearInTheNameOfAnEpisode(t *testing.T) {
+	f := newFixture(t)
+	number := func(n int) *int { return &n }
+	dir := "Serien/Neon Harbour/Season 5/"
+	f.server(media.Item{ID: "a", Name: "Neon Harbour", Type: media.Series, ProductionYear: 2010, ProviderIDs: map[string]string{"Tmdb": "15"}, Episodes: []media.Item{
+		{ParentIndexNumber: number(5), IndexNumber: number(1), Path: "/media/" + dir + "Neon.Harbour.S05E01.720p.mkv"}, {ParentIndexNumber: number(5), IndexNumber: number(1), Path: "/media/" + dir + "Neon.Harbour.2015.S05E01.1080p.mkv"},
+		{ParentIndexNumber: number(5), IndexNumber: number(2), Path: "/media/" + dir + "Neon.Harbour.2018.S05E02.1080p.mkv"}}})
+	for _, name := range []string{"Neon.Harbour.S05E01.720p.mkv", "Neon.Harbour.2015.S05E01.1080p.mkv", "Neon.Harbour.2018.S05E02.1080p.mkv"} {
+		f.put(dir+name, 100, "")
+	}
+	id := f.folder("Serien", domain.RoleSeries, false)
+	for range 2 {
+		f.read(id)
+		for name, want := range map[string]int64{"Neon.Harbour.S05E01.720p.mkv": 15, "Neon.Harbour.2015.S05E01.1080p.mkv": 11, "Neon.Harbour.2018.S05E02.1080p.mkv": 15} {
+			if r := f.find(name); r.TMDBID != want || r.Match != domain.FileFound {
+				t.Errorf("%s: %d %s", name, r.TMDBID, r.Match)
+			}
+		}
+		if groups, err := f.AllVersions(t.Context(), f.admin); err != nil || len(groups) != 0 {
+			t.Errorf("%d groups, %v", len(groups), err)
+		}
+	}
+	if list, err := f.Conflicts(t.Context(), f.viewer); err != nil || len(list) != 1 {
+		t.Errorf("%+v, %v", list, err)
+	}
+}
+
+// A file without a year says nothing against one from another year, its title does.
+func TestANewReleaseIsNoVersionOfAFileWithoutAYear(t *testing.T) {
+	f := newFixture(t)
+	a, b := "Filme/Glasshouse/Glasshouse.mkv", "Filme/Glasshouse/Glasshouse.2020.Remastered.mkv"
+	f.server(onServer("a", "2", "Glasshouse", 1998, a), onServer("b", "2", "Glasshouse", 1998, b))
+	f.put(a, 100, "")
+	f.put(b, 200, "")
+	f.read(f.folder("Filme", domain.RoleMovies, false))
+	if f.find(a).TMDBID != 2 || f.find(b).TMDBID != 2 {
+		t.Errorf("%+v %+v", f.find(a).File, f.find(b).File)
+	}
+	if groups, err := f.AllVersions(t.Context(), f.admin); err != nil || len(groups) != 0 {
+		t.Errorf("%d groups, %v", len(groups), err)
 	}
 }
 

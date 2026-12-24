@@ -536,9 +536,13 @@ func (s *Store) Files(ctx context.Context) ([]*domain.File, error) {
 	return s.readFiles(ctx, `ORDER BY d.path, f.path`)
 }
 
+// waiting are files without a title. Those nothing fitting was found for because of the year
+// belong to them: whoever named another title may have been corrected since.
+const waiting = `(match = 'new' OR (match = 'review' AND reason = 'otherYear'))`
+
 // UnmatchedFiles returns the files of a folder that wait for a title.
 func (s *Store) UnmatchedFiles(ctx context.Context, folder int64) ([]*domain.File, error) {
-	return s.readFiles(ctx, `AND f.match = 'new' AND d.role <> 'other' AND f.folder_id = ? ORDER BY f.path`, folder)
+	return s.readFiles(ctx, `AND f.id IN (SELECT id FROM files WHERE `+waiting+`) AND d.role <> 'other' AND f.folder_id = ? ORDER BY f.path`, folder)
 }
 
 // AssignFound assigns files automatically. With a reason a person has to look at
@@ -563,7 +567,7 @@ func (s *Store) AssignFound(ctx context.Context, ids []int64, title *media.Title
 				state = domain.FileFound
 			}
 		}
-		if _, err := q.ExecContext(ctx, `UPDATE files SET match = ?, reason = ?, title_id = ? WHERE match = 'new' AND id IN (SELECT value FROM json_each(?))
+		if _, err := q.ExecContext(ctx, `UPDATE files SET match = ?, reason = ?, title_id = ? WHERE `+waiting+` AND id IN (SELECT value FROM json_each(?))
             AND folder_id IN (SELECT id FROM folders WHERE role <> 'other')`, state, reason, target, string(list)); err != nil {
 			return fmt.Errorf("store: assign files: %w", err)
 		}
@@ -621,16 +625,17 @@ func (s *Store) ForgetAssignment(ctx context.Context, ids []int64) error {
 }
 
 // ForgetFound has automatic assignments looked for again. Nothing else about the files
-// changes, and those of a person stay. Files nothing fitting was found for because of the
-// year are looked for again as well: whoever named another title may have been corrected.
-func (s *Store) ForgetFound(ctx context.Context, folder int64, ids []int64) error {
+// changes, and those of a person stay.
+func (s *Store) ForgetFound(ctx context.Context, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
 	defer s.files.Add(1)
-	list, err := json.Marshal(append([]int64{}, ids...))
+	list, err := json.Marshal(ids)
 	if err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE files SET match = 'new', reason = '', title_id = NULL WHERE folder_id = ?
-        AND ((match = 'review' AND reason = 'otherYear') OR (match = 'found' AND id IN (SELECT value FROM json_each(?))))`, folder, string(list)); err != nil {
+	if _, err := s.db.ExecContext(ctx, `UPDATE files SET match = 'new', reason = '', title_id = NULL WHERE match IN ('found', 'review') AND id IN (SELECT value FROM json_each(?))`, string(list)); err != nil {
 		return fmt.Errorf("store: forget assignment: %w", err)
 	}
 	return nil

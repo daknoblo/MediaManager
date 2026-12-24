@@ -232,26 +232,20 @@ func versions(files []*domain.File, profile quality.Profile) []*Group {
 }
 
 // byYear splits files that were taken for the same into those whose names agree about the
-// year, and leaves out what is alone. If they do not agree, nobody knows which of them a
-// file without a year belongs to.
+// year, and leaves out what is alone. If two of them contradict each other, nobody knows
+// which of them a file without a year belongs to.
 func byYear(files []*domain.File) [][]*domain.File {
-	disputed := slices.ContainsFunc(files, func(a *domain.File) bool {
-		return slices.ContainsFunc(files, func(b *domain.File) bool { return Contradict(a, b) })
-	})
-	if !disputed {
-		if len(files) < 2 {
-			return nil
-		}
-		return [][]*domain.File{files}
+	some := func(f *domain.File, in []*domain.File, apart func(a, b *domain.File) bool) bool {
+		return slices.ContainsFunc(in, func(o *domain.File) bool { return apart(f, o) })
 	}
+	named := func(a, b *domain.File) bool { return naming.Contradict(a.Folder+"/"+a.Path, b.Folder+"/"+b.Path) }
+	disputed := slices.ContainsFunc(files, func(f *domain.File) bool { return some(f, files, named) })
 	var sets [][]*domain.File
 	for _, f := range files {
-		if !slices.ContainsFunc(files, func(o *domain.File) bool { return Contradict(f, o) }) {
+		if disputed && !some(f, files, named) {
 			continue
 		}
-		at := slices.IndexFunc(sets, func(set []*domain.File) bool {
-			return !slices.ContainsFunc(set, func(o *domain.File) bool { return Contradict(f, o) })
-		})
+		at := slices.IndexFunc(sets, func(set []*domain.File) bool { return !some(f, set, Contradict) })
 		if at < 0 {
 			sets = append(sets, nil)
 			at = len(sets) - 1
@@ -261,10 +255,14 @@ func byYear(files []*domain.File) [][]*domain.File {
 	return slices.DeleteFunc(sets, func(set []*domain.File) bool { return len(set) < 2 })
 }
 
-// Contradict reports whether the names of two files speak of different years. Then they are
-// no versions of each other, whatever they are assigned to.
+// Contradict reports whether two files are no versions of each other, whatever they are
+// assigned to: their names speak of different years, or only one of them speaks of another
+// year than their title.
 func Contradict(a, b *domain.File) bool {
-	return naming.Contradict(a.Folder+"/"+a.Path, b.Folder+"/"+b.Path)
+	foreign := func(f *domain.File) bool {
+		return naming.Foreign(f.Path, f.TitleYear, f.TitleName, f.TitleOriginal)
+	}
+	return naming.Contradict(a.Folder+"/"+a.Path, b.Folder+"/"+b.Path) || foreign(a) != foreign(b)
 }
 
 func grouped(list []*domain.File, profile quality.Profile) *Group {

@@ -5,6 +5,7 @@ package fileops
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -1465,7 +1466,16 @@ func TestAFileOfAnotherYearIsNoReason(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { _ = db.Close() }()
-		if _, err := db.Exec(`UPDATE file_steps SET survivors = replace(survivors, ?, ?) WHERE plan_id = ?`, movie, remake, id); err != nil {
+		// It is there and as it was, so only its name speaks against it.
+		stamp, exists, err := l.Stamp(t.Context(), remake)
+		if err != nil || !exists {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal([]domain.Survivor{{Path: remake, Stamp: stamp}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`UPDATE file_steps SET survivors = ? WHERE plan_id = ?`, string(raw), id); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1511,6 +1521,33 @@ func TestAFileOfAnotherYearIsNoReason(t *testing.T) {
 	outdated(id)
 	l.finish(id)
 	if s := l.plan(id).Steps[0]; s.State != domain.StepDone || s.Problem != "" {
+		t.Fatalf("%+v", s)
+	}
+
+	// The same if the folder is not meant for that any more.
+	l = newLibrary(t)
+	l.usual()
+	id = l.confirm(remove(old, -1, movie))
+	l.may[old] = true
+	l.drive.fault = func(op, _ string, after bool) error {
+		if after && op == "unlink" {
+			panic(crash{})
+		}
+		return nil
+	}
+	if _, crashed := l.attempt(id); !crashed {
+		t.Fatal("it was not interrupted")
+	}
+	l.start()
+	if db, err := sql.Open("sqlite", "file:"+l.st.Path()); err != nil {
+		t.Fatal(err)
+	} else if _, err := db.Exec(`UPDATE folders SET role = 'other' WHERE path = 'movies'`); err != nil {
+		t.Fatal(err)
+	} else {
+		_ = db.Close()
+	}
+	l.finish(id)
+	if s := l.plan(id).Steps[0]; s.State != domain.StepDone {
 		t.Fatalf("%+v", s)
 	}
 

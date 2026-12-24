@@ -18,7 +18,7 @@ type Conflict struct {
 }
 
 // Conflicts lists the files media servers have most likely assigned to the wrong title. If
-// a person has assigned a file to the same title, that was meant.
+// a file is assigned to the same title here, a person meant it or it is the year of a season.
 func (s *Service) Conflicts(ctx context.Context, actor domain.Actor) ([]Conflict, error) {
 	if !actor.Can(domain.LibraryView) {
 		return nil, domain.ErrForbidden
@@ -37,7 +37,7 @@ func (s *Service) Conflicts(ctx context.Context, actor domain.Actor) ([]Conflict
 			continue
 		}
 		t := servers.byPath(f.Folder+"/"+f.Path, kindOf(f.Name.Kind))
-		if t == nil || (f.Match == domain.FileManual && f.TitleKind == t.Kind && f.TMDBID == t.TMDBID) {
+		if t == nil || (f.TitleKind == t.Kind && f.TMDBID == t.TMDBID) {
 			continue
 		}
 		other, err := s.differs(ctx, f.Name, t)

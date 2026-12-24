@@ -235,7 +235,7 @@ func (s *Service) arrange(ctx context.Context, actor domain.Actor, item *store.I
 			p.Dir, _ = firstDir(dir + "/")
 		}
 		f.Action, f.Target = ActionMove, folder.Path+"/"+dir+"/"+base(item, *f)
-		err = s.clashes(ctx, source(item, *f), f, have)
+		err = s.clashes(ctx, item, f, have)
 		if errors.As(err, &failed) && !failed.broken() {
 			f.Action, f.Target, f.Clashes, f.Clash = ActionKeep, "", nil, false
 			f.Reason, f.Confidence = WhyFolder, 0
@@ -326,15 +326,16 @@ func (s *Service) directory(ctx context.Context, folder domain.Folder, f *File, 
 
 // clashes finds what the library has of the same content. A file of the same name counts
 // as well, whatever it is.
-func (s *Service) clashes(ctx context.Context, from string, f *File, have []*domain.File) error {
+func (s *Service) clashes(ctx context.Context, item *store.IntakeItem, f *File, have []*domain.File) error {
 	fresh := &domain.File{Size: f.Size, Name: f.Name, Tech: f.Tech, Probe: f.Probe, Runtime: f.Runtime, Confirmed: true, TitleKind: f.TitleKind, TMDBID: f.TMDBID, Season: f.Season, Episodes: f.Episodes}
+	foreign := naming.Foreign(inFolder(item, *f), f.Year, f.Title, f.Original)
 	named, halves := false, inventory.HalvesOf(have)
 	for _, h := range have {
 		if !sameContent(fresh, h) {
 			continue
 		}
 		c := Clash{File: h, Path: h.Folder + "/" + h.Path, Replaceable: h.Confirmed && inventory.Instead(fresh, h) && coversAll(fresh, h), Covers: h.Confirmed && !halves[h] && inventory.Instead(h, fresh) && coversAll(h, fresh)}
-		if c.OtherYear = naming.Contradict(from, c.Path) || naming.Contradict(f.Target, c.Path); c.OtherYear {
+		if c.OtherYear = naming.Contradict(source(item, *f), c.Path) || naming.Contradict(f.Target, c.Path) || foreign != naming.Foreign(h.Path, h.TitleYear, h.TitleName, h.TitleOriginal); c.OtherYear {
 			c.Replaceable, c.Covers = false, false
 		}
 		c.SameName = fileops.Alike(c.Path, f.Target)

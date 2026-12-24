@@ -567,9 +567,12 @@ func (f *Files) step(ctx context.Context, p domain.Plan, s *domain.Step, who dom
 	if s.Rule != "" && !begun && !remains(p.Steps, *s) {
 		return stop(domain.StopRule)
 	}
-	other := disputed(p.Steps, *s)
-	if other && !begun {
-		return stop(domain.StopYear)
+	r := &runner{d: f.drive, settle: f.settle, save: f.save}
+	if disputed(p.Steps, *s) {
+		if !begun {
+			return stop(domain.StopYear)
+		}
+		r.veto = domain.StopYear // it only stays if it is still there
 	}
 	folders, err := f.store.Folders(ctx)
 	if err != nil {
@@ -588,9 +591,7 @@ func (f *Files) step(ctx context.Context, p domain.Plan, s *domain.Step, who dom
 		case !begun:
 			return stop(domain.StopPlace)
 		case s.Kind == domain.StepDelete:
-			// The folders have changed. Then it stays, under its own name.
-			r := &runner{d: f.drive, settle: f.settle, save: f.save}
-			return r.back(ctx, s, domain.StopPlace)
+			r.veto = domain.StopPlace // the folders have changed
 		case s.Kind != domain.StepMove:
 			return stop(domain.StopPlace)
 		}
@@ -602,14 +603,10 @@ func (f *Files) step(ctx context.Context, p domain.Plan, s *domain.Step, who dom
 			return err
 		}
 	}
-	r := &runner{d: f.drive, settle: f.settle, save: f.save}
 	switch s.Kind {
 	case domain.StepMove:
 		return r.move(ctx, s, h.Path)
 	case domain.StepDelete:
-		if other {
-			r.veto = domain.StopYear // it only stays if it is still there
-		}
 		return r.delete(ctx, s)
 	default:
 		var err error

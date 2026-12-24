@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/media"
@@ -26,10 +25,10 @@ var (
 	// Behind and before a year: nothing but signs, or a word about a new release.
 	remasterNext   = rx(`^[\s._\-)\]]*(?:digital(?:ly)?[\s._-]*)?(?:remaster|restor|restaur)`)
 	remasterBefore = rx(`(?:remaster|restor|restaur)[a-z]*[\s._\-(\[]*$`)
-	yearRange      = regexp.MustCompile(`^\s*[-–]\s*$`)
-	bySize         = rx(`^\s*[x×]\s*[0-9]{3,4}`)
+	yearRange      = regexp.MustCompile(`([(\[](?:19|20)[0-9]{2}\s*)[-–]\s*(?:19|20)[0-9]{2}\s*[)\]]`)
+	bySize         = regexp.MustCompile(`^(?:[xX×]|\s+[xX×]\s+)([0-9]{3,4})(?:[^0-9]|$)`)
 	yearAttached   = regexp.MustCompile(`\p{L}{2}((?:19|20)[0-9]{2})`)
-	collection     = rx(edge + `(?:collection|kollektion|sammlung|reihe|filmreihe|saga|box|boxset|anthology|anthologie|(?:tri|duo|quadri|tetra|penta|hexa)log(?:y|ie))` + stop)
+	collection     = rx(edge + `(?:collection|kollektion|sammlung|filmreihe|boxset|anthology|anthologie|(?:tri|duo|quadri|tetra|penta|hexa)log(?:y|ie))` + stop)
 )
 
 // yearAt is a number in a name that can be a year.
@@ -38,28 +37,44 @@ type yearAt struct {
 	lead           bool // it starts the name, so it usually belongs to the title
 }
 
-// yearsIn finds the years in a name. That of a new release of the same movie and the end
-// of a range are left out, so "1998 Remastered 2020" and "(1998-2003)" speak of 1998.
+// yearsIn finds all years in a name.
 func yearsIn(name string) []yearAt {
 	var out []yearAt
 	for _, m := range yearPlain.FindAllStringIndex(name, -1) {
-		if (m[0] > 0 && isWord(name[:m[0]], false)) || (m[1] < len(name) && isWord(name[m[1]:], true)) || bySize.MatchString(name[m[1]:]) {
+		if (m[0] > 0 && isWord(name[:m[0]], false)) || (m[1] < len(name) && isWord(name[m[1]:], true)) || sized(name[m[1]:]) {
 			continue
 		}
-		year, _ := strconv.Atoi(name[m[0]:m[1]])
-		if !possible(year) {
+		if year, _ := strconv.Atoi(name[m[0]:m[1]]); possible(year) {
+			out = append(out, yearAt{m[0], m[1], year, strings.TrimLeft(name[:m[0]], " ._-([{") == ""})
+		}
+	}
+	return out
+}
+
+// sized reports whether what follows a number makes it the size of a picture, such as
+// "1920 x 800". "1998 x264" is none.
+func sized(rest string) bool {
+	m := bySize.FindStringSubmatch(rest)
+	return m != nil && m[1] != "264" && m[1] != "265" && m[1] != "266"
+}
+
+// titleYears finds the years a title can be from. That of a new release and the end of a
+// range are left out: "1998 Remastered 2020" and "(1998-2003)" speak of 1998. This is only
+// good enough to look for a title, never to tell files apart.
+func titleYears(name string) []yearAt {
+	ranges := yearRange.FindAllStringSubmatchIndex(name, -1)
+	var out []yearAt
+	for _, y := range yearsIn(name) {
+		if slices.ContainsFunc(ranges, func(m []int) bool { return y.from >= m[3] && y.to <= m[1] }) {
 			continue
 		}
-		at := yearAt{m[0], m[1], year, strings.TrimLeft(name[:m[0]], " ._-([{") == ""}
-		if n := len(out); n > 0 && !out[n-1].lead {
-			between := name[out[n-1].to:at.from]
-			rest := strings.Trim(edition.ReplaceAllString(remaster.ReplaceAllString(between, ""), ""), " ._-()[]{}")
-			again := rest == "" && (strings.ContainsFunc(between, unicode.IsLetter) || remasterNext.MatchString(name[at.to:]))
-			if again || yearRange.MatchString(between) {
+		if n := len(out); n > 0 && !out[n-1].lead && out[n-1].year < y.year {
+			between := name[out[n-1].to:y.from]
+			if remaster.MatchString(between) && strings.Trim(remaster.ReplaceAllString(between, ""), " ._-()[]") == "" {
 				continue
 			}
 		}
-		out = append(out, at)
+		out = append(out, y)
 	}
 	return out
 }
@@ -88,8 +103,8 @@ func untagged(name string) string {
 	return editionTag.ReplaceAllString(idTag.ReplaceAllString(name, " "), " ")
 }
 
-// claims returns the years the place of a file speaks of. The nearest directory that names
-// any counts; next to a year of the file itself only one in brackets does.
+// claims returns the years the place of a file speaks of, without any exception: its name
+// and the nearest directory that has one.
 func claims(file string) statement {
 	parts := strings.Split(compose.Replace(file), "/")
 	var out statement
@@ -101,7 +116,7 @@ func claims(file string) statement {
 				years = append(years, y.year)
 			}
 		}
-		if year := attached(name); len(years) == 0 && year > 0 {
+		if year := attached(name); year > 0 {
 			years = append(years, year)
 		}
 		return years, lead
@@ -112,26 +127,14 @@ func claims(file string) statement {
 		if specialsDir[strings.ToLower(strings.TrimSpace(dir))] || seasonDir.MatchString(dir) || partDirectory.MatchString(dir) {
 			continue
 		}
-		dir = untagged(dir)
-		above, first := read(dir)
-		if len(above) == 0 && first == 0 {
-			continue
+		above, first := read(untagged(dir))
+		if out.lead == 0 {
+			out.lead = first
 		}
-		if len(out.own) == 0 {
-			out.all = above
-			if out.lead == 0 {
-				out.lead = first
-			}
-			if len(above) == 0 {
-				continue // only a number at the start, the next one can say more
-			}
+		// Only a number at the start says little, the next one can say more.
+		if len(above) > 0 {
+			out.all = append(out.all, above...)
 			break
-		}
-		if m := yearBrackets.FindStringSubmatch(dir); m != nil {
-			if year, _ := strconv.Atoi(m[1]); possible(year) {
-				out.all = append(out.all, year)
-				break
-			}
 		}
 	}
 	return out
@@ -146,8 +149,11 @@ func Contradict(a, b string) bool {
 		return slices.ContainsFunc(from, func(y int) bool { return !slices.ContainsFunc(in, func(z int) bool { return near(y, z) }) })
 	}
 	differ := func(x, y []int) bool { return len(x) > 0 && len(y) > 0 && (missing(x, y) || missing(y, x)) }
+	if differ(one.own, two.own) || differ(one.all, two.all) || (one.lead > 0 && two.lead > 0 && !near(one.lead, two.lead)) {
+		return true
+	}
 	if len(one.all) > 0 && len(two.all) > 0 {
-		return differ(one.own, two.own) || differ(one.all, two.all)
+		return false
 	}
 	for _, s := range []*statement{&one, &two} {
 		if s.lead > 0 {
@@ -155,6 +161,17 @@ func Contradict(a, b string) bool {
 		}
 	}
 	return len(one.all) > 0 && len(two.all) > 0 && !slices.ContainsFunc(one.all, func(y int) bool { return !missing([]int{y}, two.all) })
+}
+
+// Foreign reports whether the place of a file speaks of another year than its title. Such
+// a file can be right, but it is no version of one that does not.
+func Foreign(file string, year int, names ...string) bool {
+	c := claims(file)
+	years := c.own
+	if len(years) == 0 {
+		years = c.all
+	}
+	return year > 0 && len(years) > 0 && !slices.ContainsFunc(years, func(y int) bool { return near(y, year) || named(y, names) })
 }
 
 // OtherYear reports whether a name speaks of another year than the one a title is from, so
@@ -170,21 +187,22 @@ func OtherYear(n domain.FileName, kind string, year int, names ...string) bool {
 		own = false // the year of the new release
 	}
 	if kind == media.MediaSeries {
-		later := n.OwnYear - year
-		switch {
-		case above && !near(n.AboveYear, year):
-			return true
-		case !own || near(n.OwnYear, year):
-			return false
+		if above {
+			// Episodes can carry the year of their season, which is never before the series.
+			return !near(n.AboveYear, year) || (own && n.OwnYear < year-yearSlack)
 		}
-		// Episodes can carry the year of their season. That is never before the series, and
-		// nobody makes a series of the same name again that soon.
-		return later < 0 || (!above && (n.Season < 2 || later > 2*n.Season))
+		return own && !near(n.OwnYear, year)
 	}
 	if own {
 		return !near(n.OwnYear, year)
 	}
 	return above && !near(n.AboveYear, year)
+}
+
+// SeasonYear reports whether the year in the name of an episode can be that of its season,
+// so that a series from before can be meant if there is none from that year.
+func SeasonYear(n domain.FileName, kind string, year int) bool {
+	return kind == media.MediaSeries && year > 0 && n.AboveYear == 0 && n.Season > 1 && n.OwnYear > year && n.OwnYear-year <= 2*n.Season
 }
 
 // named reports whether a number is part of a title.
@@ -197,8 +215,8 @@ func named(year int, titles []string) bool {
 // ownYear is the year in the name of a movie, wherever it is. Reissue is set if a word next
 // to it says that it can be that of a new release.
 func ownYear(stem string, title int) (year int, reissue bool) {
-	stem = untagged(stem)
-	years := slices.DeleteFunc(yearsIn(stem), func(y yearAt) bool { return y.lead })
+	stem = groupLead.ReplaceAllString(untagged(stem), "")
+	years := slices.DeleteFunc(titleYears(stem), func(y yearAt) bool { return y.lead })
 	if len(years) == 1 {
 		y := years[0]
 		reissue = len(yearPlain.FindAllString(stem, -1)) == 1 && (remasterNext.MatchString(stem[y.to:]) || remasterBefore.MatchString(stem[:y.from]))
@@ -220,8 +238,10 @@ func dated(name string, y yearAt) bool {
 }
 
 // yearAbove is the year of the nearest directory that names one and speaks of the same
-// title as the file. That of a collection does not.
+// title as the file. That of a collection does not, and neither does one further up that is
+// called something else.
 func yearAbove(dirs []string, title string, series bool) int {
+	names, passed := []string{title}, false
 	for _, dir := range slices.Backward(dirs) {
 		if specialsDir[strings.ToLower(strings.TrimSpace(dir))] || seasonDir.MatchString(dir) || partDirectory.MatchString(dir) {
 			continue
@@ -231,11 +251,12 @@ func yearAbove(dirs []string, title string, series bool) int {
 			dir = beforeSeason(dir)
 		}
 		above, year := Title(dir)
-		if year == 0 {
-			continue
-		}
-		if title == "" || Same(title, above) || (yearBrackets.MatchString(dir) && !collection.MatchString(above)) {
+		same := slices.ContainsFunc(names, func(n string) bool { return Same(n, above) })
+		if year > 0 && (same || (!passed && (title == "" || (yearBrackets.MatchString(dir) && !collection.MatchString(above))))) {
 			return year
+		}
+		if above != "" {
+			names, passed = append(names, above), true
 		}
 	}
 	return 0
