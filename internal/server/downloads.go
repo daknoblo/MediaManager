@@ -15,9 +15,9 @@ import (
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/fileops"
 	"github.com/daknoblo/MediaManager/internal/library"
+	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/planning"
 	"github.com/daknoblo/MediaManager/internal/web"
-	"github.com/daknoblo/MediaManager/internal/wishes"
 )
 
 // downloadErrors maps the reasons a request about downloads fails to codes for
@@ -183,13 +183,21 @@ func noteOutcomeOf(r *http.Request, err error, reason, detail string) {
 	}
 }
 
+// fromProgress is the page that shows how something goes on, if somebody comes from there.
+func fromProgress(r *http.Request) string {
+	if back := safeReturnPath(r); back == "/progress" || strings.HasPrefix(back, "/title/") {
+		return back + "#progress"
+	}
+	return "/downloads"
+}
+
 func (s *Server) handleRetryDownload(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	var reason string
 	if err == nil {
 		reason, err = s.acquire.Retry(r.Context(), auth.ActorFrom(r.Context()), id)
 	}
-	s.finishDownloads(w, r, "/downloads", "retried", reason, err)
+	s.finishDownloads(w, r, fromProgress(r), "retried", reason, err)
 }
 
 // handlePreviewRemoval shows what would be deleted. The answer can only delete exactly
@@ -333,6 +341,10 @@ func (s *Server) handleConfirmDownload(w http.ResponseWriter, r *http.Request) {
 	done := "loading"
 	if err == nil && receipt.Reason == "" {
 		target = "/downloads"
+		// From here on the page of the title says how far it is.
+		if d, _, lookupErr := s.acquire.Download(r.Context(), auth.ActorFrom(r.Context()), receipt.Download); lookupErr == nil {
+			target = media.TitlePath(d.Title.Kind, d.Title.TMDBID) + "#progress"
+		}
 		if !receipt.Fresh {
 			done = "existing"
 		}
@@ -482,12 +494,4 @@ func (s *Server) searchable(r *http.Request) bool {
 	}
 	_, indexers := s.acquire.Configured()
 	return indexers
-}
-
-// wishStages says how far approved wishes the viewer may see are.
-func (s *Server) wishStages(r *http.Request, list []wishes.Stored) (map[int64]acquisition.Stage, error) {
-	if s.acquire == nil || len(list) == 0 {
-		return nil, nil
-	}
-	return s.acquire.Stages(r.Context(), list)
 }

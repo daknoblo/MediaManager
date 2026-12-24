@@ -3,13 +3,13 @@ package web
 import (
 	"context"
 	"fmt"
-	"github.com/daknoblo/MediaManager/internal/acquisition"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/daknoblo/MediaManager/internal/chain"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/inventory"
@@ -375,12 +375,13 @@ type TitleData struct {
 	Region  string
 
 	// Loading is set if somebody can search for releases here.
-	Loading   bool
-	Downloads []acquisition.Download
+	Loading  bool
+	Progress TitleProgressData
+	History  []chain.Event // only for accounts that may see the library
 
 	Wishes     []wishes.Stored // own active wishes for the title
-	Stages     map[int64]acquisition.Stage
 	WishNotice WishNotice
+	Feedback   Feedback
 }
 
 // offerKinds orders the kinds of offers on the title page.
@@ -488,8 +489,42 @@ type StartData struct {
 	Requests    int // wishes waiting for a decision of the viewer
 	Decisions   int // new decisions about own wishes
 
-	Files     inventory.Totals // only for accounts that may see the library
-	Downloads *acquisition.Totals
+	Live   StartLiveData
+	Files  inventory.Totals // only for accounts that may see the library
+	Gaps   int
+	Wishes bool // the viewer may wish for something
+}
+
+// StartLiveData is the part of the start page that follows what is going on.
+type StartLiveData struct {
+	T       *i18n.Translator
+	Board   chain.Board
+	Outages []Outage
+	Notes   []StartNote
+	// Plain is set for people who only see how far their own wishes are.
+	Plain bool
+	// Loads is set if something can be loaded at all.
+	Loads bool
+}
+
+// StartNote is something that waits for the viewer besides what is on its way.
+type StartNote struct{ Href, Text string }
+
+// Outage is something connected that does not answer.
+type Outage struct {
+	Name    string // of a service, or
+	Folder  string
+	Problem string
+	Since   time.Time
+	Href    string // where somebody can do something about it
+}
+
+// need is the permission for the page an outage leads to.
+func (o Outage) reachable(ctx context.Context) bool {
+	if o.Href == "/folders" {
+		return Administrator(ctx)
+	}
+	return Can(ctx, domain.Settings)
 }
 
 type statusesKey struct{}

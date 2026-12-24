@@ -187,6 +187,26 @@ func (s *Service) Tracks(ctx context.Context, actor domain.Actor) (Tracks, error
 	return out, nil
 }
 
+// Problems says why download folders somebody may see could not be looked at, by path.
+func (s *Service) Problems(ctx context.Context, actor domain.Actor) (map[string]string, error) {
+	if !actor.Can(domain.LibraryView) {
+		return nil, domain.ErrForbidden
+	}
+	folders, err := s.store.Folders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]string{}
+	for _, f := range folders {
+		if code := s.problems[f.ID]; code != "" && f.Role == domain.RoleDownload && (!f.AdminOnly || actor.Administrator()) {
+			out[f.Path] = code
+		}
+	}
+	return out, nil
+}
+
 // describe takes over what is known about the videos of an entry.
 func (t *Track) describe(p Proposal) {
 	var verdicts []string

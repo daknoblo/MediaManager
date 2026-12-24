@@ -1,9 +1,10 @@
 package web
 
 import (
-	"github.com/daknoblo/MediaManager/internal/acquisition"
+	"slices"
 	"strconv"
 
+	"github.com/daknoblo/MediaManager/internal/chain"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/media"
@@ -262,15 +263,19 @@ templ Start(d StartData) {
 
 templ startBody(d StartData) {
 	{{ t := d.Layout.T }}
-	<div class="grid gap-4">
+	<div class="grid gap-6">
 		<h1 class="text-2xl font-semibold">{ t.T("nav.start") }</h1>
+		@StartLive(d.Live)
+		if d.Live.Plain && d.Wishes && d.Live.Board.Empty() {
+			<section class="card grid justify-items-start gap-3 text-sm text-slate-300" data-no-wishes>
+				<h2 class="text-lg font-semibold text-slate-100">{ t.T("start.myWishes") }</h2>
+				<p>{ t.T("start.noWishes") }</p>
+				<a class="btn-primary" href="/discover">{ t.T("watchlist.find") }</a>
+			</section>
+		}
 		if d.Status != nil {
-			@libraryStatus(t, *d.Status)
+			@startLibrary(t, d)
 		}
-		if d.Downloads != nil && d.Downloads.Configured {
-			@startDownloads(t, *d.Downloads)
-		}
-		@startNews(t, d)
 		<div class="grid gap-4 lg:grid-cols-2">
 			<section class="card grid content-start gap-3">
 				<div class="flex items-baseline justify-between gap-2">
@@ -341,44 +346,89 @@ templ startBody(d StartData) {
 	</div>
 }
 
-templ startDownloads(t *i18n.Translator, v acquisition.Totals) {
-	<a href="/downloads" class="card flex flex-wrap items-center gap-x-4 gap-y-1 p-3 text-sm hover:border-slate-600" data-downloads>
-		<span class="font-semibold">{ t.T("nav.downloads") }</span>
-		if v.Problem != "" {
-			<span class="text-rose-200">SABnzbd: { t.T("svc.problem." + v.Problem) }</span>
-		} else if v.Active == 0 {
-			<span class="text-slate-400">{ t.T("dl.nothing") }</span>
+const startShown = 4
+
+// StartLive shows what waits for the viewer, what is on its way and what does not answer.
+templ StartLive(d StartLiveData) {
+	{{ t := d.T }}
+	{{ b := d.Board }}
+	<div id="start-live" class="grid gap-6" hx-get="/partials/start" hx-trigger="every 10s" hx-swap="outerHTML">
+		if len(d.Outages) > 0 {
+			<section class="grid gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm" aria-labelledby="outages" data-outages>
+				<h2 id="outages" class="font-semibold text-rose-100">{ t.T("start.outages") }</h2>
+				<ul class="grid gap-1">
+					for _, o := range d.Outages {
+						<li class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+							<span class="min-w-0 [overflow-wrap:anywhere]">
+								if o.Folder != "" {
+									{ t.T("start.outageFolder", o.Folder) }: { t.T("folder.problem." + o.Problem) }
+								} else {
+									{ o.Name } { t.T("svc.problem." + o.Problem) }
+								}
+								if !o.Since.IsZero() {
+									<span class="text-xs text-rose-200">{ t.T("start.outageSince", FormatTimeValue(o.Since)) }</span>
+								}
+							</span>
+							if o.reachable(ctx) {
+								<a class="text-xs underline" href={ templ.SafeURL(o.Href) }>{ t.T("start.outageFix") }</a>
+							}
+						</li>
+					}
+				</ul>
+			</section>
+		}
+		if d.Plain {
+			if list := b.All(); len(list) > 0 {
+				@startChains(t, "my-wishes", t.T("start.myWishes"), "/wishes", t.T("nav.wishes"), list)
+			}
+			@startNotes(t, d.Notes)
 		} else {
-			<span>{ plural(t, "dl.active", v.Active) }</span>
-			<span class="text-slate-400">{ speedText(t, v.Speed) }</span>
+			if len(b.Asks)+len(d.Notes) > 0 {
+				@startChains(t, "asks", t.T("progress.asks"), "/progress#asks", t.T("progress.all"), b.Asks)
+				@startNotes(t, d.Notes)
+			}
+			if len(b.Going)+len(b.Shown) > 0 {
+				@startChains(t, "going", t.T("nav.progress"), "/progress", t.T("progress.all"), append(slices.Clone(b.Going), b.Shown...))
+			}
+			if len(b.Done) > 0 {
+				@startChains(t, "done", t.T("progress.done"), "/progress#done", t.T("progress.all"), b.Done)
+			}
+			if d.Loads && b.Empty() && len(d.Notes) == 0 {
+				<p class="card text-sm text-slate-300">{ t.T("start.calm") }</p>
+			}
 		}
-		if v.Attention > 0 {
-			<span class="badge bg-amber-500/20 text-amber-200">{ plural(t, "dl.attention", v.Attention) }</span>
-		}
-	</a>
+	</div>
 }
 
-// startNews lists what waits for the person.
-templ startNews(t *i18n.Translator, d StartData) {
-	if d.ImportReady || d.Review > 0 || d.Requests > 0 || d.Decisions > 0 || d.Files.Review > 0 || d.Files.Saving > 0 {
+templ startChains(t *i18n.Translator, id, heading, href, all string, list []chain.Chain) {
+	<section class="grid gap-2" aria-labelledby={ id }>
+		<div class="flex items-baseline justify-between gap-2">
+			<h2 id={ id } class="text-lg font-semibold">
+				{ heading }
+				if len(list) > 0 {
+					<span class="text-sm font-normal text-slate-500">{ strconv.Itoa(len(list)) }</span>
+				}
+			</h2>
+			if len(list) > 0 {
+				<a class="text-sm text-indigo-300 hover:underline" href={ templ.SafeURL(href) }>{ all } →</a>
+			}
+		</div>
+		<ul class="grid gap-2 lg:grid-cols-2">
+			for i, c := range list {
+				if i < startShown {
+					@chainCard(t, c, true)
+				}
+			}
+		</ul>
+	</section>
+}
+
+// startNotes lists what else waits for the viewer.
+templ startNotes(t *i18n.Translator, notes []StartNote) {
+	if len(notes) > 0 {
 		<ul class="card grid gap-2 p-3 text-sm" aria-label={ t.T("start.news") }>
-			if d.ImportReady {
-				@startNote("/history#import", t.T("start.importReady"))
-			}
-			if d.Review > 0 {
-				@startNote("/history/review", plural(t, "history.openReview", d.Review))
-			}
-			if d.Requests > 0 {
-				@startNote("/wishes", plural(t, "start.requests", d.Requests))
-			}
-			if d.Decisions > 0 {
-				@startNote("/wishes", plural(t, "start.decisions", d.Decisions))
-			}
-			if d.Files.Review > 0 {
-				@startNote("/files/review", plural(t, "start.unclearFiles", d.Files.Review))
-			}
-			if d.Files.Saving > 0 {
-				@startNote("/versions", t.T("start.saving", sizeText(t, d.Files.Saving)))
+			for _, n := range notes {
+				@startNote(n.Href, n.Text)
 			}
 		</ul>
 	}
@@ -395,34 +445,38 @@ templ startTile(href, title, text string) {
 	</a>
 }
 
-// libraryStatus sums up the comparison for accounts that may see the library.
-templ libraryStatus(t *i18n.Translator, s StatusView) {
-	<section id="library-status" class="card flex flex-wrap items-center justify-between gap-4" aria-label={ t.T("nav.library") }
+// startLibrary has the numbers of the library for accounts that may see it.
+templ startLibrary(t *i18n.Translator, d StartData) {
+	{{ s := *d.Status }}
+	<section id="library-status" class="card grid gap-4" aria-label={ t.T("nav.library") }
 		if s.Running {
 			hx-get="/" hx-select="#library-status" hx-trigger="every 5s" hx-swap="outerHTML"
 		}
 	>
-		<div class={ "flex items-start gap-3", templ.KV("w-full", s.Running) }>
+		<dl class="grid grid-cols-3 gap-2 text-center text-sm">
+			@startNumber("/library", t.T("start.titlesNumber"), strconv.Itoa(s.ItemsScanned))
+			@startNumber("/gaps", t.T("start.gapsNumber"), strconv.Itoa(d.Gaps))
+			if d.Files.Files > 0 {
+				@startNumber("/versions", t.T("start.savingNumber"), sizeText(t, d.Files.Saving))
+			}
+		</dl>
+		<div class="flex items-start gap-3">
 			<span class={ "status-dot mt-1.5 shrink-0", templ.KV("status-dot-running", s.Running) }></span>
-			<div class="min-w-0 flex-1">
-				<p class="font-semibold">{ s.StateLabel }</p>
+			<div class="min-w-0 flex-1 text-sm">
+				<p class="text-slate-300">{ s.StateLabel }</p>
 				if s.Running {
 					@scanProgress(t, s)
 				} else {
-					<p class="text-sm text-slate-400">{ t.T("dashboard.lastScan") }: { s.LastScan }</p>
+					<p class="text-slate-400">{ t.T("dashboard.lastScan") }: { s.LastScan }</p>
 				}
 			</div>
 		</div>
-		<dl class="flex gap-6 text-center text-sm">
-			<div>
-				<dt class="text-xs text-slate-500">{ t.T("dashboard.itemsScanned") }</dt>
-				<dd class="text-lg font-semibold">{ strconv.Itoa(s.ItemsScanned) }</dd>
-			</div>
-			<div>
-				<dt class="text-xs text-slate-500">{ t.T("dashboard.missingTotal") }</dt>
-				<dd class="text-lg font-semibold">{ strconv.Itoa(s.MissingTotal) }</dd>
-			</div>
-		</dl>
-		<a class="btn-ghost" href="/gaps">{ t.T("start.gaps") }</a>
 	</section>
+}
+
+templ startNumber(href, label, value string) {
+	<div class="relative rounded-lg bg-slate-900/60 px-2 py-3 hover:bg-slate-800/60">
+		<dt class="text-xs text-slate-400"><a class="after:absolute after:inset-0" href={ templ.SafeURL(href) }>{ label }</a></dt>
+		<dd class="text-lg font-semibold">{ value }</dd>
+	</div>
 }

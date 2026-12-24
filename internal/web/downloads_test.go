@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/daknoblo/MediaManager/internal/acquisition"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/quality"
@@ -28,9 +27,8 @@ func TestCodesAboutDownloadsHaveMessages(t *testing.T) {
 		"rel.origin.":  {domain.OriginPerson, domain.OriginAgent, domain.OriginWish},
 		"dl.job.":      jobStates,
 		"dl.priority.": jobPriorities,
-		"wish.stage.":  {acquisition.StageSearching, acquisition.StageFound, acquisition.StageNotFound, acquisition.StageLoading, acquisition.StageProcessing, acquisition.StageLoaded, acquisition.StageProblem},
 		"quality.note.": {releases.OtherTitle, releases.OtherYear, releases.OtherSeason, releases.OtherEpisode, releases.NoEpisode, releases.WholeSeason, releases.OnlyPart, releases.OtherCut, releases.Recorded,
-			releases.NoSize, releases.NotSmaller, releases.HardlySmall, releases.NotBetter, releases.TooSmall, releases.ExtraFile, releases.Smaller, releases.Larger, releases.FitsProfile, releases.SeveralParts, releases.NameDiffers, releases.Compressed},
+			releases.NoSize, releases.NotSmaller, releases.HardlySmall, releases.NotBetter, releases.TooSmall, releases.ExtraFile, releases.Smaller, releases.Larger, releases.FitsProfile, releases.SeveralParts, releases.NameDiffers, releases.Compressed, releases.OnlyWritten},
 		"settings.tab.": {"downloads", "safety"},
 		"role.":         {domain.BuiltinAgent},
 	}

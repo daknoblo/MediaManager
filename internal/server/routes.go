@@ -51,6 +51,8 @@ func (s *Server) routes() []route {
 		{"POST /providers", member, "providers.choose", s.handleChooseProviders},
 		{"GET /providers/check", member, "", s.handleCheck},
 		{"GET /title/{kind}/{id}", member, "", s.handleTitle},
+		{"GET /partials/title/{kind}/{id}", member, "", s.handlePartialTitle},
+		{"GET /partials/start", member, "", s.handlePartialStart},
 		{"POST /ratings", member, "rating.update", s.handleRate},
 		{"GET /history", member, "", s.handleHistory},
 		{"POST " + importPath, member, "history.import", s.handleImport},
@@ -130,6 +132,8 @@ func (s *Server) routes() []route {
 		{"POST /collection/add", download, "collection.add", s.handleWatchAdd},
 		{"POST /collection/remove", download, "collection.remove", s.handleWatchRemove},
 
+		{"GET /progress", view, "", s.handleProgress},
+		{"GET /partials/progress", view, "", s.handlePartialProgress},
 		{"GET /downloads", view, "", s.handleDownloads},
 		{"GET /partials/downloads", view, "", s.handlePartialDownloads},
 		{"POST /downloads", download, "downloads.confirm", s.handleConfirmDownload},

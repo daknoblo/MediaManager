@@ -81,6 +81,9 @@ type offerInfo struct {
 	Audio      []string `json:"audio,omitempty" jsonschema:"languages to be heard, as far as the name says"`
 	Subtitles  []string `json:"subtitles,omitempty" jsonschema:"languages that can only be read"`
 	SavedBytes int64    `json:"saved_bytes,omitempty" jsonschema:"compared with what is there, negative if larger"`
+	Compared   string   `json:"new_file_would_be,omitempty" jsonschema:"better, worse, equal, mixed or unknown compared with what is there, as far as the name says"`
+	Gains      []Note   `json:"about_new_file,omitempty"`
+	Losses     []Note   `json:"about_existing_file,omitempty"`
 	DownloadID int64    `json:"download_id,omitempty" jsonschema:"it was chosen before"`
 	State      string   `json:"download_state,omitempty"`
 	NoGrabs    bool     `json:"limit_reached,omitempty" jsonschema:"the indexer allows no download for now"`
@@ -179,6 +182,7 @@ func (a *Service) result(ctx context.Context, actor domain.Actor, id int64, fitt
 		for _, t := range o.Release.Tech.Subtitles {
 			v.Subtitles = append(v.Subtitles, t.Language)
 		}
+		v.Compared, v.Gains, v.Losses = o.Compared.Verdict, notes(o.Compared.New), notes(o.Compared.Old)
 		if o.Download != nil {
 			v.DownloadID, v.State = o.Download.ID, string(o.Download.State)
 		}

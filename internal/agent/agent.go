@@ -21,6 +21,7 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/acquisition"
 	"github.com/daknoblo/MediaManager/internal/audit"
+	"github.com/daknoblo/MediaManager/internal/chain"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/disk"
 	"github.com/daknoblo/MediaManager/internal/domain"
@@ -50,6 +51,7 @@ type Services struct {
 	Files       *inventory.Service
 	Sorting     *sorting.Service
 	Changes     *fileops.Files
+	Chain       *chain.Service
 	Library     *library.Service
 	Planning    *planning.Service
 	Wishes      *wishes.Service

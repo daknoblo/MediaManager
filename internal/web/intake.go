@@ -240,6 +240,17 @@ func shownPath(name string, f sorting.File) string {
 	return f.Path
 }
 
+// verdictOf says how the videos of an entry compare with what the library has already.
+func verdictOf(e sorting.Entry) string {
+	var all []string
+	for _, f := range e.Files {
+		if f.Verdict != "" {
+			all = append(all, f.Verdict)
+		}
+	}
+	return quality.Together(all...)
+}
+
 func dirName(path string) string {
 	if i := strings.LastIndexByte(path, '/'); i >= 0 {
 		return path[:i]

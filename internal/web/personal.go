@@ -2,10 +2,10 @@ package web
 
 import (
 	"context"
-	"github.com/daknoblo/MediaManager/internal/acquisition"
 	"slices"
 	"strings"
 
+	"github.com/daknoblo/MediaManager/internal/chain"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/media"
@@ -158,7 +158,12 @@ type WishesData struct {
 	Mine     []wishes.Wish
 	Requests []wishes.Request
 	State    domain.WishState // of the requests
-	Stages   map[int64]acquisition.Stage
+	Chains   []chain.Chain
+}
+
+// chain returns how far a wish is, or nil.
+func (d WishesData) chain(w wishes.Stored) *chain.Chain {
+	return chain.For(d.Chains, w.Title.Kind, w.Title.TMDBID, domain.Scope{Season: w.Season})
 }
 
 func wishScope(t *i18n.Translator, w wishes.Stored) string {

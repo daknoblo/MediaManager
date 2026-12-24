@@ -66,6 +66,9 @@ func seenText(t *i18n.Translator, s history.Seen) string {
 }
 
 // plural picks the text for one or several.
+// Plural picks the text for a number.
+func Plural(t *i18n.Translator, key string, n int) string { return plural(t, key, n) }
+
 func plural(t *i18n.Translator, key string, n int) string {
 	if n == 1 {
 		return t.T(key + ".one")

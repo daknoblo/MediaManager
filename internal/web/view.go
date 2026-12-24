@@ -110,6 +110,17 @@ type detailPayload struct {
 	} `json:"missingParts"`
 }
 
+// GapParts counts what a finding is about: a movie, a season with gaps or the missing parts
+// of a series of movies.
+func GapParts(f media.Finding) int {
+	if f.Kind != media.KindMissingCollection {
+		return 1
+	}
+	var d detailPayload
+	_ = json.Unmarshal([]byte(f.Details), &d)
+	return len(d.MissingParts)
+}
+
 // BuildFindingRows converts findings into localised rows for the UI. Series
 // findings are grouped so each series appears once with its season gaps listed.
 func BuildFindingRows(t *i18n.Translator, findings []media.Finding, sources FindingSources, stats []media.MediaStat) []FindingRow {

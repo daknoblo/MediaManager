@@ -5,7 +5,6 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/i18n"
-	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/media"
 )
 
@@ -83,6 +82,13 @@ templ titleBody(d TitleData) {
 				</div>
 			</div>
 		</section>
+		@downloadsFeedback(t, d.Feedback)
+		@TitleProgress(d.Progress)
+		if d.Library != nil {
+			@titleLibrary(d)
+			@titleFiles(t, d.Files)
+		}
+		@titleSearch(d)
 		<section class="card grid gap-2" aria-labelledby="my-list">
 			<h2 id="my-list" class="font-semibold">{ t.T("title.myList") }</h2>
 			<p class="text-sm text-slate-400">{ t.T("title.myListHint") }</p>
@@ -99,11 +105,6 @@ templ titleBody(d TitleData) {
 		if Can(ctx, domain.Wish) || len(d.Wishes) > 0 {
 			@titleWish(d)
 		}
-		if d.Library != nil {
-			@titleLibrary(t, *d.Library, d.onlyHidden())
-			@titleFiles(t, d.Files)
-		}
-		@titleDownloads(d)
 		if d.Library != nil || Can(ctx, domain.Download) {
 			<section class="card grid gap-2" aria-labelledby="shared-collection">
 				<h2 id="shared-collection" class="font-semibold">{ t.T("sources.collection") }</h2>
@@ -136,6 +137,9 @@ templ titleBody(d TitleData) {
 		}
 		if len(v.Seasons) > 0 {
 			@titleSeasons(d)
+		}
+		if d.Library != nil {
+			@titleHistory(t, d.History)
 		}
 	</article>
 }
@@ -194,7 +198,8 @@ templ titleOffers(d TitleData) {
 	</section>
 }
 
-templ titleLibrary(t *i18n.Translator, s library.State, hidden bool) {
+templ titleLibrary(d TitleData) {
+	{{ t, s, hidden := d.Layout.T, *d.Library, d.onlyHidden() }}
 	if len(s.References) > 0 || len(s.Findings) > 0 || hidden {
 		<section class="card grid gap-3" aria-labelledby="library-state" data-library-state>
 			<h2 id="library-state" class="font-semibold">{ t.T("nav.library") }</h2>
@@ -220,13 +225,19 @@ templ titleLibrary(t *i18n.Translator, s library.State, hidden bool) {
 			if rows := BuildFindingRows(t, s.Findings, FindingSources{}, nil); len(rows) > 0 {
 				<div class="text-sm">
 					<h3 class="text-xs uppercase tracking-wide text-slate-500">{ t.T("dashboard.missing") }</h3>
-					<ul class="mt-1 grid gap-0.5 text-slate-300">
+					<ul class="mt-1 grid gap-1 text-slate-300">
 						for _, r := range rows {
 							if len(r.DetailItems) == 0 {
-								<li>{ r.Detail }</li>
+								<li class="flex flex-wrap items-center justify-between gap-2">
+									<span>{ r.Detail }</span>
+									@findingSearch(t, r.Search)
+								</li>
 							}
 							for _, item := range r.DetailItems {
-								<li>{ item.Text }</li>
+								<li class="flex flex-wrap items-center justify-between gap-2">
+									<span>{ item.Text }</span>
+									@findingSearch(t, item.Search)
+								</li>
 							}
 						}
 					</ul>

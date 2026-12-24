@@ -1,9 +1,9 @@
 package web
 
 import (
-	"github.com/daknoblo/MediaManager/internal/acquisition"
 	"strconv"
 
+	"github.com/daknoblo/MediaManager/internal/chain"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/media"
@@ -405,7 +405,7 @@ templ wishesBody(d WishesData) {
 				} else {
 					<ul class="grid gap-2 md:grid-cols-2">
 						for _, w := range d.Mine {
-							@myWish(t, w, d.Stages[w.ID])
+							@myWish(t, w, d.chain(w.Wish))
 						}
 					</ul>
 				}
@@ -440,7 +440,7 @@ templ presenceBadge(t *i18n.Translator, presence string) {
 	}
 }
 
-templ myWish(t *i18n.Translator, w wishes.Wish, stage acquisition.Stage) {
+templ myWish(t *i18n.Translator, w wishes.Wish, c *chain.Chain) {
 	<li class="card grid content-start gap-2 p-3" data-wish={ strconv.FormatInt(w.ID, 10) }>
 		<div class="flex items-start gap-3">
 			@wishHead(t, w.Wish)
@@ -449,8 +449,8 @@ templ myWish(t *i18n.Translator, w wishes.Wish, stage acquisition.Stage) {
 				@presenceBadge(t, w.Presence)
 			</div>
 		</div>
-		if w.Presence != wishes.Complete {
-			@wishStage(t, stage)
+		if w.State == domain.WishApproved && c != nil {
+			@wishChain(t, *c)
 		}
 		if w.Note != "" {
 			<p class="break-words text-sm text-slate-400">{ t.T("wish.myNote", w.Note) }</p>
@@ -472,30 +472,28 @@ templ myWish(t *i18n.Translator, w wishes.Wish, stage acquisition.Stage) {
 	</li>
 }
 
-// wishStage says how far an approved wish is, without any detail about how.
-templ wishStage(t *i18n.Translator, s acquisition.Stage) {
-	if s.Code != "" {
-		<p class="flex flex-wrap items-center gap-2 text-sm text-slate-300" data-stage={ s.Code }>
-			{ t.T("wish.stage." + s.Code) }
-			if s.Percent > 0 {
-				<progress class="progress max-w-[10rem]" max="100" value={ strconv.Itoa(s.Percent) } aria-label={ t.T("dl.progress") }></progress>
-				<span class="text-xs text-slate-400">{ strconv.Itoa(s.Percent) } %</span>
+// wishChain says how far an approved wish is, with as much detail as the viewer may know.
+templ wishChain(t *i18n.Translator, c chain.Chain) {
+	<div class="grid gap-2" data-chain={ c.State }>
+		@chainSteps(t, c)
+		<div class="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-300">
+			<p>
+				{ chainState(t, c) }
+				if scope := chainScope(t, c); c.Title.Kind == media.MediaSeries && scope != "" {
+					<span class="text-slate-400">· { scope }</span>
+				}
+				if c.State == chain.Loading && c.Percent > 0 {
+					<span class="text-xs text-slate-400">{ strconv.Itoa(c.Percent) } %</span>
+				}
+			</p>
+			if !c.Plain {
+				@chainAction(t, c)
 			}
-		</p>
-	}
-}
-
-// wishRelease leads those who load things from a wish to its releases.
-templ wishRelease(t *i18n.Translator, w wishes.Stored, s acquisition.Stage) {
-	if Can(ctx, domain.Download) {
-		if s.Search > 0 {
-			<a class="btn-primary justify-self-start" href={ templ.SafeURL(releasePath(s.Search)) }>{ t.T("wish.choose") }</a>
-		} else if s.Code == "" || s.Code == acquisition.StageNotFound || s.Code == acquisition.StageProblem {
-			@searchForm(t, w.Title.Kind, w.Title.TMDBID, domain.Scope{Season: w.Season}, domain.PurposeMissing, 0, t.T("rel.search.missing"), "btn-ghost")
-		} else if s.Code == acquisition.StageLoading || s.Code == acquisition.StageProcessing {
-			<a class="btn-ghost justify-self-start" href="/downloads">{ t.T("nav.downloads") }</a>
+		</div>
+		if why := chainWhy(t, c.Why); why != "" {
+			<p class="text-xs text-amber-200">{ why }</p>
 		}
-	}
+	</div>
 }
 
 templ withdrawWish(t *i18n.Translator, id int64) {
@@ -539,8 +537,9 @@ templ wishRequests(d WishesData) {
 						<p class="break-words text-sm text-slate-300">{ t.T("wish.answer", r.First().Answer) }</p>
 					}
 					if d.State == domain.WishApproved && r.Presence != wishes.Complete {
-						@wishStage(t, d.Stages[r.First().ID])
-						@wishRelease(t, r.First(), d.Stages[r.First().ID])
+						if c := d.chain(r.First()); c != nil {
+							@wishChain(t, *c)
+						}
 					}
 					@decideWish(t, r, d.State)
 				</li>
@@ -585,7 +584,6 @@ templ titleWish(d TitleData) {
 			<div class="flex flex-wrap items-center gap-2 text-sm">
 				<span class={ "badge", wishColor(w.State) }>{ t.T("wish.state." + string(w.State)) }</span>
 				<span>{ wishScope(t, w) }</span>
-				@wishStage(t, d.Stages[w.ID])
 				if w.Answer != "" {
 					<span class="text-slate-400">{ t.T("wish.answer", w.Answer) }</span>
 				}

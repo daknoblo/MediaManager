@@ -257,7 +257,13 @@ templ ReleaseResult(d ReleaseData) {
 		</section>
 		if len(r.Have) > 0 {
 			<section class="card grid gap-2" aria-labelledby="have">
-				<h2 id="have" class="font-semibold">{ t.T("rel.have") }</h2>
+				<h2 id="have" class="font-semibold">
+					if r.Purpose == domain.PurposeMissing {
+						{ t.T("rel.haveMissing") }
+					} else {
+						{ t.T("rel.have") }
+					}
+				</h2>
 				<ul class="grid gap-1 text-sm">
 					for i, f := range r.Have {
 						if i < 5 {
@@ -304,6 +310,9 @@ templ offer(d ReleaseData, o acquisition.Offer) {
 			} else {
 				<span class="badge">{ t.T("rel.fitsNot") }</span>
 			}
+			if v := o.Compared.Verdict; v != "" {
+				<span class={ "badge", verdictColor(v) } data-compared={ v }>{ t.T("rel.compared." + v) }</span>
+			}
 			<span class="font-medium">{ sizeText(t, o.Size) }</span>
 			for _, b := range releaseBadges(t, o) {
 				<span class="badge">{ b }</span>
@@ -327,6 +336,12 @@ templ offer(d ReleaseData, o acquisition.Offer) {
 				<li class="text-sky-200">{ noteText(t, n) }</li>
 			}
 		</ul>
+		if len(o.Compared.New) + len(o.Compared.Old) > 0 {
+			<details class="text-xs" open?={ worse(o) }>
+				<summary class="cursor-pointer text-slate-400">{ t.T("rel.comparedHint") }</summary>
+				@comparedNotes(t, t.T("rel.comparedNew"), t.T("rel.comparedOld"), o.Compared)
+			</details>
+		}
 		if o.Download != nil {
 			<p class="flex flex-wrap items-center gap-2">
 				@downloadBadge(t, o.Download.State)
@@ -347,9 +362,11 @@ templ offer(d ReleaseData, o acquisition.Offer) {
 						<span>{ t.T("rel.loadAgain") }</span>
 					</label>
 				}
-				<button class={ templ.KV("btn-primary", o.Fits), templ.KV("btn-ghost", !o.Fits) } type="submit">
+				<button class={ templ.KV("btn-primary", o.Fits && !worse(o)), templ.KV("btn-ghost", !o.Fits || worse(o)) } type="submit">
 					if d.Result.WhatIf {
 						{ t.T("rel.loadPreview") }
+					} else if worse(o) {
+						{ t.T("rel.loadWorse") }
 					} else {
 						{ t.T("rel.load") }
 					}

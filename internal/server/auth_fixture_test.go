@@ -17,6 +17,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/ai"
 	"github.com/daknoblo/MediaManager/internal/audit"
 	"github.com/daknoblo/MediaManager/internal/auth"
+	"github.com/daknoblo/MediaManager/internal/chain"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/disk"
 	"github.com/daknoblo/MediaManager/internal/fileops"
@@ -52,6 +53,7 @@ func useStore(s *Server, st *store.Store) {
 	s.library, s.resets, s.planning, s.tasks = services.Library, services.Resets, services.Planning, services.Tasks
 	s.history, s.wishes, s.files = services.History, services.Wishes, services.Files
 	s.acquire, s.sorting, s.changes = services.Acquisition, services.Sorting, services.Changes
+	s.chain = services.Chain
 	s.ai = ai.New(s.cfg, foundry.Identity{}, s.log)
 }
 
@@ -72,7 +74,9 @@ func testServices(cfg *config.Manager, st *store.Store, log *slog.Logger) Servic
 	changes := fileops.NewFiles(effects, st, root, queue, audit.New(st, log), log)
 	acquire := acquisition.New(cfg, st, effects, model, lib, files, wish, queue, log).WithMedia(changes)
 	sorter := sorting.New(sorting.Parts{Config: cfg, Store: st, Disk: reader, Files: files, Changes: changes, Effects: effects, Titles: model, Downloads: acquire, AI: ai.New(cfg, foundry.Identity{}, log), Queue: queue, Log: log, Now: func() time.Time { return time.Now().Add(time.Duration(testAhead.Load())) }})
-	return Services{Files: files, Acquisition: acquire, Sorting: sorter, Changes: changes, Library: lib, Resets: reset.New(cfg, st), Planning: plan, Tasks: queue,
+	return Services{Files: files, Acquisition: acquire, Sorting: sorter, Changes: changes, Library: lib,
+		Chain:  chain.New(chain.Parts{Acquisition: acquire, Sorting: sorter, Files: files, Library: lib, Titles: model, Wishes: wish, Changes: changes}),
+		Resets: reset.New(cfg, st), Planning: plan, Tasks: queue,
 		History: history.New(cfg, st, model, lib, queue, log, plan.RefreshSuggestions), Wishes: wish}
 }
 

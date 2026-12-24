@@ -11,12 +11,12 @@ import (
 	"github.com/daknoblo/MediaManager/internal/wishes"
 )
 
-// Stage is what the person who made a wish may know about it: no names of releases,
-// services, folders or people.
-type Stage struct {
+// stage is how far a wish is, as far as it decides whether the search for it is repeated.
+// What people see comes from internal/chain.
+type stage struct {
 	Code    string
 	Percent int
-	Search  int64 // that found something, only for those who choose
+	Search  int64 // that found something
 }
 
 // Stages of an approved wish.
@@ -141,14 +141,8 @@ func stored(list []wishes.Wish) []wishes.Stored {
 	return out
 }
 
-// Stages returns how far wishes are. The caller may only ask about wishes the acting
-// person can see.
-func (s *Service) Stages(ctx context.Context, list []wishes.Stored) (map[int64]Stage, error) {
-	return s.stages(ctx, list)
-}
-
-func (s *Service) stages(ctx context.Context, list []wishes.Stored) (map[int64]Stage, error) {
-	out := map[int64]Stage{}
+func (s *Service) stages(ctx context.Context, list []wishes.Stored) (map[int64]stage, error) {
+	out := map[int64]stage{}
 	profile, err := s.files.Profile(ctx, domain.SystemActor())
 	if err != nil {
 		return nil, err
@@ -181,19 +175,19 @@ func (s *Service) stages(ctx context.Context, list []wishes.Stored) (map[int64]S
 		if err != nil {
 			return nil, err
 		}
-		stage := Stage{}
+		found := stage{}
 		for _, q := range searches {
 			if q.Concealed || q.Purpose != domain.PurposeMissing || !overlaps(q.Scope, scope) || q.State == domain.SearchCancelled {
 				continue
 			}
 			if q.State.Open() {
-				stage = Stage{Code: StageSearching}
+				found = stage{Code: StageSearching}
 				break
 			}
-			if stage.Code == StageFound {
+			if found.Code == StageFound {
 				continue
 			}
-			stage.Code = StageNotFound
+			found.Code = StageNotFound
 			if q.Found > 0 {
 				hits, err := s.store.Hits(ctx, q.ID)
 				if err != nil {
@@ -201,28 +195,28 @@ func (s *Service) stages(ctx context.Context, list []wishes.Stored) (map[int64]S
 				}
 				goal := s.goal(ctx, q, profile, nil)
 				if slices.ContainsFunc(hits, func(h store.Hit) bool { return goal.Assess(h.Name, h.Size, h.ByID).Fits }) {
-					stage.Code, stage.Search = StageFound, q.ID
+					found.Code, found.Search = StageFound, q.ID
 				}
 			}
 		}
-		if stage.Code != "" {
-			out[w.ID] = stage
+		if found.Code != "" {
+			out[w.ID] = found
 		}
 	}
 	return out, nil
 }
 
-func stageOf(d Download) Stage {
+func stageOf(d Download) stage {
 	switch d.State {
 	case domain.DownloadWaiting, domain.DownloadSubmitting, domain.DownloadQueued:
-		return Stage{Code: StageLoading}
+		return stage{Code: StageLoading}
 	case domain.DownloadRunning:
-		return Stage{Code: StageLoading, Percent: d.Percent}
+		return stage{Code: StageLoading, Percent: d.Percent}
 	case domain.DownloadProcessing:
-		return Stage{Code: StageProcessing}
+		return stage{Code: StageProcessing}
 	case domain.DownloadDone:
-		return Stage{Code: StageLoaded}
+		return stage{Code: StageLoaded}
 	default:
-		return Stage{Code: StageProblem}
+		return stage{Code: StageProblem}
 	}
 }

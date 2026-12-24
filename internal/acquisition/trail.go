@@ -27,7 +27,8 @@ type Trace struct {
 // Loaded is a download with its place.
 type Loaded struct {
 	store.Download
-	At string // below the root of the media folders, empty if it is not there
+	At     string // below the root of the media folders, empty if it is not there
+	Paused bool
 }
 
 const (
@@ -74,8 +75,14 @@ func (s *Service) Trail(ctx context.Context, actor domain.Actor, kind string, id
 	if err != nil {
 		return out, err
 	}
+	paused := map[string]bool{}
+	s.live.mu.Lock()
+	for _, j := range s.live.queue.Jobs {
+		paused[j.ID] = s.live.queue.Paused || j.Status == "paused"
+	}
+	s.live.mu.Unlock()
 	for _, d := range see.visible(downloads) {
-		v := Loaded{Download: d}
+		v := Loaded{Download: d, Paused: d.Job != "" && paused[d.Job]}
 		v.At, _ = target(s.files.Root(), d.Storage)
 		out.Downloads = append(out.Downloads, v)
 	}

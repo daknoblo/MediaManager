@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -92,21 +93,7 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.Suggested = suggested.Rules[:min(len(suggested.Rules), 6)]
-	overview, err := s.history.Overview(ctx, actor)
-	if err != nil {
-		s.planningFailed(w, r, err)
-		return
-	}
-	d.ImportReady = overview.Import != nil && overview.Import.State == domain.ImportReady
-	if overview.Import == nil {
-		d.Review = overview.Groups
-	}
-	news, err := s.wishes.Counts(ctx, actor)
-	if err != nil {
-		s.planningFailed(w, r, err)
-		return
-	}
-	d.Requests, d.Decisions = news.Open, news.Unseen
+	d.Wishes = actor.Can(domain.Wish)
 	if actor.Can(domain.LibraryView) {
 		status := s.statusView(ctx, d.Layout.T)
 		d.Status = &status
@@ -114,19 +101,82 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 			s.planningFailed(w, r, err)
 			return
 		}
-		if !actor.Can(domain.Sort) {
-			d.Files.Review = 0 // somebody else has to deal with them
-		}
-		if s.acquire != nil {
-			totals, err := s.acquire.Totals(ctx, actor)
-			if err != nil {
-				s.planningFailed(w, r, err)
-				return
-			}
-			d.Downloads = &totals
+		if d.Gaps, err = s.gapCount(ctx); err != nil {
+			s.log.Error("gaps unavailable", "err", err)
 		}
 	}
+	if d.Live, err = s.startLive(r); err != nil {
+		s.planningFailed(w, r, err)
+		return
+	}
 	s.render(w, r, web.Start(d))
+}
+
+// gapCount counts what is missing: seasons with gaps and movies.
+func (s *Server) gapCount(ctx context.Context) (int, error) {
+	run, err := s.library.CurrentRun(ctx)
+	if err != nil || run == nil {
+		return 0, err
+	}
+	findings, err := s.library.Findings(ctx, run)
+	n := 0
+	for _, f := range findings {
+		n += web.GapParts(f)
+	}
+	return n, err
+}
+
+// startLive collects what waits for the viewer and what is on its way.
+func (s *Server) startLive(r *http.Request) (web.StartLiveData, error) {
+	ctx, actor, t := r.Context(), auth.ActorFrom(r.Context()), s.translator(r)
+	d := web.StartLiveData{T: t, Plain: !actor.Can(domain.LibraryView), Outages: s.outages(ctx, actor)}
+	if s.chain != nil {
+		d.Board = s.chain.Divide(s.chains(r))
+	}
+	if s.acquire != nil && !d.Plain {
+		_, d.Loads = s.acquire.Configured()
+	}
+	note := func(href, text string) { d.Notes = append(d.Notes, web.StartNote{Href: href, Text: text}) }
+	overview, err := s.history.Overview(ctx, actor)
+	if err != nil {
+		return d, err
+	}
+	switch {
+	case overview.Import != nil && overview.Import.State == domain.ImportReady:
+		note("/history#import", t.T("start.importReady"))
+	case overview.Import == nil && overview.Groups > 0:
+		note("/history/review", web.Plural(t, "history.openReview", overview.Groups))
+	}
+	news, err := s.wishes.Counts(ctx, actor)
+	if err != nil {
+		return d, err
+	}
+	if news.Unseen > 0 {
+		note("/wishes", web.Plural(t, "start.decisions", news.Unseen))
+	}
+	if actor.Can(domain.LibraryView) && actor.Can(domain.Sort) {
+		files, err := s.files.Totals(ctx, actor)
+		if err != nil {
+			return d, err
+		}
+		if files.Review > 0 {
+			note("/files/review", web.Plural(t, "start.unclearFiles", files.Review))
+		}
+	}
+	if n := web.ViewerFrom(ctx).Waiting; n > 0 {
+		note("/users", web.Plural(t, "start.waitingUsers", n))
+	}
+	return d, nil
+}
+
+func (s *Server) handlePartialStart(w http.ResponseWriter, r *http.Request) {
+	r = s.changing(r)
+	d, err := s.startLive(r)
+	if err != nil {
+		s.planningFailed(w, r, err)
+		return
+	}
+	s.renderPartialPlain(w, r, web.StartLive(d))
 }
 
 func (s *Server) handleWatchlist(w http.ResponseWriter, r *http.Request) {
@@ -293,9 +343,11 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request) {
 	if d.Wishes, err = s.wishes.Of(ctx, actor, kind, id); err != nil {
 		s.log.Error("own wishes unavailable", "err", err)
 	}
-	if d.Stages, err = s.wishStages(r, d.Wishes); err != nil {
-		s.log.Error("state of own wishes unavailable", "err", err)
+	if d.Progress, err = s.titleProgress(r, kind, id); err != nil {
+		s.log.Error("progress of a title unavailable", "err", err)
 	}
+	r = r.WithContext(web.WithChains(ctx, d.Progress.Chains))
+	d.Feedback = downloadsFeedback(r.URL.Query())
 	d.Loading = s.searchable(r)
 	if back := safeReturnPath(r); back != "/" && back != media.TitlePath(kind, id) {
 		d.Back = back
@@ -310,9 +362,9 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request) {
 		if d.Files, err = s.files.OfTitle(ctx, actor, kind, id); err != nil {
 			s.log.Error("files of a title unavailable", "err", err)
 		}
-		if s.acquire != nil {
-			if d.Downloads, err = s.acquire.OfTitle(ctx, actor, kind, id); err != nil {
-				s.log.Error("downloads of a title unavailable", "err", err)
+		if s.chain != nil {
+			if d.History, err = s.chain.History(ctx, actor, kind, id); err != nil {
+				s.log.Error("history of a title unavailable", "err", err)
 			}
 		}
 	}

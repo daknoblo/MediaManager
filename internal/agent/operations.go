@@ -19,6 +19,9 @@ func (a *Service) operations() []*Op {
 	return []*Op{
 		define(Op{Name: "get_overview", Route: "GET /overview", Title: "Overview", Access: domain.LibraryView,
 			Description: "Numbers of the library, downloads and connected services, the limits that apply to programs, and what this token may do. A good first call."}, nil, a.overview),
+		define(Op{Name: "list_progress", Route: "GET /progress", Title: "What is on its way", Access: Approved,
+			Description: "How far titles are on their way into the library, from what is wanted to what is there, with the reason if something is stuck and the operation that leads on. Without the permission library.view only the wishes of the owner of the token, which need wish."},
+			map[string][]any{"mood": words("", "asks", "busy", "waits", "shown", "idle", "done")}, a.listProgress),
 		define(Op{Name: "get_services", Route: "GET /services", Title: "Connected services", Access: domain.Download,
 			Description: "Whether SABnzbd and Prowlarr answer, and how much of their limits the indexers have left. Look here before searching a lot."}, nil, a.services),
 
@@ -26,7 +29,7 @@ func (a *Service) operations() []*Op {
 			Description: "Lists movies and series of the library, or looks any title up on TMDB (source tmdb). Other operations need the type and tmdb_id from here."},
 			map[string][]any{"type": kindsAny, "source": words("", "library", "tmdb")}, a.searchTitles),
 		define(Op{Name: "get_title", Route: "GET /titles/{type}/{tmdb_id}", Title: "One title", Access: Approved,
-			Description: "Everything about one movie or series: seasons and what is there of them, gaps, files with their quality, and downloads."}, kind, a.title),
+			Description: "Everything about one movie or series: seasons and what is there of them, gaps, files with their quality, downloads, and how far everything is on its way."}, kind, a.title),
 		define(Op{Name: "list_gaps", Route: "GET /gaps", Title: "What is missing", Access: domain.LibraryView,
 			Description: "Missing seasons, episodes and movies of a series of movies. Continue with search_releases."}, anyKind, a.listGaps),
 		define(Op{Name: "list_files", Route: "GET /files", Title: "Files", Access: domain.LibraryView,

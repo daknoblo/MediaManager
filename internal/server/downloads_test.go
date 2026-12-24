@@ -131,7 +131,7 @@ func TestLoadingInTheInterface(t *testing.T) {
 	for range 4 {
 		clicks.Go(func() {
 			w := f.send("POST", "/downloads", testAdmin, url.Values{"release": {release}, "search": {"1"}})
-			if to := w.Header().Get("Location"); to != "/downloads?done=loading" && to != "/downloads?done=existing" {
+			if to := w.Header().Get("Location"); to != "/title/movie/7?done=loading#progress" && to != "/title/movie/7?done=existing#progress" {
 				t.Errorf("%d %s", w.Code, to)
 			}
 		})
@@ -146,7 +146,7 @@ func TestLoadingInTheInterface(t *testing.T) {
 	}
 	for _, page := range []string{"/wishes", "/title/movie/7"} {
 		html := f.page(t, page, "wisher@example.com")
-		if !strings.Contains(html, `data-stage="loading"`) {
+		if !strings.Contains(html, `data-chain="inLine"`) {
 			t.Errorf("%s does not say how far the wish is", page)
 		}
 		for _, secret := range []string{"x264-GRP", "Indexer One", testAdmin, "SABnzbd", "Prowlarr"} {

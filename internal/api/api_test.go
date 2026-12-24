@@ -28,6 +28,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/ai"
 	"github.com/daknoblo/MediaManager/internal/audit"
 	"github.com/daknoblo/MediaManager/internal/auth"
+	"github.com/daknoblo/MediaManager/internal/chain"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/connectors/tmdb"
 	"github.com/daknoblo/MediaManager/internal/disk"
@@ -196,7 +197,9 @@ func newFixture(t *testing.T, most int) *fixture {
 	ended := make(chan struct{})
 	go func() { defer close(ended); queue.Run(ctx) }()
 	t.Cleanup(func() { stop(); <-ended })
-	a := agent.New(agent.Services{Acquisition: acquire, Files: files, Sorting: f.sorter, Changes: changes, Library: lib, Planning: plan, Wishes: wish, Scheduler: scheduler.New(cfg, st, log), Config: cfg}, trail, log, most)
+	a := agent.New(agent.Services{Acquisition: acquire, Files: files, Sorting: f.sorter, Changes: changes, Library: lib, Planning: plan, Wishes: wish,
+		Chain:     chain.New(chain.Parts{Acquisition: acquire, Sorting: f.sorter, Files: files, Library: lib, Titles: model, Wishes: wish, Changes: changes}),
+		Scheduler: scheduler.New(cfg, st, log), Config: cfg}, trail, log, most)
 	srv := httptest.NewServer(New(Options{Accounts: f.accounts, Agent: a, Audit: trail, Log: log}))
 	t.Cleanup(srv.Close)
 	f.url = srv.URL

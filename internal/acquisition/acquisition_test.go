@@ -939,13 +939,13 @@ func TestAWishLeadsToASearchAndShowsItsProgress(t *testing.T) {
 	if err := f.wish.Create(ctx, f.wisher, media.MediaMovie, 1, 0, ""); err != nil {
 		t.Fatal(err)
 	}
-	stage := func() Stage {
+	stage := func() stage {
 		t.Helper()
 		mine, err := f.wish.Mine(ctx, f.wisher)
 		if err != nil || len(mine) != 1 {
 			t.Fatal(mine, err)
 		}
-		stages, err := f.Stages(ctx, stored(mine))
+		stages, err := f.stages(ctx, stored(mine))
 		if err != nil {
 			t.Fatal(err)
 		}

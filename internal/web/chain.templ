@@ -1,0 +1,269 @@
+package web
+
+import (
+	"strconv"
+
+	"github.com/daknoblo/MediaManager/internal/chain"
+	"github.com/daknoblo/MediaManager/internal/i18n"
+	"github.com/daknoblo/MediaManager/internal/media"
+)
+
+// chainBadge is the short form for lists.
+templ chainBadge(t *i18n.Translator, c chain.Chain) {
+	<span class={ "badge", chainColor(c) } data-chain={ c.State }>
+		{ chainState(t, c) }
+		if c.State == chain.Loading {
+			&#32;{ strconv.Itoa(c.Percent) } %
+		}
+	</span>
+}
+
+// chainSteps shows all steps, those that are over, the one it is at and those ahead.
+templ chainSteps(t *i18n.Translator, c chain.Chain) {
+	<ol class="grid grid-cols-6 gap-1" aria-label={ t.T("chain.steps") }>
+		for _, s := range chain.Steps {
+			<li class="grid min-w-0 gap-1" data-step={ string(s) } data-state={ stepState(c, s) }
+				if stepState(c, s) == "current" {
+					aria-current="step"
+				}
+			>
+				<span class={ "h-1.5 rounded-full", stepBar(c, s) } aria-hidden="true"></span>
+				<span class={ "truncate text-xs max-sm:sr-only", templ.KV("font-medium text-slate-100", stepState(c, s) == "current"), templ.KV("text-slate-400", stepState(c, s) == "reached"), templ.KV("text-slate-500", stepState(c, s) == "ahead" || stepState(c, s) == "skipped") }>{ chainStep(t, c, s) }</span>
+				<span class="sr-only">
+					switch stepState(c, s) {
+						case "reached":
+							{ t.T("chain.reached") }
+						case "current":
+							{ t.T("chain.current") }
+						case "skipped":
+							{ t.T("chain.skipped") }
+						default:
+							{ t.T("chain.ahead") }
+					}
+				</span>
+			</li>
+		}
+	</ol>
+}
+
+// chainAction is the one thing somebody can do next.
+templ chainAction(t *i18n.Translator, c chain.Chain) {
+	{{ class := "btn-ghost" }}
+	if c.Mood == chain.Asks {
+		{{ class = "btn-primary" }}
+	}
+	switch c.Do {
+		case "":
+			if c.Needs != "" && (c.Mood == chain.Waits || c.Mood == chain.Asks) {
+				<p class="text-xs text-slate-500">{ t.T("chain.needs." + string(c.Needs)) }</p>
+			}
+		case chain.DoSearch:
+			@searchForm(t, c.Title.Kind, c.Title.TMDBID, c.Scope, c.Purpose, 0, chainSearchLabel(t, c), class)
+		case chain.DoRetry:
+			<form method="post" action={ templ.SafeURL("/downloads/" + strconv.FormatInt(c.Download, 10) + "/retry") }>
+				@MutationEpoch()
+				<button class={ class } type="submit">{ t.T("chain.do.retry") }</button>
+			</form>
+		case chain.DoRead:
+			<form method="post" action="/files/scan">
+				@MutationEpoch()
+				<button class={ class } type="submit">{ t.T("chain.do.read") }</button>
+			</form>
+		default:
+			{{ href, label := chainLink(t, c) }}
+			<a class={ class } href={ templ.SafeURL(href) }>{ label }</a>
+	}
+}
+
+// chainCard is the complete form: where it is, why it does not go on and what comes next.
+templ chainCard(t *i18n.Translator, c chain.Chain, titled bool) {
+	<li class="card grid gap-3 p-3 sm:p-4" data-chain={ c.State } data-mood={ string(c.Mood) }>
+		<div class="flex items-start gap-3">
+			if titled {
+				<div class="w-10 shrink-0">
+					@poster(c.Title.Poster, c.Title.Kind, "rounded text-base")
+				</div>
+			}
+			<div class="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-2">
+				<div class="min-w-0">
+					if titled {
+						<a class="font-medium text-slate-100 [overflow-wrap:anywhere] hover:underline" href={ templ.SafeURL(chainPath(c)) }>{ chainName(t, c) }</a>
+						if scope := chainScope(t, c); scope != "" {
+							<span class="text-sm text-slate-400">{ scope }</span>
+						}
+					} else if scope := chainScope(t, c); scope != "" {
+						<span class="font-medium">{ scope }</span>
+					} else {
+						<span class="font-medium">{ kindLabel(t, c.Title.Kind) }</span>
+					}
+				</div>
+				<span class="flex flex-wrap justify-end gap-1">
+					if verdictKnown(c.Verdict) && c.Step == chain.StepSort {
+						<span class={ "badge", verdictColor(c.Verdict) } data-verdict={ c.Verdict }>{ t.T("clash.verdict." + c.Verdict) }</span>
+					}
+					@chainBadge(t, c)
+				</span>
+			</div>
+		</div>
+		@chainSteps(t, c)
+		if c.State == chain.Loading || c.State == chain.Paused {
+			<progress class="progress" max="100" value={ strconv.Itoa(c.Percent) } aria-label={ t.T("dl.progress") }></progress>
+		}
+		<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+			<div class="grid min-w-0 flex-1 basis-60 gap-0.5 text-sm">
+				if why := chainWhy(t, c.Why); why != "" {
+					<p class={ templ.KV("text-amber-200", c.Mood != chain.Shown), templ.KV("text-violet-200", c.Mood == chain.Shown) } data-why={ c.Why.Area + "." + c.Why.Code }>{ why }</p>
+				}
+				if next := chainNext(t, c); next != "" {
+					<p class="text-slate-300">{ next }</p>
+				}
+				if c.State == chain.Choose && c.Fits > 0 {
+					<p class="text-xs text-slate-400">{ plural(t, "chain.fits", c.Fits) }</p>
+				}
+				if c.Title.Kind == media.MediaSeries && c.Have > 0 && c.Have < c.Need && !c.Plain {
+					<p class="text-xs text-slate-400">{ t.T("chain.have", c.Have, c.Need) }</p>
+				}
+			</div>
+			@chainAction(t, c)
+		</div>
+	</li>
+}
+
+templ chainSection(t *i18n.Translator, id, heading, hint string, list []chain.Chain, most int) {
+	if len(list) > 0 {
+		<section class="grid gap-2" aria-labelledby={ id }>
+			<h2 id={ id } class="text-lg font-semibold">{ heading } <span class="text-sm font-normal text-slate-500">{ strconv.Itoa(len(list)) }</span></h2>
+			if hint != "" {
+				<p class="text-sm text-slate-400">{ hint }</p>
+			}
+			<ul class="grid gap-2">
+				for i, c := range list {
+					if most == 0 || i < most {
+						@chainCard(t, c, true)
+					}
+				}
+			</ul>
+			if most > 0 && len(list) > most {
+				<p class="text-sm text-slate-400">{ t.T("progress.more", len(list)-most) }</p>
+			}
+		</section>
+	}
+}
+
+templ Progress(d ProgressData) {
+	@Page(d.Layout, progressBody(d))
+}
+
+templ progressBody(d ProgressData) {
+	{{ t := d.Layout.T }}
+	<div class="grid gap-4">
+		<div>
+			<h1 class="text-2xl font-semibold">{ t.T("nav.progress") }</h1>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("progress.hint") }</p>
+		</div>
+		@downloadsFeedback(t, d.Feedback)
+		@ProgressLive(d)
+	</div>
+}
+
+const progressShown = 50
+
+// ProgressLive is the part of the page that follows what is going on.
+templ ProgressLive(d ProgressData) {
+	{{ t := d.Layout.T }}
+	<div id="progress-live" class="grid gap-6" hx-get="/partials/progress" hx-trigger="every 5s" hx-swap="outerHTML">
+		if d.Board.Empty() {
+			<div class="card grid justify-items-start gap-3 text-sm text-slate-300">
+				<p>{ t.T("progress.none") }</p>
+				<div class="flex flex-wrap gap-2">
+					<a class="btn-primary" href="/gaps">{ t.T("nav.gaps") }</a>
+					<a class="btn-ghost" href="/library">{ t.T("nav.titles") }</a>
+				</div>
+			</div>
+		}
+		@chainSection(t, "asks", t.T("progress.asks"), "", d.Board.Asks, progressShown)
+		@chainSection(t, "going", t.T("progress.going"), "", d.Board.Going, progressShown)
+		@chainSection(t, "shown", t.T("progress.shown"), t.T("progress.shownHint"), d.Board.Shown, progressShown)
+		@chainSection(t, "rest", t.T("progress.rest"), "", d.Board.Rest, progressShown)
+		@chainSection(t, "done", t.T("progress.done"), "", d.Board.Done, progressShown)
+	</div>
+}
+
+// titleHistory lists what happened with a title, the newest first.
+templ titleHistory(t *i18n.Translator, events []chain.Event) {
+	<section class="card grid gap-2" id="history" aria-labelledby="title-history">
+		<h2 id="title-history" class="font-semibold">{ t.T("chain.history") }</h2>
+		if len(events) == 0 {
+			<p class="text-sm text-slate-400">{ t.T("chain.historyNone") }</p>
+		}
+		<ol class="divide-y divide-slate-800">
+			for i, e := range events {
+				if i < historyShown {
+					@titleEvent(t, e)
+				}
+			}
+		</ol>
+		if len(events) > historyShown {
+			<details>
+				<summary class="cursor-pointer text-sm text-slate-400">{ t.T("progress.more", len(events)-historyShown) }</summary>
+				<ol class="divide-y divide-slate-800">
+					for _, e := range events[historyShown:] {
+						@titleEvent(t, e)
+					}
+				</ol>
+			</details>
+		}
+	</section>
+}
+
+const historyShown = 8
+
+templ titleEvent(t *i18n.Translator, e chain.Event) {
+	<li class="grid gap-1 py-2 text-sm" data-event={ e.Kind }>
+		<p class="flex flex-wrap items-center gap-2">
+			<span class={ "badge", eventColor(e.Kind) }>{ t.T("chain.event." + e.Kind) }</span>
+			if !e.Scope.All() {
+				<span class="text-slate-300">{ scopeText(t, media.MediaSeries, e.Scope) }</span>
+			}
+			<span class="text-xs text-slate-500">
+				{ FormatTimeValue(e.At) }
+				if who := eventWho(t, e); who != "" {
+					· { who }
+				}
+			</span>
+			if e.Hidden {
+				@hiddenBadge(t)
+			}
+			if e.Plan != "" {
+				<a class="text-xs text-indigo-300 hover:underline" href={ templ.SafeURL("/plans/" + e.Plan) }>{ t.T("changes.plan") }</a>
+			}
+		</p>
+		<p class="text-xs text-slate-400 [overflow-wrap:anywhere]">{ e.Name }</p>
+		if e.To != "" {
+			<p class="text-xs text-slate-500 [overflow-wrap:anywhere]">{ e.From } → { e.To }</p>
+		} else if e.From != "" {
+			<p class="text-xs text-slate-500 [overflow-wrap:anywhere]">{ e.From }</p>
+		}
+		if why := chainWhy(t, e.Why); why != "" {
+			<p class="text-xs text-amber-200">{ why }</p>
+		}
+	</li>
+}
+
+// TitleProgress shows on the page of a title how far everything of it is.
+templ TitleProgress(d TitleProgressData) {
+	<section id="progress" class="grid scroll-mt-24 gap-2" aria-labelledby="title-progress"
+		if d.moving() {
+			hx-get={ d.partial() } hx-trigger="every 5s" hx-swap="outerHTML"
+		}
+	>
+		if len(d.Chains) > 0 {
+			<h2 id="title-progress" class="text-lg font-semibold">{ d.T.T("chain.heading") }</h2>
+			<ul class="grid gap-2">
+				for _, c := range d.Chains {
+					@chainCard(d.T, c, false)
+				}
+			</ul>
+		}
+	</section>
+}

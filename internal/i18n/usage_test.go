@@ -16,7 +16,7 @@ func TestUsedMessagesExist(t *testing.T) {
 		t.Fatal(err)
 	}
 	single := regexp.MustCompile(`\.T\("([^"]+[^".])"`)
-	counted := regexp.MustCompile(`plural\((?:t|[\w.]+\.T), "([^"]+)"`)
+	counted := regexp.MustCompile(`[pP]lural\((?:t|[\w.]+\.T), "([^"]+)"`)
 	seen := 0
 	err = filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || strings.HasSuffix(path, "_test.go") || strings.HasSuffix(path, "_templ.go") ||

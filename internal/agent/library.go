@@ -287,6 +287,7 @@ type titleDetail struct {
 	Gaps         []Gap          `json:"gaps,omitempty"`
 	Files        []fileInfo     `json:"files,omitempty"`
 	Downloads    []downloadInfo `json:"downloads,omitempty"`
+	Progress     []progressInfo `json:"progress,omitempty" jsonschema:"how far everything of it is on its way into the library"`
 	More         string         `json:"more,omitempty"`
 }
 
@@ -304,6 +305,15 @@ func (a *Service) title(ctx context.Context, actor domain.Actor, _ *call, in tit
 		return out, err
 	}
 	out.InLibrary = have.Owned
+	chains, err := a.Chain.Of(ctx, actor, in.Type, in.TMDBID)
+	if err != nil {
+		return out, err
+	}
+	for _, c := range chains {
+		p := progressOf(c)
+		p.Title = nil
+		out.Progress = append(out.Progress, p)
+	}
 	if !actor.Can(domain.LibraryView) {
 		return out, nil
 	}
@@ -350,6 +360,8 @@ type Gap struct {
 	Season     int    `json:"season,omitempty"`
 	Episodes   []int  `json:"episodes,omitempty"`
 	Collection string `json:"collection,omitempty"`
+	// Progress is missing if nobody has begun to look for it.
+	Progress *progressInfo `json:"progress,omitempty" jsonschema:"how far it is on its way, if somebody has begun"`
 }
 
 func gapOf(f media.Finding) []Gap {
@@ -411,10 +423,17 @@ type gapList struct {
 	Page
 }
 
-func (a *Service) listGaps(ctx context.Context, _ domain.Actor, _ *call, in gapsInput) (gapList, error) {
+func (a *Service) listGaps(ctx context.Context, actor domain.Actor, _ *call, in gapsInput) (gapList, error) {
 	all, err := a.gaps(ctx)
 	if err != nil {
 		return gapList{}, err
+	}
+	chains, err := a.Chain.All(ctx, actor)
+	if err != nil {
+		return gapList{}, err
+	}
+	for i, g := range all {
+		all[i].Progress = progressFor(chains, g.Title, domain.Scope{Season: g.Season})
 	}
 	needle := strings.ToLower(strings.TrimSpace(in.Query))
 	all = slices.DeleteFunc(all, func(g Gap) bool {

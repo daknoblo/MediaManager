@@ -4,6 +4,7 @@ import "strings"
 
 import "github.com/daknoblo/MediaManager/internal/domain"
 import "github.com/daknoblo/MediaManager/internal/i18n"
+import "github.com/daknoblo/MediaManager/internal/media"
 import "strconv"
 
 templ Dashboard(d DashboardData) {
@@ -235,9 +236,17 @@ templ FindingsTable(t *i18n.Translator, rows []FindingRow, sortKey, dir, state s
 	</div>
 }
 
+// findingSearch leads on from a gap: to what somebody has begun about it already, or to a
+// search.
 templ findingSearch(t *i18n.Translator, s *SearchTarget) {
-	if s != nil && s.TMDBID > 0 && Can(ctx, domain.Download) {
-		@searchForm(t, s.Kind, s.TMDBID, s.Scope, domain.PurposeMissing, 0, t.T("rel.search.gap"), "text-xs text-indigo-300 hover:underline")
+	if s != nil && s.TMDBID > 0 {
+		if c := underWay(ctx, s.Kind, s.TMDBID, s.Scope); c != nil {
+			<a href={ templ.SafeURL(media.TitlePath(s.Kind, s.TMDBID) + "#progress") } class="hover:underline">
+				@chainBadge(t, *c)
+			</a>
+		} else if Can(ctx, domain.Download) {
+			@searchForm(t, s.Kind, s.TMDBID, s.Scope, domain.PurposeMissing, 0, t.T("rel.search.gap"), "text-xs text-indigo-300 hover:underline")
+		}
 	}
 }
 

@@ -28,6 +28,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/api"
 	"github.com/daknoblo/MediaManager/internal/audit"
 	"github.com/daknoblo/MediaManager/internal/auth"
+	"github.com/daknoblo/MediaManager/internal/chain"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/disk"
 	"github.com/daknoblo/MediaManager/internal/domain"
@@ -198,6 +199,8 @@ func run() error {
 		return err
 	}
 
+	ways := chain.New(chain.Parts{Acquisition: acquire, Sorting: sorter, Files: files, Library: lib, Titles: model, Wishes: wish, Changes: changes})
+
 	services := server.Services{
 		Files:       files,
 		Library:     lib,
@@ -208,6 +211,7 @@ func run() error {
 		Acquisition: acquire,
 		Sorting:     sorter,
 		Changes:     changes,
+		Chain:       ways,
 		Tasks:       queue,
 		Resets:      reset.New(cfg, st),
 		Scheduler:   sched,
@@ -238,7 +242,7 @@ func run() error {
 		IdleTimeout:       120 * time.Second,
 	}
 
-	programs := agent.New(agent.Services{Acquisition: acquire, Files: files, Sorting: sorter, Changes: changes, Library: lib, Planning: plan, Wishes: wish, Scheduler: sched, Config: cfg}, access.Audit, logger, answerBytes)
+	programs := agent.New(agent.Services{Acquisition: acquire, Files: files, Sorting: sorter, Changes: changes, Chain: ways, Library: lib, Planning: plan, Wishes: wish, Scheduler: sched, Config: cfg}, access.Audit, logger, answerBytes)
 	apiServer := api.Listen(sign.ProgramAddr, api.New(api.Options{Accounts: access.Gate.Accounts, Hosts: access.Gate.Hosts, Agent: programs, Audit: access.Audit, Log: logger}), logger)
 
 	errCh := make(chan error, 2)

@@ -255,7 +255,12 @@ func (s *Server) handleDifferences(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleScanFiles(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PostForm.Get("folder"), 10, 64)
-	s.finishFiles(w, r, filesPage(r), "scanning", s.files.Scan(r.Context(), auth.ActorFrom(r.Context()), id))
+	err := s.files.Scan(r.Context(), auth.ActorFrom(r.Context()), id)
+	if back := fromProgress(r); err == nil && back != "/downloads" {
+		s.finishFiles(w, r, back, "reading", nil)
+		return
+	}
+	s.finishFiles(w, r, filesPage(r), "scanning", err)
 }
 
 func (s *Server) handleCancelScanFiles(w http.ResponseWriter, r *http.Request) {

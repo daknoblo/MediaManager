@@ -222,6 +222,16 @@ func (s *Service) folderStates(ctx context.Context, actor domain.Actor) ([]Folde
 	return out, nil
 }
 
+// Troubled returns the folders somebody may see that could not be read completely the last
+// time.
+func (s *Service) Troubled(ctx context.Context, actor domain.Actor) ([]domain.Folder, error) {
+	if !actor.Can(domain.LibraryView) {
+		return nil, domain.ErrForbidden
+	}
+	folders, err := s.store.Folders(ctx)
+	return slices.DeleteFunc(folders, func(f domain.Folder) bool { return f.Problem == "" || (f.AdminOnly && !actor.Administrator()) }), err
+}
+
 const (
 	browseLimit = 20 * time.Second
 	browseMax   = 500

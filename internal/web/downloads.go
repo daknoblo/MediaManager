@@ -11,11 +11,12 @@ import (
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/media"
+	"github.com/daknoblo/MediaManager/internal/quality"
 	"github.com/daknoblo/MediaManager/internal/releases"
 )
 
 // DownloadsDone are the codes of successful changes about downloads and searches.
-var DownloadsDone = []string{"loading", "existing", "changed", "partly", "removed", "deleted", "deleting", "readOnly", "retried", "cancelled", "saved", "preview", "agentsMayNotDelete"}
+var DownloadsDone = []string{"loading", "existing", "changed", "partly", "removed", "deleted", "deleting", "readOnly", "retried", "cancelled", "saved", "preview", "agentsMayNotDelete", "reading"}
 
 // DownloadsData is the model of the page about downloads.
 type DownloadsData struct {
@@ -182,6 +183,9 @@ func (d ReleaseData) offers() []acquisition.Offer {
 	}
 	return out
 }
+
+// worse reports whether a release would be a step back.
+func worse(o acquisition.Offer) bool { return o.Compared.Verdict == quality.VerdictWorse }
 
 // used is how much of a limit is gone.
 func used(t *i18n.Translator, n, limit int) string {

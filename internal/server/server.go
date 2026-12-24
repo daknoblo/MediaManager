@@ -21,6 +21,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/activity"
 	"github.com/daknoblo/MediaManager/internal/ai"
 	"github.com/daknoblo/MediaManager/internal/auth"
+	"github.com/daknoblo/MediaManager/internal/chain"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/fileops"
@@ -61,6 +62,7 @@ type Server struct {
 	acquire         *acquisition.Service
 	sorting         *sorting.Service
 	changes         *fileops.Files
+	chain           *chain.Service
 	sched           *scheduler.Scheduler
 	suggest         *suggest.Service
 	refresher       *refresher.Refresher
@@ -93,6 +95,7 @@ type Services struct {
 	Acquisition *acquisition.Service
 	Sorting     *sorting.Service
 	Changes     *fileops.Files
+	Chain       *chain.Service
 }
 
 // New constructs a Server.
@@ -113,6 +116,7 @@ func New(cfg *config.Manager, services Services, logs *logbuf.Buffer, catalog *i
 		acquire:  services.Acquisition,
 		sorting:  services.Sorting,
 		changes:  services.Changes,
+		chain:    services.Chain,
 		logs:     logs,
 		catalog:  catalog,
 		log:      log,
@@ -381,7 +385,7 @@ func logRequests(log *slog.Logger, next http.Handler) http.Handler {
 // requestLabel names a request in logs. Which titles somebody opens is nobody
 // else's business, so their numbers are left out.
 func requestLabel(r *http.Request) string {
-	for _, prefix := range []string{"/title/", "/history/review/"} {
+	for _, prefix := range []string{"/title/", "/partials/title/", "/history/review/"} {
 		if strings.HasPrefix(r.URL.Path, prefix) {
 			return prefix + "…"
 		}

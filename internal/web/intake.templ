@@ -8,6 +8,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/fileops"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/media"
+	"github.com/daknoblo/MediaManager/internal/quality"
 	"github.com/daknoblo/MediaManager/internal/sorting"
 )
 
@@ -136,6 +137,9 @@ templ intakeCard(t *i18n.Translator, e sorting.Entry) {
 				<span class="flex flex-wrap gap-1">
 					if e.AdminOnly || e.Concealed {
 						@hiddenBadge(t)
+					}
+					if v := verdictOf(e); v != "" && e.State != sorting.StateGone {
+						<span class={ "badge", verdictColor(v) } data-verdict={ v }>{ t.T("clash.verdict." + v) }</span>
 					}
 					<span class={ "badge", intakeState(e.State) }>{ t.T("intake.state." + e.State) }</span>
 				</span>
@@ -498,28 +502,33 @@ templ intakeClash(t *i18n.Translator, c sorting.Clash) {
 		if text := blockedText(t, c.Blocked); text != "" && c.File != nil {
 			<p class="text-xs text-slate-400">{ text }</p>
 		}
-		if len(c.New) > 0 {
-			<p class="text-xs text-sky-200">{ t.T("clash.new") }</p>
-			<ul class="list-inside list-disc text-xs text-sky-200">
-				for _, n := range c.New {
-					<li>{ noteText(t, n) }</li>
-				}
-			</ul>
-		}
-		if len(c.Old) > 0 {
-			<p class="text-xs text-slate-300">{ t.T("clash.old") }</p>
-			<ul class="list-inside list-disc text-xs text-slate-300">
-				for _, n := range c.Old {
-					<li>{ noteText(t, n) }</li>
-				}
-			</ul>
-		}
+		@comparedNotes(t, t.T("clash.new"), t.T("clash.old"), c.Comparison)
 		if c.OtherYear {
 			<p class="text-xs text-amber-200">{ t.T("clash.otherYear") }</p>
 		} else if c.File != nil && !c.Replaceable {
 			<p class="text-xs text-amber-200">{ t.T("clash.notReplaceable") }</p>
 		}
 	</div>
+}
+
+// comparedNotes has the reasons of a comparison, for files and releases alike.
+templ comparedNotes(t *i18n.Translator, fresh, old string, c quality.Comparison) {
+	if len(c.New) > 0 {
+		<p class="text-xs text-sky-200">{ fresh }</p>
+		<ul class="list-inside list-disc text-xs text-sky-200">
+			for _, n := range c.New {
+				<li>{ noteText(t, n) }</li>
+			}
+		</ul>
+	}
+	if len(c.Old) > 0 {
+		<p class="text-xs text-slate-300">{ old }</p>
+		<ul class="list-inside list-disc text-xs text-slate-300">
+			for _, n := range c.Old {
+				<li>{ noteText(t, n) }</li>
+			}
+		</ul>
+	}
 }
 
 func planActor(t *i18n.Translator, kind, label string) string {

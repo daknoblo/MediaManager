@@ -21,7 +21,7 @@ import (
 )
 
 func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, web.Dashboard(s.dashboardData(r)))
+	s.render(w, s.withChains(r), web.Dashboard(s.dashboardData(r)))
 }
 
 func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
@@ -262,7 +262,7 @@ func (s *Server) handlePartialFindings(w http.ResponseWriter, r *http.Request) {
 	sortKey := web.NormalizeSort(r.URL.Query().Get("sort"))
 	dir := web.NormalizeDir(r.URL.Query().Get("dir"))
 	rows, state := s.findingRows(r.Context(), t, sortKey, dir)
-	s.renderPartial(w, r, web.FindingsTable(t, rows, sortKey, dir, state))
+	s.renderPartial(w, s.withChains(r), web.FindingsTable(t, rows, sortKey, dir, state))
 }
 
 func (s *Server) handlePartialLog(w http.ResponseWriter, r *http.Request) {
@@ -485,6 +485,7 @@ var knownRoutes = map[string]string{
 	"/gaps":       "/gaps",
 	"/files":      "/files",
 	"/versions":   "/versions",
+	"/progress":   "/progress",
 }
 
 // filteredRoutes keep their filters when a change returns to them.

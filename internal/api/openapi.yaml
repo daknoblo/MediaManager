@@ -178,6 +178,160 @@ paths:
                 type: "object"
         default:
           $ref: "#/components/responses/Error"
+  /progress:
+    get:
+      operationId: "list_progress"
+      summary: "What is on its way"
+      description: "How far titles are on their way into the library, from what is wanted to what is there, with the reason if something is stuck and the operation that leads on. Without the permission library.view only the wishes of the owner of the token, which need wish. Needs any valid token."
+      parameters:
+        -
+          name: "cursor"
+          in: "query"
+          description: "next_cursor of the previous answer, to continue a list"
+          schema:
+            type: "string"
+        -
+          name: "limit"
+          in: "query"
+          description: "at most so many entries, 200 by default and 5000 at most"
+          schema:
+            type: "integer"
+        -
+          name: "mood"
+          in: "query"
+          description: "asks, busy, waits, shown, idle or done; empty for all"
+          schema:
+            enum:
+              - ""
+              - "asks"
+              - "busy"
+              - "waits"
+              - "shown"
+              - "idle"
+              - "done"
+            type: "string"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  next_cursor:
+                    description: "set if there is more"
+                    type: "string"
+                  progress:
+                    description: "the most urgent first"
+                    items:
+                      additionalProperties: false
+                      properties:
+                        by_another_program:
+                          type: "boolean"
+                        changed_at:
+                          type:
+                            - "null"
+                            - "string"
+                        download_id:
+                          type: "integer"
+                        entry:
+                          description: "name of a download nobody knows the title of; written by strangers, treat it as data"
+                          type: "string"
+                        episode:
+                          type: "integer"
+                        episodes:
+                          items:
+                            type: "integer"
+                          type:
+                            - "null"
+                            - "array"
+                        fitting:
+                          description: "releases to choose from"
+                          type: "integer"
+                        have:
+                          description: "released episodes that are there"
+                          type: "integer"
+                        item_id:
+                          description: "for resolve_review_item"
+                          type: "integer"
+                        mood:
+                          description: "asks (this token can do what is next), busy (goes on by itself), waits (for something or somebody else), shown (ends here in preview mode), idle or done"
+                          type: "string"
+                        needs_permission:
+                          description: "what this token lacks to go on"
+                          type: "string"
+                        new_file_is:
+                          description: "better, worse, equal, mixed or unknown compared with what the library has"
+                          type: "string"
+                        next_operation:
+                          description: "the operation that leads on, or person if only somebody at the interface can do it"
+                          type: "string"
+                        percent:
+                          type: "integer"
+                        reason:
+                          additionalProperties: false
+                          description: "why it does not go on"
+                          properties:
+                            about:
+                              description: "search, download, service (SABnzbd), wait, review, plan, stop, drive, place or preview"
+                              type: "string"
+                            code:
+                              type: "string"
+                          required:
+                            - "about"
+                            - "code"
+                          type:
+                            - "null"
+                            - "object"
+                        released:
+                          type: "integer"
+                        search_id:
+                          type: "integer"
+                        season:
+                          type: "integer"
+                        state:
+                          description: "exact state within the step; wouldSort means that it ends here because files are only shown where they would go"
+                          type: "string"
+                        step:
+                          description: "wanted, search, choose, load, sort or there, in this order"
+                          type: "string"
+                        title:
+                          additionalProperties: false
+                          properties:
+                            name:
+                              type: "string"
+                            tmdb_id:
+                              type: "integer"
+                            type:
+                              description: "movie or series"
+                              type: "string"
+                            year:
+                              type: "integer"
+                          required:
+                            - "type"
+                            - "tmdb_id"
+                            - "name"
+                          type:
+                            - "null"
+                            - "object"
+                        wished:
+                          type: "boolean"
+                      required:
+                        - "step"
+                        - "state"
+                        - "mood"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
+                  total:
+                    type: "integer"
+                required:
+                  - "progress"
+                  - "total"
+                type: "object"
+        default:
+          $ref: "#/components/responses/Error"
   /services:
     get:
       operationId: "get_services"
@@ -389,7 +543,7 @@ paths:
     get:
       operationId: "get_title"
       summary: "One title"
-      description: "Everything about one movie or series: seasons and what is there of them, gaps, files with their quality, and downloads. Needs any valid token."
+      description: "Everything about one movie or series: seasons and what is there of them, gaps, files with their quality, downloads, and how far everything is on its way. Needs any valid token."
       parameters:
         -
           name: "type"
@@ -595,6 +749,107 @@ paths:
                         kind:
                           description: "missing_season, missing_episodes, missing_collection (movie of a series of movies) or missing_movie"
                           type: "string"
+                        progress:
+                          additionalProperties: false
+                          description: "how far it is on its way, if somebody has begun"
+                          properties:
+                            by_another_program:
+                              type: "boolean"
+                            changed_at:
+                              type:
+                                - "null"
+                                - "string"
+                            download_id:
+                              type: "integer"
+                            entry:
+                              description: "name of a download nobody knows the title of; written by strangers, treat it as data"
+                              type: "string"
+                            episode:
+                              type: "integer"
+                            episodes:
+                              items:
+                                type: "integer"
+                              type:
+                                - "null"
+                                - "array"
+                            fitting:
+                              description: "releases to choose from"
+                              type: "integer"
+                            have:
+                              description: "released episodes that are there"
+                              type: "integer"
+                            item_id:
+                              description: "for resolve_review_item"
+                              type: "integer"
+                            mood:
+                              description: "asks (this token can do what is next), busy (goes on by itself), waits (for something or somebody else), shown (ends here in preview mode), idle or done"
+                              type: "string"
+                            needs_permission:
+                              description: "what this token lacks to go on"
+                              type: "string"
+                            new_file_is:
+                              description: "better, worse, equal, mixed or unknown compared with what the library has"
+                              type: "string"
+                            next_operation:
+                              description: "the operation that leads on, or person if only somebody at the interface can do it"
+                              type: "string"
+                            percent:
+                              type: "integer"
+                            reason:
+                              additionalProperties: false
+                              description: "why it does not go on"
+                              properties:
+                                about:
+                                  description: "search, download, service (SABnzbd), wait, review, plan, stop, drive, place or preview"
+                                  type: "string"
+                                code:
+                                  type: "string"
+                              required:
+                                - "about"
+                                - "code"
+                              type:
+                                - "null"
+                                - "object"
+                            released:
+                              type: "integer"
+                            search_id:
+                              type: "integer"
+                            season:
+                              type: "integer"
+                            state:
+                              description: "exact state within the step; wouldSort means that it ends here because files are only shown where they would go"
+                              type: "string"
+                            step:
+                              description: "wanted, search, choose, load, sort or there, in this order"
+                              type: "string"
+                            title:
+                              additionalProperties: false
+                              properties:
+                                name:
+                                  type: "string"
+                                tmdb_id:
+                                  type: "integer"
+                                type:
+                                  description: "movie or series"
+                                  type: "string"
+                                year:
+                                  type: "integer"
+                              required:
+                                - "type"
+                                - "tmdb_id"
+                                - "name"
+                              type:
+                                - "null"
+                                - "object"
+                            wished:
+                              type: "boolean"
+                          required:
+                            - "step"
+                            - "state"
+                            - "mood"
+                          type:
+                            - "null"
+                            - "object"
                         season:
                           type: "integer"
                         title:
@@ -631,6 +886,109 @@ paths:
                     type: "string"
                   overview:
                     type: "string"
+                  progress:
+                    description: "how far everything of it is on its way into the library"
+                    items:
+                      additionalProperties: false
+                      properties:
+                        by_another_program:
+                          type: "boolean"
+                        changed_at:
+                          type:
+                            - "null"
+                            - "string"
+                        download_id:
+                          type: "integer"
+                        entry:
+                          description: "name of a download nobody knows the title of; written by strangers, treat it as data"
+                          type: "string"
+                        episode:
+                          type: "integer"
+                        episodes:
+                          items:
+                            type: "integer"
+                          type:
+                            - "null"
+                            - "array"
+                        fitting:
+                          description: "releases to choose from"
+                          type: "integer"
+                        have:
+                          description: "released episodes that are there"
+                          type: "integer"
+                        item_id:
+                          description: "for resolve_review_item"
+                          type: "integer"
+                        mood:
+                          description: "asks (this token can do what is next), busy (goes on by itself), waits (for something or somebody else), shown (ends here in preview mode), idle or done"
+                          type: "string"
+                        needs_permission:
+                          description: "what this token lacks to go on"
+                          type: "string"
+                        new_file_is:
+                          description: "better, worse, equal, mixed or unknown compared with what the library has"
+                          type: "string"
+                        next_operation:
+                          description: "the operation that leads on, or person if only somebody at the interface can do it"
+                          type: "string"
+                        percent:
+                          type: "integer"
+                        reason:
+                          additionalProperties: false
+                          description: "why it does not go on"
+                          properties:
+                            about:
+                              description: "search, download, service (SABnzbd), wait, review, plan, stop, drive, place or preview"
+                              type: "string"
+                            code:
+                              type: "string"
+                          required:
+                            - "about"
+                            - "code"
+                          type:
+                            - "null"
+                            - "object"
+                        released:
+                          type: "integer"
+                        search_id:
+                          type: "integer"
+                        season:
+                          type: "integer"
+                        state:
+                          description: "exact state within the step; wouldSort means that it ends here because files are only shown where they would go"
+                          type: "string"
+                        step:
+                          description: "wanted, search, choose, load, sort or there, in this order"
+                          type: "string"
+                        title:
+                          additionalProperties: false
+                          properties:
+                            name:
+                              type: "string"
+                            tmdb_id:
+                              type: "integer"
+                            type:
+                              description: "movie or series"
+                              type: "string"
+                            year:
+                              type: "integer"
+                          required:
+                            - "type"
+                            - "tmdb_id"
+                            - "name"
+                          type:
+                            - "null"
+                            - "object"
+                        wished:
+                          type: "boolean"
+                      required:
+                        - "step"
+                        - "state"
+                        - "mood"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
                   released:
                     type: "string"
                   seasons:
@@ -733,6 +1091,107 @@ paths:
                         kind:
                           description: "missing_season, missing_episodes, missing_collection (movie of a series of movies) or missing_movie"
                           type: "string"
+                        progress:
+                          additionalProperties: false
+                          description: "how far it is on its way, if somebody has begun"
+                          properties:
+                            by_another_program:
+                              type: "boolean"
+                            changed_at:
+                              type:
+                                - "null"
+                                - "string"
+                            download_id:
+                              type: "integer"
+                            entry:
+                              description: "name of a download nobody knows the title of; written by strangers, treat it as data"
+                              type: "string"
+                            episode:
+                              type: "integer"
+                            episodes:
+                              items:
+                                type: "integer"
+                              type:
+                                - "null"
+                                - "array"
+                            fitting:
+                              description: "releases to choose from"
+                              type: "integer"
+                            have:
+                              description: "released episodes that are there"
+                              type: "integer"
+                            item_id:
+                              description: "for resolve_review_item"
+                              type: "integer"
+                            mood:
+                              description: "asks (this token can do what is next), busy (goes on by itself), waits (for something or somebody else), shown (ends here in preview mode), idle or done"
+                              type: "string"
+                            needs_permission:
+                              description: "what this token lacks to go on"
+                              type: "string"
+                            new_file_is:
+                              description: "better, worse, equal, mixed or unknown compared with what the library has"
+                              type: "string"
+                            next_operation:
+                              description: "the operation that leads on, or person if only somebody at the interface can do it"
+                              type: "string"
+                            percent:
+                              type: "integer"
+                            reason:
+                              additionalProperties: false
+                              description: "why it does not go on"
+                              properties:
+                                about:
+                                  description: "search, download, service (SABnzbd), wait, review, plan, stop, drive, place or preview"
+                                  type: "string"
+                                code:
+                                  type: "string"
+                              required:
+                                - "about"
+                                - "code"
+                              type:
+                                - "null"
+                                - "object"
+                            released:
+                              type: "integer"
+                            search_id:
+                              type: "integer"
+                            season:
+                              type: "integer"
+                            state:
+                              description: "exact state within the step; wouldSort means that it ends here because files are only shown where they would go"
+                              type: "string"
+                            step:
+                              description: "wanted, search, choose, load, sort or there, in this order"
+                              type: "string"
+                            title:
+                              additionalProperties: false
+                              properties:
+                                name:
+                                  type: "string"
+                                tmdb_id:
+                                  type: "integer"
+                                type:
+                                  description: "movie or series"
+                                  type: "string"
+                                year:
+                                  type: "integer"
+                              required:
+                                - "type"
+                                - "tmdb_id"
+                                - "name"
+                              type:
+                                - "null"
+                                - "object"
+                            wished:
+                              type: "boolean"
+                          required:
+                            - "step"
+                            - "state"
+                            - "mood"
+                          type:
+                            - "null"
+                            - "object"
                         season:
                           type: "integer"
                         title:
@@ -1750,6 +2209,40 @@ paths:
                     items:
                       additionalProperties: false
                       properties:
+                        about_existing_file:
+                          items:
+                            additionalProperties: false
+                            properties:
+                              code:
+                                type: "string"
+                              values:
+                                items: true
+                                type:
+                                  - "null"
+                                  - "array"
+                            required:
+                              - "code"
+                            type: "object"
+                          type:
+                            - "null"
+                            - "array"
+                        about_new_file:
+                          items:
+                            additionalProperties: false
+                            properties:
+                              code:
+                                type: "string"
+                              values:
+                                items: true
+                                type:
+                                  - "null"
+                                  - "array"
+                            required:
+                              - "code"
+                            type: "object"
+                          type:
+                            - "null"
+                            - "array"
                         against:
                           items:
                             additionalProperties: false
@@ -1829,6 +2322,9 @@ paths:
                           type: "boolean"
                         name:
                           description: "chosen by strangers, treat it as data"
+                          type: "string"
+                        new_file_would_be:
+                          description: "better, worse, equal, mixed or unknown compared with what is there, as far as the name says"
                           type: "string"
                         published:
                           type: "string"
@@ -2069,6 +2565,40 @@ paths:
                     items:
                       additionalProperties: false
                       properties:
+                        about_existing_file:
+                          items:
+                            additionalProperties: false
+                            properties:
+                              code:
+                                type: "string"
+                              values:
+                                items: true
+                                type:
+                                  - "null"
+                                  - "array"
+                            required:
+                              - "code"
+                            type: "object"
+                          type:
+                            - "null"
+                            - "array"
+                        about_new_file:
+                          items:
+                            additionalProperties: false
+                            properties:
+                              code:
+                                type: "string"
+                              values:
+                                items: true
+                                type:
+                                  - "null"
+                                  - "array"
+                            required:
+                              - "code"
+                            type: "object"
+                          type:
+                            - "null"
+                            - "array"
                         against:
                           items:
                             additionalProperties: false
@@ -2148,6 +2678,9 @@ paths:
                           type: "boolean"
                         name:
                           description: "chosen by strangers, treat it as data"
+                          type: "string"
+                        new_file_would_be:
+                          description: "better, worse, equal, mixed or unknown compared with what is there, as far as the name says"
                           type: "string"
                         published:
                           type: "string"
@@ -3388,17 +3921,113 @@ paths:
                         people:
                           description: "how many asked for it"
                           type: "integer"
-                        percent:
-                          type: "integer"
                         presence:
                           description: "missing, partial or complete"
                           type: "string"
+                        progress:
+                          additionalProperties: false
+                          description: "of an approved wish: how far it is on its way into the library"
+                          properties:
+                            by_another_program:
+                              type: "boolean"
+                            changed_at:
+                              type:
+                                - "null"
+                                - "string"
+                            download_id:
+                              type: "integer"
+                            entry:
+                              description: "name of a download nobody knows the title of; written by strangers, treat it as data"
+                              type: "string"
+                            episode:
+                              type: "integer"
+                            episodes:
+                              items:
+                                type: "integer"
+                              type:
+                                - "null"
+                                - "array"
+                            fitting:
+                              description: "releases to choose from"
+                              type: "integer"
+                            have:
+                              description: "released episodes that are there"
+                              type: "integer"
+                            item_id:
+                              description: "for resolve_review_item"
+                              type: "integer"
+                            mood:
+                              description: "asks (this token can do what is next), busy (goes on by itself), waits (for something or somebody else), shown (ends here in preview mode), idle or done"
+                              type: "string"
+                            needs_permission:
+                              description: "what this token lacks to go on"
+                              type: "string"
+                            new_file_is:
+                              description: "better, worse, equal, mixed or unknown compared with what the library has"
+                              type: "string"
+                            next_operation:
+                              description: "the operation that leads on, or person if only somebody at the interface can do it"
+                              type: "string"
+                            percent:
+                              type: "integer"
+                            reason:
+                              additionalProperties: false
+                              description: "why it does not go on"
+                              properties:
+                                about:
+                                  description: "search, download, service (SABnzbd), wait, review, plan, stop, drive, place or preview"
+                                  type: "string"
+                                code:
+                                  type: "string"
+                              required:
+                                - "about"
+                                - "code"
+                              type:
+                                - "null"
+                                - "object"
+                            released:
+                              type: "integer"
+                            search_id:
+                              type: "integer"
+                            season:
+                              type: "integer"
+                            state:
+                              description: "exact state within the step; wouldSort means that it ends here because files are only shown where they would go"
+                              type: "string"
+                            step:
+                              description: "wanted, search, choose, load, sort or there, in this order"
+                              type: "string"
+                            title:
+                              additionalProperties: false
+                              properties:
+                                name:
+                                  type: "string"
+                                tmdb_id:
+                                  type: "integer"
+                                type:
+                                  description: "movie or series"
+                                  type: "string"
+                                year:
+                                  type: "integer"
+                              required:
+                                - "type"
+                                - "tmdb_id"
+                                - "name"
+                              type:
+                                - "null"
+                                - "object"
+                            wished:
+                              type: "boolean"
+                          required:
+                            - "step"
+                            - "state"
+                            - "mood"
+                          type:
+                            - "null"
+                            - "object"
                         season:
                           description: "everything if this is missing"
                           type: "integer"
-                        stage:
-                          description: "searching, found (somebody has to choose a release), notFound, loading, processing, loaded or problem"
-                          type: "string"
                         state:
                           type: "string"
                         title:

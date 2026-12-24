@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/daknoblo/MediaManager/internal/chain"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/inventory"
 	"github.com/daknoblo/MediaManager/internal/planning"
@@ -164,18 +165,17 @@ type wishesInput struct {
 }
 
 type wishInfo struct {
-	ID       int64      `json:"wish_id"`
-	Title    Title      `json:"title"`
-	Season   int        `json:"season,omitempty" jsonschema:"everything if this is missing"`
-	State    string     `json:"state"`
-	Presence string     `json:"presence" jsonschema:"missing, partial or complete"`
-	Note     string     `json:"note,omitempty"`
-	Answer   string     `json:"answer,omitempty"`
-	Stage    string     `json:"stage,omitempty" jsonschema:"searching, found (somebody has to choose a release), notFound, loading, processing, loaded or problem"`
-	Percent  int        `json:"percent,omitempty"`
-	People   int        `json:"people,omitempty" jsonschema:"how many asked for it"`
-	Created  time.Time  `json:"created_at"`
-	Decided  *time.Time `json:"decided_at,omitempty"`
+	ID       int64         `json:"wish_id"`
+	Title    Title         `json:"title"`
+	Season   int           `json:"season,omitempty" jsonschema:"everything if this is missing"`
+	State    string        `json:"state"`
+	Presence string        `json:"presence" jsonschema:"missing, partial or complete"`
+	Note     string        `json:"note,omitempty"`
+	Answer   string        `json:"answer,omitempty"`
+	Progress *progressInfo `json:"progress,omitempty" jsonschema:"of an approved wish: how far it is on its way into the library"`
+	People   int           `json:"people,omitempty" jsonschema:"how many asked for it"`
+	Created  time.Time     `json:"created_at"`
+	Decided  *time.Time    `json:"decided_at,omitempty"`
 }
 
 type wishList struct {
@@ -185,9 +185,7 @@ type wishList struct {
 
 func (a *Service) listWishes(ctx context.Context, actor domain.Actor, _ *call, in wishesInput) (wishList, error) {
 	var all []wishInfo
-	var stored []wishes.Stored
 	add := func(w wishes.Stored, presence string, people int) {
-		stored = append(stored, w)
 		all = append(all, wishInfo{ID: w.ID, Title: titleOf(w.Title), Season: w.Season, State: string(w.State), Presence: presence, Note: w.Note, Answer: w.Answer, People: people, Created: w.CreatedAt.UTC().Truncate(time.Second), Decided: moment(w.DecidedAt)})
 	}
 	if in.Scope == "requests" {
@@ -217,13 +215,17 @@ func (a *Service) listWishes(ctx context.Context, actor domain.Actor, _ *call, i
 			add(w.Wish, w.Presence, 0)
 		}
 	}
-	stages, err := a.Acquisition.Stages(ctx, stored)
+	chains, err := a.Chain.All(ctx, actor)
 	if err != nil {
 		return wishList{}, err
 	}
 	for i := range all {
-		s := stages[all[i].ID]
-		all[i].Stage, all[i].Percent = s.Code, s.Percent
+		if all[i].State == string(domain.WishApproved) {
+			if c := chain.For(chains, all[i].Title.Type, all[i].Title.TMDBID, domain.Scope{Season: all[i].Season}); c != nil {
+				p := progressOf(*c)
+				p.Title, all[i].Progress = nil, &p
+			}
+		}
 	}
 	var out wishList
 	out.Wishes, out.Page, err = cut(a, all, in.Listing)
