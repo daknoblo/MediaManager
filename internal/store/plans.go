@@ -222,21 +222,25 @@ const concealedPlan = `(p.concealed = 1 OR p.id IN (
         SELECT x.plan_id FROM file_steps x JOIN folders d ON d.admin_only = 1 WHERE mm_inside(x.source, d.path) OR mm_inside(x.target, d.path) OR
             EXISTS (SELECT 1 FROM json_each(x.survivors) v WHERE mm_inside(json_extract(v.value, '$.path'), d.path))))`
 
+// EntryKey names an entry by its place.
+func EntryKey(folder int64, name string) string { return fmt.Sprint(folder, "/", name) }
+
 // ConcealedEntries returns the entries of the intake something was done with that only
-// administrators may know about.
+// administrators may know about, by ID and by EntryKey.
 func (s *Store) ConcealedEntries(ctx context.Context) (map[string]bool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT p.ref FROM file_plans p WHERE p.kind = 'sort' AND p.state <> 'open' AND `+concealedPlan)
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT p.ref, COALESCE(i.folder_id, 0), COALESCE(i.name, '') FROM file_plans p LEFT JOIN intake_items i ON i.id = CAST(p.ref AS INTEGER) WHERE p.kind = 'sort' AND p.state <> 'open' AND `+concealedPlan)
 	if err != nil {
 		return nil, fmt.Errorf("store: concealed entries: %w", err)
 	}
 	defer rows.Close()
 	out := map[string]bool{}
 	for rows.Next() {
-		var ref string
-		if err := rows.Scan(&ref); err != nil {
+		var ref, name string
+		var folder int64
+		if err := rows.Scan(&ref, &folder, &name); err != nil {
 			return nil, fmt.Errorf("store: concealed entries: %w", err)
 		}
-		out[ref] = true
+		out[ref], out[EntryKey(folder, name)] = true, true
 	}
 	return out, rows.Err()
 }

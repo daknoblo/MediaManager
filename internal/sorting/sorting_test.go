@@ -1206,6 +1206,9 @@ func TestLeftoversStayConcealed(t *testing.T) {
 	secret := f.folder("Ältere Filme", domain.RoleMovies, true)
 	f.put("in/Deep.Ice.2016/Deep.Ice.2016.mkv", "1080 100 h264", 30_000)
 	f.put("in/Deep.Ice.2016/booklet.pdf", "", 500)
+	f.safety(config.SafetySettings{WhatIf: true})
+	f.ready()
+	f.safety(config.SafetySettings{})
 	f.ready()
 	f.must(f.admin, "Deep.Ice.2016", Order{Folder: secret})
 	f.put("in/Deep.Ice.2016/booklet.pdf", "", 700)
@@ -1213,10 +1216,50 @@ func TestLeftoversStayConcealed(t *testing.T) {
 	if err := f.Refresh(t.Context(), f.admin, f.entry("Deep.Ice.2016").ID); err != nil {
 		t.Fatal(err)
 	}
-	for _, show := range Views {
-		if got := f.sees(f.watcher, show); len(got) != 0 {
-			t.Errorf("%s: %v", show, got)
+	hidden := func(when string) {
+		t.Helper()
+		for _, show := range Views {
+			if got := f.sees(f.watcher, show); len(got) != 0 {
+				t.Errorf("%s, %s: %v", when, show, got)
+			}
 		}
+		if c := must(f.Comparison(t.Context(), f.watcher, "", 1)); c.Total != 0 {
+			t.Errorf("%s: the comparison shows %+v", when, c.List)
+		}
+	}
+	hidden("sorted into a hidden folder")
+	item := f.entry("Deep.Ice.2016").IntakeItem
+	if v := must(f.sight(t.Context())); v.may(domain.AnyoneActor(), &item) {
+		t.Error("a language model would get the names")
+	}
+	if err := f.files.RemoveFolder(t.Context(), f.admin, item.FolderID); err != nil {
+		t.Fatal(err)
+	}
+	hidden("without the download folder")
+}
+
+// An entry that was about to go into a folder that is hidden and then removed does not
+// tell about it.
+func TestTargetsGoWithTheirFolder(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	f.put("in/Deep.Ice.2016.mkv", "1080 100 h264", 30_000)
+	f.ready()
+	folders := must(f.st.Folders(t.Context()))
+	films := folders[slices.IndexFunc(folders, func(d domain.Folder) bool { return d.Path == "films" })]
+	if err := f.files.UpdateFolder(t.Context(), f.admin, films.ID, films.Role, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.files.RemoveFolder(t.Context(), f.admin, films.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.idle()
+	for range 2 {
+		items := must(f.st.IntakeItems(t.Context(), 0))
+		if raw := string(items[0].Proposal); strings.Contains(raw, "films/") {
+			t.Fatal(raw)
+		}
+		f.ready()
 	}
 }
 

@@ -245,7 +245,10 @@ func (s *Service) Detail(ctx context.Context, actor domain.Actor, id int64) (Det
 	if err != nil {
 		return Detail{}, err
 	}
-	d := Detail{Entry: entryOf(item), Choice: choiceOf(&item), Preview: s.Preview(ctx), CanAsk: s.CanAsk(ctx) && !item.AdminOnly && !proposalOf(&item).Concealed}
+	d := Detail{Entry: entryOf(item), Choice: choiceOf(&item), Preview: s.Preview(ctx)}
+	if settings, err := s.Settings(ctx); err == nil {
+		d.CanAsk = s.mayAsk(ctx, settings, &item)
+	}
 	if d.Folders, err = s.targets(ctx, actor); err != nil {
 		return d, err
 	}

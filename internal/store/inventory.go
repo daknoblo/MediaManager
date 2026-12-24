@@ -142,6 +142,18 @@ func (s *Store) RemoveFolder(ctx context.Context, id int64) error {
 				return fmt.Errorf("store: conceal decisions: %w", err)
 			}
 		}
+		for _, query := range []string{
+			// The entries of a download folder go with it, and what they knew about others.
+			`UPDATE sort_decisions SET concealed = 1 WHERE EXISTS (SELECT 1 FROM intake_items i JOIN file_plans p ON p.kind = 'sort' AND p.state <> 'open' AND p.ref = CAST(i.id AS TEXT)
+                WHERE i.folder_id = sort_decisions.folder_id AND i.name = sort_decisions.item AND ` + concealedPlan + `)`,
+			// Nothing is to go there any more.
+			`UPDATE intake_items SET proposal = '{}', signature = CASE WHEN state IN ('done', 'kept') THEN signature ELSE '' END, state = CASE WHEN state IN ('review', 'certain') THEN 'waiting' ELSE state END
+                WHERE EXISTS (SELECT 1 FROM json_each(proposal, '$.files') f WHERE mm_inside(json_extract(f.value, '$.target'), ?1))`,
+		} {
+			if _, err := q.ExecContext(ctx, query, path); err != nil {
+				return fmt.Errorf("store: forget targets: %w", err)
+			}
+		}
 		if _, err := q.ExecContext(ctx, `DELETE FROM folders WHERE id = ?`, id); err != nil {
 			return fmt.Errorf("store: remove folder: %w", err)
 		}

@@ -649,7 +649,7 @@ func (s *Service) advance(ctx context.Context, folder domain.Folder, item *store
 			return err
 		}
 	}
-	if item.State == StateReview && s.mayAsk(settings, item) && p.AI == nil && !p.known() {
+	if item.State == StateReview && s.mayAsk(ctx, settings, item) && p.AI == nil && !p.known() {
 		if err := s.enqueueAsk(ctx, item); err != nil {
 			return err
 		}

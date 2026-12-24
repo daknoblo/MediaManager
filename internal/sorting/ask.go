@@ -55,14 +55,21 @@ func (a Answer) apply(f *File, use func(*media.Title)) {
 
 // mayAsk reports whether a language model may be asked about an entry. What only
 // administrators see stays here.
-func (s *Service) mayAsk(settings Settings, item *store.IntakeItem) bool {
-	return settings.UseAI && s.ai != nil && !item.AdminOnly && !proposalOf(item).Concealed && s.ai.Ready() && settings.AIService == s.ai.DestinationID()
+func (s *Service) mayAsk(ctx context.Context, settings Settings, item *store.IntakeItem) bool {
+	if !settings.UseAI || s.ai == nil || !s.ai.Ready() || settings.AIService != s.ai.DestinationID() {
+		return false
+	}
+	if item == nil {
+		return true
+	}
+	hidden, err := s.sight(ctx)
+	return err == nil && hidden.may(domain.AnyoneActor(), item)
 }
 
 // CanAsk reports whether asking is possible at all.
 func (s *Service) CanAsk(ctx context.Context) bool {
 	settings, err := s.Settings(ctx)
-	return err == nil && s.mayAsk(settings, &store.IntakeItem{})
+	return err == nil && s.mayAsk(ctx, settings, nil)
 }
 
 type askPayload struct {
@@ -90,7 +97,7 @@ func (s *Service) Ask(ctx context.Context, actor domain.Actor, id int64) error {
 	if err != nil {
 		return err
 	}
-	if !s.mayAsk(settings, &item) {
+	if !s.mayAsk(ctx, settings, &item) {
 		return ErrNoAI
 	}
 	if item.State == StateWorking || item.State == StateGone {
@@ -146,7 +153,7 @@ func (s *Service) askTask(ctx context.Context, t domain.Task) error {
 	if err != nil {
 		return err
 	}
-	if item.Signature != p.Signature || item.State == StateWorking || item.State == StateGone || !s.mayAsk(settings, &item) {
+	if item.Signature != p.Signature || item.State == StateWorking || item.State == StateGone || !s.mayAsk(ctx, settings, &item) {
 		return nil
 	}
 	answer, err := s.ask(ctx, &item, settings)
@@ -216,7 +223,7 @@ func (s *Service) ask(ctx context.Context, item *store.IntakeItem, settings Sett
 	text, err := s.ai.Ask(ctx, ai.Question{Task: ai.Sorting, System: strings.Replace(askSystem, "%q", language, 1), User: string(raw), Destination: settings.AIService,
 		Allowed: func(ctx context.Context) error {
 			now, err := s.Settings(ctx)
-			if err != nil || !s.mayAsk(now, item) {
+			if err != nil || !s.mayAsk(ctx, now, item) {
 				return errors.Join(ai.ErrNotAllowed, err)
 			}
 			return nil
