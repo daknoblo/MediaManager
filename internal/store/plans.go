@@ -1,0 +1,255 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/daknoblo/MediaManager/internal/domain"
+)
+
+// durable runs a transaction that has survived even a power failure once it returns.
+// What is about to happen to a file must be known afterwards.
+func (s *Store) durable(ctx context.Context, fn func(q querier) error) (err error) {
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("store: begin: %w", err)
+	}
+	defer func() { err = errors.Join(err, conn.Close()) }()
+	if _, err := conn.ExecContext(ctx, `PRAGMA synchronous=FULL`); err != nil {
+		return fmt.Errorf("store: begin: %w", err)
+	}
+	defer func() {
+		_, resetErr := conn.ExecContext(context.WithoutCancel(ctx), `PRAGMA synchronous=NORMAL`)
+		err = errors.Join(err, resetErr)
+	}()
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: commit: %w", err)
+	}
+	return nil
+}
+
+const planColumns = `p.id, p.kind, p.ref, p.actor_type, p.user_id, p.token_id, p.actor, p.concealed, p.state, p.problem, p.created_at, p.confirmed_at, p.finished_at`
+
+func scanPlan(row rowScanner) (domain.Plan, error) {
+	var p domain.Plan
+	var created, confirmed, finished sql.NullString
+	err := row.Scan(&p.ID, &p.Kind, &p.Ref, &p.ActorType, &p.UserID, &p.TokenID, &p.Actor, &p.Concealed, &p.State, &p.Problem, &created, &confirmed, &finished)
+	p.CreatedAt, p.ConfirmedAt, p.FinishedAt = parseStamp(created), parseStamp(confirmed), parseStamp(finished)
+	return p, err
+}
+
+const stepColumns = `s.id, s.plan_id, s.seq, s.kind, s.source, s.target, s.size, s.mtime_ns, s.print, s.survivors, s.needs, s.rule, s.note, s.state, s.phase, s.aside, s.partial, s.checksum, s.problem, s.started_at, s.finished_at`
+
+func stepTargets(v *domain.Step, survivors, note *[]byte, started, finished *sql.NullString) []any {
+	return []any{&v.ID, &v.Plan, &v.Seq, &v.Kind, &v.Source, &v.Target, &v.Stamp.Size, &v.Stamp.ModTime, &v.Stamp.Print, survivors, &v.Needs, &v.Rule, note, &v.State, &v.Phase, &v.Aside, &v.Partial, &v.Checksum, &v.Problem, started, finished}
+}
+
+func readStep(v *domain.Step, survivors, note []byte, started, finished sql.NullString) error {
+	v.StartedAt, v.FinishedAt = parseStamp(started), parseStamp(finished)
+	return errors.Join(json.Unmarshal(survivors, &v.Survivors), json.Unmarshal(note, &v.Note))
+}
+
+// AddPlan stores what somebody is shown.
+func (s *Store) AddPlan(ctx context.Context, p domain.Plan) error {
+	return s.durable(ctx, func(q querier) error {
+		if _, err := q.ExecContext(ctx, `INSERT INTO file_plans(id, kind, ref, actor_type, user_id, token_id, actor, concealed, state, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)`,
+			p.ID, p.Kind, p.Ref, p.ActorType, p.UserID, p.TokenID, p.Actor, p.Concealed, stamp(p.CreatedAt)); err != nil {
+			return fmt.Errorf("store: save plan: %w", err)
+		}
+		for i, v := range p.Steps {
+			survivors, err := json.Marshal(append([]domain.Survivor{}, v.Survivors...))
+			if err != nil {
+				return err
+			}
+			note, err := json.Marshal(v.Note)
+			if err != nil {
+				return err
+			}
+			if _, err := q.ExecContext(ctx, `INSERT INTO file_steps(plan_id, seq, kind, source, target, size, mtime_ns, print, survivors, needs, rule, note, state, aside, partial)
+                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'planned', ?, ?)`,
+				p.ID, i, v.Kind, v.Source, v.Target, v.Stamp.Size, v.Stamp.ModTime, v.Stamp.Print, string(survivors), v.Needs, v.Rule, string(note), v.Aside, v.Partial); err != nil {
+				return fmt.Errorf("store: save plan: %w", err)
+			}
+		}
+		// What nobody confirmed is of no use later.
+		_, err := q.ExecContext(ctx, `DELETE FROM file_plans WHERE state = 'open' AND created_at < ?`, stamp(p.CreatedAt.Add(-24*time.Hour)))
+		return err
+	})
+}
+
+// Plan returns a plan with its steps.
+func (s *Store) Plan(ctx context.Context, id string) (domain.Plan, error) {
+	p, err := scanPlan(s.db.QueryRowContext(ctx, `SELECT `+planColumns+` FROM file_plans p WHERE p.id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return p, domain.ErrNotFound
+	}
+	if err != nil {
+		return p, fmt.Errorf("store: read plan: %w", err)
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+stepColumns+` FROM file_steps s WHERE s.plan_id = ? ORDER BY s.seq`, id)
+	if err != nil {
+		return p, fmt.Errorf("store: read steps: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var v domain.Step
+		var survivors, note []byte
+		var started, finished sql.NullString
+		if err := rows.Scan(stepTargets(&v, &survivors, &note, &started, &finished)...); err != nil {
+			return p, fmt.Errorf("store: read steps: %w", err)
+		}
+		if err := readStep(&v, survivors, note, started, finished); err != nil {
+			return p, fmt.Errorf("store: read steps: %w", err)
+		}
+		p.Steps = append(p.Steps, v)
+	}
+	return p, rows.Err()
+}
+
+// ConfirmPlan releases a plan together with the task that carries it out. It reports
+// false if somebody did that before.
+func (s *Store) ConfirmPlan(ctx context.Context, id string, t domain.Task) (bool, error) {
+	confirmed := false
+	err := s.durable(ctx, func(q querier) error {
+		res, err := q.ExecContext(ctx, `UPDATE file_plans SET state = 'confirmed', confirmed_at = ? WHERE id = ? AND state = 'open'`, stamp(time.Now()), id)
+		if err != nil {
+			return fmt.Errorf("store: confirm plan: %w", err)
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return err
+		}
+		confirmed = true
+		_, err = enqueueTask(ctx, q, t)
+		return err
+	})
+	return confirmed && err == nil, err
+}
+
+// ConfirmedPlans returns the plans that are not over, the oldest first.
+func (s *Store) ConfirmedPlans(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM file_plans WHERE state = 'confirmed' ORDER BY confirmed_at, id`)
+	if err != nil {
+		return nil, fmt.Errorf("store: read plans: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("store: read plans: %w", err)
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// SaveStep stores how far a step is. It returns only when that is safe.
+func (s *Store) SaveStep(ctx context.Context, v domain.Step) error {
+	return s.durable(ctx, func(q querier) error {
+		var started, finished any
+		if !v.StartedAt.IsZero() {
+			started = stamp(v.StartedAt)
+		}
+		if !v.FinishedAt.IsZero() {
+			finished = stamp(v.FinishedAt)
+		}
+		res, err := q.ExecContext(ctx, `UPDATE file_steps SET state = ?, target = ?, phase = ?, checksum = ?, problem = ?, started_at = ?, finished_at = ? WHERE id = ?`,
+			v.State, v.Target, v.Phase, v.Checksum, v.Problem, started, finished, v.ID)
+		if err != nil {
+			return fmt.Errorf("store: save step: %w", err)
+		}
+		if n, err := res.RowsAffected(); err != nil || n != 1 {
+			return errors.Join(domain.ErrNotFound, err)
+		}
+		return nil
+	})
+}
+
+// EndPlan records how a plan ended, or why it waits if the state is confirmed.
+func (s *Store) EndPlan(ctx context.Context, id string, state domain.PlanState, problem string) error {
+	return s.durable(ctx, func(q querier) error {
+		var finished any
+		if state != domain.PlanConfirmed {
+			finished = stamp(time.Now())
+		}
+		if _, err := q.ExecContext(ctx, `UPDATE file_plans SET state = ?, problem = ?, finished_at = ? WHERE id = ?`, state, problem, finished, id); err != nil {
+			return fmt.Errorf("store: end plan: %w", err)
+		}
+		return nil
+	})
+}
+
+// Change is a step together with the plan it belongs to.
+type Change struct {
+	domain.Step
+	Kind      domain.PlanKind
+	Ref       string
+	Actor     string
+	ActorType string
+	UserID    int64
+	Concealed bool
+	Waits     string // why the plan waits
+}
+
+// Changes returns what was or is being done with files, the newest first. Without
+// concealed ones if all is not set.
+func (s *Store) Changes(ctx context.Context, all bool, offset, limit int) ([]Change, int, error) {
+	const from = ` FROM file_steps s JOIN file_plans p ON p.id = s.plan_id WHERE p.state <> 'open' AND s.kind <> 'tidy' AND (?1 OR p.concealed = 0)`
+	var total int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*)`+from, all).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("store: count changes: %w", err)
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+stepColumns+`, p.kind, p.ref, p.actor, p.actor_type, p.user_id, p.concealed, p.problem`+from+
+		` ORDER BY (s.state IN ('planned', 'working')) DESC, s.finished_at DESC, s.id LIMIT ?2 OFFSET ?3`, all, limit, offset)
+	if err != nil {
+		return nil, 0, fmt.Errorf("store: read changes: %w", err)
+	}
+	defer rows.Close()
+	var out []Change
+	for rows.Next() {
+		var c Change
+		var survivors, note []byte
+		var started, finished sql.NullString
+		if err := rows.Scan(append(stepTargets(&c.Step, &survivors, &note, &started, &finished), &c.Kind, &c.Ref, &c.Actor, &c.ActorType, &c.UserID, &c.Concealed, &c.Waits)...); err != nil {
+			return nil, 0, fmt.Errorf("store: read changes: %w", err)
+		}
+		if err := readStep(&c.Step, survivors, note, started, finished); err != nil {
+			return nil, 0, fmt.Errorf("store: read changes: %w", err)
+		}
+		out = append(out, c)
+	}
+	return out, total, rows.Err()
+}
+
+// PlansFor returns the plans for one entry that are not only shown, the newest first.
+func (s *Store) PlansFor(ctx context.Context, kind domain.PlanKind, ref string) ([]domain.Plan, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+planColumns+` FROM file_plans p WHERE p.kind = ? AND p.ref = ? AND p.state <> 'open' ORDER BY p.confirmed_at DESC LIMIT 20`, kind, ref)
+	if err != nil {
+		return nil, fmt.Errorf("store: read plans: %w", err)
+	}
+	defer rows.Close()
+	var out []domain.Plan
+	for rows.Next() {
+		p, err := scanPlan(rows)
+		if err != nil {
+			return nil, fmt.Errorf("store: read plans: %w", err)
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// ErrUnfinished reports changes of files that have to come to an end first.
+var ErrUnfinished = errors.New("changes of files are not finished")

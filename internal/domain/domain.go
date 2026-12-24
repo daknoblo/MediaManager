@@ -144,6 +144,14 @@ func (a Actor) Agent() string {
 	return a.token.Name
 }
 
+// TokenID returns the number of the token, or 0 for everybody else.
+func (a Actor) TokenID() int64 {
+	if a.Type != ActorAgent || a.token == nil {
+		return 0
+	}
+	return a.token.ID
+}
+
 // Key identifies the actor across requests.
 func (a Actor) Key() string {
 	if a.Type == ActorAgent && a.token != nil {

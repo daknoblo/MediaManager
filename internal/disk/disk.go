@@ -292,6 +292,16 @@ type Listing struct {
 	Err error
 }
 
+// List reads one directory, without those below it.
+func (d *Disk) List(ctx context.Context, path string) (Listing, error) {
+	dir, err := d.enter(ctx, path)
+	if err != nil {
+		return Listing{Path: path, Err: err}, err
+	}
+	defer closeRoot(dir)
+	return d.list(ctx, dir, path, true)
+}
+
 // list reads one directory. Sizes are requested right after the names, while the
 // system still remembers them from the listing.
 func (d *Disk) list(ctx context.Context, dir *os.Root, path string, files bool) (Listing, error) {

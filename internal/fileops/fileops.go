@@ -1,15 +1,19 @@
 // Package fileops is the only place where MediaManager changes something outside
-// of itself. Today these are jobs of SABnzbd. Whoever wants an effect, a person, a
-// program or a background task, comes through here, and here alone it is decided
-// whether it happens or is only shown.
+// of itself: media files, jobs of SABnzbd and scans of media servers. Whoever wants an
+// effect, a person, a program or a background task, comes through here, and here alone
+// it is decided whether it happens or is only shown.
 package fileops
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 
 	"github.com/daknoblo/MediaManager/internal/config"
+	"github.com/daknoblo/MediaManager/internal/connectors/jellyfin"
 	"github.com/daknoblo/MediaManager/internal/connectors/sabnzbd"
 	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/media"
 )
 
 // Action is something with an effect outside MediaManager.
@@ -22,12 +26,17 @@ const (
 	Priority Action = "priority" //
 	Remove   Action = "remove"   // take a job off the queue, its files stay
 	Delete   Action = "delete"   // take a job off the queue together with its files
+
+	MoveFile   Action = "file.move"     // sort a file into the library
+	DeleteFile Action = "file.delete"   // delete a media file for good
+	Rescan     Action = "server.rescan" // have media servers read their libraries again
 )
 
 // Reasons why something is only shown.
 const (
 	WhatIf             = "what_if"
 	AgentsMayNotDelete = "agent_delete_disabled"
+	ReadOnly           = "read_only" // the media are mounted for reading only
 )
 
 // Queue is the part of SABnzbd that only reads.
@@ -60,6 +69,21 @@ func allowed(actor domain.Actor, a Action) bool {
 		return actor.Can(domain.Download)
 	case Delete:
 		return actor.Can(domain.Download) && actor.Can(domain.Delete)
+	case MoveFile, Rescan:
+		return actor.Can(domain.Sort)
+	case DeleteFile:
+		return actor.Can(domain.Delete)
+	default:
+		return false
+	}
+}
+
+// loads reports whether an action only concerns what SABnzbd is loading. Nothing that is
+// there disappears with it.
+func loads(a Action) bool {
+	switch a {
+	case Submit, Pause, Resume, Priority, Remove:
+		return true
 	default:
 		return false
 	}
@@ -73,10 +97,10 @@ func (s *Service) Decide(actor domain.Actor, a Action) (reason string, err error
 		return "", domain.ErrForbidden
 	}
 	safety := s.settings().Safety
-	if safety.WhatIf {
+	if safety.WhatIf && (!safety.LoadInPreview || !loads(a)) {
 		return WhatIf, nil
 	}
-	if a == Delete && actor.Type == domain.ActorAgent && !safety.AgentsMayDelete {
+	if (a == Delete || a == DeleteFile) && actor.Type == domain.ActorAgent && !safety.AgentsMayDelete {
 		return AgentsMayNotDelete, nil
 	}
 	return "", nil
@@ -115,6 +139,24 @@ func (s *Service) Change(ctx context.Context, actor domain.Actor, a Action, jobs
 	return "", err
 }
 
+// Rescan asks media servers to read their libraries again and returns how many did.
+func (s *Service) Rescan(ctx context.Context, actor domain.Actor) (n int, reason string, err error) {
+	if reason, err = s.Decide(actor, Rescan); err != nil || reason != "" {
+		return 0, reason, err
+	}
+	for _, src := range s.settings().Sources {
+		if src.Type != media.Jellyfin || !src.Enabled || src.Jellyfin.URL == "" || src.Jellyfin.APIKey == "" {
+			continue
+		}
+		if failed := jellyfin.New(src.Jellyfin.URL, src.Jellyfin.APIKey).Refresh(ctx); failed != nil {
+			err = errors.Join(err, failed)
+			continue
+		}
+		n++
+	}
+	return n, "", err
+}
+
 // Take removes jobs from the queue and entries from the history. a says whether
 // their files are deleted. SABnzbd never deletes finished downloads this way.
 func (s *Service) Take(ctx context.Context, actor domain.Actor, a Action, queued, finished []string) (reason string, err error) {
@@ -134,4 +176,12 @@ func (s *Service) Take(ctx context.Context, actor domain.Actor, a Action, queued
 		return "", c.Forget(ctx, finished, a == Delete)
 	}
 	return "", nil
+}
+
+func planOf(t domain.Task) (string, error) {
+	var p struct {
+		Plan string `json:"plan"`
+	}
+	err := json.Unmarshal(t.Payload, &p)
+	return p.Plan, err
 }

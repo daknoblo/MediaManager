@@ -128,6 +128,7 @@ func decodeRows(rows map[string]store.Setting) (st stored, ok bool, err error) {
 	// Earlier versions did not have these. What is there but cannot be read stops the
 	// start, so that nobody loses the limits they set.
 	defaults := Defaults()
+	st.Safety = defaults.Safety
 	downloads := downloadsRow{Category: defaults.Downloads.Category, ReservePercent: defaults.Downloads.ReservePercent}
 	for key, target := range map[string]any{keyDownloads: &downloads, keySafety: &st.Safety} {
 		if row, found := rows[key]; found {

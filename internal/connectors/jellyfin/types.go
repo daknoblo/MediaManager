@@ -1,4 +1,4 @@
-// Package jellyfin is a minimal, read-only client for the Jellyfin REST API. It
+// Package jellyfin is a minimal client for the Jellyfin REST API. It
 // retrieves libraries, movies, series and episodes including their external
 // provider IDs (TMDB/IMDb/TVDB).
 package jellyfin

@@ -44,6 +44,14 @@ func (s *Store) ResetData(ctx context.Context, scope ResetScope) (result ResetSt
 	defer func() { _ = tx.Rollback() }()
 	defer s.inventory.Add(1)
 	defer s.files.Add(1)
+	// Whatever is going on with a file is known from its plan and its folder only.
+	var unfinished int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM file_plans WHERE state = 'confirmed'`).Scan(&unfinished); err != nil {
+		return ResetState{}, err
+	}
+	if unfinished > 0 && scope != ResetMetadata {
+		return ResetState{}, ErrUnfinished
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM findings; DELETE FROM scan_runs; DELETE FROM kv; DELETE FROM tasks; DELETE FROM schedules; UPDATE catalog_revision SET revision=revision+1 WHERE id=1`); err != nil {
 		return ResetState{}, err
 	}
@@ -52,10 +60,12 @@ func (s *Store) ResetData(ctx context.Context, scope ResetScope) (result ResetSt
 		// Titles stay assigned, only what TMDB could not explain is looked up again.
 		_, err = tx.ExecContext(ctx, `UPDATE files SET match='new', reason='' WHERE match='review' AND reason IN ('unknown','ambiguous')`)
 	case ResetMedia:
-		_, err = tx.ExecContext(ctx, `DELETE FROM files; DELETE FROM quality_advice; UPDATE folders SET scanned_at=NULL, attempted_at=NULL, problem=''`)
+		_, err = tx.ExecContext(ctx, `DELETE FROM files; DELETE FROM quality_advice; UPDATE folders SET scanned_at=NULL, attempted_at=NULL, problem='';
+            DELETE FROM intake_items`)
 	case ResetFactory:
 		_, err = tx.ExecContext(ctx, `DELETE FROM folders; DELETE FROM quality_advice; DELETE FROM inventory_settings;
-            DELETE FROM searches; DELETE FROM downloads; DELETE FROM removals`)
+            DELETE FROM searches; DELETE FROM downloads; DELETE FROM removals;
+            DELETE FROM file_plans; DELETE FROM folder_notes; DELETE FROM sort_decisions`)
 	}
 	if err != nil {
 		return ResetState{}, err

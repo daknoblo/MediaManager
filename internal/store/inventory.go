@@ -192,7 +192,9 @@ func (s *Store) SaveSeen(ctx context.Context, folder domain.Folder, parser int, 
 		for _, f := range files {
 			fresh := f.ID == 0 || f.Changed
 			if f.ID == 0 {
-				if err := q.QueryRowContext(ctx, `INSERT INTO files(folder_id, path, size, mtime_ns, first_seen, last_seen) VALUES(?, ?, ?, ?, ?, ?) RETURNING id`,
+				// It may have been sorted in since the scan began.
+				if err := q.QueryRowContext(ctx, `INSERT INTO files(folder_id, path, size, mtime_ns, first_seen, last_seen) VALUES(?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(folder_id, path) DO UPDATE SET state = 'present', last_seen = excluded.last_seen, size = excluded.size, mtime_ns = excluded.mtime_ns RETURNING id`,
 					folder.ID, f.Path, f.Size, f.ModTime, now, now).Scan(&f.ID); err != nil {
 					return fmt.Errorf("store: save file: %w", err)
 				}
@@ -277,6 +279,97 @@ func adopt(ctx context.Context, q querier, folder domain.Folder, f SeenFile) err
 		if _, err := q.ExecContext(ctx, `UPDATE files SET (match, reason, title_id, season, episodes) = (SELECT match, reason, title_id, season, episodes FROM files WHERE id = ?) WHERE id = ? AND match <> 'manual'`, twin, f.ID); err != nil {
 			return fmt.Errorf("store: adopt assignment: %w", err)
 		}
+	}
+	return nil
+}
+
+// MovedFile is a file that was brought to another place.
+type MovedFile struct {
+	From, To       int64 // folders
+	Source, Target string
+	Size, ModTime  int64
+	Name           domain.FileName
+	Parser         int
+	Title          *media.Title // nil if nothing is known
+	Season         int
+	Episodes       []int
+	Match          domain.FileMatch
+	Tech           *domain.Technical // nil if it was not examined
+	Probe          int               // version that examined it
+}
+
+// FileMoved keeps what is known about a file when it gets another place.
+func (s *Store) FileMoved(ctx context.Context, m MovedFile) error {
+	defer s.files.Add(1)
+	now := stamp(time.Now())
+	return s.tx(ctx, func(q querier) error {
+		var id int64
+		err := q.QueryRowContext(ctx, `SELECT id FROM files WHERE folder_id = ? AND path = ?`, m.To, m.Target).Scan(&id)
+		switch {
+		case err == nil:
+			// Something of this name was there earlier.
+			if _, err := q.ExecContext(ctx, `UPDATE files SET state = 'gone', last_seen = ? WHERE folder_id = ? AND path = ?`, now, m.From, m.Source); err != nil {
+				return fmt.Errorf("store: move file: %w", err)
+			}
+			if _, err := q.ExecContext(ctx, `UPDATE files SET probe = '', probe_error = '', technical = '{}', match = 'new' WHERE id = ? AND (size <> ? OR mtime_ns <> ?)`, id, m.Size, m.ModTime); err != nil {
+				return fmt.Errorf("store: move file: %w", err)
+			}
+			if _, err := q.ExecContext(ctx, `UPDATE files SET (probe, probe_error, probe_version, technical) = (SELECT probe, probe_error, probe_version, technical FROM files o WHERE o.folder_id = ?1 AND o.path = ?2)
+                WHERE id = ?3 AND probe = '' AND EXISTS (SELECT 1 FROM files o WHERE o.folder_id = ?1 AND o.path = ?2 AND o.size = ?4 AND o.probe = 'ok')`, m.From, m.Source, id, m.Size); err != nil {
+				return fmt.Errorf("store: move file: %w", err)
+			}
+		case errors.Is(err, sql.ErrNoRows):
+			err = q.QueryRowContext(ctx, `UPDATE files SET folder_id = ?, path = ? WHERE folder_id = ? AND path = ? RETURNING id`, m.To, m.Target, m.From, m.Source).Scan(&id)
+			if errors.Is(err, sql.ErrNoRows) {
+				err = q.QueryRowContext(ctx, `INSERT INTO files(folder_id, path, size, mtime_ns, first_seen, last_seen) VALUES(?, ?, ?, ?, ?, ?) RETURNING id`, m.To, m.Target, m.Size, m.ModTime, now, now).Scan(&id)
+			}
+			if err != nil {
+				return fmt.Errorf("store: move file: %w", err)
+			}
+		default:
+			return fmt.Errorf("store: move file: %w", err)
+		}
+		if _, err := q.ExecContext(ctx, `UPDATE files SET state = 'present', last_seen = ?, size = ?, mtime_ns = ? WHERE id = ?`, now, m.Size, m.ModTime, id); err != nil {
+			return fmt.Errorf("store: move file: %w", err)
+		}
+		if err := saveName(ctx, q, id, m.Name, m.Parser); err != nil {
+			return err
+		}
+		if err := adopt(ctx, q, domain.Folder{ID: m.To}, SeenFile{ID: id, Path: m.Target, Size: m.Size, ModTime: m.ModTime}); err != nil {
+			return err
+		}
+		if m.Tech != nil {
+			tech, err := json.Marshal(m.Tech)
+			if err != nil {
+				return err
+			}
+			if _, err := q.ExecContext(ctx, `UPDATE files SET probe = 'ok', probe_error = '', probe_version = ?, technical = ? WHERE id = ?`, m.Probe, string(tech), id); err != nil {
+				return fmt.Errorf("store: move file: %w", err)
+			}
+		}
+		if m.Title == nil {
+			return nil
+		}
+		title, err := ensureTitle(ctx, q, *m.Title)
+		if err != nil {
+			return err
+		}
+		episodes, err := json.Marshal(append([]int{}, m.Episodes...))
+		if err != nil {
+			return err
+		}
+		if _, err := q.ExecContext(ctx, `UPDATE files SET match = ?, reason = '', title_id = ?, season = ?, episodes = ? WHERE id = ?`, m.Match, title, m.Season, string(episodes), id); err != nil {
+			return fmt.Errorf("store: move file: %w", err)
+		}
+		return nil
+	})
+}
+
+// FileGone records that a file was deleted.
+func (s *Store) FileGone(ctx context.Context, folder int64, path string) error {
+	defer s.files.Add(1)
+	if _, err := s.db.ExecContext(ctx, `UPDATE files SET state = 'gone', last_seen = ? WHERE folder_id = ? AND path = ?`, stamp(time.Now()), folder, path); err != nil {
+		return fmt.Errorf("store: forget file: %w", err)
 	}
 	return nil
 }

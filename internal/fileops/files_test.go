@@ -1,0 +1,944 @@
+//go:build unix
+
+package fileops
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"math/rand/v2"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/daknoblo/MediaManager/internal/config"
+	"github.com/daknoblo/MediaManager/internal/disk"
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/tasks"
+)
+
+// media is a small library with a download folder. MM_TEST_DRIVE puts it on another
+// drive, such as a network drive.
+type library struct {
+	*Files
+	t      *testing.T
+	st     *store.Store
+	cfg    *config.Manager
+	root   string
+	person domain.Actor
+	// known are the contents of all files there ever were, by name of the first place.
+	known map[string]string
+	// may are contents that somebody confirmed to delete.
+	may map[string]bool
+}
+
+const (
+	movie     = "downloads/Glasshouse.2015.1080p-GRP/Glasshouse.2015.1080p-GRP.mkv"
+	sub       = "downloads/Glasshouse.2015.1080p-GRP/Glasshouse.2015.1080p-GRP.de.srt"
+	sample    = "downloads/Glasshouse.2015.1080p-GRP/Sample/glasshouse-sample.mkv"
+	entry     = "downloads/Glasshouse.2015.1080p-GRP"
+	place     = "movies/Glasshouse (2015)"
+	old       = "movies/Glasshouse (2015)/Glasshouse.2015.720p.mkv"
+	bystander = "movies/Glasshouse (2015)/Unrelated.txt"
+)
+
+func body(name string, size int) string {
+	line := "content of " + name + "\n"
+	return strings.Repeat(line, size/len(line)+1)[:size]
+}
+
+// blank is a database with folders and an account, made once because that takes longer
+// than most tests.
+var blank = sync.OnceValues(func() (map[string][]byte, error) {
+	dir, err := os.MkdirTemp("", "mm-blank-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	ctx := context.Background()
+	st, err := store.Open(filepath.Join(dir, "mediamanager.db"))
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := config.LoadStore(dir, st)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := cfg.UpdateGlobals(func(s *config.Settings) error { s.Safety = config.SafetySettings{}; return nil }); err != nil {
+		return nil, err
+	}
+	for folder, role := range folders {
+		if _, err := st.AddFolder(ctx, domain.Folder{Path: folder, Role: role}, func([]domain.Folder) error { return nil }); err != nil {
+			return nil, err
+		}
+	}
+	role, err := st.CreateRole(ctx, "sorter", []domain.Permission{domain.LibraryView, domain.Sort, domain.Delete})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := st.CreateUser(ctx, "sorter@example.com", "", &role); err != nil {
+		return nil, err
+	}
+	if err := st.Close(); err != nil {
+		return nil, err
+	}
+	out := map[string][]byte{}
+	for _, name := range []string{"mediamanager.db", "master.key"} {
+		if out[name], err = os.ReadFile(filepath.Join(dir, name)); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+})
+
+var folders = map[string]domain.FolderRole{"downloads": domain.RoleDownload, "movies": domain.RoleMovies, "series": domain.RoleSeries, "papers": domain.RoleOther}
+
+func newLibrary(t *testing.T) *library {
+	t.Helper()
+	dir := t.TempDir()
+	prepared, err := blank()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, raw := range prepared {
+		if err := os.WriteFile(filepath.Join(dir, name), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, err := store.Open(filepath.Join(dir, "mediamanager.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	cfg, err := config.LoadStore(dir, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(dir, "media")
+	if drive := os.Getenv("MM_TEST_DRIVE"); drive != "" {
+		if root, err = os.MkdirTemp(drive, "mm-test-"); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(root) })
+	}
+	for folder := range folders {
+		if err := os.MkdirAll(filepath.Join(root, folder), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l := &library{t: t, st: st, cfg: cfg, root: root, known: map[string]string{}, may: map[string]bool{}}
+	users, err := st.Users(t.Context())
+	if err != nil || len(users) != 1 {
+		t.Fatal(users, err)
+	}
+	l.person = domain.UserActor(users[0])
+	l.start()
+	return l
+}
+
+// start is a new process with the same database and drive.
+func (l *library) start() {
+	queue := tasks.New(l.st, l.cfg.Gate(), nil)
+	l.Files = NewFiles(New(l.cfg), l.st, l.root, queue, nil, nil)
+	l.settle, l.drive.pauses, l.drive.patience = 0, nil, time.Millisecond
+	if os.Getenv("MM_TEST_DRIVE") != "" {
+		l.settle = 1200 * time.Millisecond // as long as a network drive remembers
+	}
+}
+
+func (l *library) put(name string, size int) {
+	l.t.Helper()
+	at := filepath.Join(l.root, name)
+	if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+		l.t.Fatal(err)
+	}
+	text := body(name, size)
+	if err := os.WriteFile(at, []byte(text), 0o644); err != nil {
+		l.t.Fatal(err)
+	}
+	when := time.Now().Add(-time.Duration(len(l.known)+1) * time.Hour)
+	if err := os.Chtimes(at, when, when); err != nil {
+		l.t.Fatal(err)
+	}
+	l.known[name] = text
+}
+
+// usual fills the library with what most tests need.
+func (l *library) usual() {
+	l.put(movie, 150_000)
+	l.put(sub, 90)
+	l.put(sample, 9_000)
+	l.put(old, 140_000)
+	l.put(bystander, 40)
+}
+
+func (l *library) content() map[string]string {
+	l.t.Helper()
+	out := map[string]string{}
+	err := filepath.WalkDir(l.root, func(p string, e fs.DirEntry, err error) error {
+		if err != nil || !e.Type().IsRegular() {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(l.root, p)
+		out[filepath.ToSlash(rel)] = string(raw)
+		return nil
+	})
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	return out
+}
+
+// sound checks what has to be true at every single moment: nothing is lost that nobody
+// agreed to lose, and no visible name stands for half a file.
+func (l *library) sound(when string) {
+	l.t.Helper()
+	there := map[string]bool{}
+	whole := map[string]bool{}
+	for _, text := range l.known {
+		whole[text] = true
+	}
+	for name, text := range l.content() {
+		there[text] = true
+		if !whole[text] && !Own(path.Base(name)) {
+			l.t.Fatalf("%s: %s has %d bytes nobody put there", when, name, len(text))
+		}
+	}
+	for name, text := range l.known {
+		if !there[text] && !l.may[name] {
+			l.t.Fatalf("%s: the content of %s is lost; there are %v", when, name, slices.Sorted(maps.Keys(l.content())))
+		}
+	}
+}
+
+// watch is sound after every access that can have changed something.
+func (l *library) watch(when, op string, after bool) {
+	l.t.Helper()
+	switch op {
+	case "rename", "link", "hide", "unlink", "create", "write", "close", "rmdir":
+		if after {
+			l.sound(when + ", " + op)
+		}
+	}
+}
+
+// clean checks that nothing is left behind.
+func (l *library) clean(when string) {
+	l.t.Helper()
+	for name := range l.content() {
+		if Own(path.Base(name)) {
+			l.t.Fatalf("%s: %s is left", when, name)
+		}
+	}
+}
+
+func (l *library) confirm(steps ...domain.Step) string {
+	l.t.Helper()
+	p, reason, err := l.Propose(l.t.Context(), l.person, domain.PlanSort, "1", steps)
+	if err != nil || reason != "" {
+		l.t.Fatal(reason, err)
+	}
+	if _, reason, err := l.Confirm(l.t.Context(), l.person, p.ID); err != nil || reason != "" {
+		l.t.Fatal(reason, err)
+	}
+	return p.ID
+}
+
+func (l *library) plan(id string) domain.Plan {
+	l.t.Helper()
+	p, err := l.st.Plan(l.t.Context(), id)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	return p
+}
+
+func move(from, to string) domain.Step {
+	return domain.Step{Kind: domain.StepMove, Source: from, Target: to, Needs: -1}
+}
+
+func remove(at string, needs int, stays ...string) domain.Step {
+	s := domain.Step{Kind: domain.StepDelete, Source: at, Needs: needs}
+	for _, v := range stays {
+		s.Survivors = append(s.Survivors, domain.Survivor{Path: v})
+	}
+	return s
+}
+
+func tidy(at string) domain.Step { return domain.Step{Kind: domain.StepTidy, Source: at, Needs: -1} }
+
+const newer = place + "/Glasshouse.2015.1080p-GRP.mkv"
+
+type scenario struct {
+	name    string
+	steps   func() []domain.Step
+	deletes []string
+	// drive changes what the drive can do.
+	drive func(op, at string) error
+	want  map[string]string // where contents are in the end
+}
+
+func noRename(op, _ string) error {
+	if op == "rename" {
+		return errUnsupported
+	}
+	return nil
+}
+
+func otherDrive(op, at string) error {
+	if from, to, ok := strings.Cut(at, pathPair); ok && (op == "rename" || op == "link") && strings.Split(from, "/")[0] != strings.Split(to, "/")[0] {
+		return errCross
+	}
+	return nil
+}
+
+func bothOdd(op, at string) error {
+	if err := otherDrive(op, at); err != nil {
+		return err
+	}
+	return noRename(op, at)
+}
+
+func scenarios() []scenario {
+	sorting := func() []domain.Step {
+		return []domain.Step{move(movie, newer), move(sub, place+"/Glasshouse.2015.1080p-GRP.de.srt"), remove(sample, 0), tidy(entry)}
+	}
+	sorted := map[string]string{newer: movie, place + "/Glasshouse.2015.1080p-GRP.de.srt": sub, old: old, bystander: bystander}
+	replacing := func() []domain.Step {
+		return []domain.Step{move(movie, newer), remove(old, 0, newer), tidy(entry)}
+	}
+	replaced := map[string]string{newer: movie, bystander: bystander, sub: sub, sample: sample}
+	aside := place + "/Glasshouse.2015.720p [new].mkv"
+	sameName := func() []domain.Step {
+		swap := move(aside, old)
+		swap.Needs = 1
+		return []domain.Step{move(movie, aside), remove(old, 0, aside), swap}
+	}
+	swapped := map[string]string{old: movie, bystander: bystander, sub: sub, sample: sample}
+	return []scenario{
+		{"sort", sorting, []string{sample}, nil, sorted},
+		{"sort without exclusive rename", sorting, []string{sample}, noRename, sorted},
+		{"sort to another drive", sorting, []string{sample}, otherDrive, sorted},
+		{"sort to another drive without exclusive rename", sorting, []string{sample}, bothOdd, sorted},
+		{"replace", replacing, []string{old}, nil, replaced},
+		{"replace from another drive", replacing, []string{old}, otherDrive, replaced},
+		{"replace under the same name", sameName, []string{old}, nil, swapped},
+		{"replace under the same name without exclusive rename", sameName, []string{old}, noRename, swapped},
+		{"delete a version", func() []domain.Step { return []domain.Step{remove(old, -1, movie)} }, []string{old}, nil,
+			map[string]string{movie: movie, bystander: bystander, sub: sub, sample: sample}},
+	}
+}
+
+type crash struct{}
+
+// attempt runs what is left of a plan and reports whether the process survived.
+func (l *library) attempt(id string) (err error, crashed bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			if _, ok := r.(crash); !ok {
+				panic(r)
+			}
+			crashed = true
+		}
+	}()
+	return l.run(context.Background(), id), false
+}
+
+// Every access to the drive and every note in the journal is a place where something can
+// go wrong. With MM_TEST_EVERY=1 all of them are tried, in every way; otherwise every
+// fifth, starting anywhere.
+func TestInterruptionsAtEveryStepLoseNothing(t *testing.T) {
+	broken := []struct {
+		name  string
+		err   error // nil is a crash
+		after bool  // the drive did it, but the answer got lost
+		calls int   // how many accesses in a row
+	}{
+		{"crash before", nil, false, 1},
+		{"crash after", nil, true, 1},
+		{"error before", unix.EIO, false, 1},
+		{"error although it happened", unix.EIO, true, 1},
+		{"no answer although it happened", unix.ETIMEDOUT, true, 1},
+		{"drive gone for a while", unix.EHOSTDOWN, false, 7},
+		{"answers lost for a while", unix.ECONNRESET, true, 4},
+	}
+	for _, sc := range scenarios() {
+		t.Run(sc.name, func(t *testing.T) {
+			t.Parallel()
+			// First without trouble, to know how many places there are.
+			total := 0
+			clean := newLibrary(t)
+			clean.usual()
+			id := clean.confirm(sc.steps()...)
+			for _, name := range sc.deletes {
+				clean.may[name] = true
+			}
+			clean.drive.fault = func(op, at string, after bool) error {
+				total++
+				clean.watch(op, op, after)
+				if !after && sc.drive != nil {
+					return sc.drive(op, at)
+				}
+				return nil
+			}
+			if err, _ := clean.attempt(id); err != nil {
+				t.Fatal(err)
+			}
+			check := func(l *library, when string) {
+				l.sound(when)
+				l.clean(when)
+				got := l.content()
+				if len(got) != len(sc.want) {
+					t.Fatalf("%s: there are %v", when, slices.Sorted(maps.Keys(got)))
+				}
+				for at, from := range sc.want {
+					if got[at] != l.known[from] {
+						t.Fatalf("%s: %s is not what was %s", when, at, from)
+					}
+				}
+			}
+			check(clean, "without trouble")
+			if p := clean.plan(id); p.State != domain.PlanDone {
+				t.Fatalf("%+v", p)
+			}
+			step := 5
+			if os.Getenv("MM_TEST_EVERY") != "" {
+				step = 1
+			} else if os.Getenv("MM_TEST_DRIVE") != "" {
+				step = 7 // a real drive is slow
+			}
+			for _, b := range broken {
+				for at := 1 + rand.IntN(step); at <= total; at += step {
+					when := fmt.Sprintf("%s at access %d of %d", b.name, at, total)
+					l := newLibrary(t)
+					l.usual()
+					id := l.confirm(sc.steps()...)
+					for _, name := range sc.deletes {
+						l.may[name] = true
+					}
+					n := 0
+					fault := func(op, place string, after bool) error {
+						n++
+						l.watch(when, op, after)
+						if n >= at && n < at+b.calls && (b.after == after || b.calls > 1) && op != "save" || (n == at && b.err == nil) {
+							if b.err == nil {
+								panic(crash{})
+							}
+							return b.err
+						}
+						if !after && sc.drive != nil {
+							return sc.drive(op, place)
+						}
+						return nil
+					}
+					l.drive.fault = fault
+					for tries := 0; ; tries++ {
+						if tries > 20 {
+							t.Fatalf("%s: it never ends, %+v", when, l.plan(id))
+						}
+						err, crashed := l.attempt(id)
+						l.sound(when)
+						if crashed {
+							l.start()
+							l.drive.fault = fault
+							continue
+						}
+						if err == nil {
+							break
+						}
+						if !tasks.Waits(err) {
+							t.Fatalf("%s: %v", when, err)
+						}
+					}
+					if p := l.plan(id); p.State != domain.PlanDone {
+						t.Fatalf("%s: %s, %+v", when, p.State, p.Steps)
+					}
+					check(l, when)
+				}
+			}
+		})
+	}
+}
+
+// Another program works in the same folders, the connection breaks and the process dies,
+// all at random. Whatever existed still exists, unless it was confirmed to go.
+func TestNothingIsEverLost(t *testing.T) {
+	runs := 400
+	if testing.Short() || os.Getenv("MM_TEST_DRIVE") != "" {
+		runs = 20
+	}
+	seed := uint64(time.Now().UnixNano())
+	if v := os.Getenv("MM_TEST_SEED"); v != "" {
+		_, _ = fmt.Sscan(v, &seed)
+	}
+	for run := range runs {
+		name := fmt.Sprintf("MM_TEST_SEED=%d", seed+uint64(run))
+		rnd := rand.New(rand.NewPCG(seed+uint64(run), 7))
+		l := newLibrary(t)
+		var files []string
+		for i := range 3 + rnd.IntN(5) {
+			at := fmt.Sprintf("downloads/Entry %d/File %d.mkv", rnd.IntN(3), i)
+			if rnd.IntN(3) == 0 {
+				at = fmt.Sprintf("movies/Title %d (2015)/File %d.mkv", rnd.IntN(3), i)
+			}
+			l.put(at, 1+rnd.IntN(150_000))
+			files = append(files, at)
+		}
+		target := func() string {
+			return fmt.Sprintf("movies/Title %d (2015)/%s %d.mkv", rnd.IntN(4), []string{"File", "FILE"}[rnd.IntN(2)], rnd.IntN(9))
+		}
+		var steps []domain.Step
+		for _, at := range files {
+			switch rnd.IntN(4) {
+			case 0:
+				var stays []string
+				for _, o := range files {
+					if o != at && rnd.IntN(2) == 0 {
+						stays = append(stays, o)
+					}
+				}
+				if len(stays) > 0 || strings.HasPrefix(at, "downloads/") {
+					steps = append(steps, remove(at, -1, stays...))
+				}
+			case 1, 2:
+				if strings.HasPrefix(at, "downloads/") {
+					steps = append(steps, move(at, target()))
+				}
+			}
+		}
+		steps = append(steps, tidy("downloads/Entry 1"))
+		crossing, exclusive := rnd.IntN(4) == 0, rnd.IntN(4) != 0
+		p, _, err := l.Propose(t.Context(), l.person, domain.PlanSort, "", steps)
+		if errors.Is(err, ErrPlan) {
+			continue // two files to the same place, or what has to stay would go
+		}
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		for _, s := range p.Steps {
+			if s.Kind == domain.StepDelete {
+				l.may[s.Source] = true
+			}
+		}
+		if _, _, err := l.Confirm(t.Context(), l.person, p.ID); err != nil {
+			t.Fatal(name, err)
+		}
+		trouble := 25
+		others := 0
+		var journal []string
+		fault := func(op, at string, after bool) error {
+			journal = append(journal, fmt.Sprint(op, " ", at, " ", after))
+			l.watch(name, op, after)
+			if trouble > 0 && rnd.IntN(12) == 0 {
+				trouble--
+				switch rnd.IntN(5) {
+				case 0:
+					panic(crash{})
+				case 1:
+					if op != "save" {
+						return unix.EIO
+					}
+				case 2:
+					if op != "save" {
+						return unix.ETIMEDOUT
+					}
+				default:
+					// Another program moves or adds files, wherever it likes.
+					others++
+					there := l.content()
+					names := slices.DeleteFunc(slices.Sorted(maps.Keys(there)), func(n string) bool { return Own(path.Base(n)) })
+					if len(names) == 0 {
+						break
+					}
+					from := names[rnd.IntN(len(names))]
+					to := target()
+					if rnd.IntN(2) == 0 {
+						to = from + " moved"
+					}
+					if _, err := os.Lstat(filepath.Join(l.root, to)); err == nil {
+						break
+					}
+					_ = os.MkdirAll(filepath.Join(l.root, path.Dir(to)), 0o755)
+					if rnd.IntN(3) == 0 {
+						key := fmt.Sprintf("something else %d", others)
+						l.known[key] = body(key, 1+rnd.IntN(3000))
+						if err := os.WriteFile(filepath.Join(l.root, to), []byte(l.known[key]), 0o644); err != nil {
+							t.Fatal(name, err)
+						}
+					} else if err := os.Rename(filepath.Join(l.root, from), filepath.Join(l.root, to)); err != nil {
+						t.Fatal(name, err)
+					}
+					journal = append(journal, fmt.Sprint("another program: ", from, " to ", to))
+				}
+			}
+			if !after && crossing {
+				if err := otherDrive(op, at); err != nil {
+					return err
+				}
+			}
+			if !after && !exclusive {
+				return noRename(op, at)
+			}
+			return nil
+		}
+		l.drive.fault = fault
+		for tries := 0; ; tries++ {
+			err, crashed := l.attempt(p.ID)
+			if crashed {
+				l.start()
+				l.drive.fault = fault
+				continue
+			}
+			if err == nil {
+				break
+			}
+			if !tasks.Waits(err) || tries > 60 {
+				t.Fatal(name, err, strings.Join(journal, "\n"))
+			}
+		}
+		l.sound(name)
+		l.clean(name)
+		// What is recorded as deleted is gone, and what is recorded as moved arrived.
+		left := map[string]bool{}
+		for _, text := range l.content() {
+			left[text] = true
+		}
+		for _, s := range l.plan(p.ID).Steps {
+			if s.Kind == domain.StepDelete && s.State == domain.StepDone && left[l.known[s.Source]] {
+				t.Fatalf("%s: %s counts as deleted but is there\n%s", name, s.Source, strings.Join(journal, "\n"))
+			}
+			if s.Kind == domain.StepDelete && s.State == domain.StepFailed && s.Problem != domain.StopGone && !left[l.known[s.Source]] {
+				t.Fatalf("%s: %s counts as kept but is gone: %+v\n%s", name, s.Source, s, strings.Join(journal, "\n"))
+			}
+		}
+	}
+}
+
+// Between looking and acting, anything can happen.
+func TestRaces(t *testing.T) {
+	write := func(l *library, at string) { l.put(at, 77) }
+	for _, c := range []struct {
+		name    string
+		steps   []domain.Step
+		on      string // operation before which it happens
+		do      func(*library)
+		problem string
+	}{
+		{"the target appears", []domain.Step{move(movie, newer)}, "rename", func(l *library) { write(l, newer) }, domain.StopExists},
+		{"the target appears in other letters", []domain.Step{move(movie, newer)}, "save", func(l *library) { write(l, place+"/GLASSHOUSE.2015.1080P-grp.mkv") }, domain.StopExists},
+		{"the source is written to", []domain.Step{move(movie, "movies/New (2015)/a.mkv")}, "mkdir", func(l *library) {
+			delete(l.known, movie)
+			l.put(movie, 150_001)
+		}, domain.StopChanged},
+		{"the source disappears", []domain.Step{move(movie, "movies/New (2015)/a.mkv")}, "mkdir", func(l *library) {
+			if err := os.Rename(filepath.Join(l.root, movie), filepath.Join(l.root, "movies/elsewhere.mkv")); err != nil {
+				t.Fatal(err)
+			}
+		}, domain.StopGone},
+		{"what is deleted is replaced", []domain.Step{remove(old, -1, movie)}, "rename", func(l *library) {
+			l.may[old] = true // by the other program
+			l.known["later"] = body("later", 140_000)
+			if err := os.WriteFile(filepath.Join(l.root, old), []byte(l.known["later"]), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, domain.StopChanged},
+		{"the replacement disappears at the last moment", []domain.Step{remove(old, -1, movie)}, "rename", func(l *library) {
+			l.may[movie] = true // by the other program
+			if err := os.Remove(filepath.Join(l.root, movie)); err != nil {
+				t.Fatal(err)
+			}
+		}, domain.StopLast},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l := newLibrary(t)
+			l.usual()
+			id := l.confirm(c.steps...)
+			done := false
+			l.drive.fault = func(op, _ string, after bool) error {
+				if !done && !after && op == c.on {
+					done = true
+					c.do(l)
+				}
+				return nil
+			}
+			if err, _ := l.attempt(id); err != nil {
+				t.Fatal(err)
+			}
+			l.drive.fault = nil
+			l.sound(c.name)
+			l.clean(c.name)
+			if s := l.plan(id).Steps[0]; s.Problem != c.problem {
+				t.Fatalf("%+v", s)
+			}
+		})
+	}
+}
+
+// The same directory can be reachable twice. Then the file that is to stay is the one
+// that is deleted.
+func TestTwoPathsToTheSameFile(t *testing.T) {
+	l := newLibrary(t)
+	l.usual()
+	twin := "movies/Second name/twin.mkv"
+	if err := os.MkdirAll(filepath.Join(l.root, path.Dir(twin)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(filepath.Join(l.root, old), filepath.Join(l.root, twin)); err != nil {
+		t.Skip(err)
+	}
+	id := l.confirm(remove(old, -1, twin))
+	l.drive.fault = func(op, at string, after bool) error {
+		if from, to, _ := strings.Cut(at, pathPair); op == "rename" && after {
+			// What a second mount of the same directory would do.
+			switch {
+			case from == old:
+				return os.Rename(filepath.Join(l.root, twin), filepath.Join(l.root, twin+".away"))
+			case to == old:
+				return os.Rename(filepath.Join(l.root, twin+".away"), filepath.Join(l.root, twin))
+			}
+		}
+		return nil
+	}
+	if err, _ := l.attempt(id); err != nil {
+		t.Fatal(err)
+	}
+	if s := l.plan(id).Steps[0]; s.State != domain.StepFailed || s.Problem != domain.StopLast {
+		t.Fatalf("%+v", s)
+	}
+	if got := l.content(); got[old] != l.known[old] {
+		t.Fatal("the last version is gone")
+	}
+}
+
+func TestPlansThatAreRefused(t *testing.T) {
+	l := newLibrary(t)
+	l.usual()
+	l.put("papers/letter.txt", 20)
+	if err := os.Symlink(filepath.Join(l.root, "papers"), filepath.Join(l.root, "downloads", "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(l.root, "papers/letter.txt"), filepath.Join(l.root, "downloads", "letter.mkv")); err != nil {
+		t.Fatal(err)
+	}
+	for name, steps := range map[string][]domain.Step{
+		"nothing":                          {},
+		"upwards":                          {move("downloads/../papers/letter.txt", place+"/x.txt")},
+		"an absolute path":                 {move("/etc/hosts", place+"/x.txt")},
+		"out of the root":                  {move(movie, "movies/../../x.mkv")},
+		"from another folder":              {move("papers/letter.txt", place+"/x.txt")},
+		"into another folder":              {move(movie, "papers/x.mkv")},
+		"into the download folder":         {move(movie, "downloads/x.mkv")},
+		"over the folder itself":           {move(movie, "movies")},
+		"a folder in other letters":        {move(movie, "MOVIES/x.mkv")},
+		"across the library":               {move(old, "series/x.mkv")},
+		"through a link":                   {move("downloads/link/letter.txt", place+"/x.txt")},
+		"a link":                           {move("downloads/letter.mkv", place+"/x.mkv")},
+		"a directory":                      {move(entry, place+"/x")},
+		"two files to one place":           {move(movie, newer), move(sample, place+"/GLASSHOUSE.2015.1080p-GRP.MKV")},
+		"one file twice":                   {move(movie, newer), remove(movie, -1)},
+		"the library without a rest":       {remove(old, -1)},
+		"what has to stay":                 {remove(old, -1, movie), remove(movie, -1)},
+		"itself as the rest":               {remove(old, -1, old)},
+		"something of ours":                {move(movie, place+"/.mm-x.old")},
+		"a step that comes later":          {remove(sample, 1), move(movie, newer)},
+		"a missing file":                   {remove("downloads/none.mkv", -1)},
+		"a rule although a person decides": {{Kind: domain.StepDelete, Source: sample, Needs: -1, Rule: "sample"}},
+	} {
+		if _, _, err := l.Propose(t.Context(), l.person, domain.PlanSort, "", steps); !errors.Is(err, ErrPlan) && !errors.Is(err, ErrStale) && !errors.Is(err, disk.ErrLink) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	l.sound("refused")
+}
+
+// The application itself may only delete what is certainly worth nothing, and only after
+// what it came with is safe.
+func TestWhatMayBeDeletedWithoutAPerson(t *testing.T) {
+	l := newLibrary(t)
+	l.usual()
+	episode := entry + "/Neon.Harbour.S01E02.mkv"
+	archive := entry + "/extras.rar"
+	big := entry + "/Sample/big-sample.mkv"
+	l.put(episode, 9_000)
+	l.put(archive, 900)
+	l.put(big, 100_000)
+	l.put(entry+"/note.txt", 90)
+	auto := func(at, rule string, needs int, stays ...string) []domain.Step {
+		s := remove(at, needs, stays...)
+		s.Rule = rule
+		return []domain.Step{move(movie, newer), s}
+	}
+	system := domain.SystemActor()
+	for name, c := range map[string]struct {
+		steps []domain.Step
+		ok    bool
+	}{
+		"a sample":                     {auto(sample, "sample", 0, newer), true},
+		"a note":                       {auto(entry+"/note.txt", "junk", 0, newer), true},
+		"another rule":                 {auto(sample, "junk", 0, newer), false},
+		"no rule":                      {auto(sample, "", 0, newer), false},
+		"an episode":                   {auto(episode, "sample", 0, newer), false},
+		"an archive":                   {auto(archive, "junk", 0, newer), false},
+		"a sample as large as a movie": {auto(big, "sample", 0, newer), false},
+		"nothing that is safe":         {auto(sample, "sample", 0), false},
+		"before anything is safe":      {auto(sample, "sample", -1, newer), false},
+		"because of an older file":     {auto(sample, "sample", 0, old), false},
+		"from the library":             {auto(old, "sample", 0, newer), false},
+	} {
+		_, _, err := l.Propose(t.Context(), system, domain.PlanSort, "", c.steps)
+		if (err == nil) != c.ok || (!c.ok && !errors.Is(err, ErrPlan)) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// The movie does not arrive, so the sample stays.
+	p, _, err := l.Propose(t.Context(), system, domain.PlanSort, "", auto(sample, "sample", 0, newer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.put(newer, 50)
+	if _, _, err := l.Confirm(t.Context(), system, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err, _ := l.attempt(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := l.plan(p.ID); got.State != domain.PlanFailed || got.Steps[1].Problem != domain.StopNeeds {
+		t.Fatalf("%+v", got)
+	}
+	l.sound("the movie did not arrive")
+}
+
+// Who may do what is decided when it is shown, when it is confirmed and once more when
+// it happens.
+func TestPermissionsAndModesApplyUntilTheLastMoment(t *testing.T) {
+	l := newLibrary(t)
+	l.usual()
+	before := l.content()
+	safety := func(s config.SafetySettings) {
+		if _, err := l.cfg.UpdateGlobals(func(c *config.Settings) error { c.Safety = s; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	same := func(when string) {
+		t.Helper()
+		if !maps.Equal(before, l.content()) {
+			t.Fatalf("%s: something changed", when)
+		}
+	}
+	safety(config.SafetySettings{WhatIf: true, LoadInPreview: true})
+	p, reason, err := l.Propose(t.Context(), l.person, domain.PlanSort, "", []domain.Step{move(movie, newer)})
+	if err != nil || reason != WhatIf {
+		t.Fatal(reason, err)
+	}
+	if _, reason, err = l.Confirm(t.Context(), l.person, p.ID); err != nil || reason != WhatIf {
+		t.Fatal(reason, err)
+	}
+	if err, _ := l.attempt(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	same("preview mode")
+	safety(config.SafetySettings{})
+	if _, _, err := l.Confirm(t.Context(), domain.SystemActor(), p.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("somebody else confirmed it: %v", err)
+	}
+	if _, _, err := l.Confirm(t.Context(), l.person, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := l.Confirm(t.Context(), l.person, p.ID); !errors.Is(err, ErrStale) {
+		t.Fatalf("confirmed twice: %v", err)
+	}
+	safety(config.SafetySettings{WhatIf: true})
+	if err, _ := l.attempt(p.ID); !tasks.Waits(err) {
+		t.Fatal(err)
+	}
+	same("preview mode after the confirmation")
+	if got := l.plan(p.ID); got.State != domain.PlanConfirmed || got.Problem != domain.StopWhatIf {
+		t.Fatalf("%+v", got)
+	}
+	safety(config.SafetySettings{})
+	if err := l.st.UpdateUser(t.Context(), l.person.UserID, domain.UserChange{Disabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err, _ := l.attempt(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	same("the account was disabled")
+	if got := l.plan(p.ID); got.State != domain.PlanFailed || got.Steps[0].Problem != domain.StopRights {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestStrangeNames(t *testing.T) {
+	long := strings.Repeat("ä", 110) // 220 bytes
+	for _, name := range []string{"Who: is it? \"you\" <now> | * then.mkv", "trailing dot..mkv", " leading space.mkv", "CON.mkv", long + ".mkv", "-rf.mkv", "$(touch x).mkv", "new\nline.mkv"} {
+		l := newLibrary(t)
+		from := entry + "/" + name
+		at := filepath.Join(l.root, from)
+		_ = os.MkdirAll(filepath.Dir(at), 0o755)
+		if err := os.WriteFile(at, []byte("content"), 0o644); err != nil {
+			t.Logf("%q: %v", name, err)
+			continue // this drive does not have such names
+		}
+		l.known[from] = "content"
+		id := l.confirm(move(from, place+"/"+name), tidy(entry))
+		if err, _ := l.attempt(id); err != nil {
+			t.Fatal(err)
+		}
+		if p := l.plan(id); p.State != domain.PlanDone || l.content()[place+"/"+name] != "content" {
+			t.Errorf("%q: %+v", name, p)
+		}
+	}
+	l := newLibrary(t)
+	l.usual()
+	id := l.confirm(move(movie, place+"/"+strings.Repeat("x", 300)+".mkv"))
+	if err, _ := l.attempt(id); err != nil {
+		t.Fatal(err)
+	}
+	if s := l.plan(id).Steps[0]; s.State != domain.StepFailed || s.Problem != domain.StopName {
+		t.Errorf("%+v", s)
+	}
+	l.sound("a name that is too long")
+	l.clean("a name that is too long")
+}
+
+func TestOnlyEmptyDirectoriesDisappear(t *testing.T) {
+	l := newLibrary(t)
+	l.put(entry+"/a/b/kept.txt", 10)
+	for _, dir := range []string{"/a/empty/deep", "/x/y/z"} {
+		if err := os.MkdirAll(filepath.Join(l.root, entry+dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A file that arrives after the directory was found to be empty.
+	l.drive.fault = func(op, at string, after bool) error {
+		if op == "rmdir" && !after && at == entry+"/x/y/z" {
+			l.put(entry+"/x/y/z/late.mkv", 30)
+		}
+		return nil
+	}
+	id := l.confirm(tidy(entry))
+	if err, _ := l.attempt(id); err != nil {
+		t.Fatal(err)
+	}
+	l.sound("tidy")
+	if _, err := os.Stat(filepath.Join(l.root, entry, "a/empty")); !errors.Is(err, fs.ErrNotExist) {
+		t.Error("an empty directory is left")
+	}
+}

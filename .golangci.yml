@@ -11,7 +11,7 @@ linters:
     - misspell
   exclusions:
     rules:
-      # Application data only. Media files are never changed.
+      # Application data only. Media files are changed by internal/fileops and nothing else.
       - path: ^(cmd|internal/(config|crypto|store))/|_test\.go$
         linters: [forbidigo]
       - path: ^internal/disk/
@@ -20,6 +20,10 @@ linters:
       - path: ^internal/fileops/
         linters: [forbidigo]
         text: only through internal/fileops
+      # The steps that change media files, and nothing else in this package.
+      - path: ^internal/fileops/drive(_[a-z]+)?\.go$
+        linters: [forbidigo]
+        text: only changed by internal/fileops
   settings:
     # Package boundaries.
     depguard:
@@ -47,6 +51,16 @@ linters:
               desc: only the program wires the HTTP layer
             - pkg: github.com/daknoblo/MediaManager/internal/web
               desc: services do not depend on the user interface
+        drive:
+          files: ["**/*.go", "!**/internal/fileops/**", "!$test"]
+          deny:
+            - pkg: golang.org/x/sys
+              desc: only internal/fileops talks to the drive below package os
+        programs:
+          files: ["**/*.go", "!**/internal/probe/**", "!$test"]
+          deny:
+            - pkg: os/exec
+              desc: only internal/probe starts another program, and it only reads
         interface:
           files: ["**/internal/server/**", "**/internal/web/**", "**/internal/api/**", "**/internal/agent/**", "!$test"]
           deny:
@@ -61,12 +75,16 @@ linters:
     forbidigo:
       analyze-types: true
       forbid:
-        - pattern: ^os\.(Rename|Remove|RemoveAll|Create|WriteFile|OpenFile|Mkdir|MkdirAll|Chmod|Chown|Truncate|Link|Symlink)$
-          msg: this build only reads media; application data belongs to config, crypto and store
+        - pattern: ^os\.(Rename|Remove|RemoveAll|Create|CreateTemp|WriteFile|OpenFile|Mkdir|MkdirAll|MkdirTemp|Chmod|Chown|Lchown|Chtimes|Truncate|Link|Symlink)$
+          msg: media files are only changed by internal/fileops; application data belongs to config, crypto and store
         - pattern: ^os\.(OpenRoot|OpenInRoot|DirFS|CopyFS)$
           msg: media files are only reachable through internal/disk
         - pattern: ^os\.(Root|File)\.(Create|OpenFile|Mkdir|MkdirAll|Remove|RemoveAll|Rename|WriteFile|Chmod|Chown|Lchown|Chtimes|Link|Symlink|Truncate|Write|WriteAt|WriteString|ReadFrom)$
-          msg: this build only reads media
+          msg: media files are only changed by internal/fileops
+        - pattern: ^(syscall|unix)\.(Rename|Unlink|Rmdir|Link|Symlink|Mkdir|Mknod|Creat|Open|Write|Pwrite|Pwritev|Truncate|Ftruncate|Fallocate|Chmod|Fchmod|Chown|Fchown|Lchown|Utime|Futime|Setxattr|Fsetxattr|Clonefile|CopyFileRange|Sendfile|Syscall|RawSyscall|Mmap|Exchangedata)
+          msg: media files are only changed by internal/fileops
+        - pattern: ^jellyfin\.Client\.Refresh$
+          msg: whatever changes something in another program goes only through internal/fileops
         - pattern: ^sabnzbd\.Client\.(Add|PauseAll|ResumeAll|Pause|Resume|SetPriority|Remove|Forget)$
           msg: whatever changes something in SABnzbd goes only through internal/fileops
     errcheck:

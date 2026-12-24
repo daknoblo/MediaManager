@@ -4,6 +4,7 @@
 package config
 
 import (
+	"encoding/json"
 	"log/slog"
 	"os"
 	"strings"
@@ -104,6 +105,26 @@ type DownloadSettings struct {
 type SafetySettings struct {
 	WhatIf          bool `json:"whatIf"`          // show what would happen, change nothing
 	AgentsMayDelete bool `json:"agentsMayDelete"` // programs with the permission may delete
+	// LoadInPreview lets SABnzbd be used while WhatIf is on: loading adds files and
+	// changes none.
+	LoadInPreview bool `json:"loadInPreview"`
+}
+
+// UnmarshalJSON treats what is missing like the safe value: whoever wrote it did not
+// know about it.
+func (s *SafetySettings) UnmarshalJSON(data []byte) error {
+	type plain SafetySettings
+	v := plain{WhatIf: true}
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	*s = SafetySettings(v)
+	return nil
+}
+
+// Loosens reports whether v allows something that s does not.
+func (s SafetySettings) Loosens(v SafetySettings) bool {
+	return (s.WhatIf && !v.WhatIf) || (!s.AgentsMayDelete && v.AgentsMayDelete) || (!s.LoadInPreview && v.LoadInPreview)
 }
 
 // ScanSettings controls scan scheduling and TMDB request behaviour.
@@ -165,6 +186,7 @@ func Defaults() Settings {
 			CleanupMaxAgeDays:      30,
 		},
 		Downloads: DownloadSettings{Category: DefaultCategory, ReservePercent: 10},
+		Safety:    SafetySettings{WhatIf: true, LoadInPreview: true},
 	}
 }
 

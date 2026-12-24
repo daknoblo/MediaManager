@@ -18,7 +18,7 @@ import (
 
 const pageSize = 500
 
-// Client is a read-only Jellyfin API client.
+// Client is a Jellyfin API client. Apart from Refresh it only reads.
 type Client struct {
 	baseURL string
 	apiKey  string
@@ -72,6 +72,28 @@ func (c *Client) get(ctx context.Context, path string, q url.Values, out any) er
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
 		return fmt.Errorf("jellyfin: decode %s: %w", path, err)
+	}
+	return nil
+}
+
+// Refresh asks the server to read its libraries again. It is the only request that has an
+// effect there, and only internal/fileops may send it.
+func (c *Client) Refresh(ctx context.Context) error {
+	if c.baseURL == "" || c.apiKey == "" {
+		return fmt.Errorf("jellyfin: not configured")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/Library/Refresh", nil)
+	if err != nil {
+		return fmt.Errorf("jellyfin: build request: %w", err)
+	}
+	req.Header.Set("X-Emby-Token", c.apiKey)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("jellyfin: request library scan: %w", httpx.SanitizeError(err))
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("jellyfin: library scan returned %d", resp.StatusCode)
 	}
 	return nil
 }

@@ -194,7 +194,7 @@ func TestErrorsNameNoFiles(t *testing.T) {
 func TestNothingThatHandlesMediaCanWrite(t *testing.T) {
 	writing := []string{"Create", "CreateTemp", "Mkdir", "MkdirAll", "MkdirTemp", "Remove", "RemoveAll", "Rename", "WriteFile", "OpenFile", "OpenInRoot", "Chmod", "Chown", "Lchown", "Chtimes", "Symlink", "Link", "Truncate",
 		"CopyFS", "O_WRONLY", "O_RDWR", "O_CREATE", "O_APPEND", "O_TRUNC", "Unlink", "Rmdir", "WriteString", "WriteAt"}
-	media := []string{"disk", "inventory", "naming", "probe", "quality"}
+	media := []string{"disk", "inventory", "naming", "probe", "quality", "sorting"}
 	checked := 0
 	err := filepath.WalkDir("..", func(path string, e fs.DirEntry, err error) error {
 		if err != nil || e.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {

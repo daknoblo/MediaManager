@@ -1,0 +1,719 @@
+package fileops
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/daknoblo/MediaManager/internal/audit"
+	"github.com/daknoblo/MediaManager/internal/disk"
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/naming"
+	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/tasks"
+)
+
+// Reasons a plan is refused.
+var (
+	// ErrPlan reports steps that make no sense or that this package does not allow.
+	ErrPlan = errors.New("the plan is not possible")
+	// ErrStale reports a plan that is too old, used before, or not true any more.
+	ErrStale = errors.New("the plan is out of date")
+)
+
+// TaskFiles is the type of the tasks that carry out plans. The list of tasks would tell
+// everybody about them, so they are private; their own pages show them.
+const TaskFiles = "files.change"
+
+const (
+	filesLane = "changes"
+	planAge   = 15 * time.Minute
+	planMost  = 2000
+	offlineIn = time.Minute
+	previewIn = 5 * time.Minute
+)
+
+// Files changes media files. Everything goes through plans: a plan is shown, confirmed
+// once and then carried out step by step, each written down before it begins.
+type Files struct {
+	ops   *Service
+	store *store.Store
+	drive *drive
+	queue *tasks.Queue
+	audit *audit.Log
+	log   *slog.Logger
+	now   func() time.Time
+	// settle is a test hook, see runner.
+	settle time.Duration
+
+	mu     sync.Mutex // one plan at a time
+	done   []func(context.Context, domain.Plan, domain.Step)
+	ended  []func(context.Context, domain.Plan)
+	mounts struct {
+		sync.Mutex
+		at       time.Time
+		readOnly bool
+	}
+}
+
+// NewFiles builds the service for everything below root and registers its task.
+func NewFiles(ops *Service, st *store.Store, root string, queue *tasks.Queue, trail *audit.Log, log *slog.Logger) *Files {
+	if log == nil {
+		log = slog.Default()
+	}
+	f := &Files{ops: ops, store: st, drive: newDrive(root), queue: queue, audit: trail, log: log, now: time.Now, settle: 2 * time.Second}
+	// Repeating is safe: a step goes on from what was written down and what is there.
+	queue.Handle(TaskFiles, tasks.Handler{Lane: filesLane, MaxAttempts: 5, Private: true, Run: f.task})
+	return f
+}
+
+// OnDone registers what follows a finished step. It can be called twice for the same
+// step if the application ends in between.
+func (f *Files) OnDone(fn func(context.Context, domain.Plan, domain.Step)) {
+	f.done = append(f.done, fn)
+}
+
+// OnEnd registers what follows a finished plan.
+func (f *Files) OnEnd(fn func(context.Context, domain.Plan)) { f.ended = append(f.ended, fn) }
+
+// ReadOnly reports whether the media are mounted for reading only. It looks at how they
+// are mounted and tries nothing.
+func (f *Files) ReadOnly(ctx context.Context) bool {
+	f.mounts.Lock()
+	defer f.mounts.Unlock()
+	if !f.mounts.at.IsZero() && f.now().Sub(f.mounts.at) < 30*time.Second {
+		return f.mounts.readOnly
+	}
+	ro, err := readOnce(ctx, f.drive, "mount", ".", f.drive.mountedReadOnly)
+	if err != nil {
+		return f.mounts.readOnly // whoever tries to change something learns the truth
+	}
+	f.mounts.at, f.mounts.readOnly = f.now(), ro
+	return ro
+}
+
+// Decide is Service.Decide for media files: they can be mounted for reading only.
+func (f *Files) Decide(ctx context.Context, actor domain.Actor, a Action) (reason string, err error) {
+	reason, err = f.ops.Decide(actor, a)
+	if err == nil && f.ReadOnly(ctx) {
+		return ReadOnly, nil // says more than the preview mode
+	}
+	return reason, err
+}
+
+func action(k domain.StepKind) Action {
+	if k == domain.StepDelete {
+		return DeleteFile
+	}
+	return MoveFile
+}
+
+// decide returns what applies to a whole plan.
+func (f *Files) decide(ctx context.Context, actor domain.Actor, p domain.Plan) (string, error) {
+	first := ""
+	for _, a := range []Action{MoveFile, DeleteFile} {
+		if !slices.ContainsFunc(p.Steps, func(s domain.Step) bool { return s.Kind != domain.StepTidy && action(s.Kind) == a }) {
+			continue
+		}
+		reason, err := f.Decide(ctx, actor, a)
+		if err != nil {
+			return "", err
+		}
+		if first == "" {
+			first = reason
+		}
+	}
+	return first, nil
+}
+
+// Stamp looks at a file the way a plan does. exists is false if there is no such file.
+func (f *Files) Stamp(ctx context.Context, at string) (stamp domain.Stamp, exists bool, err error) {
+	info, print, err := f.drive.printed(ctx, at)
+	return domain.Stamp{Size: info.size, ModTime: info.modTime, Print: print}, info.exists && info.regular, err
+}
+
+// Taken returns the name at the target's place that would be taken for it, or nothing.
+func (f *Files) Taken(ctx context.Context, target string) (string, error) {
+	dir, name := split(target)
+	return f.drive.find(ctx, dir, name)
+}
+
+// inside reports whether a path is below a folder. Drives that do not tell upper from
+// lower case must not open a way around.
+func inside(at, folder string) bool {
+	return strings.HasPrefix(strings.ToLower(at), strings.ToLower(folder)+"/")
+}
+
+// home returns the folder a path is in.
+func home(folders []domain.Folder, at string) *domain.Folder {
+	for i, f := range folders {
+		if inside(at, f.Path) {
+			return &folders[i]
+		}
+	}
+	return nil
+}
+
+// where checks that a step stays where it is allowed to, whoever asks for it.
+func where(folders []domain.Folder, actor domain.Actor, s domain.Step) (target *domain.Folder, err error) {
+	places := []string{s.Source}
+	if s.Kind == domain.StepMove {
+		places = append(places, s.Target)
+	}
+	var homes []*domain.Folder
+	for _, at := range places {
+		if !disk.Valid(at) {
+			return nil, ErrPlan
+		}
+		h := home(folders, at)
+		if h == nil || h.Role == domain.RoleOther || (h.AdminOnly && !actor.Administrator()) {
+			return nil, ErrPlan
+		}
+		// The spelling has to be the one that was chosen, or paths would not agree later.
+		if !strings.HasPrefix(at, h.Path+"/") {
+			return nil, ErrPlan
+		}
+		homes = append(homes, h)
+	}
+	for _, at := range places {
+		for part := range strings.SplitSeq(at, "/") {
+			if Own(part) {
+				return nil, ErrPlan
+			}
+		}
+	}
+	switch s.Kind {
+	case domain.StepMove:
+		// Into the library, or another name in the same directory of it.
+		from, _ := split(s.Source)
+		to, _ := split(s.Target)
+		if !homes[1].Role.Library() || (homes[0].Role != domain.RoleDownload && from != to) || s.Source == s.Target {
+			return nil, ErrPlan
+		}
+		return homes[1], nil
+	case domain.StepDelete:
+		if homes[0].Role.Library() && len(s.Survivors) == 0 {
+			return nil, ErrPlan // nothing disappears from the library without a replacement
+		}
+	case domain.StepTidy:
+	default:
+		return nil, ErrPlan
+	}
+	return homes[0], nil
+}
+
+// automatic checks once more what the application may delete by itself. Whatever led to
+// the plan, a movie or an episode never passes here: the name has to say that the file
+// is a remainder, and what it came with has to be in the library by then.
+func automatic(actor domain.Actor, s domain.Step, folder *domain.Folder) bool {
+	if actor.Type != domain.ActorSystem {
+		return s.Rule == ""
+	}
+	if s.Kind != domain.StepDelete {
+		return true
+	}
+	if s.Rule == "" || folder.Role != domain.RoleDownload || s.Needs < 0 || len(s.Survivors) == 0 ||
+		s.Rule != naming.Remainder(strings.TrimPrefix(s.Source, folder.Path+"/"), s.Stamp.Size) {
+		return false
+	}
+	return !slices.ContainsFunc(s.Survivors, func(v domain.Survivor) bool {
+		return !v.Moved || !naming.Video(v.Path) || (s.Rule == naming.RestSample && s.Stamp.Size > v.Stamp.Size/10)
+	})
+}
+
+// Propose looks at everything a plan concerns and stores it for confirmation. Nothing is
+// changed. The reason is set if confirming it would change nothing either.
+func (f *Files) Propose(ctx context.Context, actor domain.Actor, kind domain.PlanKind, ref string, steps []domain.Step) (p domain.Plan, reason string, err error) {
+	if len(steps) == 0 || len(steps) > planMost {
+		return p, "", ErrPlan
+	}
+	p = domain.Plan{ID: strings.ToLower(rand.Text()), Kind: kind, Ref: ref, ActorType: actor.Type, UserID: actor.UserID, TokenID: actor.TokenID(), Actor: actor.Label, State: domain.PlanOpen, Steps: steps, CreatedAt: f.now()}
+	if reason, err = f.decide(ctx, actor, p); err != nil {
+		return p, "", err
+	}
+	folders, err := f.store.Folders(ctx)
+	if err != nil {
+		return p, "", err
+	}
+	sources, targets := map[string]bool{}, map[string]bool{}
+	for i := range p.Steps {
+		s := &p.Steps[i]
+		s.Seq, s.State = i, domain.StepPlanned
+		h, err := where(folders, actor, *s)
+		if err != nil {
+			return p, "", err
+		}
+		p.Concealed = p.Concealed || h.AdminOnly || home(folders, s.Source).AdminOnly
+		if s.Needs >= i || s.Needs < -1 {
+			return p, "", ErrPlan
+		}
+		if s.Kind == domain.StepTidy {
+			continue
+		}
+		// A file can only go one way, and two files never to the same place.
+		from, to := strings.ToLower(s.Source), strings.ToLower(s.Target)
+		if sources[from] || (to != "" && targets[to]) {
+			return p, "", ErrPlan
+		}
+		sources[from] = true
+		if to != "" {
+			targets[to] = true
+		}
+		// What an earlier step puts there cannot be looked at yet.
+		made := func(at string) (domain.Stamp, bool) {
+			for _, o := range p.Steps[:i] {
+				if o.Kind == domain.StepMove && o.Target == at {
+					return o.Stamp, true
+				}
+			}
+			return domain.Stamp{}, false
+		}
+		look := func(at string, want domain.Stamp) (domain.Stamp, error) {
+			if stamp, ok := made(at); ok {
+				return stamp, nil
+			}
+			now, exists, err := f.Stamp(ctx, at)
+			switch {
+			case err != nil:
+				return now, err
+			case !exists, want.Size > 0 && want.Size != now.Size, want.ModTime != 0 && want.ModTime != now.ModTime, want.Print != "" && want.Print != now.Print:
+				return now, ErrStale
+			}
+			return now, nil
+		}
+		if s.Stamp, err = look(s.Source, s.Stamp); err != nil {
+			return p, "", err
+		}
+		for n := range s.Survivors {
+			v := &s.Survivors[n]
+			if strings.EqualFold(v.Path, s.Source) || !disk.Valid(v.Path) {
+				return p, "", ErrPlan
+			}
+			if v.Stamp, err = look(v.Path, v.Stamp); err != nil {
+				return p, "", err
+			}
+			_, v.Moved = made(v.Path)
+		}
+		if !automatic(actor, *s, home(folders, s.Source)) {
+			return p, "", ErrPlan
+		}
+		token := fmt.Sprintf("%s-%d", p.ID[:12], i)
+		dir, _ := split(s.Source)
+		s.Aside = dir + "/" + ownPrefix + token + ".old"
+		if s.Kind == domain.StepMove {
+			dir, _ = split(s.Target)
+			s.Partial = dir + "/" + ownPrefix + token + ".partial"
+		}
+	}
+	// What is deleted cannot be what has to stay.
+	for _, s := range p.Steps {
+		for _, v := range s.Survivors {
+			if slices.ContainsFunc(p.Steps, func(o domain.Step) bool { return o.Kind == domain.StepDelete && strings.EqualFold(o.Source, v.Path) }) {
+				return p, "", ErrPlan
+			}
+		}
+	}
+	return p, reason, f.store.AddPlan(ctx, p)
+}
+
+func (f *Files) request(id string) (domain.Task, error) {
+	return f.queue.Task(tasks.Request{Type: TaskFiles, Key: TaskFiles + ":" + id, Payload: map[string]string{"plan": id}})
+}
+
+// Confirm starts a plan somebody was shown. It works once and only for the one who saw
+// it. With a reason nothing happens, and the plan can still be confirmed later.
+func (f *Files) Confirm(ctx context.Context, actor domain.Actor, id string) (p domain.Plan, reason string, err error) {
+	if p, err = f.store.Plan(ctx, id); err != nil {
+		return p, "", err
+	}
+	if p.ActorType != actor.Type || p.UserID != actor.UserID || p.TokenID != actor.TokenID() {
+		return domain.Plan{}, "", domain.ErrNotFound
+	}
+	if reason, err = f.decide(ctx, actor, p); err != nil {
+		return p, "", err
+	}
+	if p.State != domain.PlanOpen || f.now().Sub(p.CreatedAt) > planAge {
+		return p, "", ErrStale
+	}
+	if reason != "" {
+		return p, reason, nil
+	}
+	t, err := f.request(id)
+	if err != nil {
+		return p, "", err
+	}
+	first, err := f.store.ConfirmPlan(ctx, id, t)
+	if err != nil {
+		return p, "", err
+	}
+	if !first {
+		return p, "", ErrStale
+	}
+	p.State = domain.PlanConfirmed
+	f.queue.Wake()
+	return p, "", nil
+}
+
+// Resume makes sure that everything unfinished goes on, after a crash or a reset.
+func (f *Files) Resume(ctx context.Context) error {
+	open, err := f.store.ConfirmedPlans(ctx)
+	if err != nil {
+		return err
+	}
+	for _, id := range open {
+		t, err := f.request(id)
+		if err != nil {
+			return err
+		}
+		if _, err := f.store.EnqueueTask(ctx, t); err != nil {
+			return err
+		}
+	}
+	if len(open) > 0 {
+		f.log.Info("unfinished changes of files go on", "plans", len(open))
+	}
+	f.queue.Wake()
+	return nil
+}
+
+// Nudge lets plans go on that wait for the preview mode or the drive.
+func (f *Files) Nudge(ctx context.Context) error {
+	f.mounts.Lock()
+	f.mounts.at = time.Time{}
+	f.mounts.Unlock()
+	open, err := f.store.ConfirmedPlans(ctx)
+	for _, id := range open {
+		err = errors.Join(err, f.queue.Hurry(ctx, TaskFiles+":"+id))
+	}
+	return err
+}
+
+// actor returns whoever confirmed a plan, with the permissions they have now.
+func (f *Files) actor(ctx context.Context, p domain.Plan) (domain.Actor, error) {
+	switch p.ActorType {
+	case domain.ActorSystem:
+		return domain.SystemActor(), nil
+	case domain.ActorUser, domain.ActorAgent:
+		u, err := f.store.UserByID(ctx, p.UserID)
+		if err != nil {
+			return domain.Actor{}, err
+		}
+		if p.ActorType == domain.ActorUser {
+			return domain.UserActor(u), nil
+		}
+		t, err := f.store.Token(ctx, p.TokenID)
+		if err != nil || t.UserID != u.ID {
+			return domain.Actor{}, errors.Join(err, domain.ErrNotFound)
+		}
+		return domain.AgentActor(u, t), nil
+	default:
+		return domain.Actor{}, domain.ErrNotFound
+	}
+}
+
+func (f *Files) task(ctx context.Context, t domain.Task) error {
+	id, err := planOf(t)
+	if err != nil {
+		return tasks.Permanent(err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err = f.run(ctx, id); err != nil && ctx.Err() == nil && !tasks.Waits(err) {
+		f.log.Error("changes of files are interrupted", "plan", id, "err", err)
+		err = tasks.Later(err, offlineIn) // never given up in the middle
+	}
+	return err
+}
+
+// halt says why a plan waits and when to look again.
+func (f *Files) halt(ctx context.Context, p domain.Plan, why string, in time.Duration) error {
+	if p.Problem != why {
+		if err := f.store.EndPlan(ctx, p.ID, domain.PlanConfirmed, why); err != nil {
+			return err
+		}
+	}
+	return tasks.Later(errors.New(why), in)
+}
+
+// run carries out what is left of a plan.
+func (f *Files) run(ctx context.Context, id string) error {
+	p, err := f.store.Plan(ctx, id)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if p.State != domain.PlanConfirmed {
+		return nil
+	}
+	actor, err := f.actor(ctx, p)
+	lost := errors.Is(err, domain.ErrNotFound)
+	if err != nil && !lost {
+		return err
+	}
+	for i := range p.Steps {
+		s := &p.Steps[i]
+		if s.State != domain.StepPlanned && s.State != domain.StepWorking {
+			continue
+		}
+		begun := s.State == domain.StepWorking && s.Phase != ""
+		// What was begun comes to an end even if the person has lost the permission since
+		// then: half of a change helps nobody. Nothing new begins.
+		who := actor
+		if begun {
+			who = domain.SystemActor()
+		}
+		var reason string
+		if s.Kind == domain.StepTidy {
+			reason, err = f.Decide(ctx, domain.SystemActor(), MoveFile)
+		} else if lost && !begun {
+			err = domain.ErrForbidden
+		} else {
+			reason, err = f.Decide(ctx, who, action(s.Kind))
+		}
+		switch {
+		case errors.Is(err, domain.ErrForbidden):
+			if err := f.finish(ctx, p, s, stop(domain.StopRights)); err != nil {
+				return err
+			}
+			continue
+		case err != nil:
+			return err
+		case reason == ReadOnly:
+			return f.halt(ctx, p, domain.StopReadOnly, previewIn)
+		case reason == WhatIf:
+			return f.halt(ctx, p, domain.StopWhatIf, previewIn)
+		case reason != "":
+			if err := f.finish(ctx, p, s, stop(domain.StopRights)); err != nil {
+				return err
+			}
+			continue
+		}
+		outcome := f.step(ctx, p, s, who, begun)
+		var w wait
+		switch {
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case errors.As(outcome, &w):
+			f.log.Warn("the media do not answer, a change of a file waits", "plan", p.ID, "step", s.Seq, "err", w.err)
+			return f.halt(ctx, p, domain.StopOffline, offlineIn)
+		}
+		if err := f.finish(ctx, p, s, outcome); err != nil {
+			return err
+		}
+	}
+	return f.conclude(ctx, p)
+}
+
+// step runs one step from wherever it is.
+func (f *Files) step(ctx context.Context, p domain.Plan, s *domain.Step, who domain.Actor, begun bool) error {
+	if s.Needs >= 0 && p.Steps[s.Needs].State != domain.StepDone && !begun {
+		return stop(domain.StopNeeds)
+	}
+	folders, err := f.store.Folders(ctx)
+	if err != nil {
+		return err
+	}
+	h, err := where(folders, who, *s)
+	if err != nil || (!begun && !automatic(who, *s, h)) {
+		if begun {
+			return unclear{domain.StopPlace}
+		}
+		return stop(domain.StopPlace)
+	}
+	if s.State != domain.StepWorking {
+		s.State, s.StartedAt = domain.StepWorking, f.now()
+		if err := f.save(ctx, s); err != nil {
+			return err
+		}
+	}
+	r := &runner{d: f.drive, settle: f.settle, save: f.save}
+	switch s.Kind {
+	case domain.StepMove:
+		return r.move(ctx, s, h.Path)
+	case domain.StepDelete:
+		return r.delete(ctx, s)
+	default:
+		var err error
+		if h.Role == domain.RoleDownload {
+			err = r.tidy(ctx, s.Source, 0)
+		} else {
+			err = r.climb(ctx, h.Path, s.Source)
+		}
+		var w wait
+		if errors.As(err, &w) {
+			return err
+		}
+		return nil
+	}
+}
+
+// save writes down how far a step is.
+func (f *Files) save(ctx context.Context, s *domain.Step) error {
+	if err := f.drive.hook("save", s.Phase, false); err != nil {
+		return err
+	}
+	if err := f.store.SaveStep(ctx, *s); err != nil {
+		return err
+	}
+	return f.drive.hook("save", s.Phase, true)
+}
+
+// finish records how a step ended and tells everybody who has to know.
+func (f *Files) finish(ctx context.Context, p domain.Plan, s *domain.Step, outcome error) error {
+	var why stop
+	var lost unclear
+	switch {
+	case outcome == nil:
+		s.State, s.Problem = domain.StepDone, ""
+	case errors.As(outcome, &why):
+		s.State, s.Problem = domain.StepFailed, string(why)
+	case errors.As(outcome, &lost):
+		s.State, s.Problem = domain.StepUnclear, lost.why
+	default:
+		return outcome // the database, the step goes on later
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	if s.State == domain.StepDone {
+		for _, fn := range f.done {
+			fn(ctx, p, *s)
+		}
+	}
+	s.FinishedAt = f.now()
+	if err := f.save(ctx, s); err != nil {
+		return err
+	}
+	if s.Kind == domain.StepTidy {
+		return nil
+	}
+	e := audit.Event{Action: "file." + string(s.Kind), ObjectType: "change", ObjectID: fmt.Sprint(s.ID), Outcome: audit.OK, Detail: s.Rule}
+	if s.State != domain.StepDone {
+		e.Outcome, e.Detail = audit.Failed, s.Problem
+		f.log.Warn("a file was not changed as planned", "change", s.ID, "kind", s.Kind, "state", s.State, "problem", s.Problem)
+	}
+	if f.audit != nil {
+		f.audit.Record(ctx, domain.Actor{Type: p.ActorType, UserID: p.UserID, Label: p.Actor}, e)
+	}
+	return nil
+}
+
+func (f *Files) conclude(ctx context.Context, p domain.Plan) error {
+	done, bad := 0, 0
+	for _, s := range p.Steps {
+		switch {
+		case s.Kind == domain.StepTidy:
+		case s.State == domain.StepDone:
+			done++
+		default:
+			bad++
+		}
+	}
+	p.State = domain.PlanDone
+	switch {
+	case bad > 0 && done > 0:
+		p.State = domain.PlanPartly
+	case bad > 0:
+		p.State = domain.PlanFailed
+	}
+	if err := f.store.EndPlan(ctx, p.ID, p.State, ""); err != nil {
+		return err
+	}
+	for _, fn := range f.ended {
+		fn(ctx, p)
+	}
+	return nil
+}
+
+// Plan returns a plan for whoever made it, and once it was confirmed for everybody who
+// may know about it.
+func (f *Files) Plan(ctx context.Context, actor domain.Actor, id string) (domain.Plan, error) {
+	if !actor.Can(domain.LibraryView) {
+		return domain.Plan{}, domain.ErrForbidden
+	}
+	p, err := f.store.Plan(ctx, id)
+	if err != nil {
+		return p, err
+	}
+	own := p.ActorType == actor.Type && p.UserID == actor.UserID && p.TokenID == actor.TokenID()
+	if (p.Concealed && !actor.Administrator()) || (p.State == domain.PlanOpen && !own) {
+		return domain.Plan{}, domain.ErrNotFound
+	}
+	return p, nil
+}
+
+// Change is a line of the journal.
+type Change = store.Change
+
+// Changes lists what was done with files, for people who may know about it.
+func (f *Files) Changes(ctx context.Context, actor domain.Actor, offset, limit int) ([]Change, int, error) {
+	if !actor.Can(domain.LibraryView) {
+		return nil, 0, domain.ErrForbidden
+	}
+	return f.store.Changes(ctx, actor.Administrator(), offset, limit)
+}
+
+// Everything returns the steps that delete an entry of a download folder with all its
+// files, one by one. Nothing is deleted that was not listed here.
+func (f *Files) Everything(ctx context.Context, at string) ([]domain.Step, error) {
+	folders, err := f.store.Folders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if h := home(folders, at); h == nil || h.Role != domain.RoleDownload || !strings.HasPrefix(at, h.Path+"/") {
+		return nil, ErrPlan
+	}
+	var steps []domain.Step
+	var walk func(at string, depth int) error
+	walk = func(at string, depth int) error {
+		info, err := f.drive.look(ctx, at)
+		switch {
+		case err != nil:
+			return err
+		case !info.exists:
+			return nil
+		case info.regular:
+			steps = append(steps, domain.Step{Kind: domain.StepDelete, Source: at, Needs: -1, Stamp: domain.Stamp{Size: info.size, ModTime: info.modTime}})
+			if len(steps) >= planMost {
+				return ErrPlan
+			}
+			return nil
+		case !info.dir || depth > 12:
+			return ErrPlan // a link or something else nobody expects
+		}
+		names, err := f.drive.list(ctx, at)
+		if err != nil {
+			return err
+		}
+		slices.Sort(names)
+		for _, name := range names {
+			if err := walk(at+"/"+name, depth+1); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	info, err := f.drive.look(ctx, at)
+	if err != nil {
+		return nil, err
+	}
+	if err := walk(at, 0); err != nil {
+		return nil, err
+	}
+	if info.dir {
+		steps = append(steps, domain.Step{Kind: domain.StepTidy, Source: at, Needs: -1})
+	}
+	return steps, nil
+}
+
+// Reason says whether confirming a plan would only show it, for the page that asks.
+func (f *Files) Reason(ctx context.Context, actor domain.Actor, p domain.Plan) (string, error) {
+	return f.decide(ctx, actor, p)
+}

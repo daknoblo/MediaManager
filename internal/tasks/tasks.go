@@ -75,6 +75,12 @@ func (e laterError) Unwrap() error { return e.error }
 // service being down. The task is repeated after wait, however often that takes.
 func Later(err error, wait time.Duration) error { return laterError{err, wait} }
 
+// Waits reports whether an error was made by Later.
+func Waits(err error) bool {
+	var later laterError
+	return errors.As(err, &later)
+}
+
 // Queue stores and runs tasks.
 type Queue struct {
 	store *store.Store

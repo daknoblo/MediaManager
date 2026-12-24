@@ -388,6 +388,9 @@ func span(first, rest string) []int {
 	return out
 }
 
+// Season returns the season a directory is for.
+func Season(dir string) (int, bool) { return seasonOf([]string{dir}) }
+
 // seasonOf returns the season the directories name, the innermost first.
 func seasonOf(dirs []string) (int, bool) {
 	for _, dir := range slices.Backward(dirs) {
