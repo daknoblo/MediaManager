@@ -32,7 +32,8 @@ make screenshots           # docs/images; needs Node.js 22 and Chromium, Chrome 
 The demo is the real application in a temporary directory with the data of
 `cmd/internal/demodata`. It imitates TMDB, SABnzbd and Prowlarr, refuses every request to another
 computer and draws its posters itself, so nothing real can get into a picture. The cookie
-`mm_demo_person` chooses the account, such as `user@example.com`. Take the pictures again
+`mm_demo_person` chooses the account, such as `user@example.com`, and `mm_demo_locale` the
+language. Take the pictures again
 after a change of the interface. Nothing publishes the demo or the pictures by itself.
 
 ## Change the interface

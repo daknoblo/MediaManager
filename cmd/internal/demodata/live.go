@@ -49,11 +49,14 @@ func arrivals() []seedFile {
 	}
 }
 
-type arrivalProber struct{}
+// Prober knows what the invented files in the download folder would contain.
+type Prober struct{}
 
-func (arrivalProber) Available() bool { return true }
+// Available implements inventory.Prober.
+func (Prober) Available() bool { return true }
 
-func (arrivalProber) Probe(_ context.Context, f *os.File) (domain.Technical, error) {
+// Probe implements inventory.Prober.
+func (Prober) Probe(_ context.Context, f *os.File) (domain.Technical, error) {
 	list := arrivals()
 	for _, folder := range seedFolders() {
 		if folder.Role == domain.RoleDownload {
@@ -129,7 +132,7 @@ func lookAtArrivals(ctx context.Context, cfg *config.Manager, st *store.Store, m
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 	model, queue, reader := titles.New(cfg, st, quiet), tasks.New(st, cfg.Gate(), quiet), disk.New(mediaDir)
 	language := ai.New(cfg, foundry.Identity{}, quiet)
-	files := inventory.New(cfg, st, reader, arrivalProber{}, model, library.New(cfg, st, model, quiet), language, queue, quiet, nil)
+	files := inventory.New(cfg, st, reader, Prober{}, model, library.New(cfg, st, model, quiet), language, queue, quiet, nil)
 	effects := fileops.New(cfg)
 	now := time.Now().Add(-time.Hour)
 	sorter := sorting.New(sorting.Parts{Config: cfg, Store: st, Disk: reader, Files: files, Effects: effects, Changes: fileops.NewFiles(effects, st, mediaDir, queue, nil, quiet),

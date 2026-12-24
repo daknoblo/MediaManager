@@ -1001,11 +1001,11 @@ templ takeoverBody(d TakeoverData) {
 				@MutationEpoch()
 				<label class="grid gap-1">
 					<span class="text-slate-300">{ t.T("takeover.file") }</span>
-					<input class="input" type="file" name="file" accept=".db,.sqlite,.sqlite3" required/>
+					<input class="input input-file" type="file" name="file" accept=".db,.sqlite,.sqlite3" required/>
 				</label>
 				<label class="grid gap-1">
 					<span class="text-slate-300">{ t.T("takeover.wal") }</span>
-					<input class="input" type="file" name="wal"/>
+					<input class="input input-file" type="file" name="wal"/>
 					<span class="text-xs text-slate-500">{ t.T("takeover.walHint") }</span>
 				</label>
 				<label class="grid gap-1">

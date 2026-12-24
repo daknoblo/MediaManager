@@ -108,7 +108,7 @@ templ importForm(d HistoryData) {
 				}
 				<label class="grid gap-1 text-sm">
 					<span class="text-slate-300">{ t.T("import.file", maxUploadText()) }</span>
-					<input class="input file:mr-3 file:rounded-md file:border-0 file:bg-slate-700 file:px-3 file:py-1 file:text-sm file:text-slate-100" type="file" name="file" accept=".csv,.txt,.json,.zip,text/csv,application/json,application/zip" required/>
+					<input class="input input-file" type="file" name="file" accept=".csv,.txt,.json,.zip,text/csv,application/json,application/zip" required/>
 				</label>
 				<div class="flex flex-wrap items-center gap-3">
 					<button class="btn-primary" type="submit">{ t.T("import.start") }</button>

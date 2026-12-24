@@ -49,6 +49,7 @@ type Options struct {
 	Log         *slog.Logger
 	Entries     *logbuf.Buffer // shown on the page with the log
 	Level       *slog.LevelVar
+	Prober      inventory.Prober // ffprobe if empty
 	// Access decides who may do what, once the database is open.
 	Access func(st *store.Store) (*server.Access, error)
 }
@@ -124,7 +125,10 @@ func New(o Options) (_ *App, err error) {
 
 	mediaDir := o.MediaDir
 	reader := disk.New(mediaDir)
-	files := inventory.New(cfg, st, reader, probe.New(), model, lib, language, queue, logger, sched.Recompute)
+	if o.Prober == nil {
+		o.Prober = probe.New()
+	}
+	files := inventory.New(cfg, st, reader, o.Prober, model, lib, language, queue, logger, sched.Recompute)
 	lib.WithFiles(files)
 	if err := files.Refresh(context.Background()); err != nil {
 		logger.Error("media folders do not count as library until the next scan", "err", err)

@@ -1,6 +1,6 @@
 # Third-party web assets
 
-## htmx 2.0.4 (static/htmx.min.js)
+## htmx 2.0.11 (static/htmx.min.js)
 
 ```text
 Zero-Clause BSD
@@ -18,7 +18,7 @@ AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT
 OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-## Tailwind CSS 3.4.17 (compiled into static/app.css)
+## Tailwind CSS 3.4.19 (compiled into static/app.css)
 
 ```text
 MIT License

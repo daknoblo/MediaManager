@@ -113,7 +113,7 @@ func crawl(pages http.Handler, locale string, most int) (map[string]string, erro
 		waiting = waiting[1:]
 		r := httptest.NewRequest(http.MethodGet, "http://localhost"+at, nil)
 		r.RemoteAddr = "127.0.0.1:1"
-		r.AddCookie(&http.Cookie{Name: "mm_locale", Value: locale})
+		r.AddCookie(&http.Cookie{Name: localeCookie, Value: locale})
 		w := httptest.NewRecorder()
 		pages.ServeHTTP(w, r)
 		if w.Code >= http.StatusInternalServerError {

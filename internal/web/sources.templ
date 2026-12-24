@@ -211,7 +211,7 @@ templ collectionBody(d CollectionData) {
 				<p class="text-slate-300">{ d.Layout.T.T("sources.takeOverHint") }</p>
 				<form method="post" action="/collection/import" enctype="multipart/form-data" class="flex flex-wrap items-center gap-3">
 					@MutationEpoch()
-					<input class="input min-w-0 file:mr-3 file:rounded-md file:border-0 file:bg-slate-700 file:px-3 file:py-1 file:text-sm file:text-slate-100" type="file" name="file" accept=".json,application/json" aria-label={ d.Layout.T.T("sources.takeOver") } required/>
+					<input class="input input-file" type="file" name="file" accept=".json,application/json" aria-label={ d.Layout.T.T("sources.takeOver") } required/>
 					<button class="btn-ghost" type="submit">{ d.Layout.T.T("import.start") }</button>
 				</form>
 			</div>

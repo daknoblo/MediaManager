@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -78,7 +79,10 @@ func TestDemoStandsOnItsOwn(t *testing.T) {
 			t.Fatal(err)
 		}
 		page := string(raw)
-		for _, no := range []string{" hx-", `method="post"`, "themoviedb.org/movie", "themoviedb.org/tv", ".invalid/", `href="/`, `src="/`} {
+		if want := fmt.Sprintf(`<html lang=%q`, map[bool]string{true: "de", false: "en"}[filepath.Base(filepath.Dir(file)) == "de"]); !strings.Contains(page, want) {
+			t.Errorf("%s is not in %s", file, want)
+		}
+		for _, no := range []string{" hx-", `method="post"`, "themoviedb.org/movie", "themoviedb.org/tv", ".invalid/", "mediamanager-demo-", `href="/`, `src="/`} {
 			if strings.Contains(page, no) {
 				t.Errorf("%s still has %q", filepath.Base(file), no)
 			}

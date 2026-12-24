@@ -36,6 +36,9 @@ const admin = "admin@example.com"
 // personCookie chooses whose pages are shown, by the address of an invented account.
 const personCookie = "mm_demo_person"
 
+// localeCookie chooses the language of that account.
+const localeCookie = "mm_demo_locale"
+
 func main() {
 	out := flag.String("out", "", "write the pages into this new directory and end")
 	listen := flag.String("listen", "127.0.0.1:8099", "address to listen on, on this computer")
@@ -124,7 +127,7 @@ func start(ctx context.Context, empty bool) (_ *demo, err error) {
 	http.DefaultTransport = d.offline
 	closers = append(closers, func() { http.DefaultTransport = before })
 	if !empty {
-		sab, prowlarr := services()
+		sab, prowlarr := services(files)
 		at, stop, err := serve(sab)
 		if err != nil {
 			return nil, err
@@ -136,7 +139,7 @@ func start(ctx context.Context, empty bool) (_ *demo, err error) {
 	}
 
 	entries := logbuf.New(300)
-	application, err := app.New(app.Options{DataDir: data, MediaDir: files, AnswerBytes: agent.DefaultMaxBytes, Entries: entries, Level: new(slog.LevelVar),
+	application, err := app.New(app.Options{DataDir: data, MediaDir: files, AnswerBytes: agent.DefaultMaxBytes, Entries: entries, Level: new(slog.LevelVar), Prober: demodata.Prober{},
 		Log: slog.New(logbuf.NewHandler(slog.NewTextHandler(io.Discard, nil), entries)), Access: access})
 	if err != nil {
 		return nil, err
@@ -146,17 +149,28 @@ func start(ctx context.Context, empty bool) (_ *demo, err error) {
 	watched := make(chan struct{})
 	go func() { application.Watch(watching); close(watched) }()
 	closers = append(closers, func() { end(); <-watched })
-	d.pages = d.offline.Pages(application.Pages)
+	d.pages = d.offline.Pages(application.Pages, strings.NewReplacer(files, "/data", data, "/appdata"))
 	return d, nil
 }
 
-// person signs everybody on this computer in, as whoever the cookie names.
-type person struct{}
+// person signs everybody on this computer in, as whoever the cookie names and with the
+// language another one names.
+type person struct {
+	accounts *auth.Accounts
+	store    *store.Store
+}
 
-func (person) Authenticate(r *http.Request) (auth.Identity, error) {
+func (p person) Authenticate(r *http.Request) (auth.Identity, error) {
 	email := admin
 	if c, err := r.Cookie(personCookie); err == nil && strings.HasSuffix(c.Value, "@example.com") {
 		email = c.Value
+	}
+	if c, err := r.Cookie(localeCookie); err == nil {
+		if u, err := p.store.UserByEmail(r.Context(), email); err == nil && u.Locale != c.Value {
+			if err := p.accounts.SetLocale(r.Context(), u.ID, c.Value); err != nil {
+				return auth.Identity{}, err
+			}
+		}
 	}
 	return auth.NewDev(email).Authenticate(r)
 }
@@ -167,12 +181,13 @@ func access(st *store.Store) (*server.Access, error) {
 	if err := accounts.EnsureAdmin(context.Background(), admin); err != nil {
 		return nil, err
 	}
-	return &server.Access{Audit: trail, Gate: &auth.Gate{Accounts: accounts, Authenticator: person{}, Mode: auth.ModeDev, Hosts: auth.NewHosts(nil, true)}}, nil
+	return &server.Access{Audit: trail, Gate: &auth.Gate{Accounts: accounts, Authenticator: person{accounts, st}, Mode: auth.ModeDev, Hosts: auth.NewHosts(nil, true)}}, nil
 }
 
 // services imitates SABnzbd and Prowlarr.
-func services() (*fakes.SAB, *fakes.Prowlarr) {
+func services(media string) (*fakes.SAB, *fakes.Prowlarr) {
 	sab := fakes.NewSAB()
+	sab.Root, sab.Categories[config.DefaultCategory] = media, media+"/downloads"
 	sab.Queue = []*fakes.Job{
 		{ID: "demo-1", Name: "Winterlight.2011.German.DL.1080p.WEB.x265-FAKE", Category: "movies", Status: "Downloading", Priority: "Normal", MB: 4300, Left: 1700},
 		{ID: "demo-2", Name: "Copper.Sky.S01E07.1080p.WEB.x265-FAKE", Category: "*", Status: "Queued", Priority: "Normal", MB: 1200, Left: 1200},

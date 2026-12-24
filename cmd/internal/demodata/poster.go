@@ -62,8 +62,9 @@ func drawPoster(title string) string {
 	return b.String()
 }
 
-// Pages lets the pages of the application show the drawn posters.
-func (o *Offline) Pages(next http.Handler) http.Handler {
+// Pages lets the pages of the application show the drawn posters, and the usual paths
+// instead of those on this computer.
+func (o *Offline) Pages(next http.Handler, paths *strings.Replacer) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if name, ok := strings.CutPrefix(r.URL.Path, PosterPath); ok {
 			svg, known := o.Poster(name)
@@ -79,7 +80,7 @@ func (o *Offline) Pages(next http.Handler) http.Handler {
 		next.ServeHTTP(page, r)
 		body := page.body.Bytes()
 		if strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") {
-			body = []byte(LocalPosters(string(body)))
+			body = []byte(paths.Replace(LocalPosters(string(body))))
 			w.Header().Del("Content-Length")
 		}
 		w.WriteHeader(page.status)

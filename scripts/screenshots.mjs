@@ -117,7 +117,7 @@ try {
     await page('Runtime.enable');
     await page('Log.enable');
     await page('Emulation.setDeviceMetricsOverride', { width: shot.width, height: shot.height, deviceScaleFactor: small ? 2 : 1.5, mobile: small });
-    for (const [name, value] of [['mm_locale', shot.locale ?? 'en'], ['mm_demo_person', shot.person ?? 'admin@example.com']]) {
+    for (const [name, value] of [['mm_demo_locale', shot.locale ?? 'en'], ['mm_demo_person', shot.person ?? 'admin@example.com']]) {
       await page('Network.setCookie', { name, value, url: base });
     }
     const loaded = new Promise((resolve) => {

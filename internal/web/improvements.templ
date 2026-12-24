@@ -119,7 +119,7 @@ templ improvement(t *i18n.Translator, v acquisition.Improvement) {
 			</dl>
 			<ul class="text-xs">
 				for _, n := range v.Reasons {
-					if n.Code != releases.Smaller || v.Saved <= 0 { // said above
+					if n.Code != releases.Smaller || v.Saved <= 0 {
 						<li class="text-emerald-200">{ noteText(t, n) }</li>
 					}
 				}

@@ -6,7 +6,7 @@ BINARY      := bin/mediamanager
 PKG         := ./...
 TEMPL       := go tool templ
 TAILWIND    := ./bin/tailwindcss
-TAILWIND_VERSION := v3.4.17
+TAILWIND_VERSION := v3.4.19
 CSS_INPUT   := internal/web/assets/input.css
 CSS_OUTPUT  := internal/web/assets/static/app.css
 

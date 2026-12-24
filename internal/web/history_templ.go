@@ -542,7 +542,7 @@ func importForm(d HistoryData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 45, "</span> <input class=\"input file:mr-3 file:rounded-md file:border-0 file:bg-slate-700 file:px-3 file:py-1 file:text-sm file:text-slate-100\" type=\"file\" name=\"file\" accept=\".csv,.txt,.json,.zip,text/csv,application/json,application/zip\" required></label><div class=\"flex flex-wrap items-center gap-3\"><button class=\"btn-primary\" type=\"submit\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 45, "</span> <input class=\"input input-file\" type=\"file\" name=\"file\" accept=\".csv,.txt,.json,.zip,text/csv,application/json,application/zip\" required></label><div class=\"flex flex-wrap items-center gap-3\"><button class=\"btn-primary\" type=\"submit\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
