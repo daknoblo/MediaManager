@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"math/rand/v2"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
@@ -149,7 +151,7 @@ func newLibrary(t *testing.T) *library {
 // start is a new process with the same database and drive.
 func (l *library) start() {
 	queue := tasks.New(l.st, l.cfg.Gate(), nil)
-	l.Files = NewFiles(New(l.cfg), l.st, l.root, queue, nil, nil)
+	l.Files = NewFiles(New(l.cfg), l.st, l.root, queue, nil, slog.New(slog.DiscardHandler))
 	l.settle, l.drive.pauses, l.drive.patience = 0, nil, time.Millisecond
 	if os.Getenv("MM_TEST_DRIVE") != "" {
 		l.settle = 1200 * time.Millisecond // as long as a network drive remembers
@@ -186,7 +188,7 @@ func (l *library) content() map[string]string {
 	l.t.Helper()
 	out := map[string]string{}
 	err := filepath.WalkDir(l.root, func(p string, e fs.DirEntry, err error) error {
-		if err != nil || !e.Type().IsRegular() {
+		if err != nil || !e.Type().IsRegular() || ghost(e.Name()) {
 			if errors.Is(err, fs.ErrNotExist) {
 				return nil
 			}
@@ -332,7 +334,7 @@ func scenarios() []scenario {
 		return []domain.Step{move(movie, aside), remove(old, 0, aside), swap}
 	}
 	swapped := map[string]string{old: movie, bystander: bystander, sub: sub, sample: sample}
-	return []scenario{
+	all := []scenario{
 		{"sort", sorting, []string{sample}, nil, sorted},
 		{"sort without exclusive rename", sorting, []string{sample}, noRename, sorted},
 		{"sort to another drive", sorting, []string{sample}, otherDrive, sorted},
@@ -344,6 +346,12 @@ func scenarios() []scenario {
 		{"delete a version", func() []domain.Step { return []domain.Step{remove(old, -1, movie)} }, []string{old}, nil,
 			map[string]string{movie: movie, bystander: bystander, sub: sub, sample: sample}},
 	}
+	if os.Getenv("MM_TEST_DRIVE") != "" {
+		// Drives in the network rename exclusively, and a file with two names cannot always
+		// be read there, so these tests could not look at what is going on.
+		all = slices.DeleteFunc(all, func(s scenario) bool { return strings.Contains(s.name, "without exclusive rename") })
+	}
+	return all
 }
 
 type crash struct{}
@@ -727,15 +735,82 @@ func TestTwoPathsToTheSameFile(t *testing.T) {
 	}
 }
 
+// The connection to a real network drive breaks. MM_TEST_BREAK is a command that breaks it
+// for a moment, see scripts/network-drive-test.sh.
+func TestTheConnectionBreaks(t *testing.T) {
+	command := os.Getenv("MM_TEST_BREAK")
+	if command == "" {
+		t.Skip("needs a network drive")
+	}
+	for _, sc := range scenarios() {
+		t.Run(sc.name, func(t *testing.T) {
+			total, l := 0, newLibrary(t)
+			l.usual()
+			count := l.confirm(sc.steps()...)
+			l.drive.fault = func(op, at string, after bool) error {
+				total++
+				if !after && sc.drive != nil {
+					return sc.drive(op, at)
+				}
+				return nil
+			}
+			if err, _ := l.attempt(count); err != nil {
+				t.Fatal(err)
+			}
+			for range 6 {
+				at := 1 + rand.IntN(total)
+				l := newLibrary(t)
+				l.usual()
+				id := l.confirm(sc.steps()...)
+				for _, name := range sc.deletes {
+					l.may[name] = true
+				}
+				n, broken := 0, ""
+				l.drive.fault = func(op, place string, after bool) error {
+					if n++; n == at {
+						broken = fmt.Sprintf("%s %s (%d of %d, after: %v)", op, place, n, total, after)
+						if out, err := exec.Command("sh", "-c", command).CombinedOutput(); err != nil {
+							t.Errorf("%s: %v", out, err)
+						}
+					}
+					if !after && sc.drive != nil {
+						return sc.drive(op, place)
+					}
+					return nil
+				}
+				err, deadline := error(nil), time.Now().Add(2*time.Minute)
+				for {
+					if err, _ = l.attempt(id); err == nil || !tasks.Waits(err) || time.Now().After(deadline) {
+						break
+					}
+					time.Sleep(200 * time.Millisecond)
+				}
+				t.Log(broken)
+				if p := l.plan(id); err != nil || p.State != domain.PlanDone {
+					t.Fatalf("%s: %v %+v", broken, err, p)
+				}
+				l.sound(broken)
+				l.clean(broken)
+				got := l.content()
+				for place, from := range sc.want {
+					if got[place] != l.known[from] {
+						t.Fatalf("%s: %s is not what was %s", broken, place, from)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestPlansThatAreRefused(t *testing.T) {
 	l := newLibrary(t)
 	l.usual()
 	l.put("papers/letter.txt", 20)
 	if err := os.Symlink(filepath.Join(l.root, "papers"), filepath.Join(l.root, "downloads", "link")); err != nil {
-		t.Fatal(err)
+		t.Log(err) // then the names are just missing
 	}
 	if err := os.Symlink(filepath.Join(l.root, "papers/letter.txt"), filepath.Join(l.root, "downloads", "letter.mkv")); err != nil {
-		t.Fatal(err)
+		t.Log(err)
 	}
 	for name, steps := range map[string][]domain.Step{
 		"nothing":                          {},
@@ -901,8 +976,12 @@ func TestStrangeNames(t *testing.T) {
 		if err, _ := l.attempt(id); err != nil {
 			t.Fatal(err)
 		}
-		if p := l.plan(id); p.State != domain.PlanDone || l.content()[place+"/"+name] != "content" {
+		if p := l.plan(id); p.State != domain.PlanDone {
 			t.Errorf("%q: %+v", name, p)
+		}
+		// Not from a list: some servers show other names than they accept.
+		if raw, err := os.ReadFile(filepath.Join(l.root, place, name)); err != nil || string(raw) != "content" {
+			t.Errorf("%q: %q, %v", name, raw, err)
 		}
 	}
 	l := newLibrary(t)

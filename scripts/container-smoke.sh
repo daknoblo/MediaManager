@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Starts the image the way an installation does and checks what a unit test
 # cannot: ownership of ./appdata, giving up root, the setup page, the refusal of
-# unsigned requests, the emergency sign-in and reading media without changing it.
+# unsigned requests, the emergency sign-in, reading media without changing it, showing
+# what sorting would do, and sorting once an administrator has switched that on.
 set -euo pipefail
 
 image=${1:-mediamanager-smoke:local}
@@ -10,13 +11,16 @@ suffix=$$
 name=mediamanager-smoke-$suffix
 volume=mediamanager-smoke-$suffix
 media=mediamanager-smoke-media-$suffix
+catalog=mediamanager-smoke-catalog-$suffix
+network=mediamanager-smoke-$suffix
 
 cleanup() {
   status=$?
   trap - EXIT
   if [ "$status" -ne 0 ]; then docker logs "$name" 2>&1 || true; fi
-  docker rm -f "$name" >/dev/null 2>&1 || true
-  docker volume rm "$volume" "$media" >/dev/null 2>&1 || true
+  docker rm -f "$name" "$catalog" >/dev/null 2>&1 || true
+  docker volume rm "$volume" "$media" "$catalog" >/dev/null 2>&1 || true
+  docker network rm "$network" >/dev/null 2>&1 || true
   exit "$status"
 }
 trap cleanup EXIT
@@ -64,6 +68,43 @@ scanned() { # waits until no scan runs or waits
   fail "the scan did not finish"
 }
 count_files() { page /files | grep -o 'data-file=' | wc -l | tr -d ' '; }
+post() { # path, fields; prints where it leads
+  local to=$1; shift
+  curl -fsS -o /dev/null -w '%{redirect_url}' -H "Cookie: $cookie" "$@" "$url$to" | sed "s|^$url||"
+}
+# What the form of an entry sends if nothing is changed in it.
+order() {
+  local html i=0 path
+  html=$(page "$1")
+  printf '%s\n' --data-urlencode "signature=$(sed -n 's/.*name="signature" value="\([^"]*\)".*/\1/p' <<<"$html")"
+  while read -r path; do
+    printf '%s\n' --data-urlencode "path=$path" --data-urlencode "action.$i=$(grep -o "name=\"action.$i\".*" <<<"$html" | grep -o 'value="[a-z]*" selected' | head -n1 | cut -d'"' -f2)"
+    i=$((i + 1))
+  done < <(grep -o 'name="path" value="[^"]*"' <<<"$html" | cut -d'"' -f4)
+}
+sort_entry() { # name, further fields; prints the page of the plan
+  local id field fields=(); id=$(entry "$1"); shift
+  while IFS= read -r field; do fields+=("$field"); done < <(order "/intake/$id")
+  post "/intake/$id/sort" "${fields[@]}" "$@"
+}
+entry() { page "/intake?show=$(state_of "$1")" | tr '\n' ' ' | grep -o "href=\"/intake/[0-9]*\">$1<" | grep -o '[0-9]*' | head -n1; }
+state_of() {
+  local show
+  for show in review certain waiting "done"; do
+    if grep -q ">$1<" <<<"$(page "/intake?show=$show")"; then echo "$show"; return; fi
+  done
+}
+wait_for() { # what, command
+  local what=$1; shift
+  for _ in $(seq 100); do
+    if "$@"; then return 0; fi
+    sleep 1
+  done
+  fail "never: $what"
+}
+is_state() { [ "$(state_of "$1")" = "$2" ]; }
+finished() { grep -q 'data-step-state="done"' <<<"$(page "$1")" && ! grep -q 'data-step-state="\(planned\|working\)"' <<<"$(page "$1")"; }
+in_media() { docker run --rm -v "$media:/data" "$helper" sh -c "$1"; }
 # Owner, permissions, size and times of everything, and what is inside.
 media_state() {
   docker run --rm -v "$media:/data:ro" "$helper" sh -c \
@@ -161,6 +202,115 @@ expect 303 "another scan" -X POST -H "Cookie: $cookie" "$url/files/scan"
 scanned
 [ "$(media_state)" = "$before" ] || fail "the media changed although nothing may write to them"
 
+echo "== downloads and a catalog of titles"
+docker network create "$network" >/dev/null
+docker volume create "$catalog" >/dev/null
+docker run -i --rm -v "$catalog:/c" "$helper" sh -c '
+  apk add -q --no-cache openssl
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj /CN=api.themoviedb.org \
+    -addext subjectAltName=DNS:api.themoviedb.org -keyout /c/key.pem -out /c/cert.pem 2>/dev/null
+  chmod 644 /c/*.pem; cat > /c/catalog.py' <<'PYTHON'
+import http.server, json, ssl, urllib.parse
+titles = {1: ("Tidewater", "2015-01-01"), 2: ("Kite Season", "2012-01-01"), 3: ("Paper Harbour", "2018-01-01")}
+class Catalog(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        url = urllib.parse.urlparse(self.path)
+        words = urllib.parse.parse_qs(url.query).get("query", [""])[0].lower()
+        movie = lambda i: {"id": i, "title": titles[i][0], "original_title": titles[i][0], "original_language": "en", "release_date": titles[i][1], "runtime": 0}
+        number = url.path.rsplit("/", 1)[-1]
+        if url.path == "/3/search/movie":
+            answer = {"results": [movie(i) for i in titles if titles[i][0].lower() == words]}
+        elif url.path.startswith("/3/movie/") and number.isdigit() and int(number) in titles:
+            answer = movie(int(number))
+        else:
+            answer = {"results": [], "genres": []}
+        self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(answer).encode())
+    def log_message(self, *a): pass
+server = http.server.HTTPServer(("", 443), Catalog)
+tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); tls.load_cert_chain("/c/cert.pem", "/c/key.pem")
+server.socket = tls.wrap_socket(server.socket, server_side=True)
+server.serve_forever()
+PYTHON
+docker run -d --name "$catalog" --network "$network" --network-alias api.themoviedb.org -v "$catalog:/c:ro" "${SMOKE_PYTHON_IMAGE:-docker.io/library/python:3-alpine}" python /c/catalog.py >/dev/null
+in_media '
+  set -e
+  mkdir -p /data/loading/Paper.Harbour.2018.1080p.WEB.x264-GRP/Subs /data/loading/Tidewater.2015.1080p.WEB.x264-GRP
+  cd /data/loading
+  cp "/data/films/Tidewater (2015)/Tidewater.2015.720p.mkv" Paper.Harbour.2018.1080p.WEB.x264-GRP/Paper.Harbour.2018.1080p.WEB.x264-GRP.mkv
+  echo 1 > Paper.Harbour.2018.1080p.WEB.x264-GRP/Paper.Harbour.2018.1080p.WEB.x264-GRP.de.srt
+  cp "/data/films/Tidewater (2015)/Tidewater.2015.720p.mkv" Tidewater.2015.1080p.WEB.x264-GRP/Tidewater.2015.1080p.WEB.x264-GRP.mkv
+  echo more >> Tidewater.2015.1080p.WEB.x264-GRP/Tidewater.2015.1080p.WEB.x264-GRP.mkv
+  chown -R 1000:1000 /data/loading; chmod -R u+rwX,g+rwX /data/loading'
+before=$(media_state)
+online=("${config[@]}" --network "$network" -v "$catalog:/ca:ro" -e SSL_CERT_FILE=/ca/cert.pem)
+fresh=Paper.Harbour.2018.1080p.WEB.x264-GRP
+known=Tidewater.2015.1080p.WEB.x264-GRP
+small() { page /versions | tr '\n' ' ' | grep -o 'name="file" value="[0-9]*"/*>[^>]*>Tidewater.2015.360p' | grep -o 'value="[0-9]*"' | grep -o '[0-9]*'; }
+
+# Everything a person can ask for, and nothing may change.
+try_everything() {
+  local plan file
+  for plan in "$(sort_entry "$fresh")" "$(sort_entry "$known" -d clash.0=replace)" "$(sort_entry "$known" -d clash.0=both)" "$(sort_entry "$known" -d clash.0=discard)"; do
+    [[ $plan == /plans/* ]] || fail "sorting shows no plan but $plan"
+    grep -q 'data-step=' <<<"$(page "$plan")" || fail "$plan shows no steps"
+    post "$plan/confirm" -d x=1 >/dev/null
+  done
+  file=$(small)
+  [ -n "$file" ] || fail "the version to delete is missing"
+  plan=$(post /versions/removal -d "file=$file")
+  [[ $plan == /plans/* ]] || fail "deleting a version shows no plan but $plan"
+  post "$plan/confirm" -d x=1 >/dev/null
+  grep -q data-outcome <<<"$(page /intake/compare)" || fail "the comparison remembers nothing"
+  sleep 3
+  [ "$(media_state)" = "$before" ] || { diff <(echo "$before") <(media_state) || true; fail "$1: the media changed"; }
+}
+
+echo "== everything can be tried with media that are mounted for reading only"
+start "${online[@]}" -v "$media:/data:ro"
+sign_in
+expect 200 "key for the catalog" -X POST -H "Cookie: $cookie" -d "tab=metadata&tmdb_api_key=smoke&tmdb_language=en-US&tmdb_region=DE" "$url/settings"
+expect 303 "choosing the download folder" -X POST -H "Cookie: $cookie" -d "path=loading&role=download" "$url/folders"
+expect 303 "scan with titles" -X POST -H "Cookie: $cookie" "$url/files/scan"
+scanned
+post /settings/sorting -d "threshold=90&quiet=1&rescan=1" >/dev/null
+wait_for "the download is recognized" is_state "$fresh" certain
+wait_for "the other download is recognized" is_state "$known" review
+grep -q 'data-preview="read_only"' <<<"$(page /intake)" || fail "the page does not say that the media are read only"
+try_everything "read only, preview mode"
+[ "$(post /settings/safety -d sure=1)" = "/settings/safety?done=saved" ] || fail "the preview mode cannot be switched off"
+try_everything "read only, preview mode off"
+[ "$(post /settings/safety -d what_if=1)" = "/settings/safety?done=saved" ] || fail "the preview mode cannot be switched on"
+
+echo "== the same with writable media in preview mode"
+start "${online[@]}" -v "$media:/data"
+sign_in
+wait_for "the download is still recognized" is_state "$fresh" certain
+grep -q 'data-preview="what_if"' <<<"$(page /intake)" || fail "the page does not say that the preview mode is on"
+try_everything "writable, preview mode"
+
+echo "== sorting and deleting after an administrator has switched the preview mode off"
+[ "$(post /settings/safety -d x=1)" = "/settings/safety?error=sure" ] || fail "the preview mode was switched off by accident"
+[ "$(post /settings/safety -d sure=1)" = "/settings/safety?done=saved" ] || fail "the preview mode cannot be switched off"
+sleep 65
+[ "$(media_state)" = "$before" ] || fail "files were changed although nobody asked"
+content() { in_media "cd /data && find . -type f -exec md5sum {} +" | sort; }
+was=$(content)
+plan=$(sort_entry "$fresh"); plan=${plan%%\?*}
+wait_for "sorted" finished "$plan"
+in_media "[ -f '/data/films/Paper Harbour (2018)/$fresh.mkv' ] && [ -f '/data/films/Paper Harbour (2018)/$fresh.de.srt' ] && [ ! -e /data/loading/$fresh ]" || fail "the download was not sorted"
+plan=$(sort_entry "$known" -d clash.0=both); plan=${plan%%\?*}
+wait_for "sorted next to the others" finished "$plan"
+[ "$(content | cut -d' ' -f1 | sort)" = "$(cut -d' ' -f1 <<<"$was" | sort)" ] || fail "a file was lost or changed while it was moved"
+scanned
+file=$(small)
+plan=$(post /versions/removal -d "file=$file")
+[ "$(content | wc -l)" -eq "$(wc -l <<<"$was")" ] || fail "a version was deleted without confirmation"
+post "$plan/confirm" -d x=1 >/dev/null
+wait_for "deleted" finished "$plan"
+[ "$(content | wc -l)" -eq $(($(wc -l <<<"$was") - 1)) ] || fail "not exactly one version was deleted"
+in_media "[ -z \"\$(find /data -name '.mm-*')\" ]" || fail "something is left behind"
+kept=$(count_files)
+
 echo "== chosen user"
 start "${config[@]}" -e MM_UID=1200 -e MM_GID=1300 -v "$media:/data:ro"
 runs_as 1200
@@ -172,8 +322,8 @@ start "${config[@]}"
 runs_as 65532
 all_owned "the way back" 65532 65532
 sign_in
-grep -q '/data:ro' <<<"$(page /folders)" || fail "the page does not explain how to mount the media"
-[ "$(count_files)" = 7 ] || fail "files count as gone while nothing is mounted"
+grep -q '/data' <<<"$(page /folders)" || fail "the page does not explain how to mount the media"
+[ "$(count_files)" = "$kept" ] || fail "files count as gone while nothing is mounted"
 
 echo "== development mode never starts in the image"
 if docker run --rm -e MM_AUTH_MODE=dev "$image" >/dev/null 2>&1; then

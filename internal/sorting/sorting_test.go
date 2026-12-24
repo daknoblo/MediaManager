@@ -133,6 +133,12 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	f := &fixture{t: t, st: st, root: filepath.Join(dir, "media"), tmdb: &catalog{answers: maps.Clone(known)}, sab: fakes.NewSAB(), logs: &bytes.Buffer{}}
+	if drive := os.Getenv("MM_TEST_DRIVE"); drive != "" { // see scripts/network-drive-test.sh
+		if f.root, err = os.MkdirTemp(drive, "mm-test-"); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(f.root) })
+	}
 	t.Cleanup(f.sab.Close)
 	old := http.DefaultTransport
 	http.DefaultTransport = &through{f.tmdb, old}

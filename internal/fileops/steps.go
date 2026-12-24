@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -128,6 +129,10 @@ func (r *runner) lost(ctx context.Context, err error) error {
 	if !disk.Transient(err) && !errors.Is(err, disk.ErrMissing) {
 		return nil
 	}
+	return r.pause(ctx)
+}
+
+func (r *runner) pause(ctx context.Context) error {
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -725,7 +730,7 @@ func (r *runner) tidy(ctx context.Context, at string, depth int) error {
 			}
 		}
 	}
-	if names, err = r.d.list(ctx, at); err != nil {
+	if names, err = r.left(ctx, at); err != nil {
 		return problemOf(err)
 	}
 	if len(names) > 0 {
@@ -742,6 +747,24 @@ func (r *runner) tidy(ctx context.Context, at string, depth int) error {
 	return nil // an empty directory that stays does no harm
 }
 
+// left lists what is in a directory. Network drives keep a deleted file under another
+// name until it is closed, which can take a moment.
+func (r *runner) left(ctx context.Context, at string) ([]string, error) {
+	for tries := 0; ; tries++ {
+		names, err := r.d.list(ctx, at)
+		if err != nil || len(names) == 0 || tries == 3 || slices.ContainsFunc(names, func(n string) bool { return !ghost(n) }) {
+			return names, err
+		}
+		if err := r.pause(ctx); err != nil {
+			return nil, err
+		}
+	}
+}
+
+func ghost(name string) bool {
+	return strings.HasPrefix(name, ".__smbfile_silly") || strings.HasPrefix(name, ".nfs")
+}
+
 // climb removes a directory of the library if it is empty, then the one above it, up to
 // the folder. Others next to it stay, even if they are empty.
 func (r *runner) climb(ctx context.Context, folder, at string) error {
@@ -751,7 +774,7 @@ func (r *runner) climb(ctx context.Context, folder, at string) error {
 			return problemOf(err)
 		}
 		if f.exists {
-			names, err := r.d.list(ctx, at)
+			names, err := r.left(ctx, at)
 			if err != nil {
 				return problemOf(err)
 			}
