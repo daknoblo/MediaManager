@@ -223,19 +223,27 @@ func (s *Service) chains(ctx context.Context, f *facts) ([]Chain, error) {
 	}
 	titles := map[string]known{}
 	var out []Chain
-	for _, p := range f.parts() {
+	parts := f.parts()
+	var wanted []media.Title
+	for _, p := range parts {
+		if p.title.TMDBID > 0 {
+			wanted = append(wanted, p.title)
+		}
+	}
+	// Lists come without seasons, and only entries know no poster.
+	stored, err := s.titles.Outlines(ctx, wanted)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range parts {
 		var k known
 		if p.title.TMDBID > 0 {
 			var ok bool
 			if k, ok = titles[p.title.Key()]; !ok {
 				k.title = p.title
-				// Lists come without seasons, and only entries know no poster.
-				if stored, err := s.titles.Lookup(ctx, p.title.Kind, p.title.TMDBID); err != nil {
-					return nil, err
-				} else if stored != nil && stored.Name != "" {
-					k.title = *stored
+				if t := stored[p.title.Key()]; t.Name != "" {
+					k.title = t
 				}
-				var err error
 				if k.there, err = s.presence(ctx, f.view, p.title.Kind, p.title.TMDBID); err != nil {
 					return nil, err
 				}

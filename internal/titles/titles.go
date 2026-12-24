@@ -106,6 +106,12 @@ func (s *Service) Lookup(ctx context.Context, kind string, id int64) (*media.Tit
 	return s.store.Title(ctx, kind, id, store.UsePersonal)
 }
 
+// Outlines returns what is stored about many titles by their keys, without their episodes,
+// releases and offers.
+func (s *Service) Outlines(ctx context.Context, wanted []media.Title) (map[string]media.Title, error) {
+	return s.store.Outlines(ctx, wanted)
+}
+
 // NeedsRequest reports whether Details would have to ask TMDB.
 func (s *Service) NeedsRequest(t *media.Title) bool { return !s.fresh(t, s.cfg.Get()) }
 

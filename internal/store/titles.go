@@ -123,6 +123,57 @@ func (s *Store) Title(ctx context.Context, kind string, id int64, use TitleUse) 
 
 const seasonColumns = `id, number, tmdb_id, name, air_date, poster, episode_count, language, fetched_at, expires_at`
 
+// Outlines returns what is stored about many titles by their keys. Seasons only have their
+// number and size, releases and offers are left out.
+func (s *Store) Outlines(ctx context.Context, wanted []media.Title) (map[string]media.Title, error) {
+	ids := make([]int64, 0, len(wanted))
+	for _, t := range wanted {
+		ids = append(ids, t.TMDBID)
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+titleColumns+titleFrom+`WHERE t.kind IN ('movie', 'series') AND t.tmdb_id IN (SELECT value FROM json_each(?))`, string(raw))
+	if err != nil {
+		return nil, fmt.Errorf("store: read titles: %w", err)
+	}
+	defer rows.Close()
+	out, key := map[string]media.Title{}, map[int64]string{}
+	var series []int64
+	for rows.Next() {
+		t, err := scanTitle(rows)
+		if err != nil {
+			return nil, fmt.Errorf("store: read titles: %w", err)
+		}
+		if out[t.Key()] = t; t.Kind == media.MediaSeries {
+			series, key[t.ID] = append(series, t.ID), t.Key()
+		}
+	}
+	if err := rows.Err(); err != nil || len(series) == 0 {
+		return out, err
+	}
+	if raw, err = json.Marshal(series); err != nil {
+		return nil, err
+	}
+	seasons, err := s.db.QueryContext(ctx, `SELECT title_id, number, episode_count FROM seasons WHERE title_id IN (SELECT value FROM json_each(?)) ORDER BY title_id, number`, string(raw))
+	if err != nil {
+		return nil, fmt.Errorf("store: read seasons: %w", err)
+	}
+	defer seasons.Close()
+	for seasons.Next() {
+		var id int64
+		var sn media.Season
+		if err := seasons.Scan(&id, &sn.Number, &sn.EpisodeCount); err != nil {
+			return nil, fmt.Errorf("store: read seasons: %w", err)
+		}
+		t := out[key[id]]
+		t.Seasons = append(t.Seasons, sn)
+		out[key[id]] = t
+	}
+	return out, seasons.Err()
+}
+
 func scanSeason(row rowScanner) (media.Season, error) {
 	var sn media.Season
 	var fetched, expires sql.NullString
