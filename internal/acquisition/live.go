@@ -229,7 +229,9 @@ func (s *Service) poll(ctx context.Context, all bool) error {
 	if setup != nil {
 		l.setup, l.setupAt = *setup, now
 	}
+	news := false
 	if readHistory {
+		news = !slices.EqualFunc(l.history, history, func(a, b sabnzbd.Entry) bool { return a.ID == b.ID && a.Status == b.Status && a.Storage == b.Storage })
 		l.history, l.historyAt = history, now
 	}
 	if readFiles {
@@ -241,6 +243,9 @@ func (s *Service) poll(ctx context.Context, all bool) error {
 	}
 	if err := s.follow(ctx, sab, queue); err != nil && ctx.Err() == nil {
 		s.log.Error("state of downloads could not be updated", "err", err)
+	}
+	if news && s.arrived != nil {
+		s.arrived()
 	}
 	return nil
 }

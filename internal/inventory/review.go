@@ -45,7 +45,7 @@ func reviewGroups(files []*domain.File) []*ReviewGroup {
 	index := map[string]*ReviewGroup{}
 	var out []*ReviewGroup
 	for _, f := range files {
-		if f.Match != domain.FileReview {
+		if !unclear(f) {
 			continue
 		}
 		key := strings.Join([]string{string(f.Name.Kind), strings.ToLower(f.Name.Title), strconv.Itoa(f.Name.Year), f.Reason}, "\x00")

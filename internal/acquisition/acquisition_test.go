@@ -741,6 +741,9 @@ func TestDeletingNeedsAPreviewAndTheRightToDoIt(t *testing.T) {
 	d := f.step(f.confirm().ID)
 	f.sab.Set(func() { f.sab.Queue[0].Left = 400 })
 	ctx := t.Context()
+	if err := f.SetSafety(ctx, f.admin, config.SafetySettings{}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := f.PreviewRemoval(ctx, f.loader, []string{d.Job}, nil); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatalf("without the permission: %v", err)
 	}

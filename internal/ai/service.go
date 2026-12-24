@@ -26,6 +26,8 @@ const (
 	Suggestions Task = "suggestions"
 	// Quality compares versions of the same video.
 	Quality Task = "quality"
+	// Sorting recognizes downloads by their names.
+	Sorting Task = "sorting"
 )
 
 const (

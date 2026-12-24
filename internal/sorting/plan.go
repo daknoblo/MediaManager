@@ -1,0 +1,709 @@
+package sorting
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/daknoblo/MediaManager/internal/disk"
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/fileops"
+	"github.com/daknoblo/MediaManager/internal/inventory"
+	"github.com/daknoblo/MediaManager/internal/media"
+	"github.com/daknoblo/MediaManager/internal/naming"
+	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/tasks"
+)
+
+// What to do about files the library has already.
+const (
+	ClashBoth    = "both"    // keep both
+	ClashReplace = "replace" // the old one goes once the new one is there
+	ClashDiscard = "discard" // the new one goes
+)
+
+// Order is what a person or a program wants to happen with an entry.
+type Order struct {
+	// Signature is the state of the entry that was shown.
+	Signature string
+	Folder    int64
+	Dir       string
+	Files     map[string]FileChoice
+	// Clash applies to all files without a choice of their own.
+	Clash string
+}
+
+// Outcome is what became of an order.
+type Outcome struct {
+	Plan domain.Plan
+	// Reason is set if confirming the plan would change nothing.
+	Reason string
+	// Started is set if it is being carried out. Otherwise somebody has to confirm it,
+	// because files would be deleted.
+	Started bool
+}
+
+func ref(item *store.IntakeItem) string { return strconv.FormatInt(item.ID, 10) }
+
+// Sort plans what an order says. Without deletions it starts at once.
+func (s *Service) Sort(ctx context.Context, actor domain.Actor, id int64, o Order) (Outcome, error) {
+	if !actor.Can(domain.Sort) {
+		return Outcome{}, domain.ErrForbidden
+	}
+	s.looking.Lock()
+	defer s.looking.Unlock()
+	item, err := s.visible(ctx, actor, id)
+	if err != nil {
+		return Outcome{}, err
+	}
+	if item.State == StateWorking || item.State == StateWaiting || item.State == StateGone {
+		return Outcome{}, ErrBusy
+	}
+	if err := s.current(ctx, &item, o.Signature); err != nil {
+		return Outcome{}, err
+	}
+	p, choice := proposalOf(&item), choiceOf(&item)
+	if o.Folder > 0 {
+		choice.Folder = o.Folder
+	}
+	if o.Dir = strings.TrimSpace(o.Dir); o.Dir != "" {
+		if !validDir(o.Dir) {
+			return Outcome{}, ErrInvalid
+		}
+		choice.Dir = o.Dir
+	}
+	for _, f := range p.videos() {
+		if c := o.Files[f.Path]; c.Number {
+			if !validNumbers(c) {
+				return Outcome{}, ErrInvalid
+			}
+			f.Season, f.Episodes, f.ByPerson = c.Season, c.Episodes, true
+		}
+	}
+	if err := s.arrange(ctx, actor, &item, &p, choice); err != nil {
+		return Outcome{}, err
+	}
+	if choice.Folder > 0 && p.Folder != 0 && p.Folder != choice.Folder {
+		return Outcome{}, ErrInvalid
+	}
+	steps, err := s.steps(ctx, actor, &item, p, o)
+	if err != nil {
+		return Outcome{}, err
+	}
+	plan, reason, err := s.ops.Propose(ctx, actor, domain.PlanSort, ref(&item), steps)
+	if err != nil {
+		return Outcome{}, planError(err)
+	}
+	out := Outcome{Plan: plan, Reason: reason}
+	if reason != "" {
+		return out, s.rememberSteps(ctx, &item, p, steps, actor.Label)
+	}
+	if plan.Deletes() {
+		return out, nil
+	}
+	if out.Plan, out.Reason, err = s.ops.Confirm(ctx, actor, plan.ID); err != nil {
+		return out, planError(err)
+	}
+	out.Started = out.Reason == ""
+	return out, s.begun(ctx, &item)
+}
+
+func validNumbers(c FileChoice) bool {
+	return c.Season >= 0 && c.Season <= 9999 && len(c.Episodes) > 0 && len(c.Episodes) <= 200 && !slices.ContainsFunc(c.Episodes, func(n int) bool { return n < 1 || n > 9999 })
+}
+
+func planError(err error) error {
+	switch {
+	case errors.Is(err, fileops.ErrStale):
+		return errors.Join(ErrChanged, err)
+	case errors.Is(err, fileops.ErrPlan):
+		return errors.Join(ErrInvalid, err)
+	}
+	return err
+}
+
+// current makes sure that an entry still is what was shown.
+func (s *Service) current(ctx context.Context, item *store.IntakeItem, shown string) error {
+	if shown != item.Signature {
+		return ErrChanged
+	}
+	at := item.Folder + "/" + item.Name
+	var files []Listed
+	if item.Directory {
+		var err error
+		if files, err = s.contents(ctx, at); err != nil {
+			return errors.Join(ErrChanged, err)
+		}
+	} else {
+		stamp, exists, err := s.ops.Stamp(ctx, at)
+		if err != nil {
+			return err
+		}
+		if exists {
+			files = []Listed{{Size: stamp.Size, ModTime: stamp.ModTime}}
+		}
+	}
+	if signature(files) != item.Signature {
+		return ErrChanged
+	}
+	return nil
+}
+
+func (s *Service) begun(ctx context.Context, item *store.IntakeItem) error {
+	// It may be over already.
+	now, err := s.store.IntakeItem(ctx, item.ID)
+	if err != nil || now.State == StateDone {
+		return err
+	}
+	open, err := s.store.PlansFor(ctx, domain.PlanSort, ref(item))
+	if err != nil {
+		return err
+	}
+	if len(open) == 0 || open[0].State != domain.PlanConfirmed {
+		return nil
+	}
+	item.State, item.Reason = StateWorking, ""
+	return s.store.SaveIntake(ctx, item)
+}
+
+// Confirm starts a plan somebody was shown.
+func (s *Service) Confirm(ctx context.Context, actor domain.Actor, id string) (domain.Plan, string, error) {
+	s.looking.Lock()
+	defer s.looking.Unlock()
+	p, reason, err := s.ops.Confirm(ctx, actor, id)
+	if err != nil || reason != "" || p.Kind != domain.PlanSort {
+		return p, reason, planError(err)
+	}
+	n, _ := strconv.ParseInt(p.Ref, 10, 64)
+	item, err := s.store.IntakeItem(ctx, n)
+	if err != nil {
+		return p, "", nil //nolint:nilerr // the plan counts, the entry only shows it
+	}
+	return p, "", s.begun(ctx, &item)
+}
+
+// note says what a file is, for the inventory.
+func note(f File) domain.StepNote {
+	n := domain.StepNote{TitleKind: f.TitleKind, TMDBID: f.TMDBID, Title: f.Title, Year: f.Year, Season: f.Season, Episodes: f.Episodes, ByPerson: f.ByPerson}
+	if f.Probe == domain.ProbeOK {
+		n.Tech = &f.Tech
+	}
+	return n
+}
+
+func stampOf(l Listed) domain.Stamp { return domain.Stamp{Size: l.Size, ModTime: l.ModTime} }
+
+func stampOfFile(f *domain.File) domain.Stamp {
+	return domain.Stamp{Size: f.Size, ModTime: f.ModTime.UnixNano()}
+}
+
+// second changes the name of a file a little.
+func second(target, mark string) string {
+	ext := path.Ext(target)
+	return strings.TrimSuffix(target, ext) + " " + mark + ext
+}
+
+// steps turns an order into single changes. Videos come first, then what belongs to
+// them, then what goes.
+func (s *Service) steps(ctx context.Context, actor domain.Actor, item *store.IntakeItem, p Proposal, o Order) ([]domain.Step, error) {
+	var steps, last []domain.Step
+	placed := map[string]string{} // targets of videos by their path
+	by := map[string]int{}        // steps of videos by their path
+	add := func(v domain.Step) int {
+		steps = append(steps, v)
+		return len(steps) - 1
+	}
+	action := func(f File) string {
+		if a := o.Files[f.Path].Action; a != "" {
+			return a
+		}
+		if f.Action == ActionDelete && !actor.Can(domain.Delete) {
+			return ActionKeep // only suggested
+		}
+		return f.Action
+	}
+	for path := range o.Files {
+		if !slices.ContainsFunc(p.Files, func(f File) bool { return f.Path == path }) {
+			return nil, ErrChanged
+		}
+	}
+	free := func(target string) (string, error) {
+		for n := 2; n < 20; n++ {
+			next := second(target, "("+strconv.Itoa(n)+")")
+			taken, err := s.ops.Taken(ctx, next)
+			if err != nil {
+				return "", err
+			}
+			if taken == "" {
+				return next, nil
+			}
+		}
+		return "", ErrInvalid
+	}
+	for _, f := range p.Files {
+		if f.Kind != KindVideo && f.Kind != KindExtra {
+			continue
+		}
+		from := source(item, f)
+		clash := o.Files[f.Path].Clash
+		if clash == "" {
+			clash = o.Clash
+		}
+		switch action(f) {
+		case ActionKeep:
+			continue
+		case ActionDelete:
+			v := domain.Step{Kind: domain.StepDelete, Source: from, Stamp: stampOf(f.Listed), Needs: -1, Note: note(f)}
+			last = append(last, v)
+			continue
+		case ActionMove:
+		default:
+			return nil, ErrInvalid
+		}
+		if f.Target == "" || f.Kind == KindExtra {
+			return nil, ErrInvalid
+		}
+		move := domain.Step{Kind: domain.StepMove, Source: from, Target: f.Target, Stamp: stampOf(f.Listed), Needs: -1, Note: note(f)}
+		if len(f.Clashes) == 0 {
+			by[f.Path] = add(move)
+			placed[f.Path] = move.Target
+			continue
+		}
+		same := slices.IndexFunc(f.Clashes, func(c Clash) bool { return c.SameName })
+		switch clash {
+		case ClashDiscard:
+			v := domain.Step{Kind: domain.StepDelete, Source: from, Stamp: stampOf(f.Listed), Needs: -1, Note: note(f)}
+			for _, c := range f.Clashes {
+				if c.File != nil {
+					v.Survivors = append(v.Survivors, domain.Survivor{Path: c.Path, Stamp: stampOfFile(c.File)})
+				}
+			}
+			if len(v.Survivors) == 0 {
+				return nil, ErrInvalid // nothing says that the other file has the same content
+			}
+			last = append(last, v)
+		case ClashBoth:
+			if same >= 0 {
+				next, err := free(f.Target)
+				if err != nil {
+					return nil, err
+				}
+				move.Target = next
+			}
+			by[f.Path] = add(move)
+			placed[f.Path] = move.Target
+		case ClashReplace:
+			if slices.ContainsFunc(f.Clashes, func(c Clash) bool { return c.File == nil || !c.Replaceable }) {
+				return nil, ErrInvalid
+			}
+			if same >= 0 {
+				move.Target = second(f.Target, "[new]")
+			}
+			at := add(move)
+			for i, c := range f.Clashes {
+				gone := add(domain.Step{Kind: domain.StepDelete, Source: c.Path, Stamp: stampOfFile(c.File), Needs: at, Survivors: []domain.Survivor{{Path: move.Target}}, Note: note(f)})
+				if i == same {
+					// The name is free now. Directory and letters stay as they are.
+					dir, _ := path.Split(move.Target)
+					final := domain.Step{Kind: domain.StepMove, Source: move.Target, Target: dir + path.Base(f.Target), Needs: gone, Note: note(f)}
+					last = append(last, final)
+				}
+			}
+			by[f.Path] = at
+			placed[f.Path] = f.Target
+		default:
+			return nil, ErrInvalid
+		}
+	}
+	for _, f := range p.Files {
+		if f.Kind == KindVideo || f.Kind == KindExtra {
+			continue
+		}
+		switch action(f) {
+		case ActionKeep:
+		case ActionDelete:
+			last = append(last, domain.Step{Kind: domain.StepDelete, Source: source(item, f), Stamp: stampOf(f.Listed), Needs: -1})
+		case ActionMove:
+			// Something without a video has no place in the library.
+			target := placed[f.Of]
+			if f.Kind != KindSidecar || target == "" {
+				if o.Files[f.Path].Action == ActionMove {
+					return nil, ErrInvalid
+				}
+				continue
+			}
+			name := base(item, f)
+			if own := path.Base(target); naming.Belongs(name, f.Of) || naming.Belongs(name, item.Name) {
+				// If the video got another name, what belongs to it does as well.
+				old := strings.TrimSuffix(path.Base(cmpOr(f.Of, item.Name)), path.Ext(cmpOr(f.Of, item.Name)))
+				name = strings.TrimSuffix(own, path.Ext(own)) + name[len(old):]
+			}
+			to := path.Dir(target) + "/" + name
+			taken, err := s.ops.Taken(ctx, to)
+			if err != nil {
+				return nil, err
+			}
+			if taken != "" || slices.ContainsFunc(steps, func(v domain.Step) bool { return strings.EqualFold(v.Target, to) }) {
+				continue // it stays where it is, nothing is replaced for a sidecar
+			}
+			add(domain.Step{Kind: domain.StepMove, Source: source(item, f), Target: to, Stamp: stampOf(f.Listed), Needs: by[f.Of]})
+		default:
+			return nil, ErrInvalid
+		}
+	}
+	steps = append(steps, last...)
+	if len(steps) == 0 {
+		return nil, ErrInvalid
+	}
+	if item.Directory {
+		steps = append(steps, domain.Step{Kind: domain.StepTidy, Source: item.Folder + "/" + item.Name, Needs: -1})
+	}
+	return steps, nil
+}
+
+func cmpOr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+// sortCertain sorts an entry without a person. Every video of it is certain and nothing
+// is in the way; what goes does so by a rule and only after all videos have arrived.
+func (s *Service) sortCertain(ctx context.Context, item *store.IntakeItem, p Proposal, settings Settings) error {
+	var steps, last []domain.Step
+	var stays []domain.Survivor
+	first := map[string]int{}
+	for _, f := range p.videos() {
+		if f.Confidence < settings.Threshold || f.Clash || f.Target == "" || f.Reason != "" {
+			return nil
+		}
+		first[f.Path] = len(steps)
+		steps = append(steps, domain.Step{Kind: domain.StepMove, Source: source(item, *f), Target: f.Target, Stamp: stampOf(f.Listed), Needs: -1, Note: note(*f)})
+		stays = append(stays, domain.Survivor{Path: f.Target})
+	}
+	if len(steps) == 0 {
+		return nil
+	}
+	for _, f := range p.Files {
+		switch {
+		case f.Kind == KindSidecar && f.Action == ActionMove && f.Confidence >= settings.Threshold:
+			taken, err := s.ops.Taken(ctx, f.Target)
+			if err != nil {
+				return &diskError{codeOf(err)}
+			}
+			if taken == "" {
+				steps = append(steps, domain.Step{Kind: domain.StepMove, Source: source(item, f), Target: f.Target, Stamp: stampOf(f.Listed), Needs: first[f.Of]})
+			}
+		case f.Kind == KindRest && f.Action == ActionDelete && settings.AutoDelete && f.Confidence >= settings.Threshold:
+			last = append(last, domain.Step{Kind: domain.StepDelete, Source: source(item, f), Stamp: stampOf(f.Listed), Needs: 0, Survivors: slices.Clone(stays), Rule: f.Rule})
+		}
+	}
+	steps = append(steps, last...)
+	if item.Directory {
+		steps = append(steps, domain.Step{Kind: domain.StepTidy, Source: item.Folder + "/" + item.Name, Needs: -1})
+	}
+	system := domain.SystemActor()
+	plan, reason, err := s.ops.Propose(ctx, system, domain.PlanSort, ref(item), steps)
+	if err == nil && reason == "" {
+		_, reason, err = s.ops.Confirm(ctx, system, plan.ID)
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if errors.Is(err, fileops.ErrStale) || errors.Is(err, fileops.ErrPlan) {
+		s.logFor(item).Info("an entry could not be sorted by itself", "entry", item.ID, "err", err)
+		item.State, item.Reason = StateReview, WhyProblem
+		return s.store.SaveIntake(ctx, item)
+	}
+	if err != nil {
+		return err
+	}
+	if reason != "" {
+		return nil
+	}
+	s.logFor(item).Info("an entry is being sorted", "entry", item.ID, "files", len(steps))
+	return s.begun(ctx, item)
+}
+
+// ended follows a plan that is over.
+func (s *Service) ended(ctx context.Context, p domain.Plan) {
+	if slices.ContainsFunc(p.Steps, func(v domain.Step) bool { return v.State == domain.StepDone && v.Kind != domain.StepTidy }) && p.Kind != domain.PlanDownload {
+		if err := s.enqueueRescan(ctx); err != nil {
+			s.log.Error("media servers will not be asked to read their libraries", "err", err)
+		}
+	}
+	if p.Kind != domain.PlanSort {
+		return
+	}
+	if err := s.concluded(ctx, p); err != nil {
+		s.log.Error("an entry of the intake was not updated", "entry", p.Ref, "err", err)
+	}
+}
+
+func (s *Service) concluded(ctx context.Context, p domain.Plan) error {
+	s.looking.Lock()
+	defer s.looking.Unlock()
+	id, _ := strconv.ParseInt(p.Ref, 10, 64)
+	item, err := s.store.IntakeItem(ctx, id)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	at := item.Folder + "/" + item.Name
+	files := []Listed{}
+	if item.Directory {
+		files, err = s.contents(ctx, at)
+	} else if stamp, exists, stampErr := s.ops.Stamp(ctx, at); stampErr != nil {
+		err = stampErr
+	} else if exists {
+		files = append(files, Listed{Size: stamp.Size, ModTime: stamp.ModTime})
+	}
+	if err != nil && !errors.Is(err, disk.ErrMissing) {
+		item.State, item.Signature = StateWaiting, "" // the next look knows more
+		return s.store.SaveIntake(ctx, &item)
+	}
+	if item.Listing, err = json.Marshal(files); err != nil {
+		return err
+	}
+	item.Signature = signature(files)
+	switch {
+	case p.State != domain.PlanDone:
+		// Not tried again by itself.
+		item.State, item.Reason = StateReview, WhyProblem
+	case len(files) > 0:
+		item.State, item.Reason = StateDone, WhyLeftover
+	default:
+		item.State, item.Reason = StateDone, ""
+	}
+	if len(files) > 0 {
+		folder, err := s.store.Folder(ctx, item.FolderID)
+		if err != nil || folder == nil {
+			return err
+		}
+		settings, err := s.Settings(ctx)
+		if err != nil {
+			return err
+		}
+		arrivals, err := s.downloads.Arrivals(ctx)
+		if err != nil {
+			return err
+		}
+		if next, err := s.study(ctx, *folder, &item, files, arrivals.Of(at), settings, true); err == nil {
+			if item.Proposal, err = json.Marshal(next); err != nil {
+				return err
+			}
+		}
+	}
+	return s.store.SaveIntake(ctx, &item)
+}
+
+// Rename settles the title of an entry.
+func (s *Service) Rename(ctx context.Context, actor domain.Actor, id int64, kind string, tmdbID int64) error {
+	if !actor.Can(domain.Sort) {
+		return domain.ErrForbidden
+	}
+	if (kind != media.MediaMovie && kind != media.MediaSeries) || tmdbID <= 0 {
+		return ErrInvalid
+	}
+	if err := s.titles.Load(ctx, kind, tmdbID); err != nil && !errors.Is(err, inventory.ErrNotConfigured) {
+		return err
+	}
+	t, err := s.titles.Lookup(ctx, kind, tmdbID)
+	if err != nil {
+		return err
+	}
+	if t == nil || t.Name == "" {
+		return domain.ErrNotFound
+	}
+	return s.change(ctx, actor, id, func(c *Choice) {
+		*c = Choice{Kind: kind, TMDBID: tmdbID, Title: t.Name, Year: t.Year, By: actor.Label}
+	})
+}
+
+// Forget lets MediaManager decide about the title again.
+func (s *Service) Forget(ctx context.Context, actor domain.Actor, id int64) error {
+	return s.change(ctx, actor, id, func(c *Choice) { *c = Choice{} })
+}
+
+// change stores a choice about an entry and studies it again.
+func (s *Service) change(ctx context.Context, actor domain.Actor, id int64, apply func(*Choice)) error {
+	if !actor.Can(domain.Sort) {
+		return domain.ErrForbidden
+	}
+	s.looking.Lock()
+	defer s.looking.Unlock()
+	item, err := s.visible(ctx, actor, id)
+	if err != nil {
+		return err
+	}
+	if item.State == StateWorking || item.State == StateGone {
+		return ErrBusy
+	}
+	c := choiceOf(&item)
+	apply(&c)
+	if item.Choice, err = json.Marshal(c); err != nil {
+		return err
+	}
+	folder, err := s.store.Folder(ctx, item.FolderID)
+	if err != nil || folder == nil {
+		return errors.Join(err, domain.ErrNotFound)
+	}
+	settings, err := s.Settings(ctx)
+	if err != nil {
+		return err
+	}
+	settings.Auto = false // whoever chooses the title also says when it starts
+	arrivals, err := s.downloads.Arrivals(ctx)
+	if err != nil {
+		return err
+	}
+	return s.again(ctx, *folder, &item, settings, arrivals)
+}
+
+// Keep leaves an entry where it is and does not ask about it any more, or takes that
+// back.
+func (s *Service) Keep(ctx context.Context, actor domain.Actor, id int64, keep bool) error {
+	if !actor.Can(domain.Sort) {
+		return domain.ErrForbidden
+	}
+	if !keep {
+		return s.Refresh(ctx, actor, id)
+	}
+	s.looking.Lock()
+	defer s.looking.Unlock()
+	item, err := s.visible(ctx, actor, id)
+	if err != nil {
+		return err
+	}
+	if item.State == StateWorking || item.State == StateGone {
+		return ErrBusy
+	}
+	item.State, item.Reason = StateKept, ""
+	return s.store.SaveIntake(ctx, &item)
+}
+
+const mostVersions = 20
+
+// RemoveVersions shows what deleting versions of titles would do. One version that was
+// examined has to stay of each, and it has to be there at the moment the others go.
+func (s *Service) RemoveVersions(ctx context.Context, actor domain.Actor, ids []int64) (domain.Plan, string, error) {
+	if !actor.Can(domain.Delete) {
+		return domain.Plan{}, "", domain.ErrForbidden
+	}
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	if len(ids) == 0 || len(ids) > mostVersions {
+		return domain.Plan{}, "", ErrInvalid
+	}
+	groups, err := s.files.AllVersions(ctx, actor)
+	if err != nil {
+		return domain.Plan{}, "", err
+	}
+	var steps []domain.Step
+	left := len(ids)
+	for _, g := range groups {
+		var gone, stay []*domain.File
+		for _, v := range g.Files {
+			if slices.Contains(ids, v.File.ID) {
+				gone = append(gone, v.File)
+			} else if v.File.Confirmed && v.File.Probe == domain.ProbeOK && v.File.Tech.Duration > 0 && v.File.Size > 0 {
+				stay = append(stay, v.File)
+			}
+		}
+		if len(gone) == 0 {
+			continue
+		}
+		left -= len(gone)
+		if len(stay) == 0 {
+			return domain.Plan{}, "", ErrLast
+		}
+		var survivors []domain.Survivor
+		for _, f := range stay {
+			survivors = append(survivors, domain.Survivor{Path: f.Folder + "/" + f.Path, Stamp: stampOfFile(f)})
+		}
+		for _, f := range gone {
+			at := f.Folder + "/" + f.Path
+			needs := len(steps)
+			steps = append(steps, domain.Step{Kind: domain.StepDelete, Source: at, Stamp: stampOfFile(f), Needs: -1, Survivors: slices.Clone(survivors),
+				Note: domain.StepNote{TitleKind: f.TitleKind, TMDBID: f.TMDBID, Title: f.TitleName, Year: f.TitleYear, Season: f.Season, Episodes: f.Episodes}})
+			beside, err := s.beside(ctx, at)
+			if err != nil {
+				return domain.Plan{}, "", err
+			}
+			for _, b := range beside {
+				b.Needs, b.Survivors = needs, slices.Clone(survivors)
+				steps = append(steps, b)
+			}
+			if strings.Contains(f.Path, "/") {
+				steps = append(steps, domain.Step{Kind: domain.StepTidy, Source: path.Dir(at), Needs: needs})
+			}
+		}
+	}
+	if left > 0 {
+		return domain.Plan{}, "", domain.ErrNotFound // not a version of anything, or not visible
+	}
+	p, reason, err := s.ops.Propose(ctx, actor, domain.PlanVersions, "", steps)
+	return p, reason, planError(err)
+}
+
+// beside returns the sidecars that belong to one video only.
+func (s *Service) beside(ctx context.Context, video string) ([]domain.Step, error) {
+	dir, name := path.Split(video)
+	list, err := s.disk.List(ctx, strings.TrimSuffix(dir, "/"))
+	if err != nil {
+		return nil, err
+	}
+	var out []domain.Step
+	for _, f := range list.Files {
+		if !naming.Sidecar(f.Name) || !naming.Belongs(f.Name, name) ||
+			slices.ContainsFunc(list.Files, func(o disk.Entry) bool {
+				return naming.Video(o.Name) && o.Name != name && naming.Belongs(f.Name, o.Name)
+			}) {
+			continue
+		}
+		out = append(out, domain.Step{Kind: domain.StepDelete, Source: dir + f.Name, Stamp: domain.Stamp{Size: f.Size, ModTime: f.ModTime.UnixNano()}})
+	}
+	return out, nil
+}
+
+const rescanAfter = 2 * time.Minute
+
+// enqueueRescan asks media servers a little later, once for everything until then.
+func (s *Service) enqueueRescan(ctx context.Context) error {
+	settings, err := s.Settings(ctx)
+	if err != nil || !settings.Rescan {
+		return err
+	}
+	t, err := s.queue.Task(tasks.Request{Type: TaskRescan})
+	if err != nil {
+		return err
+	}
+	t.RunAfter = s.now().Add(rescanAfter)
+	_, err = s.store.EnqueueTask(ctx, t)
+	s.queue.Wake()
+	return err
+}
+
+func (s *Service) rescanTask(ctx context.Context, _ domain.Task) error {
+	settings, err := s.Settings(ctx)
+	if err != nil || !settings.Rescan {
+		return err
+	}
+	n, reason, err := s.servers.Rescan(ctx, domain.SystemActor())
+	if err != nil {
+		return fmt.Errorf("a media server did not accept the scan: %w", err)
+	}
+	if reason == "" && n > 0 {
+		s.log.Info("media servers read their libraries again", "servers", n)
+	}
+	return nil
+}

@@ -1,0 +1,340 @@
+package sorting
+
+import (
+	"context"
+	"encoding/json"
+	"path"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/daknoblo/MediaManager/internal/disk"
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/fileops"
+	"github.com/daknoblo/MediaManager/internal/naming"
+	"github.com/daknoblo/MediaManager/internal/store"
+)
+
+// Where a file is compared with what MediaManager would have done.
+const (
+	OutcomeOpen      = ""          // it is still in the download folder
+	OutcomeSearching = "searching" // it is not there any more, nobody knows where it is
+	OutcomeSame      = "same"      // exactly where MediaManager wanted it
+	OutcomeName      = "name"      // in the same directory under another name
+	OutcomeTitle     = "title"     // with the same title, but in another directory of it
+	OutcomeOther     = "other"     // in the same media folder with another title
+	OutcomeFolder    = "folder"    // in another media folder
+	OutcomeGone      = "gone"      // deleted, or nowhere to be found
+	OutcomeKept      = "keptElse"  // it was to stay or to go, but is in the library
+)
+
+// Outcomes is the complete list in display order.
+var Outcomes = []string{OutcomeSame, OutcomeName, OutcomeTitle, OutcomeOther, OutcomeFolder, OutcomeKept, OutcomeGone, OutcomeSearching, OutcomeOpen}
+
+func titleOf(f File) []byte {
+	n := note(f)
+	n.Tech = nil
+	raw, _ := json.Marshal(n)
+	return raw
+}
+
+// remember notes what would happen with an entry now.
+func (s *Service) remember(ctx context.Context, item *store.IntakeItem, p Proposal, by string) error {
+	var list []store.SortDecision
+	for _, f := range p.Files {
+		d := store.SortDecision{FolderID: item.FolderID, Item: item.Name, Source: source(item, f), Size: f.Size, ModTime: f.ModTime, Action: f.Action, Target: f.Target,
+			Certain: by == "" && p.Reason == "" && f.Action != ActionKeep, Confidence: f.Confidence, Reason: f.Reason, By: by, Title: titleOf(f), Concealed: item.AdminOnly || p.Concealed}
+		if d.Reason == "" && f.Kind == KindVideo {
+			d.Reason = p.Reason
+		}
+		if d.Reason == "" {
+			d.Reason = f.Rule
+		}
+		list = append(list, d)
+	}
+	return s.store.SaveDecisions(ctx, list)
+}
+
+// rememberSteps notes what a person would have had done.
+func (s *Service) rememberSteps(ctx context.Context, item *store.IntakeItem, p Proposal, steps []domain.Step, by string) error {
+	for i := range p.Files {
+		f := &p.Files[i]
+		f.Action, f.Target = ActionKeep, ""
+		at := source(item, *f)
+		for _, v := range steps {
+			switch {
+			case v.Kind == domain.StepTidy || !strings.EqualFold(v.Source, at):
+			case v.Kind == domain.StepDelete:
+				f.Action, f.Reason = ActionDelete, ""
+			default:
+				f.Action, f.Target, f.Reason = ActionMove, v.Target, ""
+				for _, w := range steps { // a name that was only in between
+					if w.Kind == domain.StepMove && w.Source == v.Target {
+						f.Target = w.Target
+					}
+				}
+			}
+		}
+	}
+	p.Reason = ""
+	return s.remember(ctx, item, p, by)
+}
+
+// settle finds out where files are that another program took out of the download folders.
+func (s *Service) settle(ctx context.Context) error {
+	open, err := s.store.Decisions(ctx, true, true, 5000)
+	if err != nil || len(open) == 0 {
+		return err
+	}
+	items, err := s.store.IntakeItems(ctx, 0)
+	if err != nil {
+		return err
+	}
+	folders, err := s.store.Folders(ctx)
+	if err != nil {
+		return err
+	}
+	there := map[string]bool{}
+	for i := range items {
+		if items[i].State == StateGone {
+			continue
+		}
+		var files []Listed
+		_ = json.Unmarshal(items[i].Listing, &files)
+		for _, f := range files {
+			there[source(&items[i], File{Listed: f})] = true
+		}
+	}
+	var library []*domain.File
+	dirs := map[string][]string{} // where videos of an entry were found
+	settle := func(d store.SortDecision) error { return s.store.SettleDecision(ctx, d) }
+	var rest []store.SortDecision
+	video := func(d store.SortDecision) bool { return naming.Video(path.Base(d.Source)) }
+	for _, d := range open {
+		if there[d.Source] {
+			continue
+		}
+		if d.LeftAt.IsZero() {
+			// It is only gone if its folder could be read.
+			if s.problem(d.FolderID) != "" {
+				continue
+			}
+			d.LeftAt, d.Outcome = s.now(), OutcomeSearching
+		}
+		if !video(d) {
+			rest = append(rest, d)
+			continue
+		}
+		if library == nil {
+			if library, err = s.libraryFiles(ctx); err != nil {
+				return err
+			}
+		}
+		found, err := s.locate(ctx, d, library)
+		if err != nil {
+			return err
+		}
+		s.judge(&d, found, folders)
+		if found != "" {
+			dirs[d.Item] = append(dirs[d.Item], path.Dir(found))
+		}
+		if err := settle(d); err != nil {
+			return err
+		}
+	}
+	for _, d := range rest {
+		found := ""
+		for _, dir := range append([]string{path.Dir(d.Target)}, dirs[d.Item]...) {
+			if dir == "." || dir == "" {
+				continue
+			}
+			at := dir + "/" + path.Base(d.Source)
+			if stamp, exists, err := s.ops.Stamp(ctx, at); err == nil && exists && stamp.Size == d.Size {
+				found = at
+				break
+			}
+		}
+		s.judge(&d, found, folders)
+		if err := settle(d); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Service) problem(folder int64) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.problems[folder]
+}
+
+func (s *Service) libraryFiles(ctx context.Context) ([]*domain.File, error) {
+	all, err := s.store.Files(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(all, func(f *domain.File) bool { return !f.Role.Library() }), nil
+}
+
+// locate returns where a video is now: first where MediaManager wanted it, then what the
+// inventory knows.
+func (s *Service) locate(ctx context.Context, d store.SortDecision, library []*domain.File) (string, error) {
+	if d.Target != "" {
+		if dir, name := path.Split(d.Target); disk.Valid(d.Target) {
+			// Only if the drive answers something is concluded from it.
+			if there, err := s.ops.Taken(ctx, d.Target); err == nil && there != "" {
+				if stamp, exists, err := s.ops.Stamp(ctx, dir+there); err == nil && exists && stamp.Size == d.Size && fileops.Alike(there, name) {
+					return dir + there, nil
+				}
+			}
+		}
+	}
+	second := ""
+	for _, f := range library {
+		if f.Size != d.Size {
+			continue
+		}
+		at := f.Folder + "/" + f.Path
+		if fileops.Alike(path.Base(f.Path), path.Base(d.Source)) {
+			return at, nil
+		}
+		if f.ModTime.UnixNano() == d.ModTime {
+			second = at // another name, the same content
+		}
+	}
+	return second, nil
+}
+
+const searchFor = 48 * time.Hour
+
+// judge compares where a file is with where it should have gone.
+func (s *Service) judge(d *store.SortDecision, found string, folders []domain.Folder) {
+	d.Found = found
+	if found == "" {
+		d.Outcome = OutcomeGone
+		if d.Action != ActionDelete && !s.searched(*d, folders) {
+			d.Outcome = OutcomeSearching
+		}
+		if d.Action == ActionDelete {
+			d.Outcome = OutcomeSame
+		}
+		return
+	}
+	for _, f := range folders {
+		if f.AdminOnly && strings.HasPrefix(strings.ToLower(found), strings.ToLower(f.Path)+"/") {
+			d.Concealed = true
+		}
+	}
+	if d.Action != ActionMove {
+		d.Outcome = OutcomeKept
+		return
+	}
+	home := func(at string) (string, []string) {
+		for _, f := range folders {
+			if rest, ok := strings.CutPrefix(strings.ToLower(at), strings.ToLower(f.Path)+"/"); ok {
+				return f.Path, strings.Split(at[len(at)-len(rest):], "/")
+			}
+		}
+		return "", nil
+	}
+	wanted, a := home(d.Target)
+	folder, b := home(found)
+	switch {
+	case fileops.Alike(found, d.Target):
+		d.Outcome = OutcomeSame
+	case fileops.Alike(path.Dir(found), path.Dir(d.Target)):
+		d.Outcome = OutcomeName
+	case wanted != folder:
+		d.Outcome = OutcomeFolder
+	case len(a) > 1 && len(b) > 1 && fileops.Alike(a[0], b[0]):
+		d.Outcome = OutcomeTitle
+	default:
+		d.Outcome = OutcomeOther
+	}
+}
+
+// searched reports whether everywhere was looked since a file left.
+func (s *Service) searched(d store.SortDecision, folders []domain.Folder) bool {
+	if s.now().Sub(d.LeftAt) > searchFor {
+		return true
+	}
+	return !slices.ContainsFunc(folders, func(f domain.Folder) bool { return f.Role.Library() && !f.ScannedAt.After(d.LeftAt) })
+}
+
+// Decision is a remembered decision for display.
+type Decision struct {
+	store.SortDecision
+	Note domain.StepNote
+}
+
+// Comparison is the result of the preview mode so far.
+type Comparison struct {
+	List    []Decision
+	Total   int
+	Counts  map[string]int // by outcome
+	Settled int            // files another program took
+	Agreed  int            // of those, as MediaManager would have done
+	Sure    int            // settled ones MediaManager would have sorted without asking
+	Wrong   int            // of those, somewhere else than MediaManager wanted
+	Pages   int
+	Number  int
+	Outcome string
+}
+
+const decisionsPerPage = 50
+
+// Comparison compares what MediaManager would have done with what became of the files.
+// Only videos count, everything else follows them.
+func (s *Service) Comparison(ctx context.Context, actor domain.Actor, outcome string, page int) (Comparison, error) {
+	if !actor.Can(domain.LibraryView) {
+		return Comparison{}, domain.ErrForbidden
+	}
+	all, err := s.store.Decisions(ctx, actor.Administrator(), false, 20000)
+	if err != nil {
+		return Comparison{}, err
+	}
+	hidden, err := s.files.Hidden(ctx)
+	if err != nil {
+		return Comparison{}, err
+	}
+	out := Comparison{Counts: map[string]int{}, Outcome: outcome}
+	var list []Decision
+	for _, d := range all {
+		if !actor.Administrator() && (hidden.Inside(d.Source) || hidden.Inside(d.Target) || hidden.Inside(d.Found)) {
+			continue
+		}
+		v := Decision{SortDecision: d}
+		_ = json.Unmarshal(d.Title, &v.Note)
+		if naming.Video(path.Base(d.Source)) {
+			out.Counts[d.Outcome]++
+			if d.Outcome != OutcomeOpen && d.Outcome != OutcomeSearching {
+				out.Settled++
+				if d.Outcome == OutcomeSame {
+					out.Agreed++
+				}
+				if d.Certain {
+					out.Sure++
+					if d.Outcome != OutcomeSame {
+						out.Wrong++
+					}
+				}
+			}
+		}
+		if outcome == "" || (outcome == "open" && d.Outcome == OutcomeOpen) || d.Outcome == outcome {
+			list = append(list, v)
+		}
+	}
+	out.Total, out.Pages = len(list), max(1, (len(list)+decisionsPerPage-1)/decisionsPerPage)
+	out.Number = max(1, min(page, out.Pages))
+	from := (out.Number - 1) * decisionsPerPage
+	out.List = list[from:min(len(list), from+decisionsPerPage)]
+	return out, nil
+}
+
+// ClearComparison begins a new comparison.
+func (s *Service) ClearComparison(ctx context.Context, actor domain.Actor) error {
+	if !actor.Administrator() {
+		return domain.ErrForbidden
+	}
+	return s.store.ClearDecisions(ctx)
+}

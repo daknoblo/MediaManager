@@ -21,6 +21,9 @@ const (
 	Factory  = store.ResetFactory
 )
 
+// ErrUnfinished reports changes of files that have to come to an end first.
+var ErrUnfinished = store.ErrUnfinished
+
 type Service struct {
 	cfg   *config.Manager
 	store *store.Store

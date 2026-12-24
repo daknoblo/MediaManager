@@ -53,6 +53,8 @@ var (
 	ErrPerson = errors.New("only a person can decide this")
 	// ErrOffline reports that SABnzbd does not answer.
 	ErrOffline = errors.New("SABnzbd does not answer")
+	// ErrFiles reports media that cannot be read or deleted.
+	ErrFiles = errors.New("the files cannot be reached")
 	// ErrUnchanged reports that SABnzbd did not do what it was asked for.
 	ErrUnchanged = errors.New("SABnzbd did not carry it out")
 )
@@ -104,6 +106,10 @@ type Service struct {
 
 	live   live
 	budget budget
+	// arrived is called when the history of SABnzbd is different.
+	arrived       func()
+	safetyChanged func(context.Context)
+	media         *fileops.Files // deletes the files of complete downloads, can be nil
 	// changing serializes changes of jobs, so that every answer shows its own result.
 	changing sync.Mutex
 }
@@ -365,14 +371,37 @@ func (s *Service) Configure(_ context.Context, actor domain.Actor, in Setup) err
 	return nil
 }
 
-// SetSafety changes what may have an effect outside. Only people can do that.
-func (s *Service) SetSafety(_ context.Context, actor domain.Actor, v config.SafetySettings) error {
+// SetSafety changes what may have an effect outside. Only people can do that, and only
+// administrators can allow more than before.
+func (s *Service) SetSafety(ctx context.Context, actor domain.Actor, v config.SafetySettings) error {
 	if actor.Type != domain.ActorUser || !actor.Can(domain.Settings) {
 		return domain.ErrForbidden
 	}
-	_, err := s.cfg.UpdateGlobals(func(c *config.Settings) error { c.Safety = v; return nil })
+	changed := false
+	_, err := s.cfg.UpdateGlobals(func(c *config.Settings) error {
+		if c.Safety.Loosens(v) && !actor.Administrator() {
+			return domain.ErrForbidden
+		}
+		changed = c.Safety != v
+		c.Safety = v
+		return nil
+	})
+	if err == nil && changed && s.safetyChanged != nil {
+		s.safetyChanged(ctx)
+	}
 	return err
 }
 
+// OnSafety registers what follows a change of the limits. Configure before Run.
+func (s *Service) OnSafety(fn func(context.Context)) { s.safetyChanged = fn }
+
 // Safety returns the current limits.
 func (s *Service) Safety() config.SafetySettings { return s.cfg.Get().Safety }
+
+// WithMedia lets complete downloads be deleted with their files. SABnzbd itself only
+// forgets them.
+func (s *Service) WithMedia(f *fileops.Files) *Service {
+	s.media = f
+	f.OnEnd(s.mediaDeleted)
+	return s
+}

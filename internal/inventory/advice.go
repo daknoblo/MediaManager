@@ -267,6 +267,9 @@ func (s *Service) advice(ctx context.Context, p advicePayload) (Advice, error) {
 // destructive finds wordings that claim or demand that files go away.
 var destructive = regexp.MustCompile(`(?i)\b(?:ge)?l(?:ö|oe)sch|\bentfern|\bdelet|\bremov|\beras|\bpapierkorb|\btrash|\bwegwerf|\bdiscard`)
 
+// Suggestion bounds a text written by a language model, see suggestion.
+func Suggestion(text string) string { return suggestion(text) }
+
 // suggestion bounds a text written by the model. One that does not read like a
 // suggestion is dropped; the page then only says which version is meant.
 func suggestion(text string) string {

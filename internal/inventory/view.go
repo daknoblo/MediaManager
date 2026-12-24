@@ -116,7 +116,7 @@ func build(files []*domain.File, profile quality.Profile) *view {
 		if !f.Confirmed {
 			n.unconfirmed++
 		}
-		if f.Match == domain.FileReview {
+		if unclear(f) {
 			v.totals.Review++
 		}
 		if f.Probe == domain.ProbeNone || f.Probe == domain.ProbeRetry {
@@ -411,10 +411,16 @@ func (s *Service) Files(ctx context.Context, actor domain.Actor, q FileQuery) (F
 	return out, nil
 }
 
+// unclear reports whether a person has to say what a file is. Downloads are asked about
+// when they are sorted, and not twice.
+func unclear(f *domain.File) bool {
+	return f.Match == domain.FileReview && f.Role != domain.RoleDownload
+}
+
 func shown(r Row, show string) bool {
 	switch show {
 	case ShowReview:
-		return r.Match == domain.FileReview
+		return unclear(r.File)
 	case ShowVersions:
 		return r.Versions > 1
 	case ShowProfile:
