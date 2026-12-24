@@ -282,6 +282,21 @@ func disputed(folders []domain.Folder, origins store.Origins, steps []domain.Ste
 		}
 		return at
 	}
+	// In the library only what the inventory reads from a name counts.
+	cut := func(places []string) string {
+		for _, at := range places {
+			found := ""
+			if h := home(folders, at); h != nil && h.Role.Library() {
+				found = naming.Parse(h.Role, strings.TrimPrefix(at, h.Path+"/")).Edition
+			} else {
+				found = naming.Cut(at)
+			}
+			if found != "" {
+				return found
+			}
+		}
+		return ""
+	}
 	goes := append([]string{below(source)}, of(source, stamp)...)
 	return slices.ContainsFunc(s.Survivors, func(v domain.Survivor) bool {
 		stays := append([]string{v.Path}, of(v.Path, v.Stamp)...)
@@ -290,7 +305,7 @@ func disputed(folders []domain.Folder, origins store.Origins, steps []domain.Ste
 				stays = append(append(stays, below(o.Source)), of(o.Source, o.Stamp)...)
 			}
 		}
-		return naming.Apart(goes, stays) || foreign(goes) != foreign(stays) || naming.Cut(goes...) != naming.Cut(stays...)
+		return naming.Apart(goes, stays) || foreign(goes) != foreign(stays) || cut(goes) != cut(stays)
 	})
 }
 

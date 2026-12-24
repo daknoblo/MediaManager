@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"time"
 
 	"github.com/daknoblo/MediaManager/internal/domain"
@@ -306,13 +307,35 @@ func adopt(ctx context.Context, q querier, folder domain.Folder, f SeenFile) err
 	if _, err := q.ExecContext(ctx, `UPDATE files SET (probe, probe_error, probe_version, technical) = (SELECT probe, probe_error, probe_version, technical FROM files WHERE id = ?) WHERE id = ? AND probe = ''`, twin, f.ID); err != nil {
 		return fmt.Errorf("store: adopt technical data: %w", err)
 	}
-	if folder.Role != domain.RoleOther && (match == domain.FileManual || match == domain.FileIgnored) {
-		if _, err := q.ExecContext(ctx, `UPDATE files SET (match, reason, title_id, season, episodes) = (SELECT match, reason, title_id, season, episodes FROM files WHERE id = ?1) WHERE id = ?2 AND match <> 'manual'
-            AND (SELECT json_extract(parsed, '$.season', '$.episodes', '$.tmdbId') FROM files WHERE id = ?1) IS json_extract(parsed, '$.season', '$.episodes', '$.tmdbId')`, twin, f.ID); err != nil {
+	keep := match == domain.FileIgnored
+	if match == domain.FileManual {
+		if keep, err = agrees(ctx, q, twin, f.ID); err != nil {
+			return err
+		}
+	}
+	if folder.Role != domain.RoleOther && keep {
+		if _, err := q.ExecContext(ctx, `UPDATE files SET (match, reason, title_id, season, episodes) = (SELECT match, reason, title_id, season, episodes FROM files WHERE id = ?) WHERE id = ? AND match <> 'manual'`, twin, f.ID); err != nil {
 			return fmt.Errorf("store: adopt assignment: %w", err)
 		}
 	}
 	return nil
+}
+
+// agrees reports whether the name of a file still fits what a person has said about it at its
+// old place. A directory that only got a tag or a season of what was decided says nothing new.
+func agrees(ctx context.Context, q querier, old, fresh int64) (bool, error) {
+	var season int
+	var title int64
+	var before, after []byte
+	if err := q.QueryRowContext(ctx, `SELECT f.season, COALESCE(t.tmdb_id, 0), f.parsed, (SELECT parsed FROM files WHERE id = ?) FROM files f LEFT JOIN titles t ON t.id = f.title_id WHERE f.id = ?`, fresh, old).Scan(&season, &title, &before, &after); err != nil {
+		return false, fmt.Errorf("store: compare names: %w", err)
+	}
+	var was, is domain.FileName
+	if err := errors.Join(json.Unmarshal(before, &was), json.Unmarshal(after, &is)); err != nil {
+		return false, fmt.Errorf("store: compare names: %w", err)
+	}
+	return slices.Equal(was.Episodes, is.Episodes) && (is.Season == was.Season || is.Season < 0 || (was.Season < 0 && is.Season == season)) &&
+		(is.TMDBID == 0 || is.TMDBID == was.TMDBID || is.TMDBID == title), nil
 }
 
 // MovedFile is a file that was brought to another place.

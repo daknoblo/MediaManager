@@ -153,7 +153,9 @@ func inherit(ctx context.Context, q querier, folder string, f SeenFile) error {
 	if f.Size == 0 {
 		return nil
 	}
-	rows, err := q.QueryContext(ctx, `SELECT d.path || '/' || f.path, d.role = 'download' FROM files f JOIN folders d ON d.id = f.folder_id WHERE f.size = ? AND f.mtime_ns = ? AND f.id <> ? ORDER BY f.id DESC LIMIT 20`, f.Size, f.ModTime, f.ID)
+	// Entries of download folders are known from the comparison, even if no scan has seen them.
+	rows, err := q.QueryContext(ctx, `SELECT * FROM (SELECT d.path || '/' || f.path, d.role = 'download' FROM files f JOIN folders d ON d.id = f.folder_id WHERE f.size = ?1 AND f.mtime_ns = ?2 AND f.id <> ?3 ORDER BY f.id DESC LIMIT 20)
+        UNION ALL SELECT * FROM (SELECT source, 1 FROM sort_decisions WHERE size = ?1 AND mtime_ns = ?2 ORDER BY id DESC LIMIT 20)`, f.Size, f.ModTime, f.ID)
 	if err != nil {
 		return fmt.Errorf("store: find earlier places: %w", err)
 	}

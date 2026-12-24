@@ -108,16 +108,36 @@ func TestTheLastCopyIsNeverAVersion(t *testing.T) {
 		f.scan()
 		f.protected(five)
 	})
-	t.Run("a cut the new name does not tell", func(t *testing.T) {
+	t.Run("a language model has guessed and a person has said it", func(t *testing.T) {
 		f := begin(t)
-		f.put(housePlace+"glasshouse-old.mkv", "720 100 h264", 20_000)
+		f.put(five, "720 100 h264", 20_000)
+		f.put(load, "1080 100 h264", 40_000)
 		f.scan()
-		f.put("in/Glasshouse.2015.Directors.Cut.1080p.mkv", "1080 100 h264", 40_000)
-		f.ready()
-		f.move("in/Glasshouse.2015.Directors.Cut.1080p.mkv", housePlace+"Glasshouse (2015).mkv")
-		f.look(time.Minute)
-		f.protected(housePlace + "glasshouse-old.mkv")
+		f.assign(load, media.MediaSeries, 11, 1, 5)
+		v := f.known(load)
+		folders, err := f.st.Folders(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.move(load, six)
+		d := store.SortDecision{FolderID: v.FolderID, Source: load, Size: v.Size, ModTime: v.ModTime.UnixNano(), Title: []byte(`{"titleKind":"series","tmdbId":11,"title":"Neon Harbour","year":2015,"season":1,"episodes":[5],"guessed":true}`)}
+		if err := f.arrived(t.Context(), d, six, nil, folders); err != nil {
+			t.Fatal(err)
+		}
+		f.protected(five)
 	})
+	for name, from := range map[string]string{"in its name": "in/Glasshouse.2015.Directors.Cut.1080p.mkv", "two directories above": "in/Glasshouse.2015.Directors.Cut.1080p/film/glasshouse.mkv"} {
+		t.Run("a cut only the download had "+name, func(t *testing.T) {
+			f := begin(t)
+			f.put(housePlace+"glasshouse-old.mkv", "720 100 h264", 20_000)
+			f.scan()
+			f.put(from, "1080 100 h264", 40_000)
+			f.ready()
+			f.move(from, housePlace+"Glasshouse (2015).mkv")
+			f.look(time.Minute)
+			f.protected(housePlace + "glasshouse-old.mkv")
+		})
+	}
 	t.Run("a library that was copied and then renamed", func(t *testing.T) {
 		f := begin(t)
 		f.safety(config.SafetySettings{})
@@ -143,17 +163,30 @@ func TestTheLastCopyIsNeverAVersion(t *testing.T) {
 	})
 }
 
-// A correction of a person goes with a file that only gets another place.
+// A correction of a person goes with a file that only gets another place, and with it the
+// real episode of that name stays safe.
 func TestACorrectionGoesWithTheFile(t *testing.T) {
-	f := newFixture(t)
-	f.usual()
-	from, to := "shows/Neon Harbour/Season 1/Neon Harbour S01E05.mkv", "shows/Neon Harbour (2015)/Season 01/Neon Harbour S01E05.mkv"
-	f.put(from, "720 100 h264", 20_000)
-	f.scan()
-	f.assign(from, media.MediaSeries, 11, 1, 6)
-	f.move(from, to)
-	f.scan()
-	if v := f.known(to); v.Match != domain.FileManual || len(v.Episodes) != 1 || v.Episodes[0] != 6 {
-		t.Errorf("%s E%v", v.Match, v.Episodes)
+	const name = "Neon Harbour S01E05.mkv"
+	for what, places := range map[string][2]string{
+		"another name of the directory": {"Neon Harbour/Season 1/", "Neon Harbour (2015)/Season 01/"},
+		"a tag was added":               {"Neon Harbour/Season 1/", "Neon Harbour [tmdbid-11]/Season 1/"},
+		"a tag was removed":             {"Neon Harbour [tmdbid-11]/Season 1/", "Neon Harbour/Season 1/"},
+		"into its season":               {"Neon Harbour/", "Neon Harbour/Season 1/"},
+	} {
+		t.Run(what, func(t *testing.T) {
+			f := newFixture(t)
+			f.usual()
+			from, to, five := "shows/"+places[0]+name, "shows/"+places[1]+name, "shows/Neon Harbour/other/Neon.Harbour.S01E05.720p.mkv"
+			f.put(from, "1080 100 h264", 40_000)
+			f.put(five, "720 100 h264", 20_000)
+			f.scan()
+			f.assign(from, media.MediaSeries, 11, 1, 6)
+			f.move(from, to)
+			f.scan()
+			if v := f.known(to); v.Match != domain.FileManual || len(v.Episodes) != 1 || v.Episodes[0] != 6 {
+				t.Errorf("%s E%v", v.Match, v.Episodes)
+			}
+			f.protected(five)
+		})
 	}
 }

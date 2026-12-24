@@ -9,6 +9,7 @@ CREATE TABLE file_origins (
     PRIMARY KEY(path, size)
 );
 CREATE INDEX idx_file_origins_size ON file_origins(size);
+CREATE INDEX idx_sort_decisions_content ON sort_decisions(size, mtime_ns);
 -- If two files of the same size were at one place, the names of both are kept.
 INSERT INTO file_origins(path, size, mtime_ns, places)
     SELECT mm_place(target), size, mtime_ns, json_array(source) FROM file_steps WHERE kind = 'move' AND state = 'done' ORDER BY id

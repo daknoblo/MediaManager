@@ -199,8 +199,6 @@ func (s *Service) arrived(ctx context.Context, d store.SortDecision, found strin
 		return nil //nolint:nilerr // the scan finds out what it is
 	}
 	switch {
-	case about.Guessed:
-		about = domain.StepNote{} // a language model is asked, but nothing follows from its answer alone
 	case !agrees(about, d.Target, found, folders):
 		// The next scan reads the new name. What somebody said about the old one is over as well.
 		about = domain.StepNote{}
@@ -211,6 +209,8 @@ func (s *Service) arrived(ctx context.Context, d store.SortDecision, found strin
 		return (f.Match == domain.FileManual || f.Match == domain.FileIgnored) && fileops.Alike(f.Folder+"/"+f.Path, found)
 	}):
 		about = domain.StepNote{} // a person has decided
+	case about.Guessed:
+		about = domain.StepNote{} // a language model is asked, but nothing follows from its answer alone
 	}
 	return s.files.Changed(ctx, domain.Step{Kind: domain.StepMove, Source: d.Source, Target: found, Stamp: stamp, Note: about})
 }
