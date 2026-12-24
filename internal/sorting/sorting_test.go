@@ -241,6 +241,7 @@ func (f *fixture) folder(at string, role domain.FolderRole, hidden bool) int64 {
 	if err != nil {
 		f.t.Fatal(err)
 	}
+	f.idle() // so that it is not read while a test still writes files
 	return id
 }
 
