@@ -151,19 +151,14 @@ func (s *Service) Examine(ctx context.Context, at string) (domain.Technical, dom
 }
 
 // Comparison says how two files with the same content compare.
-type Comparison struct {
-	Verdict string // of the new file, see below
-	Blocked string // why they cannot be compared
-	New     []quality.Note
-	Old     []quality.Note
-}
+type Comparison = quality.Comparison
 
 // Verdicts about a new file.
 const (
-	VerdictBetter  = "better"
-	VerdictWorse   = "worse"
-	VerdictEqual   = "equal"
-	VerdictUnknown = "unknown"
+	VerdictBetter  = quality.VerdictBetter
+	VerdictWorse   = quality.VerdictWorse
+	VerdictEqual   = quality.VerdictEqual
+	VerdictUnknown = quality.VerdictUnknown
 )
 
 // Compare judges a new file against one that is there, with the quality profile.
@@ -172,31 +167,7 @@ func (s *Service) Compare(ctx context.Context, fresh, old *domain.File) (Compari
 	if err != nil {
 		return Comparison{}, err
 	}
-	g := profile.Suggest([]*domain.File{fresh, old})
-	out := Comparison{Verdict: VerdictUnknown, Blocked: g.Blocked}
-	for _, v := range g.Files {
-		notes := append(append([]quality.Note{}, v.Notes...), v.Extra...)
-		if v.File == fresh {
-			out.New = notes
-		} else {
-			out.Old = notes
-		}
-	}
-	switch {
-	case g.Blocked != "" && g.Blocked != quality.BlockedProfile:
-	case len(quality.Gains(fresh, []*domain.File{old})) == 0 && len(quality.Gains(old, []*domain.File{fresh})) == 0 && near(fresh.Size, old.Size):
-		out.Verdict = VerdictEqual
-	case g.Keep == fresh:
-		out.Verdict = VerdictBetter
-	case g.Keep == old:
-		out.Verdict = VerdictWorse
-	}
-	return out, nil
-}
-
-func near(a, b int64) bool {
-	small, large := min(a, b), max(a, b)
-	return large-small <= large/50
+	return profile.Compare(fresh, old), nil
 }
 
 // homeOf divides a path below the root into its media folder and the rest.

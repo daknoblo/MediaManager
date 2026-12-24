@@ -9,6 +9,7 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/connectors/sabnzbd"
 	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/fileops"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/quality"
 	"github.com/daknoblo/MediaManager/internal/releases"
@@ -51,7 +52,7 @@ type Overview struct {
 	Jobs      []JobView
 	History   []EntryView
 	Downloads []Download // those that are not in SABnzbd or not there yet, and ended ones
-	WhatIf    bool
+	WhatIf    bool       // loading would only be shown
 }
 
 const downloadsShown = 100
@@ -106,7 +107,7 @@ func (s *Service) Overview(ctx context.Context, actor domain.Actor, watching boo
 	health, queue, history, setup, files := l.health, l.queue, l.history, l.setup, l.files
 	l.mu.Unlock()
 	health.Configured, _ = s.Configured()
-	out := Overview{Health: health, Version: queue.Version, Paused: queue.Paused, Free: queue.Free, WhatIf: s.Safety().WhatIf}
+	out := Overview{Health: health, Version: queue.Version, Paused: queue.Paused, Free: queue.Free, WhatIf: s.onlyShown()}
 	mine, err := s.jobDownloads(ctx, queue.Jobs, history)
 	if err != nil {
 		return out, err
@@ -278,6 +279,9 @@ type Offer struct {
 	Clean    string    // name without a password
 	Download *Download // the newest one of this release
 	Grabs    bool      // the indexer allows a download as far as is known
+	// Compared says how it compares with what is there, whatever was looked for. The
+	// verdict is empty if there is nothing.
+	Compared quality.Comparison
 }
 
 // Result is a search with what it found, the most useful first.
@@ -285,13 +289,37 @@ type Result struct {
 	store.Search
 	Offers  []Offer
 	Fitting int
-	Have    []*domain.File // what the releases were compared with
+	Have    []*domain.File // what is there of it
 	Profile quality.Profile
 	// Active is another download for the same part of the title.
 	Active  *Download
-	Usable  bool // young enough to choose from
-	WhatIf  bool
+	Usable  bool   // young enough to choose from
+	WhatIf  bool   // loading would only be shown
 	Waiting Health // of Prowlarr
+}
+
+// onlyShown reports whether loading would have no effect at the moment.
+func (s *Service) onlyShown() bool {
+	reason, err := s.ops.Decide(domain.SystemActor(), fileops.Submit)
+	return err != nil || reason != ""
+}
+
+// parts returns how many files a release for a scope consists of, or 0.
+func (s *Service) parts(ctx context.Context, q store.Search) (int, error) {
+	if q.Title.Kind == media.MediaMovie || q.Scope.Episode > 0 {
+		return 1, nil
+	}
+	t, err := s.store.Title(ctx, q.Title.Kind, q.Title.TMDBID, store.UseNone)
+	if err != nil || t == nil {
+		return 0, err
+	}
+	n := 0
+	for _, sn := range t.Seasons {
+		if sn.Number == q.Scope.Season || (q.Scope.All() && sn.Number > 0) {
+			n += sn.EpisodeCount
+		}
+	}
+	return n, nil
 }
 
 // Result judges what a search has found, by what the asking person may know.
@@ -300,7 +328,7 @@ func (s *Service) Result(ctx context.Context, actor domain.Actor, id int64) (Res
 	if err != nil {
 		return Result{}, err
 	}
-	out := Result{Search: q, WhatIf: s.Safety().WhatIf, Usable: q.State == domain.SearchDone && s.now().Sub(q.FinishedAt) <= hitsUsable}
+	out := Result{Search: q, WhatIf: s.onlyShown(), Usable: q.State == domain.SearchDone && s.now().Sub(q.FinishedAt) <= hitsUsable}
 	s.budget.mu.Lock()
 	out.Waiting = s.budget.health
 	s.budget.mu.Unlock()
@@ -311,8 +339,18 @@ func (s *Service) Result(ctx context.Context, actor domain.Actor, id int64) (Res
 	if q.Origin == domain.OriginWish {
 		view = domain.AnyoneActor()
 	}
-	if q.Purpose != domain.PurposeMissing {
-		if out.Have, err = s.present(ctx, view, q.Title.Kind, q.Title.TMDBID, q.Scope, q.FileID); err != nil {
+	if out.Have, err = s.present(ctx, view, q.Title.Kind, q.Title.TMDBID, q.Scope, q.FileID); err != nil {
+		return out, err
+	}
+	// Whoever looks for what is missing does not want to hear that a release is no better
+	// than the rest of the season, but that something is there is worth knowing.
+	judged := out.Have
+	if q.Purpose == domain.PurposeMissing {
+		judged = nil
+	}
+	parts := 0
+	if len(out.Have) > 0 {
+		if parts, err = s.parts(ctx, q); err != nil {
 			return out, err
 		}
 	}
@@ -339,12 +377,15 @@ func (s *Service) Result(ctx context.Context, actor domain.Actor, id int64) (Res
 			of[d.Identity] = d
 		}
 	}
-	goal := s.goal(ctx, q, out.Profile, out.Have)
+	goal := s.goal(ctx, q, out.Profile, judged)
 	for _, h := range hits {
 		o := Offer{Hit: h, Verdict: goal.Assess(h.Name, h.Size, h.ByID), Download: of[h.Identity], Grabs: true}
 		o.Clean, _ = releases.Password(h.Name)
 		if ix, ok := s.knownIndexer(h.IndexerID); ok {
 			o.Grabs = ix.Grabs()
+		}
+		if tech := o.Release.Tech; h.Size > 0 {
+			o.Compared = out.Profile.Foresee(quality.Promise{Size: h.Size, Parts: parts, Tech: tech, Several: o.Release.Multi}, out.Have)
 		}
 		if o.Fits {
 			out.Fitting++

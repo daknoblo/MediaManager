@@ -110,6 +110,10 @@ type Service struct {
 	arrived       func()
 	safetyChanged func(context.Context)
 	media         *fileops.Files // deletes the files of complete downloads, can be nil
+	fitted        struct {
+		sync.Mutex
+		by map[int64]fitting // by search
+	}
 	// changing serializes changes of jobs, so that every answer shows its own result.
 	changing sync.Mutex
 }

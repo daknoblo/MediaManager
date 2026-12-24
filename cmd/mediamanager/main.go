@@ -186,7 +186,7 @@ func run() error {
 	effects := fileops.New(cfg)
 	changes := fileops.NewFiles(effects, st, mediaDir, queue, access.Audit, logger)
 	acquire := acquisition.New(cfg, st, effects, model, lib, files, wish, queue, logger).WithMedia(changes)
-	sorter := sorting.New(sorting.Parts{Config: cfg, Store: st, Disk: reader, Files: files, Changes: changes, Effects: effects, Titles: model, Downloads: acquire, AI: language, Queue: queue, Log: logger})
+	sorter := sorting.New(sorting.Parts{Config: cfg, Store: st, Disk: reader, Files: files, Changes: changes, Effects: effects, Titles: model, Downloads: acquire, AI: language, Queue: queue, Log: logger, Reread: sched.TriggerSource})
 	acquire.OnArrival(sorter.Wake)
 	acquire.OnSafety(func(ctx context.Context) {
 		if err := changes.Nudge(ctx); err != nil {

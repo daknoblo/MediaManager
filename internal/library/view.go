@@ -285,8 +285,18 @@ func (s *Service) Findings(ctx context.Context, run *media.ScanRun) ([]media.Fin
 	if err != nil || run.Metadata.Basis == "" {
 		return fs, err
 	}
+	inv, err := s.inventory(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := []media.Finding{}
 	for _, f := range fs {
+		if run.Metadata.Pending {
+			missing := false
+			if f, missing = inv.closed(f); !missing {
+				continue
+			}
+		}
 		refs := []media.Reference{}
 		watchOnly := true
 		unconfirmed := f.Unconfirmed || run.Metadata.Pending

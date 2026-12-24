@@ -115,10 +115,13 @@ func (h sight) secret(item *store.IntakeItem) bool {
 // may reports whether somebody may know about an entry. One that has to do with a hidden
 // folder does not exist for others.
 func (h sight) may(actor domain.Actor, item *store.IntakeItem) bool {
+	return h.sees(actor, item, proposalOf(item))
+}
+
+func (h sight) sees(actor domain.Actor, item *store.IntakeItem, p Proposal) bool {
 	if actor.Administrator() {
 		return true
 	}
-	p := proposalOf(item)
 	return !item.AdminOnly && !p.Concealed && h.entry(item) && !slices.ContainsFunc(p.Files, func(f File) bool { return h.folders.Inside(f.Target) })
 }
 

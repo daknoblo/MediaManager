@@ -195,7 +195,41 @@ func (s *Service) HasFolders(ctx context.Context) bool {
 // Presence says how much of a title is on a media server.
 type Presence struct {
 	Owned    bool
-	Episodes map[int]int // by season
+	Episodes map[int]int     // by season
+	Numbers  map[[2]int]bool // season and episode
+}
+
+// Part returns how many files a part of a title needs that are released by now, and how
+// many of them are there. A movie needs one.
+func (p Presence) Part(t media.Title, scope domain.Scope) (have, released int) {
+	switch {
+	case t.Kind == media.MediaMovie:
+		if p.Owned {
+			have = 1
+		}
+		return have, 1
+	case scope.Episode > 0:
+		if p.Numbers[[2]int{scope.Season, scope.Episode}] {
+			have = 1
+		}
+		return have, 1
+	}
+	for _, sn := range t.Seasons {
+		if sn.Number == 0 || (scope.Season > 0 && sn.Number != scope.Season) {
+			continue
+		}
+		n := sn.EpisodeCount
+		if next := t.NextEpisode; next != nil {
+			if sn.Number == next.Season {
+				n = max(0, next.Number-1)
+			} else if sn.Number > next.Season {
+				n = 0
+			}
+		}
+		released += n
+		have += min(n, p.Episodes[sn.Number])
+	}
+	return have, released
 }
 
 // Presence returns how much of a title is there. It is meant for people who wish
@@ -209,10 +243,13 @@ func (s *Service) Presence(ctx context.Context, kind string, id int64) (Presence
 	if !ok {
 		return Presence{}, nil
 	}
-	p := Presence{Owned: true, Episodes: map[int]int{}}
+	p := Presence{Owned: true, Episodes: map[int]int{}, Numbers: map[[2]int]bool{}}
 	for _, e := range inv.catalog.Items[i].Episodes {
 		if e.ParentIndexNumber != nil {
 			p.Episodes[*e.ParentIndexNumber]++
+			if e.IndexNumber != nil {
+				p.Numbers[[2]int{*e.ParentIndexNumber, *e.IndexNumber}] = true
+			}
 		}
 	}
 	return p, nil

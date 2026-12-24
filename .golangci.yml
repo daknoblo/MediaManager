@@ -83,7 +83,7 @@ linters:
           msg: media files are only changed by internal/fileops
         - pattern: ^(syscall|unix)\.(Rename|Unlink|Rmdir|Link|Symlink|Mkdir|Mknod|Creat|Open|Write|Pwrite|Pwritev|Truncate|Ftruncate|Fallocate|Chmod|Fchmod|Chown|Fchown|Lchown|Utime|Futime|Setxattr|Fsetxattr|Clonefile|CopyFileRange|Sendfile|Syscall|RawSyscall|Mmap|Exchangedata)
           msg: media files are only changed by internal/fileops
-        - pattern: ^jellyfin\.Client\.Refresh$
+        - pattern: ^jellyfin\.Client\.(Refresh|Updated)$
           msg: whatever changes something in another program goes only through internal/fileops
         - pattern: ^sabnzbd\.Client\.(Add|PauseAll|ResumeAll|Pause|Resume|SetPriority|Remove|Forget)$
           msg: whatever changes something in SABnzbd goes only through internal/fileops

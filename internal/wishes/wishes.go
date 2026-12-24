@@ -97,25 +97,7 @@ func presence(t media.Title, p library.Presence, season int) string {
 	if !p.Owned {
 		return Missing
 	}
-	if t.Kind == media.MediaMovie {
-		return Complete
-	}
-	released, have := 0, 0
-	for _, sn := range t.Seasons {
-		if sn.Number == 0 || (season > 0 && sn.Number != season) {
-			continue
-		}
-		n := sn.EpisodeCount
-		if next := t.NextEpisode; next != nil {
-			if sn.Number == next.Season {
-				n = max(0, next.Number-1)
-			} else if sn.Number > next.Season {
-				n = 0
-			}
-		}
-		released += n
-		have += min(n, p.Episodes[sn.Number])
-	}
+	have, released := p.Part(t, domain.Scope{Season: season})
 	switch {
 	case have == 0:
 		return Missing

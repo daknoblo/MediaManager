@@ -180,7 +180,7 @@ func (s *Service) arrange(ctx context.Context, actor domain.Actor, item *store.I
 	seen := map[string]*File{}
 	places := map[string]string{} // of titles and seasons that were found before
 	for _, f := range p.videos() {
-		f.Target, f.Clashes, f.Clash, f.Action = "", nil, false, ActionKeep
+		f.Target, f.Clashes, f.Clash, f.Action, f.Verdict = "", nil, false, ActionKeep, ""
 		if !f.Known() || (f.TitleKind == media.MediaSeries && len(f.Episodes) == 0) {
 			continue
 		}
@@ -237,7 +237,7 @@ func (s *Service) arrange(ctx context.Context, actor domain.Actor, item *store.I
 		f.Action, f.Target = ActionMove, folder.Path+"/"+dir+"/"+base(item, *f)
 		err = s.clashes(ctx, item, f, have)
 		if errors.As(err, &failed) && !failed.broken() {
-			f.Action, f.Target, f.Clashes, f.Clash = ActionKeep, "", nil, false
+			f.Action, f.Target, f.Clashes, f.Clash, f.Verdict = ActionKeep, "", nil, false, ""
 			f.Reason, f.Confidence = WhyFolder, 0
 			continue
 		}
@@ -357,6 +357,11 @@ func (s *Service) clashes(ctx context.Context, item *store.IntakeItem, f *File, 
 		}
 	}
 	f.Clash = len(f.Clashes) > 0
+	var verdicts []string
+	for _, c := range f.Clashes {
+		verdicts = append(verdicts, c.Verdict)
+	}
+	f.Verdict = quality.Together(verdicts...)
 	return nil
 }
 

@@ -717,17 +717,104 @@ func (s *Service) enqueueRescan(ctx context.Context) error {
 	return err
 }
 
+const (
+	settingRescanned = "rescannedAt"
+	mostTouched      = 200 // from then on it is easier to read everything
+	rereadAfter      = 5 * time.Minute
+)
+
 func (s *Service) rescanTask(ctx context.Context, _ domain.Task) error {
 	settings, err := s.Settings(ctx)
 	if err != nil || !settings.Rescan {
 		return err
 	}
-	n, reason, err := s.servers.Rescan(ctx, domain.SystemActor())
+	began := s.now()
+	what, err := s.touched(ctx)
+	if err != nil {
+		return err
+	}
+	asked, reason, err := s.servers.Rescan(ctx, domain.SystemActor(), what)
 	if err != nil {
 		return fmt.Errorf("a media server did not accept the scan: %w", err)
 	}
-	if reason == "" && n > 0 {
-		s.log.Info("media servers read their libraries again", "servers", n)
+	if reason != "" || len(asked) == 0 {
+		return nil
+	}
+	s.log.Info("media servers look at what is new", "servers", len(asked))
+	if err := s.store.SetInventorySetting(ctx, settingRescanned, began.UTC().Format(time.RFC3339Nano)); err != nil {
+		return err
+	}
+	// Once they have looked, their view is read again: until then they seem to miss it.
+	t, err := s.queue.Task(tasks.Request{Type: TaskReread, Payload: reread{asked}})
+	if err != nil {
+		return err
+	}
+	t.RunAfter = s.now().Add(rereadAfter)
+	_, err = s.store.EnqueueTask(ctx, t)
+	return err
+}
+
+type reread struct {
+	Servers []string `json:"servers"`
+}
+
+func (s *Service) rereadTask(_ context.Context, t domain.Task) error {
+	var p reread
+	if err := json.Unmarshal(t.Payload, &p); err != nil {
+		return tasks.Permanent(err)
+	}
+	for _, id := range p.Servers {
+		if s.reread == nil {
+			break
+		}
+		if err := s.reread(id); err != nil {
+			s.log.Info("a media server was not read again", "err", err)
+		}
 	}
 	return nil
+}
+
+// touched says for each media server which of its files are different since it was asked
+// the last time. It has no answer if the paths there are not known or there are too many.
+func (s *Service) touched(ctx context.Context) (func(string) []fileops.Changed, error) {
+	raw, err := s.store.InventorySetting(ctx, settingRescanned)
+	if err != nil {
+		return nil, err
+	}
+	since, err := time.Parse(time.RFC3339Nano, raw)
+	if err != nil {
+		since = s.now().Add(-time.Hour)
+	}
+	list, err := s.store.TouchedSince(ctx, since, mostTouched)
+	if err != nil {
+		return nil, err
+	}
+	folders, err := s.store.Folders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return func(server string) []fileops.Changed {
+		if len(list) > mostTouched {
+			return nil
+		}
+		places, err := s.files.ServerFolders(ctx, server)
+		if err != nil {
+			return nil
+		}
+		var out []fileops.Changed
+		for _, v := range list {
+			for _, f := range folders {
+				inside, ok := strings.CutPrefix(v.Path, f.Path+"/")
+				if !ok || !f.Role.Library() {
+					continue
+				}
+				prefix, known := places[f.Path]
+				if !known {
+					return nil
+				}
+				out = append(out, fileops.Changed{Path: prefix + "/" + inside, Gone: v.Gone})
+			}
+		}
+		return out
+	}, nil
 }

@@ -85,6 +85,9 @@ type File struct {
 
 	Clashes []Clash `json:"-"`
 	Clash   bool    `json:"clash,omitempty"`
+	// Verdict says how the file compares with what the library has already, see
+	// internal/quality. It is empty if there is nothing.
+	Verdict string `json:"verdict,omitempty"`
 }
 
 // Known reports whether the title is known.

@@ -27,8 +27,8 @@ const (
 	TooSmall     = "tooSmall" // cannot be the whole thing
 	ExtraFile    = "extraFile"
 
-	Smaller      = "smaller" // args: bytes
-	Larger       = "larger"  // args: bytes
+	Smaller      = quality.Smaller // args: bytes
+	Larger       = quality.Larger  // args: bytes
 	FitsProfile  = "fitsProfile"
 	SeveralParts = "several" // languages are not named
 	NameDiffers  = "nameDiffers"

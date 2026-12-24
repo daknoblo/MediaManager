@@ -1,6 +1,7 @@
 package jellyfin
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -18,7 +19,7 @@ import (
 
 const pageSize = 500
 
-// Client is a Jellyfin API client. Apart from Refresh it only reads.
+// Client is a Jellyfin API client. Apart from Refresh and Updated it only reads.
 type Client struct {
 	baseURL string
 	apiKey  string
@@ -76,24 +77,56 @@ func (c *Client) get(ctx context.Context, path string, q url.Values, out any) er
 	return nil
 }
 
-// Refresh asks the server to read its libraries again. It is the only request that has an
-// effect there, and only internal/fileops may send it.
+// Refresh asks the server to read its libraries again. Together with Updated it is the only
+// request that has an effect there, and only internal/fileops may send them.
 func (c *Client) Refresh(ctx context.Context) error {
+	return c.post(ctx, "/Library/Refresh", nil)
+}
+
+// Update is a file that is different, as the server sees its path.
+type Update struct {
+	Path string `json:"Path"`
+	Kind string `json:"UpdateType"`
+}
+
+// Kinds of updates.
+const (
+	UpdateCreated = "Created"
+	UpdateDeleted = "Deleted"
+)
+
+// Updated tells the server which files are different, so that it only looks at these.
+func (c *Client) Updated(ctx context.Context, list []Update) error {
+	return c.post(ctx, "/Library/Media/Updated", map[string]any{"Updates": list})
+}
+
+func (c *Client) post(ctx context.Context, path string, in any) error {
 	if c.baseURL == "" || c.apiKey == "" {
 		return fmt.Errorf("jellyfin: not configured")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/Library/Refresh", nil)
+	var body io.Reader
+	if in != nil {
+		raw, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, body)
 	if err != nil {
 		return fmt.Errorf("jellyfin: build request: %w", err)
 	}
 	req.Header.Set("X-Emby-Token", c.apiKey)
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("jellyfin: request library scan: %w", httpx.SanitizeError(err))
+		return fmt.Errorf("jellyfin: request %s: %w", path, httpx.SanitizeError(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("jellyfin: library scan returned %d", resp.StatusCode)
+		return fmt.Errorf("jellyfin: %s returned %d", path, resp.StatusCode)
 	}
 	return nil
 }

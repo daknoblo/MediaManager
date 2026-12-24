@@ -143,6 +143,9 @@ func (s *Service) settle(ctx context.Context) error {
 			if err := s.store.CameFrom(ctx, found, d.Size, d.Source); err != nil {
 				return err
 			}
+			if err := s.arrived(ctx, d, found, library); err != nil {
+				return err
+			}
 		}
 		if err := settle(d); err != nil {
 			return err
@@ -169,6 +172,23 @@ func (s *Service) settle(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// arrived tells the inventory about a file another program has put where MediaManager wanted
+// it, so that nobody has to wait for the next scan. Anywhere else only a scan finds it.
+func (s *Service) arrived(ctx context.Context, d store.SortDecision, found string, library []*domain.File) error {
+	if slices.ContainsFunc(library, func(f *domain.File) bool { return f.Folder+"/"+f.Path == found && f.Size == d.Size && f.Confirmed }) {
+		return nil
+	}
+	stamp, exists, err := s.ops.Stamp(ctx, found)
+	if err != nil || !exists || stamp.Size != d.Size {
+		return nil //nolint:nilerr // the next scan knows more
+	}
+	var about domain.StepNote
+	if err := json.Unmarshal(d.Title, &about); err != nil {
+		return nil //nolint:nilerr // the scan finds out what it is
+	}
+	return s.files.Changed(ctx, domain.Step{Kind: domain.StepMove, Source: d.Source, Target: found, Stamp: stamp, Note: about})
 }
 
 func (s *Service) problem(folder int64) string {
@@ -310,7 +330,7 @@ func (s *Service) Comparison(ctx context.Context, actor domain.Actor, outcome st
 	out := Comparison{Counts: map[string]int{}, Outcome: outcome}
 	var list []Decision
 	for _, d := range all {
-		if !actor.Administrator() && (!hidden.place(d.Source, d.DecidedAt, d.DecidedAt) || hidden.folders.Inside(d.Target) || hidden.folders.Inside(d.Found)) {
+		if !actor.Administrator() && !hidden.decision(d) {
 			continue
 		}
 		v := Decision{SortDecision: d}

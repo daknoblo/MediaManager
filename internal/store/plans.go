@@ -294,15 +294,20 @@ func (s *Store) EntriesLeft(ctx context.Context, folder string, there map[string
 // Changes returns what was or is being done with files, the newest first. Without
 // concealed ones if all is not set.
 func (s *Store) Changes(ctx context.Context, all bool, offset, limit int) ([]Change, int, error) {
-	const from = ` FROM file_steps s JOIN file_plans p ON p.id = s.plan_id WHERE p.state <> 'open' AND s.kind <> 'tidy' AND (?1 OR NOT ` + concealedPlan + `)`
 	var total int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*)`+from, all).Scan(&total); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*)`+changesFrom, all).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("store: count changes: %w", err)
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+stepColumns+`, p.kind, p.ref, p.actor, p.actor_type, p.user_id, p.concealed, p.problem`+from+
-		` ORDER BY (s.state IN ('planned', 'working')) DESC, s.finished_at DESC, s.id LIMIT ?2 OFFSET ?3`, all, limit, offset)
+	out, err := s.changes(ctx, `1`, ` ORDER BY (s.state IN ('planned', 'working')) DESC, s.finished_at DESC, s.id LIMIT ?2 OFFSET ?3`, all, limit, offset)
+	return out, total, err
+}
+
+const changesFrom = ` FROM file_steps s JOIN file_plans p ON p.id = s.plan_id WHERE p.state <> 'open' AND s.kind <> 'tidy' AND (?1 OR NOT ` + concealedPlan + `)`
+
+func (s *Store) changes(ctx context.Context, where, tail string, args ...any) ([]Change, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+stepColumns+`, p.kind, p.ref, p.actor, p.actor_type, p.user_id, p.concealed, p.problem`+changesFrom+` AND `+where+tail, args...)
 	if err != nil {
-		return nil, 0, fmt.Errorf("store: read changes: %w", err)
+		return nil, fmt.Errorf("store: read changes: %w", err)
 	}
 	defer rows.Close()
 	var out []Change
@@ -311,14 +316,21 @@ func (s *Store) Changes(ctx context.Context, all bool, offset, limit int) ([]Cha
 		var survivors, note []byte
 		var started, finished sql.NullString
 		if err := rows.Scan(append(stepTargets(&c.Step, &survivors, &note, &started, &finished), &c.Kind, &c.Ref, &c.Actor, &c.ActorType, &c.UserID, &c.Concealed, &c.Waits)...); err != nil {
-			return nil, 0, fmt.Errorf("store: read changes: %w", err)
+			return nil, fmt.Errorf("store: read changes: %w", err)
 		}
 		if err := readStep(&c.Step, survivors, note, started, finished); err != nil {
-			return nil, 0, fmt.Errorf("store: read changes: %w", err)
+			return nil, fmt.Errorf("store: read changes: %w", err)
 		}
 		out = append(out, c)
 	}
-	return out, total, rows.Err()
+	return out, rows.Err()
+}
+
+// ChangesOf returns what was done with files of one title, the newest first. Without
+// concealed ones if all is not set.
+func (s *Store) ChangesOf(ctx context.Context, all bool, kind string, tmdbID int64, limit int) ([]Change, error) {
+	return s.changes(ctx, `json_extract(s.note, '$.tmdbId') = ?2 AND json_valid(s.note) AND json_extract(s.note, '$.titleKind') = ?3 AND s.state IN ('done', 'failed', 'unclear')`,
+		` ORDER BY s.finished_at DESC, s.id DESC LIMIT ?4`, all, tmdbID, kind, limit)
 }
 
 // PlansFor returns the plans for one entry that are not only shown, the newest first.
@@ -335,6 +347,65 @@ func (s *Store) PlansFor(ctx context.Context, kind domain.PlanKind, ref string) 
 			return nil, fmt.Errorf("store: read plans: %w", err)
 		}
 		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// PlanEnd is the newest plan for an entry and how far it is.
+type PlanEnd struct {
+	ID      string
+	State   domain.PlanState
+	Problem string // why it waits, or why a step of it did not work
+	At      time.Time
+}
+
+// PlanEnds returns the newest plan for each entry that is not only shown, by its number.
+func (s *Store) PlanEnds(ctx context.Context, kind domain.PlanKind) (map[string]PlanEnd, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT p.ref, p.id, p.state, CASE p.state WHEN 'confirmed' THEN p.problem ELSE
+            COALESCE((SELECT x.problem FROM file_steps x WHERE x.plan_id = p.id AND x.state IN ('failed', 'unclear') AND x.kind <> 'tidy' ORDER BY x.problem = 'needs', x.seq LIMIT 1), '') END,
+            COALESCE(p.finished_at, p.confirmed_at) FROM file_plans p WHERE p.kind = ? AND p.ref <> '' AND p.state <> 'open' ORDER BY p.confirmed_at`, kind)
+	if err != nil {
+		return nil, fmt.Errorf("store: read plans: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]PlanEnd{}
+	for rows.Next() {
+		var ref string
+		var v PlanEnd
+		var at sql.NullString
+		if err := rows.Scan(&ref, &v.ID, &v.State, &v.Problem, &at); err != nil {
+			return nil, fmt.Errorf("store: read plans: %w", err)
+		}
+		v.At = parseStamp(at)
+		out[ref] = v
+	}
+	return out, rows.Err()
+}
+
+// Touched is a place where a file has appeared or disappeared.
+type Touched struct {
+	Path string
+	Gone bool
+}
+
+// TouchedSince returns where files were moved or deleted since some time, and more than
+// limit only if there were more.
+func (s *Store) TouchedSince(ctx context.Context, since time.Time, limit int) ([]Touched, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT s.kind, s.source, s.target FROM file_steps s WHERE s.finished_at >= ? AND s.state = 'done' AND s.kind <> 'tidy' ORDER BY s.finished_at LIMIT ?`, stamp(since), limit+1)
+	if err != nil {
+		return nil, fmt.Errorf("store: read changes: %w", err)
+	}
+	defer rows.Close()
+	var out []Touched
+	for rows.Next() {
+		var kind domain.StepKind
+		var source, target string
+		if err := rows.Scan(&kind, &source, &target); err != nil {
+			return nil, fmt.Errorf("store: read changes: %w", err)
+		}
+		if out = append(out, Touched{Path: source, Gone: true}); kind == domain.StepMove {
+			out = append(out, Touched{Path: target})
+		}
 	}
 	return out, rows.Err()
 }

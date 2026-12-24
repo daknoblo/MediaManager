@@ -139,22 +139,47 @@ func (s *Service) Change(ctx context.Context, actor domain.Actor, a Action, jobs
 	return "", err
 }
 
-// Rescan asks media servers to read their libraries again and returns how many did.
-func (s *Service) Rescan(ctx context.Context, actor domain.Actor) (n int, reason string, err error) {
+// Changed is a file a media server should look at, by the path it has there.
+type Changed struct {
+	Path string
+	Gone bool
+}
+
+// Rescan asks media servers to look at what is different and returns which did. what says
+// that for one server; without an answer it reads its libraries again.
+func (s *Service) Rescan(ctx context.Context, actor domain.Actor, what func(source string) []Changed) (asked []string, reason string, err error) {
 	if reason, err = s.Decide(actor, Rescan); err != nil || reason != "" {
-		return 0, reason, err
+		return nil, reason, err
 	}
 	for _, src := range s.settings().Sources {
 		if src.Type != media.Jellyfin || !src.Enabled || src.Jellyfin.URL == "" || src.Jellyfin.APIKey == "" {
 			continue
 		}
-		if failed := jellyfin.New(src.Jellyfin.URL, src.Jellyfin.APIKey).Refresh(ctx); failed != nil {
+		c := jellyfin.New(src.Jellyfin.URL, src.Jellyfin.APIKey)
+		var list []jellyfin.Update
+		if what != nil {
+			for _, v := range what(src.ID) {
+				kind := jellyfin.UpdateCreated
+				if v.Gone {
+					kind = jellyfin.UpdateDeleted
+				}
+				list = append(list, jellyfin.Update{Path: v.Path, Kind: kind})
+			}
+		}
+		failed := errors.New("nothing to report")
+		if len(list) > 0 {
+			failed = c.Updated(ctx, list)
+		}
+		if failed != nil {
+			failed = c.Refresh(ctx)
+		}
+		if failed != nil {
 			err = errors.Join(err, failed)
 			continue
 		}
-		n++
+		asked = append(asked, src.ID)
 	}
-	return n, "", err
+	return asked, "", err
 }
 
 // Take removes jobs from the queue and entries from the history. a says whether

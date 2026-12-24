@@ -116,6 +116,7 @@ type fixture struct {
 	watcher  domain.Actor // may only look
 	jellyfin *httptest.Server
 	rescans  int
+	told     string // what the media server was told last
 	ahead    time.Duration
 	written  int
 	files    *inventory.Service
@@ -144,8 +145,10 @@ func newFixture(t *testing.T) *fixture {
 	http.DefaultTransport = &through{f.tmdb, old}
 	t.Cleanup(func() { http.DefaultTransport = old })
 	f.jellyfin = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && r.URL.Path == "/Library/Refresh" && r.Header.Get("X-Emby-Token") == "jelly-key" {
+		if r.Method == http.MethodPost && r.Header.Get("X-Emby-Token") == "jelly-key" && (r.URL.Path == "/Library/Refresh" || r.URL.Path == "/Library/Media/Updated") {
 			f.rescans++
+			raw, _ := io.ReadAll(r.Body)
+			f.told = string(raw)
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
@@ -1104,8 +1107,36 @@ func TestMediaServersReadAgainAfterSorting(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if f.rescans != 1 {
-		t.Fatalf("%d scans\n%s", f.rescans, f.logs)
+	if f.rescans != 1 || f.told != "" {
+		t.Fatalf("%d scans, %s\n%s", f.rescans, f.told, f.logs)
+	}
+
+	// Once it is known how the server sees the folders, it only looks at what is new.
+	src, _ := f.cfg.Get().Source("home")
+	seen := media.Snapshot{Items: []media.Item{{ID: "1", Name: "Glasshouse", Type: media.Movie, Path: "/movies/" + strings.TrimPrefix(housePlace, "films/") + house + ".mkv"}}}
+	if err := f.st.SaveSourceAttempt(t.Context(), src.ID, src.Fingerprint(), &seen, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.SetInventorySetting(t.Context(), settingRescanned, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		t.Fatal(err) // the clock of this test is ahead
+	}
+	f.put("in/The.Cartographer.2011.mkv", "1080 100 h264", 30_000)
+	f.ready()
+	f.must(f.sorter, "The.Cartographer.2011.mkv", Order{})
+	if err := f.queue.Hurry(t.Context(), TaskRescan); err != nil {
+		t.Fatal(err)
+	}
+	for range 200 {
+		if waiting() == 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if want := `{"Updates":[{"Path":"/movies/The Cartographer (2011)/The.Cartographer.2011.mkv","UpdateType":"Created"}]}`; f.rescans != 2 || f.told != want {
+		t.Fatalf("%d scans, %s", f.rescans, f.told)
+	}
+	if list := must(f.st.OpenTasks(t.Context(), TaskReread)); len(list) != 1 {
+		t.Fatalf("%d", len(list))
 	}
 	f.settings(func(v *Settings) { v.Rescan = false })
 	f.put("in/Deep.Ice.2016.mkv", "1080 100 h264", 30_000)

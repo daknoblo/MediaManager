@@ -770,6 +770,14 @@ func (f *Files) Changes(ctx context.Context, actor domain.Actor, offset, limit i
 	return f.store.Changes(ctx, actor.Administrator(), offset, limit)
 }
 
+// ChangesOf lists what was done with files of one title, for people who may know about it.
+func (f *Files) ChangesOf(ctx context.Context, actor domain.Actor, kind string, id int64, limit int) ([]Change, error) {
+	if !actor.Can(domain.LibraryView) {
+		return nil, domain.ErrForbidden
+	}
+	return f.store.ChangesOf(ctx, actor.Administrator(), kind, id, limit)
+}
+
 // Everything returns the steps that delete an entry of a download folder with all its
 // files, one by one. Nothing is deleted that was not listed here.
 func (f *Files) Everything(ctx context.Context, at string) ([]domain.Step, error) {

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -60,6 +61,11 @@ func (s *Store) intake(ctx context.Context, tail string, args ...any) ([]IntakeI
 // IntakeItems returns all entries, those of one folder if it is not 0.
 func (s *Store) IntakeItems(ctx context.Context, folder int64) ([]IntakeItem, error) {
 	return s.intake(ctx, `WHERE d.role = 'download' AND (?1 = 0 OR i.folder_id = ?1) ORDER BY i.first_seen DESC, i.id DESC`, folder)
+}
+
+// RecentIntake returns all entries except those that have been gone since cutoff.
+func (s *Store) RecentIntake(ctx context.Context, cutoff time.Time) ([]IntakeItem, error) {
+	return s.intake(ctx, `WHERE d.role = 'download' AND (i.state <> 'gone' OR i.updated_at > ?) ORDER BY i.first_seen DESC, i.id DESC`, stamp(cutoff))
 }
 
 // IntakeItem returns one entry.
@@ -161,7 +167,21 @@ func (s *Store) SaveDecisions(ctx context.Context, list []SortDecision) error {
 // Decisions returns what was decided, the newest first. Without all, concealed ones are
 // left out. open selects those whose outcome is not settled.
 func (s *Store) Decisions(ctx context.Context, all, open bool, limit int) ([]SortDecision, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+decisionColumns+` FROM sort_decisions WHERE (?1 OR concealed = 0) AND (NOT ?2 OR outcome IN ('', 'searching')) ORDER BY decided_at DESC, id DESC LIMIT ?3`, all, open, limit)
+	return s.decisions(ctx, `WHERE (?1 OR concealed = 0) AND (NOT ?2 OR outcome IN ('', 'searching')) ORDER BY decided_at DESC, id DESC LIMIT ?3`, all, open, limit)
+}
+
+// DecisionsAbout returns what was decided about entries of download folders, by their paths
+// below the root.
+func (s *Store) DecisionsAbout(ctx context.Context, entries []string) ([]SortDecision, error) {
+	raw, err := json.Marshal(append([]string{}, entries...))
+	if err != nil {
+		return nil, err
+	}
+	return s.decisions(ctx, `WHERE (SELECT d.path FROM folders d WHERE d.id = folder_id) || '/' || item IN (SELECT value FROM json_each(?)) ORDER BY id DESC`, string(raw))
+}
+
+func (s *Store) decisions(ctx context.Context, tail string, args ...any) ([]SortDecision, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+decisionColumns+` FROM sort_decisions `+tail, args...)
 	if err != nil {
 		return nil, fmt.Errorf("store: read decisions: %w", err)
 	}

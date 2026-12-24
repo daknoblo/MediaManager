@@ -55,6 +55,7 @@ var (
 const (
 	TaskAsk    = "intake.ask"
 	TaskRescan = "servers.rescan"
+	TaskReread = "servers.reread"
 )
 
 // States of an entry.
@@ -149,6 +150,7 @@ type Service struct {
 	queue     *tasks.Queue
 	log       *slog.Logger
 	now       func() time.Time
+	reread    func(string) error
 
 	wake chan struct{}
 	// looking serializes everything that changes entries.
@@ -159,6 +161,7 @@ type Service struct {
 	lookedAt time.Time
 	imports  map[string]takeover
 	counted  map[bool]count // open decisions, by whether hidden ones count
+	parsed   map[int64]parsed
 }
 
 type count struct {
@@ -180,6 +183,8 @@ type Parts struct {
 	Queue     *tasks.Queue
 	Log       *slog.Logger
 	Now       func() time.Time // time.Now if empty
+	// Reread reads what a media server has once more, by the ID of its source. Can be nil.
+	Reread func(source string) error
 }
 
 // New builds the service and registers what follows changes of files.
@@ -191,7 +196,7 @@ func New(p Parts) *Service {
 		p.Now = time.Now
 	}
 	s := &Service{cfg: p.Config, store: p.Store, disk: p.Disk, files: p.Files, ops: p.Changes, servers: p.Effects, titles: p.Titles, downloads: p.Downloads, ai: p.AI, queue: p.Queue, log: p.Log,
-		now: p.Now, wake: make(chan struct{}, 1), problems: map[int64]string{}, imports: map[string]takeover{}}
+		now: p.Now, reread: p.Reread, wake: make(chan struct{}, 1), problems: map[int64]string{}, imports: map[string]takeover{}}
 	p.Changes.OnDone(func(ctx context.Context, _ domain.Plan, step domain.Step) {
 		if err := p.Files.Changed(ctx, step); err != nil {
 			s.log.Error("the inventory does not know about a change until the next scan", "change", step.ID, "err", err)
@@ -200,6 +205,7 @@ func New(p Parts) *Service {
 	p.Changes.OnEnd(s.ended)
 	p.Queue.Handle(TaskAsk, tasks.Handler{Lane: "ai", MaxAttempts: 1, Private: true, Run: s.askTask})
 	p.Queue.Handle(TaskRescan, tasks.Handler{Lane: "maintenance", MaxAttempts: 4, Run: s.rescanTask})
+	p.Queue.Handle(TaskReread, tasks.Handler{Lane: "maintenance", MaxAttempts: 1, Run: s.rereadTask})
 	return s
 }
 
