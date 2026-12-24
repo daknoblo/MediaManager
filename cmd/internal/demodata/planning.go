@@ -1,4 +1,4 @@
-package main
+package demodata
 
 import (
 	"cmp"
@@ -72,6 +72,12 @@ func seedPlanning(ctx context.Context, st *store.Store, stats []media.MediaStat,
 	} {
 		t.TMDBID, t.Rating, t.Votes, t.Overview = 980001+int64(i), 7.4, 100, "An invented title nobody owns yet."
 		if err := save(t); err != nil {
+			return err
+		}
+	}
+
+	for i, v := range suggested {
+		if err := save(media.Title{Kind: v.Kind, TMDBID: firstSuggested + int64(i), Name: v.Name, ReleaseDate: v.Date, Rating: v.Rating, Votes: 100, Offers: v.Offers, Status: "Ended", Overview: "An invented title nobody owns yet."}); err != nil {
 			return err
 		}
 	}

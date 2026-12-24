@@ -77,6 +77,17 @@ the port to them.
 7. Optional: set up [AI](configuration.md#ai) for suggestions.
 8. **Administration > Users:** give a role to everyone else, see [accounts](accounts.md).
 
+### Coming from other tools
+
+| From | What you can take over |
+| --- | --- |
+| [AutoFileMover](https://github.com/daknoblo/AutoFileMover) | folder notes, patterns, threshold and AI hint from a copy of its database, see [sorting](sorting.md#take-over-from-autofilemover). Let it run beside the preview first |
+| [waim](https://github.com/daknoblo/waim) or another MediaManager | the virtual collection: save *Export sync state* there under **Settings > Other** and choose the file under **Library > Virtual collection**. Titles are only added |
+| Netflix, Trakt, Prime Video, Disney+ and others | what each person has watched, see [history](planning.md#history) |
+
+Everything else, such as the list of files, scan results and gaps, is found again by the
+first scans.
+
 ## Update
 
 ```bash
@@ -95,7 +106,7 @@ before the update still fits:
 
 1. Stop the container: `docker compose stop`.
 2. Find the copy: `ls -t appdata/backup`. Its name contains the version of the
-   database and the time, for example `mediamanager-v25-20260131T120000.123456789.db`.
+   database and the time, for example `mediamanager-v26-20260131T120000.123456789.db`.
 3. Put it in place and remove what belongs to the newer database:
 
    ```bash
@@ -106,8 +117,8 @@ before the update still fits:
 4. Enter the older image in the Compose file, for example by its digest or its
    `sha-…` tag, and run `docker compose up -d`.
 
-What happened after the update is missing then: wishes, decisions, comparisons and
-settings. Files stay where they are. Loads that were handed over since then are known to
+What happened after the update is missing then: wishes, decisions, comparisons, settings
+and what the scheduled check has found. Files stay where they are. Loads that were handed over since then are known to
 SABnzbd, but no longer to MediaManager. You can update again at any time.
 
 From the first version that can [sort](sorting.md) on, the preview mode is on after an

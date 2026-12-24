@@ -1,9 +1,10 @@
-package main
+package demodata
 
 import (
+	"cmp"
 	"context"
-	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 
@@ -24,9 +25,10 @@ func sourceFixtures(ctx context.Context, st *store.Store, path string, stats []m
 	settings.Cache.RefreshEnabled = false
 	settings.Cache.CleanupEnabled = false
 	settings.Sources = nil
-	for _, id := range []string{"seed-a", "seed-b"} {
-		settings.Sources = append(settings.Sources, config.Source{ID: id, Type: media.Jellyfin, Name: id, Enabled: true, Jellyfin: config.JellyfinSettings{URL: "https://" + id + ".invalid"}, Libraries: []config.Library{{ID: libMovies, Name: "Movies", Type: "movies", Enabled: true}, {ID: libSeries, Name: "Series", Type: "tvshows", Enabled: true}}, Revision: 1})
+	for id, name := range map[string]string{"seed-a": "Living room", "seed-b": "Cabin"} {
+		settings.Sources = append(settings.Sources, config.Source{ID: id, Type: media.Jellyfin, Name: name, Enabled: true, Jellyfin: config.JellyfinSettings{URL: "https://" + id + ".invalid"}, Libraries: []config.Library{{ID: libMovies, Name: "Movies", Type: "movies", Enabled: true}, {ID: libSeries, Name: "Series", Type: "tvshows", Enabled: true}}, Revision: 1})
 	}
+	slices.SortFunc(settings.Sources, func(a, b config.Source) int { return cmp.Compare(a.ID, b.ID) })
 	settings.Sources = append(settings.Sources, config.VirtualSource())
 	if err := cfg.Save(settings); err != nil {
 		return nil, nil, nil, nil, media.RunMetadata{}, err
@@ -49,11 +51,11 @@ func sourceFixtures(ctx context.Context, st *store.Store, path string, stats []m
 	for i := range stats {
 		m := &stats[i]
 		src := settings.Sources[i%2]
-		localID, localLib := m.JellyfinID, m.LibraryID
+		localID, localLib, libraryName := m.JellyfinID, m.LibraryID, m.LibraryName
 		m.LibraryID = media.Qualify(src.ID, localLib)
 		m.LibraryName = src.Name + " · " + m.LibraryName
 		m.JellyfinID = media.Qualify(src.ID, localID)
-		m.References = []media.Reference{{ID: src.ID, Type: media.Jellyfin, Name: src.Name, LibraryID: m.LibraryID, LibraryName: m.LibraryName, ItemID: localID, URL: src.Jellyfin.URL + "/web/#/details?id=" + localID}}
+		m.References = []media.Reference{{ID: src.ID, Type: media.Jellyfin, Name: src.Name, LibraryID: m.LibraryID, LibraryName: libraryName, ItemID: localID, URL: src.Jellyfin.URL + "/web/#/details?id=" + localID}}
 		kind := media.Movie
 		if m.Type == media.MediaSeries {
 			kind = media.Series
@@ -72,7 +74,7 @@ func sourceFixtures(ctx context.Context, st *store.Store, path string, stats []m
 			second := settings.Sources[1]
 			other := item
 			other.ID = media.Qualify(second.ID, localID)
-			other.References = []media.Reference{{ID: second.ID, Type: media.Jellyfin, Name: second.Name, LibraryID: media.Qualify(second.ID, localLib), LibraryName: second.Name + " · Series", ItemID: localID, URL: second.Jellyfin.URL + "/web/#/details?id=" + localID}}
+			other.References = []media.Reference{{ID: second.ID, Type: media.Jellyfin, Name: second.Name, LibraryID: media.Qualify(second.ID, localLib), LibraryName: "Series", ItemID: localID, URL: second.Jellyfin.URL + "/web/#/details?id=" + localID}}
 			snapshots[second.ID].Items = append(snapshots[second.ID].Items, other)
 			v := media.VirtualEntry{Type: kind, TMDBID: m.TMDBID, Title: m.Title, Year: m.Year}
 			if err := st.MutateVirtual(ctx, v, false); err != nil {
@@ -110,8 +112,8 @@ func sourceFixtures(ctx context.Context, st *store.Store, path string, stats []m
 			}
 		}
 	}
-	for i := 0; i < 2; i++ {
-		v := media.VirtualEntry{Type: media.Movie, TMDBID: 990001 + int64(i), Title: fmt.Sprintf("Watch-only demo %d", i+1), Year: 2026}
+	for i, name := range []string{"Salt Roads", "The Paper Observatory"} {
+		v := media.VirtualEntry{Type: media.Movie, TMDBID: 990001 + int64(i), Title: name, Year: time.Now().Year()}
 		if err := st.MutateVirtual(ctx, v, false); err != nil {
 			return nil, nil, nil, nil, media.RunMetadata{}, err
 		}

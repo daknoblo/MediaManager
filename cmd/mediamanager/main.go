@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,37 +20,18 @@ import (
 	"time"
 	_ "time/tzdata" // embed the timezone database so TZ works on any base image
 
-	"github.com/daknoblo/MediaManager/internal/acquisition"
-	"github.com/daknoblo/MediaManager/internal/activity"
+	"github.com/daknoblo/MediaManager/cmd/internal/app"
 	"github.com/daknoblo/MediaManager/internal/agent"
-	"github.com/daknoblo/MediaManager/internal/ai"
 	"github.com/daknoblo/MediaManager/internal/api"
 	"github.com/daknoblo/MediaManager/internal/audit"
 	"github.com/daknoblo/MediaManager/internal/auth"
-	"github.com/daknoblo/MediaManager/internal/chain"
 	"github.com/daknoblo/MediaManager/internal/config"
-	"github.com/daknoblo/MediaManager/internal/disk"
 	"github.com/daknoblo/MediaManager/internal/domain"
-	"github.com/daknoblo/MediaManager/internal/fileops"
 	"github.com/daknoblo/MediaManager/internal/foundry"
-	"github.com/daknoblo/MediaManager/internal/history"
-	"github.com/daknoblo/MediaManager/internal/i18n"
-	"github.com/daknoblo/MediaManager/internal/inventory"
-	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/logbuf"
-	"github.com/daknoblo/MediaManager/internal/planning"
-	"github.com/daknoblo/MediaManager/internal/planning/suggest"
-	"github.com/daknoblo/MediaManager/internal/probe"
-	"github.com/daknoblo/MediaManager/internal/refresher"
-	"github.com/daknoblo/MediaManager/internal/reset"
-	"github.com/daknoblo/MediaManager/internal/scheduler"
 	"github.com/daknoblo/MediaManager/internal/server"
-	"github.com/daknoblo/MediaManager/internal/sorting"
 	"github.com/daknoblo/MediaManager/internal/store"
-	"github.com/daknoblo/MediaManager/internal/tasks"
-	"github.com/daknoblo/MediaManager/internal/titles"
 	"github.com/daknoblo/MediaManager/internal/version"
-	"github.com/daknoblo/MediaManager/internal/wishes"
 )
 
 const usage = `usage:
@@ -119,121 +99,34 @@ func run() error {
 
 	logger.Info("starting MediaManager", "version", version.Get().String())
 
-	dataDir := config.DataDir()
-	if err := os.MkdirAll(dataDir, 0o750); err != nil {
-		return fmt.Errorf("create data directory: %w", err)
-	}
-
-	st, err := store.Open(filepath.Join(dataDir, config.DatabaseFileName))
-	if err != nil {
-		return err
-	}
-	defer func() { _ = st.Close() }()
-	cfg, err := config.LoadStore(dataDir, st)
-	if err != nil {
-		return err
-	}
-	// Apply the configured log level (overrides the startup default).
-	levelVar.Set(config.ParseLogLevel(cfg.Get().LogLevel))
-	logger.Info("configuration loaded", "dataDir", dataDir, "logLevel", cfg.Get().LogLevel)
-	if cfg.KeyCreated() {
-		logger.Info("generated a new encryption key", "keyFile", cfg.KeyPath())
-	}
-	if cfg.KeysUnreadable() {
-		logger.Warn("stored API keys could not be decrypted with the current encryption key; re-enter them on the settings page",
-			"keyFile", cfg.KeyPath())
-	}
-
-	if err := reset.New(cfg, st).Recover(context.Background()); err != nil {
-		return err
-	}
-	levelVar.Set(config.ParseLogLevel(cfg.Get().LogLevel))
-
-	catalog, err := i18n.Load()
-	if err != nil {
-		return err
-	}
-
-	access, sign, err := setupAccess(context.Background(), st, logger)
-	if err != nil {
-		return err
-	}
 	answerBytes, err := answerLimit(os.Getenv("MM_API_MAX_BYTES"))
 	if err != nil {
 		return err
 	}
-
-	activities := activity.New()
-	sched := scheduler.New(cfg, st, logger, activities)
-	suggestSvc := suggest.New(cfg, st, logger, activities)
-	defer suggestSvc.Close()
-	model := titles.New(cfg, st, logger)
-	queue := tasks.New(st, cfg.Gate(), logger)
-	lib := library.New(cfg, st, model, logger)
-	ref := refresher.New(cfg, st, model, queue, logger, activities)
-
-	language := ai.New(cfg, foundry.IdentityFromEnv(os.Getenv), logger)
-	plan := planning.New(cfg, st, model, lib, queue, logger).WithAI(language)
-
-	mediaDir := envDefault("MM_MEDIA_DIR", "/data")
-	reader := disk.New(mediaDir)
-	files := inventory.New(cfg, st, reader, probe.New(), model, lib, language, queue, logger, sched.Recompute)
-	lib.WithFiles(files)
-	if err := files.Refresh(context.Background()); err != nil {
-		logger.Error("media folders do not count as library until the next scan", "err", err)
-	}
-
-	wish := wishes.New(st, plan, lib, logger)
-	effects := fileops.New(cfg)
-	changes := fileops.NewFiles(effects, st, mediaDir, queue, access.Audit, logger)
-	acquire := acquisition.New(cfg, st, effects, model, lib, files, wish, queue, logger).WithMedia(changes)
-	sorter := sorting.New(sorting.Parts{Config: cfg, Store: st, Disk: reader, Files: files, Changes: changes, Effects: effects, Titles: model, Downloads: acquire, AI: language, Queue: queue, Log: logger, Reread: sched.TriggerSource})
-	acquire.OnArrival(sorter.Wake)
-	acquire.OnSafety(func(ctx context.Context) {
-		if err := changes.Nudge(ctx); err != nil {
-			logger.Error("waiting changes of files could not be continued", "err", err)
-		}
-		sorter.Wake()
+	var sign auth.Config
+	application, err := app.New(app.Options{
+		DataDir: config.DataDir(), MediaDir: envDefault("MM_MEDIA_DIR", "/data"), Azure: foundry.IdentityFromEnv(os.Getenv), AnswerBytes: answerBytes,
+		Log: logger, Entries: logBuf, Level: levelVar,
+		Access: func(st *store.Store) (access *server.Access, err error) {
+			access, sign, err = setupAccess(context.Background(), st, logger)
+			return access, err
+		},
 	})
-	if err := sorter.Resume(context.Background()); err != nil {
+	if err != nil {
 		return err
 	}
-
-	ways := chain.New(chain.Parts{Acquisition: acquire, Sorting: sorter, Files: files, Library: lib, Titles: model, Wishes: wish, Changes: changes})
-
-	services := server.Services{
-		Files:       files,
-		Library:     lib,
-		Planning:    plan,
-		AI:          language,
-		History:     history.New(cfg, st, model, lib, queue, logger, plan.RefreshSuggestions),
-		Wishes:      wish,
-		Acquisition: acquire,
-		Sorting:     sorter,
-		Changes:     changes,
-		Chain:       ways,
-		Tasks:       queue,
-		Resets:      reset.New(cfg, st),
-		Scheduler:   sched,
-		Suggest:     suggestSvc,
-	}
+	defer func() { _ = application.Close() }()
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	var workers sync.WaitGroup
-	workers.Add(5)
-	go func() { defer workers.Done(); sorter.Run(ctx) }()
-	go func() { defer workers.Done(); acquire.Run(ctx) }()
-	go func() { defer workers.Done(); sched.Run(ctx) }()
-	go func() { defer workers.Done(); queue.Run(ctx) }()
-	go func() { defer workers.Done(); suggestSvc.Run(ctx) }()
-	defer func() { stop(); workers.Wait() }()
+	var working sync.WaitGroup
+	working.Go(func() { application.Run(ctx) })
+	defer func() { stop(); working.Wait() }()
 
-	srv := server.New(cfg, services, logBuf, catalog, logger, levelVar, activities).WithRefresher(ref).WithAccess(access)
 	httpServer := &http.Server{
 		Addr:              sign.ListenAddr,
-		Handler:           srv.Handler(),
+		Handler:           application.Pages,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
 		MaxHeaderBytes:    64 << 10,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -242,8 +135,7 @@ func run() error {
 		IdleTimeout:       120 * time.Second,
 	}
 
-	programs := agent.New(agent.Services{Acquisition: acquire, Files: files, Sorting: sorter, Changes: changes, Chain: ways, Library: lib, Planning: plan, Wishes: wish, Scheduler: sched, Config: cfg}, access.Audit, logger, answerBytes)
-	apiServer := api.Listen(sign.ProgramAddr, api.New(api.Options{Accounts: access.Gate.Accounts, Hosts: access.Gate.Hosts, Agent: programs, Audit: access.Audit, Log: logger}), logger)
+	apiServer := api.Listen(sign.ProgramAddr, application.Programs, logger)
 
 	errCh := make(chan error, 2)
 	for name, s := range map[string]*http.Server{"http server listening": httpServer, "entrance for programs listening": apiServer} {

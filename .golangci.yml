@@ -45,7 +45,7 @@ linters:
             - pkg: github.com/daknoblo/MediaManager/internal/web
               desc: connectors know neither storage nor user interface
         services:
-          files: ["**/internal/**", "!**/internal/server/**", "!**/internal/web/**", "!$test"]
+          files: ["**/internal/**", "!**/cmd/**", "!**/internal/server/**", "!**/internal/web/**", "!$test"]
           deny:
             - pkg: github.com/daknoblo/MediaManager/internal/server
               desc: only the program wires the HTTP layer

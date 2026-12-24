@@ -1,4 +1,4 @@
-package main
+package demodata
 
 import (
 	"context"
@@ -43,5 +43,9 @@ func seedAccounts(ctx context.Context, st *store.Store) error {
 			return err
 		}
 	}
-	return nil
+	admin, err := st.UserByEmail(ctx, "admin@example.com")
+	if err != nil {
+		return err
+	}
+	return accounts.UpdateUser(ctx, system, admin.ID, domain.UserChange{Name: "Alex Example", RoleID: &admin.Role.ID})
 }

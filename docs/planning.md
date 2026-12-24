@@ -30,8 +30,9 @@ page:
 
 The **virtual collection** is something else: it is shared by all accounts and holds
 titles the library should get. They are listed as gaps until they are there. Adding
-titles to it needs the permission *Manage the virtual collection*. A title can be
-on both lists.
+titles to it needs the permission *Load*. A title can be on both lists. Its page also takes
+the collection of another installation from the file that one saves as *Export sync state*
+under **Settings > Other**. That only adds titles.
 
 A history can fill the list for you, see below. What you set yourself always wins:
 the history only moves a planned title or a series you are watching forward when
@@ -140,6 +141,8 @@ release. You see how far it is. They can also add an approved title to the virtu
 collection, so that it is listed as a gap.
 
 ## Calendar
+
+![Calendar with coming episodes and movies](images/calendar.webp)
 
 Coming episodes, cinema starts and digital releases for the own watchlist, the
 library and the virtual collection. Announced movies of a collection you own parts

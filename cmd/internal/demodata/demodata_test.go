@@ -1,4 +1,4 @@
-package main
+package demodata
 
 import (
 	"context"
@@ -20,7 +20,7 @@ func TestSeedCreatesPersistedOfflineDataset(t *testing.T) {
 	}
 	defer func() { _ = st.Close() }()
 	ctx := context.Background()
-	if err := seed(ctx, st, path, ""); err != nil {
+	if err := Seed(ctx, st, path, ""); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := config.Load(dir)
@@ -81,7 +81,7 @@ func TestSeedCreatesPersistedOfflineDataset(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := seed(ctx, st, path, ""); err == nil {
+	if err := Seed(ctx, st, path, ""); err == nil {
 		t.Fatal("seed ignored a database error")
 	}
 }

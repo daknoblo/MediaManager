@@ -21,6 +21,20 @@ MM_DEV_USER=waiting@example.com MM_DEV_ROLE=none make run    # waiting account
 go run ./cmd/mediamanager                                    # setup page
 ```
 
+### Demo and pictures
+
+```bash
+make demo                  # http://127.0.0.1:8099, everything filled
+make demo OUT=dist/demo    # the same pages as files, in English and German
+make screenshots           # docs/images; needs Node.js 22 and Chromium, Chrome or Edge
+```
+
+The demo is the real application in a temporary directory with the data of
+`cmd/internal/demodata`. It imitates TMDB, SABnzbd and Prowlarr, refuses every request to another
+computer and draws its posters itself, so nothing real can get into a picture. The cookie
+`mm_demo_person` chooses the account, such as `user@example.com`. Take the pictures again
+after a change of the interface. Nothing publishes the demo or the pictures by itself.
+
 ## Change the interface
 
 ```bash
@@ -50,8 +64,10 @@ bash scripts/network-drive-test.sh   # Samba and the Linux client; needs the ker
 | --- | --- |
 | `cmd/mediamanager` | server, `healthcheck`, `user` commands |
 | `cmd/container-init` | chooses the user, prepares `/appdata`, gives up root, starts the server |
-| `cmd/seed` | invented data for development |
+| `cmd/seed`, `demo` | fill a database with invented data; show it, or write it as files |
 | `cmd/fakes` | answers like SABnzbd and Prowlarr for development; loads nothing |
+| `cmd/internal/app` | puts all parts together, for the server and the demo |
+| `cmd/internal/demodata` | invented people, titles and files |
 | `internal/domain` | users, roles, permissions, actors; no dependencies |
 | `internal/store` | SQLite, numbered migrations |
 | `internal/config`, `crypto` | settings and encrypted API keys |

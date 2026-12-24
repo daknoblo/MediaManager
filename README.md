@@ -15,6 +15,8 @@ administrator decides when that is more than a preview.
 > [!NOTE]
 > This is a personal side project built with heavy AI assistance.
 
+![The start page with the next releases, what is being watched and suggestions](docs/images/start.webp)
+
 ## What it does
 
 - **Gaps:** missing seasons and episodes that have aired, and missing entries of
@@ -63,6 +65,23 @@ administrator decides when that is more than a preview.
   sees whether a title is there. Changes are written to an audit log.
 - English and German interface, usable on phones.
 
+## A look at it
+
+| | |
+| --- | --- |
+| ![A title with its versions](docs/images/title.webp)<br>A title and everything known about its files | ![Versions of a movie with a suggestion](docs/images/files.webp)<br>Which version could stay, and why |
+| ![Downloads that wait for a decision](docs/images/intake.webp)<br>Finished downloads and where they belong | ![Comparison with another program](docs/images/comparison.webp)<br>The preview, compared with another program |
+| ![Smaller and better releases](docs/images/improvements.webp)<br>What would be smaller or better | ![Space gained by month](docs/images/changes.webp)<br>Every change, and the space it brought |
+| ![Queue of SABnzbd](docs/images/downloads.webp)<br>The queue of SABnzbd | ![Suggestions](docs/images/suggestions.webp)<br>Suggestions with their reasons |
+
+<p>
+<img src="docs/images/start-phone.webp" width="260" alt="Start page on a phone">
+<img src="docs/images/intake-phone.webp" width="260" alt="Sorting on a phone">
+</p>
+
+All titles, people and files are invented. `make demo` shows the same on your computer
+without any other service, see [development](docs/development.md#demo-and-pictures).
+
 ## Quick start
 
 You need Docker, a Cloudflare account with a tunnel to the server, and a free
@@ -81,7 +100,7 @@ set, MediaManager shows only a setup page.
 
 | Page | Content |
 | --- | --- |
-| [Installation](docs/installation.md) | Compose, Cloudflare Access, first steps, update, backup |
+| [Installation](docs/installation.md) | Compose, Cloudflare Access, first steps, coming from other tools, update, way back, backup |
 | [Files and quality](docs/files.md) | Media folders, recognition, versions, quality profile |
 | [Downloads](docs/downloads.md) | SABnzbd, Prowlarr, target folder, search, limits, preview mode |
 | [Sorting and deleting](docs/sorting.md) | Preview, switching over, automation, replacing, deleting versions |

@@ -8,6 +8,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/media"
+	"github.com/daknoblo/MediaManager/internal/releases"
 )
 
 templ Improvements(d ImprovementsData) {
@@ -118,7 +119,9 @@ templ improvement(t *i18n.Translator, v acquisition.Improvement) {
 			</dl>
 			<ul class="text-xs">
 				for _, n := range v.Reasons {
-					<li class="text-emerald-200">{ noteText(t, n) }</li>
+					if n.Code != releases.Smaller || v.Saved <= 0 { // said above
+						<li class="text-emerald-200">{ noteText(t, n) }</li>
+					}
 				}
 				for _, n := range v.Hints {
 					<li class="text-slate-400">{ noteText(t, n) }</li>

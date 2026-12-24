@@ -62,10 +62,11 @@ Directories that exist already are used, whatever they are called. **File names 
 they are.** Subtitles, NFO files and pictures of the same name go with their video.
 
 What is doubtful waits for a decision: several titles fit, the year or the episode is
-unknown, the name says another year than the title, the length does not fit, there is an archive, a disc or more than one title, no
-folder fits, or the library has it already. On the page of the entry you choose title, folder and directory,
-and for every file whether it moves, stays or is deleted. *Leave it here* keeps the entry
-where it is until something about it changes.
+unknown, the name says another year than the title, the length does not fit, there is an
+archive, a disc or more than one title, no folder fits, or the library has it already. On
+the page of the entry you choose title, folder and directory, and for every file whether it
+moves, stays or is deleted. *Leave it here* keeps the entry where it is until something
+about it changes.
 
 ### The library has it already
 
@@ -84,7 +85,8 @@ second episode, or if the new one could not be examined or is clearly too short,
 *Discard* not in the opposite case. If the names of the two files say different years,
 neither is offered: they are probably two movies with the same name. MediaManager also
 remembers the name a file had as a download, whoever sorted it, so neither the year nor a
-cut such as *Director's Cut* is forgotten if you keep both. *Replace* and *Discard* need the permission *Delete* and a confirmation.
+cut such as *Director's Cut* is forgotten if you keep both. *Replace* and *Discard* need the
+permission *Delete* and a confirmation.
 
 ## Automation
 
@@ -110,7 +112,7 @@ cut such as *Director's Cut* is forgotten if you keep both. *Replace* and *Disca
 
 ### Take over from AutoFileMover
 
-**Settings > Sorting > Take over from AutoFileMover** reads folder notes, patterns,
+**Administration > Settings > Sorting > Take over from AutoFileMover** reads folder notes, patterns,
 threshold and AI hint from a copy of its database (`autofilemover.db`, and
 `autofilemover.db-wal` if it exists). You see what was found before anything is saved.
 The original is not touched, and the automation stays off.
@@ -119,9 +121,9 @@ The original is not touched, and the automation stays off.
 
 **Library > Versions** offers the versions of a movie or episode for deletion. You see
 first what goes and what stays, and confirm it within 15 minutes. One version that could
-be examined and is about as long as the title always remains. Right before a file is deleted, MediaManager checks again
-that it is still the file you saw, that the one that stays is there, and that their names
-do not say different years. A file you assigned by hand that lies in the
+be examined and is about as long as the title always remains. Right before a file is
+deleted, MediaManager checks again that it is still the file you saw, that the one that
+stays is there, and that their names do not say different years. A file you assigned by hand that lies in the
 [folder of another title](files.md#recognition) neither goes nor counts as the one that
 stays until you confirm the assignment. If TMDB does not know the
 length of a title, look twice: two halves of a movie with unusual names can then look like

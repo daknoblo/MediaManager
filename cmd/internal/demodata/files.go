@@ -1,4 +1,4 @@
-package main
+package demodata
 
 import (
 	"context"
@@ -24,6 +24,9 @@ import (
 )
 
 const gigabyte = 1 << 30
+
+// seedChanged is when every invented file was written.
+var seedChanged = time.Date(2026, 1, 15, 20, 0, 0, 0, time.UTC)
 
 // seedFile is an invented file and what it is supposed to be.
 type seedFile struct {
@@ -109,7 +112,7 @@ func seedFolders() []seedFolder {
 // also creates them, empty but with the right size and time, so that a scan of
 // that directory agrees.
 func seedFiles(ctx context.Context, st *store.Store, path, mediaDir string) error {
-	changed := time.Date(2026, 1, 15, 20, 0, 0, 0, time.UTC)
+	changed := seedChanged
 	for _, f := range seedFolders() {
 		folder, list := f.Folder, f.files
 		id, err := st.AddFolder(ctx, folder, func([]domain.Folder) error { return nil })

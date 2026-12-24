@@ -1,4 +1,4 @@
-package main
+package demodata
 
 import (
 	"context"
@@ -66,31 +66,44 @@ func seedPersonal(ctx context.Context, st *store.Store) error {
 			return err
 		}
 	}
-	epoch, err := st.HistoryEpoch(ctx, user.ID)
+	if err := seedSuggestions(ctx, st, user.ID, nil); err != nil {
+		return err
+	}
+	return seedWishes(ctx, st)
+}
+
+// suggested are titles nobody has. Their numbers start with firstSuggested.
+var suggested = []planning.Suggested{
+	{Kind: media.MediaMovie, Name: "Tides of Glass", Date: "2017-03-09", Rating: 7.8, Reasons: []planning.Reason{{Code: planning.ReasonLiked, Names: []string{"Tidewater"}}},
+		Offers: []media.Offer{{ProviderID: 9001, Kind: media.OfferFlatrate}}},
+	{Kind: media.MediaSeries, Name: "Brickyard Lane", Date: "2020-10-02", Rating: 8.1, Reasons: []planning.Reason{{Code: planning.ReasonWatched, Names: []string{"Quarry Street", "Neon Harbour"}}, {Code: planning.ReasonGenres, Names: []string{"Drama", "Mystery"}}},
+		Offers: []media.Offer{{ProviderID: 9003, Kind: media.OfferFlatrate}}},
+	{Kind: media.MediaMovie, Name: "Orchard of Echoes", Date: "2021-06-18", Rating: 7.2, Reasons: []planning.Reason{{Code: planning.ReasonFollowed, Names: []string{"The Ninth Orchard"}}}},
+	{Kind: media.MediaSeries, Name: "Low Tide Radio", Date: "2023-01-20", Rating: 7.5, Reasons: []planning.Reason{{Code: planning.ReasonGenres, Names: []string{"Drama"}}},
+		Offers: []media.Offer{{ProviderID: 9005, Kind: media.OfferFree}}},
+}
+
+const firstSuggested = 981001
+
+// seedSuggestions replaces the suggestions of a person. With adapt, each is changed before.
+func seedSuggestions(ctx context.Context, st *store.Store, userID int64, adapt func(*planning.Suggested)) error {
+	epoch, err := st.HistoryEpoch(ctx, userID)
 	if err != nil {
 		return err
 	}
 	var suggestions []store.Suggestion
-	for i, s := range []planning.Suggested{
-		{Kind: media.MediaMovie, Name: "Tides of Glass", Date: "2017-03-09", Rating: 7.8, Reasons: []planning.Reason{{Code: planning.ReasonLiked, Names: []string{"Tidewater"}}},
-			Offers: []media.Offer{{ProviderID: 9001, Kind: media.OfferFlatrate}}},
-		{Kind: media.MediaSeries, Name: "Brickyard Lane", Date: "2020-10-02", Rating: 8.1, Reasons: []planning.Reason{{Code: planning.ReasonWatched, Names: []string{"Quarry Street", "Neon Harbour"}}, {Code: planning.ReasonGenres, Names: []string{"Drama", "Mystery"}}},
-			Offers: []media.Offer{{ProviderID: 9003, Kind: media.OfferFlatrate}}},
-		{Kind: media.MediaMovie, Name: "Orchard of Echoes", Date: "2021-06-18", Rating: 7.2, Reasons: []planning.Reason{{Code: planning.ReasonFollowed, Names: []string{"The Ninth Orchard"}}}},
-		{Kind: media.MediaSeries, Name: "Low Tide Radio", Date: "2023-01-20", Rating: 7.5, Reasons: []planning.Reason{{Code: planning.ReasonGenres, Names: []string{"Drama"}}},
-			Offers: []media.Offer{{ProviderID: 9005, Kind: media.OfferFree}}},
-	} {
-		s.TMDBID, s.Region, s.Overview = 981001+int64(i), seedRegion, "An invented title for the review of the interface."
+	for i, s := range suggested {
+		s.TMDBID, s.Region, s.Overview = firstSuggested+int64(i), seedRegion, "An invented title for the review of the interface."
+		if adapt != nil {
+			adapt(&s)
+		}
 		data, err := json.Marshal(s)
 		if err != nil {
 			return err
 		}
 		suggestions = append(suggestions, store.Suggestion{Kind: s.Kind, TMDBID: s.TMDBID, Score: float64(9 - i), Data: data})
 	}
-	if err := st.ReplaceSuggestions(ctx, user.ID, store.SuggestedByRules, epoch, "", suggestions); err != nil {
-		return err
-	}
-	return seedWishes(ctx, st)
+	return st.ReplaceSuggestions(ctx, userID, store.SuggestedByRules, epoch, "", suggestions)
 }
 
 func seedHistory(ctx context.Context, st *store.Store, userID int64, names []watched, apply bool) error {
