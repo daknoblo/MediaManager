@@ -17,7 +17,7 @@ func TestCodesAboutSortingHaveMessages(t *testing.T) {
 	}
 	keys := map[string][]string{
 		"intake.done.": IntakeDone,
-		"intake.why.": {domain.DoubtTitle, domain.DoubtEpisode, domain.DoubtDate, domain.DoubtUnknown, domain.DoubtAmbiguous, sorting.WhyArchive, sorting.WhyDisc, sorting.WhyNoVideo, sorting.WhyFolder,
+		"intake.why.": {domain.DoubtTitle, domain.DoubtEpisode, domain.DoubtDate, domain.DoubtUnknown, domain.DoubtAmbiguous, domain.DoubtYear, sorting.WhyArchive, sorting.WhyDisc, sorting.WhyNoVideo, sorting.WhyFolder,
 			sorting.WhyClash, sorting.WhyTwice, sorting.WhyFailed, sorting.WhyYear, sorting.WhyEpisode, sorting.WhyShort, sorting.WhyLength, sorting.WhyUnread, sorting.WhyPart, sorting.WhyOther, sorting.WhyAI,
 			sorting.WhyUnsure, sorting.WhyProblem, sorting.WhySeveral, sorting.WhyHidden, sorting.WhyLeftover},
 		"intake.wait.":     {sorting.WaitBusy, sorting.WaitQuiet, sorting.WaitRead, sorting.WaitGrow, sorting.WaitEmpty, sorting.WaitLookup},
@@ -31,7 +31,7 @@ func TestCodesAboutSortingHaveMessages(t *testing.T) {
 		"plan.step.":       {string(domain.StepPlanned), string(domain.StepWorking), string(domain.StepDone), string(domain.StepFailed), string(domain.StepUnclear)},
 		"compare.nowhere.": {"open", sorting.OutcomeSearching, sorting.OutcomeGone},
 		"compare.outcome.": {"open"},
-		"plan.stop.": {domain.StopGone, domain.StopChanged, domain.StopExists, domain.StopLast, domain.StopUnsupported, domain.StopReadOnly, domain.StopFull, domain.StopName, domain.StopDenied, domain.StopInUse,
+		"plan.stop.": {domain.StopGone, domain.StopChanged, domain.StopExists, domain.StopLast, domain.StopYear, domain.StopUnsupported, domain.StopReadOnly, domain.StopFull, domain.StopName, domain.StopDenied, domain.StopInUse,
 			domain.StopPlace, domain.StopRule, domain.StopRights, domain.StopMismatch, domain.StopNeeds, domain.StopLost},
 	}
 	for _, o := range sorting.Outcomes {

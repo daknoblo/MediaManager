@@ -514,7 +514,9 @@ templ intakeClash(t *i18n.Translator, c sorting.Clash) {
 				}
 			</ul>
 		}
-		if c.File != nil && !c.Replaceable {
+		if c.OtherYear {
+			<p class="text-xs text-amber-200">{ t.T("clash.otherYear") }</p>
+		} else if c.File != nil && !c.Replaceable {
 			<p class="text-xs text-amber-200">{ t.T("clash.notReplaceable") }</p>
 		}
 	</div>

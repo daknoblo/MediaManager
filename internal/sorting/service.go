@@ -546,7 +546,10 @@ func (s *Service) visit(ctx context.Context, folder domain.Folder, item *store.I
 		return nil
 	}
 	settled := item.State == StateReview || item.State == StateKept || item.State == StateDone || item.State == StateCertain
-	if settled && single == nil && now.Sub(item.UpdatedAt) < lookSettled && !settings.Auto {
+	// What an older version made of the names has to be looked at again. What a person has
+	// decided is kept by the study.
+	outdated := (item.State == StateReview || item.State == StateCertain) && proposalOf(item).Parser != naming.Version
+	if settled && !outdated && single == nil && now.Sub(item.UpdatedAt) < lookSettled && !settings.Auto {
 		return nil
 	}
 	item.Directory = single == nil
@@ -583,7 +586,7 @@ func (s *Service) visit(ctx context.Context, folder domain.Folder, item *store.I
 	if arrival.Download != nil {
 		item.DownloadID = arrival.Download.ID
 	}
-	if !fresh && settled && (item.State != StateCertain || !settings.Auto || s.Preview(ctx) != "") {
+	if !fresh && settled && !outdated && (item.State != StateCertain || !settings.Auto || s.Preview(ctx) != "") {
 		return s.store.SaveIntake(ctx, item) // nothing new, a person decides
 	}
 	why := s.unfinished(files, arrival, settings, now, item.StableSince)

@@ -83,14 +83,9 @@ func (s *Service) view(ctx context.Context, actor domain.Actor) (*view, error) {
 	if v := s.views[hidden]; v != nil && (v.version == version || (s.progress != nil && s.now().Sub(v.built) < viewAge)) {
 		return v, nil
 	}
-	files, err := s.store.Files(ctx)
+	files, err := s.current(ctx)
 	if err != nil {
 		return nil, err
-	}
-	for _, f := range files {
-		if f.Parser != naming.Version && f.Role != domain.RoleOther {
-			f.Name = naming.Parse(f.Role, f.Path) // until the next scan stores it
-		}
 	}
 	profile, err := s.profile(ctx)
 	if err != nil {
@@ -203,11 +198,7 @@ func part(f *domain.File) bool {
 // versions finds files with the same content: the same movie or the same episodes in
 // the same cut.
 func versions(files []*domain.File, profile quality.Profile) []*Group {
-	type set struct {
-		first *domain.File
-		files []*domain.File
-	}
-	index := map[string]*set{}
+	index := map[string][]*domain.File{}
 	var order []string
 	for _, f := range files {
 		if !f.Match.Assigned() || f.TMDBID <= 0 || !f.Role.Library() || Aside(f) != "" {
@@ -223,33 +214,67 @@ func versions(files []*domain.File, profile quality.Profile) []*Group {
 				key += "," + strconv.Itoa(n)
 			}
 		}
-		g := index[key]
-		if g == nil {
-			g = &set{first: f}
-			index[key] = g
+		if index[key] == nil {
 			order = append(order, key)
 		}
-		g.files = append(g.files, f)
+		index[key] = append(index[key], f)
 	}
 	var out []*Group
 	for _, key := range order {
-		g := index[key]
-		list := withoutHalves(g.files)
-		if len(list) < 2 {
-			continue
+		for _, list := range byYear(withoutHalves(index[key])) {
+			out = append(out, grouped(list, profile))
 		}
-		f := g.first
-		group := &Group{Kind: f.TitleKind, TMDBID: f.TMDBID, Name: f.TitleName, Year: f.TitleYear, Poster: f.Poster, Edition: f.Name.Edition, Suggestion: profile.Suggest(list)}
-		if f.TitleKind == media.MediaSeries {
-			group.Season, group.Episodes = f.Season, f.Episodes
-		}
-		group.AdminOnly = slices.ContainsFunc(list, func(f *domain.File) bool { return f.AdminOnly })
-		out = append(out, group)
 	}
 	slices.SortStableFunc(out, func(a, b *Group) int {
 		return cmp.Or(cmp.Compare(b.Saving, a.Saving), cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.Season, b.Season), slices.Compare(a.Episodes, b.Episodes))
 	})
 	return out
+}
+
+// byYear splits files that were taken for the same into those whose names agree about the
+// year, and leaves out what is alone. If they do not agree, nobody knows which of them a
+// file without a year belongs to.
+func byYear(files []*domain.File) [][]*domain.File {
+	disputed := slices.ContainsFunc(files, func(a *domain.File) bool {
+		return slices.ContainsFunc(files, func(b *domain.File) bool { return Contradict(a, b) })
+	})
+	if !disputed {
+		if len(files) < 2 {
+			return nil
+		}
+		return [][]*domain.File{files}
+	}
+	var sets [][]*domain.File
+	for _, f := range files {
+		if !slices.ContainsFunc(files, func(o *domain.File) bool { return Contradict(f, o) }) {
+			continue
+		}
+		at := slices.IndexFunc(sets, func(set []*domain.File) bool {
+			return !slices.ContainsFunc(set, func(o *domain.File) bool { return Contradict(f, o) })
+		})
+		if at < 0 {
+			sets = append(sets, nil)
+			at = len(sets) - 1
+		}
+		sets[at] = append(sets[at], f)
+	}
+	return slices.DeleteFunc(sets, func(set []*domain.File) bool { return len(set) < 2 })
+}
+
+// Contradict reports whether the names of two files speak of different years. Then they are
+// no versions of each other, whatever they are assigned to.
+func Contradict(a, b *domain.File) bool {
+	return naming.Contradict(a.Folder+"/"+a.Path, b.Folder+"/"+b.Path)
+}
+
+func grouped(list []*domain.File, profile quality.Profile) *Group {
+	f := list[0]
+	group := &Group{Kind: f.TitleKind, TMDBID: f.TMDBID, Name: f.TitleName, Year: f.TitleYear, Poster: f.Poster, Edition: f.Name.Edition, Suggestion: profile.Suggest(list)}
+	if f.TitleKind == media.MediaSeries {
+		group.Season, group.Episodes = f.Season, f.Episodes
+	}
+	group.AdminOnly = slices.ContainsFunc(list, func(f *domain.File) bool { return f.AdminOnly })
+	return group
 }
 
 // HalvesOf returns files whose places only differ in the number of a part, such as

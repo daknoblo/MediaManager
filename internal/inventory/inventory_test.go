@@ -44,6 +44,9 @@ var invented = []tmdb.MediaResult{
 	{ID: 4, Title: "Pale Horizon", ReleaseDate: "2001-05-05", VoteCount: 300},
 	{ID: 5, Title: "Sternenrand: Part Two", OriginalTitle: "Sternenrand: Part Two", ReleaseDate: "2024-03-01", VoteCount: 3000},
 	{ID: 6, Title: "Sternenrand", ReleaseDate: "2021-03-01", VoteCount: 3000},
+	{ID: 7, Title: "2001: Voyage To Nowhere", ReleaseDate: "1968-03-01", VoteCount: 3000},
+	{ID: 8, Title: "Another Lantern", ReleaseDate: "1980-03-01", VoteCount: 30},
+	{ID: 13, Name: "Neon Harbour", FirstAirDate: "1987-04-01", VoteCount: 30},
 	{ID: 11, Name: "Neon Harbour", FirstAirDate: "2015-04-01", VoteCount: 800},
 	{ID: 12, Name: "Eiswelten", FirstAirDate: "2019-04-01", VoteCount: 80},
 }

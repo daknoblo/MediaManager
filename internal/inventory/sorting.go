@@ -46,7 +46,7 @@ func (s *Service) Recognize(ctx context.Context, folder domain.Folder, files []s
 		out[at] = r
 	}
 	finders := s.finders(settings)
-	for _, g := range groupByTitle(pending) {
+	for _, g := range groupByTitle(pending, nil) {
 		title, reason, err := s.identify(ctx, settings, finders, servers, g)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

@@ -15,6 +15,8 @@ import (
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/fileops"
+	"github.com/daknoblo/MediaManager/internal/media"
+	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 func (f *fixture) put(name string, size int) {
@@ -198,5 +200,39 @@ func TestProgramsDeleteVersionsOnlyIfAllowedAndNeverTheLast(t *testing.T) {
 	}
 	if !f.exists("films/Glasshouse (2015)/Glasshouse.2015.1080p.mkv") {
 		t.Fatal("the last version is gone")
+	}
+}
+
+// Programs see that the years contradict each other, and get no further than a person.
+func TestProgramsCannotTakeARemakeForAVersion(t *testing.T) {
+	f := newFixture(t, 0)
+	f.put("films/Glasshouse (2015)/Glasshouse.1998.720p.mkv", 20)
+	f.intake()
+	files, err := f.st.Files(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var remake int64
+	for _, x := range files {
+		if strings.Contains(x.Path, "1998") {
+			remake = x.ID
+		}
+	}
+	f.safety(config.SafetySettings{AgentsMayDelete: true})
+	session := f.connect(f.token(f.account("second@example.com", domain.BuiltinAdmin), f.role("", domain.BuiltinAdmin), false))
+	out, _ := call(t, session, "list_review_items", map[string]any{"what": "files"})
+	if raw, _ := json.Marshal(out["items"]); !strings.Contains(string(raw), `"reason":"otherYear"`) || !strings.Contains(string(raw), "Glasshouse.1998") {
+		t.Errorf("unclear files: %s", raw)
+	}
+	// Even if a person says that it is the same movie.
+	if err := f.st.AssignFiles(t.Context(), &media.Title{Kind: media.MediaMovie, TMDBID: 1, Name: "Glasshouse", Year: 2015}, []store.Assignment{{FileID: remake}}); err != nil {
+		t.Fatal(err)
+	}
+	out, _ = call(t, session, "list_variants", nil)
+	if raw, _ := json.Marshal(out); strings.Contains(string(raw), "Glasshouse.1998") || !strings.Contains(string(raw), "Glasshouse.2015") {
+		t.Errorf("versions: %s", raw)
+	}
+	if out, isError := call(t, session, "preview_removal", map[string]any{"file_ids": []any{remake}}); !isError {
+		t.Errorf("a remake can be deleted as a version: %v", out)
 	}
 }

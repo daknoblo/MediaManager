@@ -70,9 +70,13 @@ that is not mounted: delete the empty folder too, or take the files off the list
 
 Names such as `Title (2015).mkv`, `Title S01E02.mkv`, `S01E02-E03`, `1x02` or folders
 named `Season 1` are understood, as are `[tmdbid-123]` and `{tmdb-123}`. A media server
-that knows the same file helps. If the name is not enough, the file is listed under
+that knows the same file helps, but only if the years agree: if the name says 2020 and
+the server names a movie from 1998, the server has probably taken a remake for the
+original. Then the title is searched by name and year, whatever named the first one. One
+year more or less does not matter, and a number at the start of a name or in the title is
+no year. If the name is not enough, the file is listed under
 **Library > Files > Unclear files**, where you choose the title, or say that it is none.
-Your choice stays after the next scan. This needs the permission *Sort*.
+Your choice stays after the next scan, even if the years differ. This needs the permission *Sort*.
 
 ## Versions
 
@@ -81,6 +85,8 @@ never versions of each other:
 
 - samples, trailers and extras,
 - parts such as `CD1` and `CD2` or `Part 1` and `Part 2`,
+- files whose names say different years, whatever they are assigned to, such as a movie
+  and its remake,
 - different cuts, such as the Director's Cut and the theatrical version,
 - an episode and a file with several episodes,
 - files in a download folder,
@@ -108,4 +114,5 @@ titles, file names or folders, and only when somebody presses the button.
 A title or episode counts as available if a media server or a visible media folder has
 it, so a file on the disk closes a gap even before the media server has read it. Where
 both disagree, the title page and **Library > Files > Differences to the media server**
-explain it.
+explain it. Files the server takes for a title from another year come first there, so that
+you can correct them on the server.

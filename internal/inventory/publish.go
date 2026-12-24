@@ -31,7 +31,7 @@ func (s *Service) publish(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	files, err := s.store.Files(ctx)
+	files, err := s.current(ctx)
 	if err != nil {
 		return err
 	}

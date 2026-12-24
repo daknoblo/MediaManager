@@ -218,7 +218,7 @@ func (s *Service) advise(ctx context.Context, t domain.Task) error {
 }
 
 func (s *Service) advice(ctx context.Context, p advicePayload) (Advice, error) {
-	files, err := s.store.Files(ctx)
+	files, err := s.current(ctx)
 	if err != nil {
 		return Advice{}, err
 	}

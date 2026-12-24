@@ -61,7 +61,7 @@ Directories that exist already are used, whatever they are called. **File names 
 they are.** Subtitles, NFO files and pictures of the same name go with their video.
 
 What is doubtful waits for a decision: several titles fit, the year or the episode is
-unknown, the length does not fit, there is an archive, a disc or more than one title, no
+unknown, the name says another year than the title, the length does not fit, there is an archive, a disc or more than one title, no
 folder fits, or the library has it already. On the page of the entry you choose title, folder and directory,
 and for every file whether it moves, stays or is deleted. *Leave it here* keeps the entry
 where it is until something about it changes.
@@ -80,7 +80,8 @@ comparable.
 
 *Replace* is not offered if the old file has something the new one lacks, such as a
 second episode, or if the new one could not be examined or is clearly too short, and
-*Discard* not in the opposite case. *Replace* and *Discard* need the permission *Delete* and a confirmation.
+*Discard* not in the opposite case. If the names of the two files say different years,
+neither is offered: they are probably two movies with the same name. *Replace* and *Discard* need the permission *Delete* and a confirmation.
 
 ## Automation
 
@@ -114,7 +115,8 @@ The original is not touched, and the automation stays off.
 **Library > Versions** offers the versions of a movie or episode for deletion. You see
 first what goes and what stays, and confirm it within 15 minutes. One version that could
 be examined and is about as long as the title always remains. Right before a file is deleted, MediaManager checks again
-that it is still the file you saw and that the one that stays is there. If TMDB does not know the
+that it is still the file you saw, that the one that stays is there, and that their names
+do not say different years. If TMDB does not know the
 length of a title, look twice: two halves of a movie with unusual names can then look like
 two versions.
 

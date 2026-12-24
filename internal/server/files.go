@@ -245,7 +245,12 @@ func (s *Server) handleDifferences(w http.ResponseWriter, r *http.Request) {
 		s.filesFailed(w, r, err)
 		return
 	}
-	s.render(w, r, web.Differences(web.DifferencesData{Layout: s.layout(r, web.NavFiles), List: list}))
+	conflicts, err := s.files.Conflicts(r.Context(), auth.ActorFrom(r.Context()))
+	if err != nil {
+		s.filesFailed(w, r, err)
+		return
+	}
+	s.render(w, r, web.Differences(web.DifferencesData{Layout: s.layout(r, web.NavFiles), List: list, Conflicts: conflicts}))
 }
 
 func (s *Server) handleScanFiles(w http.ResponseWriter, r *http.Request) {

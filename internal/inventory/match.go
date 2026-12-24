@@ -36,6 +36,8 @@ type fileGroup struct {
 	kind  string
 	name  domain.FileName
 	files []*domain.File
+	// refused is true if a media server names a title of another year.
+	refused bool
 }
 
 func kindOf(k domain.FileKind) string {
@@ -47,15 +49,16 @@ func kindOf(k domain.FileKind) string {
 
 // groupByTitle collects files with the same title, so that each title is looked up
 // once.
-func groupByTitle(files []*domain.File) []*fileGroup {
+func groupByTitle(files []*domain.File, refused map[*domain.File]bool) []*fileGroup {
 	index := map[string]*fileGroup{}
 	var out []*fileGroup
 	for _, f := range files {
 		n := f.Name
-		key := strings.Join([]string{kindOf(n.Kind), naming.Key(n.Title), strconv.Itoa(n.Year), naming.Key(n.AltTitle), strconv.Itoa(n.AltYear), strconv.FormatInt(n.TMDBID, 10)}, "\x00")
+		key := strings.Join([]string{kindOf(n.Kind), naming.Key(n.Title), strconv.Itoa(n.Year), naming.Key(n.AltTitle), strconv.Itoa(n.AltYear), strconv.FormatInt(n.TMDBID, 10),
+			strconv.Itoa(n.OwnYear), strconv.Itoa(n.AboveYear), strconv.FormatBool(refused[f])}, "\x00")
 		g := index[key]
 		if g == nil {
-			g = &fileGroup{kind: kindOf(n.Kind), name: n}
+			g = &fileGroup{kind: kindOf(n.Kind), name: n, refused: refused[f]}
 			index[key] = g
 			out = append(out, g)
 		}
@@ -66,10 +69,14 @@ func groupByTitle(files []*domain.File) []*fileGroup {
 
 // match assigns the new files of a folder to titles: first by the tag in the name,
 // then by what the media servers know about the same file, then by the exact title
-// on TMDB. Everything else is left to a person.
+// on TMDB. Everything else is left to a person. Whoever names a title, it only counts if
+// the name of the file does not speak of another year.
 func (s *Service) match(ctx context.Context, folder domain.Folder) error {
 	if folder.Role == domain.RoleOther {
 		return nil // nobody is asked about these
+	}
+	if err := s.reconsider(ctx, folder.ID); err != nil {
+		return err
 	}
 	files, err := s.store.UnmatchedFiles(ctx, folder.ID)
 	if err != nil || len(files) == 0 {
@@ -81,9 +88,15 @@ func (s *Service) match(ctx context.Context, folder domain.Folder) error {
 		return err
 	}
 	var rest []*domain.File
+	refused := map[*domain.File]bool{}
 	for _, f := range files {
 		title := servers.byPath(folder.Path+"/"+f.Path, kindOf(f.Name.Kind))
-		if title == nil {
+		if title != nil {
+			if refused[f], err = s.otherYear(ctx, f.Name, title); err != nil {
+				return err
+			}
+		}
+		if title == nil || refused[f] {
 			rest = append(rest, f)
 			continue
 		}
@@ -91,7 +104,7 @@ func (s *Service) match(ctx context.Context, folder domain.Folder) error {
 			return err
 		}
 	}
-	groups := groupByTitle(rest)
+	groups := groupByTitle(rest, refused)
 	s.phase(PhaseMatch, len(groups))
 	finders := s.finders(settings)
 	for _, g := range groups {
@@ -102,6 +115,8 @@ func (s *Service) match(ctx context.Context, folder domain.Folder) error {
 		switch {
 		case ctx.Err() != nil:
 			return ctx.Err()
+		case errors.Is(err, titles.ErrNotConfigured) && g.refused:
+			err = s.store.AssignFound(ctx, fileIDs(g.files), nil, domain.DoubtYear)
 		case errors.Is(err, titles.ErrNotConfigured):
 			// Waits until there is a key.
 		case err != nil:
@@ -151,6 +166,67 @@ func (s *Service) found(ctx context.Context, files []*domain.File, title *media.
 	return nil
 }
 
+// otherYear reports whether a name speaks of another year than a title somebody else has
+// found for it. The year TMDB knows counts more than the one that came with the title.
+func (s *Service) otherYear(ctx context.Context, n domain.FileName, t *media.Title) (bool, error) {
+	if n.OwnYear == 0 && n.AboveYear == 0 {
+		return false, nil
+	}
+	// Without an answer the year that came with the title has to do.
+	if err := s.titles.Load(ctx, t.Kind, t.TMDBID); err != nil && ctx.Err() != nil {
+		return false, ctx.Err()
+	}
+	return s.differs(ctx, n, t)
+}
+
+// differs is like otherYear, but asks nobody.
+func (s *Service) differs(ctx context.Context, n domain.FileName, t *media.Title) (bool, error) {
+	known, err := s.titles.Lookup(ctx, t.Kind, t.TMDBID)
+	if err != nil {
+		return false, err
+	}
+	if known != nil && known.Year > 0 {
+		return naming.OtherYear(n, t.Kind, known.Name, known.Year), nil
+	}
+	return naming.OtherYear(n, t.Kind, t.Name, t.Year), nil
+}
+
+// reconsider takes back what was assigned automatically although the name speaks of
+// another year. That happened before names were compared, and still does if TMDB corrects
+// a year. What a person has decided stays.
+func (s *Service) reconsider(ctx context.Context, folder int64) error {
+	files, err := s.current(ctx)
+	if err != nil {
+		return err
+	}
+	var ids []int64
+	for _, f := range files {
+		if f.FolderID == folder && f.Match == domain.FileReview && f.Reason == domain.DoubtYear {
+			ids = append(ids, f.ID)
+		}
+	}
+	return s.store.ForgetFound(ctx, ids)
+}
+
+// current returns all files with what holds of them now, even if no scan has looked at
+// them since an update. An automatic assignment to a title of another year does not.
+func (s *Service) current(ctx context.Context) ([]*domain.File, error) {
+	files, err := s.store.Files(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range files {
+		if f.Parser != naming.Version && f.Role != domain.RoleOther {
+			f.Name = naming.Parse(f.Role, f.Path) // until the next scan stores it
+		}
+		if f.Match == domain.FileFound && naming.OtherYear(f.Name, f.TitleKind, f.TitleName, f.TitleYear) {
+			f.Match, f.Reason = domain.FileReview, domain.DoubtYear
+			f.TitleKind, f.TMDBID, f.TitleName, f.TitleYear, f.Poster, f.Runtime = "", 0, "", 0, "", 0
+		}
+	}
+	return files, nil
+}
+
 // identify returns the title a group of files belongs to, or why it is unclear.
 func (s *Service) identify(ctx context.Context, settings config.Settings, finders []finder, servers *serverIndex, g *fileGroup) (*media.Title, string, error) {
 	n := g.name
@@ -160,7 +236,13 @@ func (s *Service) identify(ctx context.Context, settings config.Settings, finder
 		}
 		err := s.titles.Load(ctx, g.kind, n.TMDBID)
 		if err == nil {
-			return &media.Title{Kind: g.kind, TMDBID: n.TMDBID}, "", nil
+			t := &media.Title{Kind: g.kind, TMDBID: n.TMDBID}
+			if other, err := s.differs(ctx, n, t); err != nil {
+				return nil, "", err
+			} else if other {
+				return nil, domain.DoubtYear, nil // one of the two is wrong
+			}
+			return t, "", nil
 		}
 		if !errors.Is(err, titles.ErrNotFound) {
 			return nil, "", err
@@ -174,14 +256,26 @@ func (s *Service) identify(ctx context.Context, settings config.Settings, finder
 		year  int
 	}
 	var guesses []guess
-	for _, v := range []guess{{n.Title, n.Year}, {n.AltTitle, n.AltYear}} {
+	list := []guess{{n.Title, n.Year}, {n.AltTitle, n.AltYear}}
+	if g.kind == media.MediaMovie && n.OwnYear > 0 && n.AltTitle == "" && n.OwnYear != n.Year {
+		list = append(list, guess{n.Title, n.OwnYear}) // the directory speaks of another year
+	}
+	for _, v := range list {
 		if v.title != "" {
 			guesses = append(guesses, v)
 		}
 	}
+	refused := g.refused
+	fits := func(t *media.Title) (bool, error) {
+		other, err := s.otherYear(ctx, n, t)
+		refused = refused || other
+		return !other, err
+	}
 	for _, v := range guesses {
 		if t := servers.byName(g.kind, v.title, v.year); t != nil {
-			return t, "", nil
+			if ok, err := fits(t); ok || err != nil {
+				return t, "", err
+			}
 		}
 	}
 	if settings.TMDB.APIKey == "" {
@@ -194,11 +288,16 @@ func (s *Service) identify(ctx context.Context, settings config.Settings, finder
 			return nil, "", err
 		}
 		if t != nil {
-			return t, "", nil
+			if ok, err := fits(t); ok || err != nil {
+				return t, "", err
+			}
 		}
 		if several {
 			reason = domain.DoubtAmbiguous
 		}
+	}
+	if refused {
+		reason = domain.DoubtYear
 	}
 	return nil, reason, nil
 }

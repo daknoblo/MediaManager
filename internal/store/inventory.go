@@ -620,10 +620,27 @@ func (s *Store) ForgetAssignment(ctx context.Context, ids []int64) error {
 	return nil
 }
 
+// ForgetFound has automatic assignments looked for again. Nothing else about the files
+// changes, and those of a person stay.
+func (s *Store) ForgetFound(ctx context.Context, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	defer s.files.Add(1)
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE files SET match = 'new', reason = '', title_id = NULL WHERE match = 'found' AND id IN (SELECT value FROM json_each(?))`, string(list)); err != nil {
+		return fmt.Errorf("store: forget assignment: %w", err)
+	}
+	return nil
+}
+
 // RetryDoubtful has files looked at again that TMDB or ffprobe could not explain.
 func (s *Store) RetryDoubtful(ctx context.Context, folder int64) error {
 	defer s.files.Add(1)
-	if _, err := s.db.ExecContext(ctx, `UPDATE files SET match = CASE WHEN match = 'review' AND reason IN ('unknown', 'ambiguous') THEN 'new' ELSE match END,
+	if _, err := s.db.ExecContext(ctx, `UPDATE files SET match = CASE WHEN match = 'review' AND reason IN ('unknown', 'ambiguous', 'otherYear') THEN 'new' ELSE match END,
         probe = CASE WHEN probe = 'failed' THEN '' ELSE probe END WHERE folder_id = ?`, folder); err != nil {
 		return fmt.Errorf("store: retry files: %w", err)
 	}

@@ -687,13 +687,36 @@ templ differencesBody(d DifferencesData) {
 			<h1 class="text-2xl font-semibold">{ t.T("files.differences") }</h1>
 			<p class="mt-1 text-sm text-slate-400">{ t.T("differences.hint") }</p>
 		</div>
-		if len(d.List) == 0 {
+		if len(d.List)+len(d.Conflicts) == 0 {
 			<p class="card text-sm text-slate-300">{ t.T("differences.none") }</p>
 		}
+		@conflictList(t, d.Conflicts)
 		@differenceList(t, t.T("differences.notOnServer"), t.T("differences.notOnServerHint"), d.section(func(v library.Difference) bool { return v.NotOnServer }))
 		@differenceList(t, t.T("differences.episodes"), t.T("differences.episodesHint"), d.section(func(v library.Difference) bool { return len(v.OnlyDisk)+len(v.OnlyServer) > 0 }))
 		@differenceList(t, t.T("differences.notOnDisk"), t.T("differences.notOnDiskHint"), d.section(func(v library.Difference) bool { return v.NotOnDisk }))
 	</div>
+}
+
+templ conflictList(t *i18n.Translator, list []inventory.Conflict) {
+	if len(list) > 0 {
+		<details class="card" open?={ len(list) <= 30 } data-conflicts>
+			<summary class="cursor-pointer font-semibold">{ t.T("differences.otherYear") } <span class="font-normal text-slate-500">{ strconv.Itoa(len(list)) }</span></summary>
+			<p class="mt-2 text-sm text-slate-400">{ t.T("differences.otherYearHint") }</p>
+			<ul class="mt-3 grid gap-3 text-sm">
+				for _, c := range list {
+					<li>
+						<a class="text-indigo-300 [overflow-wrap:anywhere] hover:underline" href={ templ.SafeURL(filePath(c.File.ID)) }>{ c.File.Path }</a>
+						<p class="text-xs text-amber-200">{ t.T("differences.otherYearServer", c.Server.Name, strconv.Itoa(c.Server.Year), strconv.Itoa(c.Said)) }</p>
+						if c.File.Match.Assigned() {
+							<p class="text-xs text-slate-400">{ t.T("differences.otherYearHere", c.File.TitleName, strconv.Itoa(c.File.TitleYear)) }</p>
+						} else {
+							<p class="text-xs text-slate-400">{ t.T("differences.otherYearOpen") }</p>
+						}
+					</li>
+				}
+			</ul>
+		</details>
+	}
 }
 
 templ differenceList(t *i18n.Translator, title, hint string, list []library.Difference) {

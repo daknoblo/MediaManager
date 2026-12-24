@@ -85,6 +85,8 @@ type ChooseTitleData struct {
 type DifferencesData struct {
 	Layout Layout
 	List   []library.Difference
+	// Conflicts are files the media server takes for a title of another year.
+	Conflicts []inventory.Conflict
 }
 
 func (d DifferencesData) section(pick func(library.Difference) bool) []library.Difference {

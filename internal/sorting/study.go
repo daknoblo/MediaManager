@@ -98,6 +98,9 @@ type Clash struct {
 	// Replaceable is false if the new file does not have everything the old one has.
 	Covers      bool // the library has everything the new file has
 	Replaceable bool
+	// OtherYear is set if the names speak of different years: whatever the title, the two
+	// are not the same then, and none is a reason for the other to go.
+	OtherYear bool
 }
 
 // Proposal is what MediaManager thinks about an entry.
@@ -112,6 +115,8 @@ type Proposal struct {
 	Concealed bool    `json:"concealed,omitempty"`
 	Lookup    bool    `json:"lookup,omitempty"` // TMDB did not answer
 	AI        *Answer `json:"ai,omitempty"`
+	// Parser is the version of what read the names.
+	Parser int `json:"parser,omitempty"`
 }
 
 func (p Proposal) videos() []*File {
@@ -176,7 +181,7 @@ const (
 // the entry is complete and its videos are opened.
 func (s *Service) study(ctx context.Context, folder domain.Folder, item *store.IntakeItem, files []Listed, arrival acquisition.Arrival, settings Settings, examine bool) (Proposal, error) {
 	old := proposalOf(item)
-	p := Proposal{AI: old.AI}
+	p := Proposal{AI: old.AI, Parser: naming.Version}
 	disc, archive := false, false
 	var ask []string
 	for _, l := range files {
@@ -300,7 +305,7 @@ func (s *Service) identify(ctx context.Context, f *File, r inventory.Recognition
 			}
 			use(&title)
 			f.Confidence = sureOrder
-			if f.Reason == domain.DoubtTitle || f.Reason == domain.DoubtUnknown || f.Reason == domain.DoubtAmbiguous {
+			if f.Reason == domain.DoubtTitle || f.Reason == domain.DoubtUnknown || f.Reason == domain.DoubtAmbiguous || f.Reason == domain.DoubtYear {
 				f.Reason = ""
 			}
 			if (f.TitleKind == media.MediaSeries) != (f.Name.Kind == domain.FileEpisode) {
@@ -380,6 +385,9 @@ func (s *Service) weigh(f *File, examined bool) {
 	}
 	if f.Name.Part > 0 || (f.Name.Kind == domain.FileMovie && f.Name.MaybePart > 0 && !naming.Same(f.Title, f.Name.Title)) {
 		lower(lowPart, WhyPart)
+	}
+	if f.Known() && naming.OtherYear(f.Name, f.TitleKind, f.Title, f.Year) {
+		lower(0, domain.DoubtYear)
 	}
 	if !examined {
 		return

@@ -41,6 +41,9 @@ type ReviewList struct {
 
 const reviewPerPage = 25
 
+// spoken is the year to look for: that of the file itself, if it has one.
+func spoken(f *domain.File) int { return cmp.Or(f.Name.OwnYear, f.Name.Year) }
+
 func reviewGroups(files []*domain.File) []*ReviewGroup {
 	index := map[string]*ReviewGroup{}
 	var out []*ReviewGroup
@@ -48,13 +51,13 @@ func reviewGroups(files []*domain.File) []*ReviewGroup {
 		if !unclear(f) {
 			continue
 		}
-		key := strings.Join([]string{string(f.Name.Kind), strings.ToLower(f.Name.Title), strconv.Itoa(f.Name.Year), f.Reason}, "\x00")
+		key := strings.Join([]string{string(f.Name.Kind), strings.ToLower(f.Name.Title), strconv.Itoa(f.Name.Year), strconv.Itoa(f.Name.OwnYear), f.Reason}, "\x00")
 		if f.Name.Title == "" {
 			key += "\x00" + strconv.FormatInt(f.ID, 10)
 		}
 		g := index[key]
 		if g == nil {
-			g = &ReviewGroup{Kind: kindOf(f.Name.Kind), Title: f.Name.Title, Year: f.Name.Year, Reason: f.Reason, Known: f.TitleName, TMDBID: f.TMDBID}
+			g = &ReviewGroup{Kind: kindOf(f.Name.Kind), Title: f.Name.Title, Year: spoken(f), Reason: f.Reason, Known: f.TitleName, TMDBID: f.TMDBID}
 			index[key] = g
 			out = append(out, g)
 		}
@@ -169,7 +172,7 @@ func (s *Service) Choose(ctx context.Context, actor domain.Actor, id int64, kind
 			out.Failed = "busy"
 			return out, nil
 		}
-		out.Results = candidates(out.Kind, results, out.File.Name.Year)
+		out.Results = candidates(out.Kind, results, spoken(out.File))
 	}
 	return out, nil
 }

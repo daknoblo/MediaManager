@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/store"
@@ -224,6 +225,28 @@ func TestPagesWithoutMediaDirectory(t *testing.T) {
 	for _, page := range []string{"/", "/library", "/files", "/versions", "/gaps", "/stats", "/files/review", "/files/differences"} {
 		if w := f.send("GET", page, testAdmin, nil); w.Code != http.StatusOK {
 			t.Errorf("%s: %d", page, w.Code)
+		}
+	}
+}
+
+// Whoever looks after the media server has to see what it has got wrong.
+func TestTheDifferencesNameWrongYears(t *testing.T) {
+	f := newFilesFixture(t)
+	cfg, st := f.cfg, testStore(f.Server)
+	settings := cfg.Get()
+	settings.Sources = append(settings.Sources, config.Source{ID: "home", Type: media.Jellyfin, Name: "Home", Enabled: true, Jellyfin: config.JellyfinSettings{URL: "https://media.example.test", APIKey: "x"}, Libraries: []config.Library{{ID: "all", Name: "All", Enabled: true}}})
+	if err := cfg.Save(settings); err != nil {
+		t.Fatal(err)
+	}
+	src, _ := cfg.Get().Source("home")
+	if err := st.SaveSourceAttempt(t.Context(), src.ID, src.Fingerprint(), &media.Snapshot{Items: []media.Item{{ID: "x", Name: "Glass Lantern", Type: media.Movie, ProductionYear: 2003, ProviderIDs: map[string]string{"Tmdb": "5"},
+		Path: "/media/Kino/Niemand kennt mich (1999).mkv", References: []media.Reference{{ID: "home", Type: media.Jellyfin, Name: "Home", LibraryID: "home/all"}}}}}, ""); err != nil {
+		t.Fatal(err)
+	}
+	for locale, want := range map[string]string{"de": "Medienserver: Glass Lantern (2003). Im Namen steht 1999.", "en": "Media server: Glass Lantern (2003). The name says 1999."} {
+		f.send("POST", "/profile", "viewer@example.com", url.Values{"locale": {locale}})
+		if body := f.send("GET", "/files/differences", "viewer@example.com", nil).Body.String(); !strings.Contains(body, want) || !strings.Contains(body, "Niemand kennt mich (1999).mkv") {
+			t.Errorf("%s: %q is missing", locale, want)
 		}
 	}
 }

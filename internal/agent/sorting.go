@@ -22,7 +22,8 @@ type existingFile struct {
 	Path        string `json:"path"`
 	Verdict     string `json:"new_file_is" jsonschema:"better, worse, equal or unknown, judged with the quality profile"`
 	SameName    bool   `json:"same_name,omitempty"`
-	Replaceable bool   `json:"replaceable" jsonschema:"false if it has something the new file lacks"`
+	Replaceable bool   `json:"replaceable" jsonschema:"false if it has something the new file lacks, or is from another year"`
+	OtherYear   bool   `json:"other_year,omitempty" jsonschema:"the names speak of different years, so they are not the same movie or series"`
 }
 
 type intakeFile struct {
@@ -74,7 +75,7 @@ func intakeFileOf(entry string, f sorting.File) intakeFile {
 		out.Title = &Title{Type: f.TitleKind, TMDBID: f.TMDBID, Name: f.Title, Year: f.Year}
 	}
 	for _, c := range f.Clashes {
-		x := existingFile{Path: c.Path, Verdict: c.Verdict, SameName: c.SameName, Replaceable: c.Replaceable}
+		x := existingFile{Path: c.Path, Verdict: c.Verdict, SameName: c.SameName, Replaceable: c.Replaceable, OtherYear: c.OtherYear}
 		if c.File != nil {
 			x.FileID = c.File.ID
 		}

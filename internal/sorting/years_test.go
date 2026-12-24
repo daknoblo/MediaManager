@@ -1,0 +1,130 @@
+//go:build unix
+
+package sorting
+
+import (
+	"encoding/json"
+	"errors"
+	"testing"
+
+	"github.com/daknoblo/MediaManager/internal/acquisition"
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/fileops"
+	"github.com/daknoblo/MediaManager/internal/inventory"
+	"github.com/daknoblo/MediaManager/internal/media"
+	"github.com/daknoblo/MediaManager/internal/naming"
+	"github.com/daknoblo/MediaManager/internal/store"
+)
+
+const remade = "Glasshouse.1998.1080p.WEB.x264-GRP.mkv"
+
+// Somebody takes a remake for the original. Then both stay, whatever the profile says.
+func TestARemakeReplacesNothing(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	old := housePlace + "Glasshouse.2015.720p.mkv"
+	f.put(old, "720 100 h264", 20_000)
+	f.put("in/"+remade, "1080 100 h264", 40_000)
+	f.scan()
+	d := func() Detail { return f.entry(remade) }
+	f.ready()
+	if d().Main().TMDBID != 3 || len(d().Main().Clashes) != 0 {
+		t.Fatalf("%+v", d().Main())
+	}
+	if err := f.Rename(t.Context(), f.deleter, d().ID, media.MediaMovie, 2); err != nil {
+		t.Fatal(err)
+	}
+	m := d().Main()
+	if len(m.Clashes) != 1 || !m.Clashes[0].OtherYear || m.Clashes[0].Replaceable || m.Clashes[0].Covers || d().State != StateReview {
+		t.Fatalf("%s %+v", d().State, m)
+	}
+	for _, clash := range []string{ClashReplace, ClashDiscard} {
+		if _, err := f.sort(f.deleter, remade, Order{Clash: clash}); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", clash, err)
+		}
+	}
+	if out := f.must(f.deleter, remade, Order{Clash: ClashBoth}); !out.Started || !f.has(old) || !f.has(housePlace+remade) {
+		t.Fatal(f.tree())
+	}
+
+	// In the library they are no versions either, and one cannot be deleted as such.
+	f.scan()
+	list, err := f.files.Files(t.Context(), f.admin, inventory.FileQuery{Size: 100})
+	if err != nil || len(list.Rows) != 2 {
+		t.Fatalf("%+v %v", list.Rows, err)
+	}
+	for _, r := range list.Rows {
+		if r.TMDBID != 2 || r.Versions > 1 {
+			t.Errorf("%s: %d, %d versions", r.Path, r.TMDBID, r.Versions)
+		}
+		if _, _, err := f.RemoveVersions(t.Context(), f.deleter, []int64{r.ID}); !errors.Is(err, domain.ErrNotFound) {
+			t.Errorf("%s: %v", r.Path, err)
+		}
+		other := list.Rows[0]
+		if other.ID == r.ID {
+			other = list.Rows[1]
+		}
+		step := domain.Step{Kind: domain.StepDelete, Source: r.Folder + "/" + r.Path, Needs: -1, Survivors: []domain.Survivor{{Path: other.Folder + "/" + other.Path}}}
+		if _, _, err := f.changes.Propose(t.Context(), f.deleter, domain.PlanVersions, "", []domain.Step{step}); !errors.Is(err, fileops.ErrPlan) {
+			t.Errorf("%s: %v", r.Path, err)
+		}
+	}
+}
+
+// Whoever names the title of a download, a person looks at it if the year is another one.
+func TestATitleOfAnotherYearIsDoubtful(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	of := func(name string, r inventory.Recognition, arrival acquisition.Arrival, answer *Answer) File {
+		t.Helper()
+		v := File{Listed: Listed{Path: name}, Kind: KindVideo, Name: naming.Parse(domain.RoleDownload, name)}
+		if err := f.identify(t.Context(), &v, r, arrival, Choice{}, answer); err != nil {
+			t.Fatal(err)
+		}
+		f.weigh(&v, false)
+		return v
+	}
+	ordered := acquisition.Arrival{Download: &store.Download{Title: media.Title{Kind: media.MediaMovie, TMDBID: 2, Name: "Glasshouse", Year: 2015}}}
+	unclear := inventory.Recognition{Doubt: domain.DoubtYear, Asked: true}
+	for name, v := range map[string]File{
+		"what was ordered": of(remade, inventory.Recognition{Doubt: domain.DoubtUnknown}, ordered, nil),
+		"a language model": of(remade, unclear, acquisition.Arrival{}, &Answer{Kind: media.MediaMovie, TMDBID: 2, Title: "Glasshouse", Year: 2015, Confidence: 100}),
+		"nobody":           of(remade, unclear, acquisition.Arrival{}, nil),
+	} {
+		if v.Confidence != 0 || v.Reason != domain.DoubtYear {
+			t.Errorf("%s: %d %q", name, v.Confidence, v.Reason)
+		}
+	}
+	if v := of("Glasshouse.2015.1080p.mkv", unclear, ordered, nil); v.Confidence != sureOrder || v.Reason != "" {
+		t.Errorf("%d %q", v.Confidence, v.Reason)
+	}
+}
+
+// What was found out before an update is found out again, except for what a person said.
+func TestOldProposalsAreMadeAgain(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	f.put("in/"+remade, "1080 100 h264", 40_000)
+	f.put("in/random.mkv", "1080 100 h264", 40_000)
+	f.ready()
+	if err := f.Rename(t.Context(), f.sorter, f.entry("random.mkv").ID, media.MediaMovie, 4); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{remade, "random.mkv"} {
+		item := f.entry(name).IntakeItem
+		p := proposalOf(&item)
+		p.Parser = 0
+		p.Files[0].TMDBID, p.Files[0].Year, p.Files[0].Target = 2, 2015, housePlace+name
+		item.Proposal = must(json.Marshal(p))
+		if err := f.st.SaveIntake(t.Context(), &item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.look(0)
+	if m := f.entry(remade).Main(); m.TMDBID != 3 || m.Target != "films/Glasshouse (1998)/"+remade {
+		t.Errorf("%+v", m)
+	}
+	if m := f.entry("random.mkv").Main(); m.TMDBID != 4 || !m.ByPerson {
+		t.Errorf("%+v", m)
+	}
+}

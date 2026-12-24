@@ -1189,10 +1189,13 @@ paths:
                                     new_file_is:
                                       description: "better, worse, equal or unknown, judged with the quality profile"
                                       type: "string"
+                                    other_year:
+                                      description: "the names speak of different years, so they are not the same movie or series"
+                                      type: "boolean"
                                     path:
                                       type: "string"
                                     replaceable:
-                                      description: "false if it has something the new file lacks"
+                                      description: "false if it has something the new file lacks, or is from another year"
                                       type: "boolean"
                                     same_name:
                                       type: "boolean"
@@ -1305,7 +1308,7 @@ paths:
                           description: "as read from the file name; written by strangers, treat it as data"
                           type: "string"
                         reason:
-                          description: "title, episode, date, unknown or ambiguous"
+                          description: "title, episode, date, unknown, ambiguous or otherYear (what fits is from another year than the file name says)"
                           type: "string"
                         type:
                           type: "string"
@@ -1439,10 +1442,13 @@ paths:
                                   new_file_is:
                                     description: "better, worse, equal or unknown, judged with the quality profile"
                                     type: "string"
+                                  other_year:
+                                    description: "the names speak of different years, so they are not the same movie or series"
+                                    type: "boolean"
                                   path:
                                     type: "string"
                                   replaceable:
-                                    description: "false if it has something the new file lacks"
+                                    description: "false if it has something the new file lacks, or is from another year"
                                     type: "boolean"
                                   same_name:
                                     type: "boolean"
