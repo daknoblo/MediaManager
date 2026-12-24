@@ -34,6 +34,7 @@ import (
 // media is a small library with a download folder. MM_TEST_DRIVE puts it on another
 // drive, such as a network drive.
 type library struct {
+	dir string // everything of this one
 	*Files
 	t      *testing.T
 	st     *store.Store
@@ -142,7 +143,7 @@ func newLibrary(t *testing.T) *library {
 			t.Fatal(err)
 		}
 	}
-	l := &library{t: t, st: st, cfg: cfg, root: root, known: map[string]string{}, may: map[string]bool{}}
+	l := &library{t: t, dir: dir, st: st, cfg: cfg, root: root, known: map[string]string{}, may: map[string]bool{}}
 	users, err := st.Users(t.Context())
 	if err != nil || len(users) != 1 {
 		t.Fatal(users, err)
@@ -150,6 +151,14 @@ func newLibrary(t *testing.T) *library {
 	l.person = domain.UserActor(users[0])
 	l.start()
 	return l
+}
+
+// drop frees the space of a run that went well. A test makes thousands of them, and none is
+// needed any more.
+func (l *library) drop() {
+	_ = l.st.Close()
+	_ = os.RemoveAll(l.root)
+	_ = os.RemoveAll(l.dir)
 }
 
 // start is a new process with the same database and drive.
@@ -520,6 +529,7 @@ func TestInterruptionsAtEveryStepLoseNothing(t *testing.T) {
 						t.Fatalf("%s: %s, %+v", when, p.State, p.Steps)
 					}
 					check(l, when)
+					l.drop()
 				}
 			}
 		})
@@ -677,6 +687,7 @@ func TestNothingIsEverLost(t *testing.T) {
 				t.Fatalf("%s: %s counts as kept but is gone: %+v\n%s", name, s.Source, s, strings.Join(journal, "\n"))
 			}
 		}
+		l.drop()
 	}
 }
 
