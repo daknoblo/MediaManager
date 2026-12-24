@@ -1648,6 +1648,9 @@ paths:
                                     new_file_is:
                                       description: "better, worse, equal or unknown, judged with the quality profile"
                                       type: "string"
+                                    other_title:
+                                      description: "the file lies in the directory of another title than the one a person assigned it to, so nothing can be deleted because of it"
+                                      type: "boolean"
                                     other_year:
                                       description: "the names speak of different years, so they are not the same movie or series"
                                       type: "boolean"
@@ -1901,6 +1904,9 @@ paths:
                                   new_file_is:
                                     description: "better, worse, equal or unknown, judged with the quality profile"
                                     type: "string"
+                                  other_title:
+                                    description: "the file lies in the directory of another title than the one a person assigned it to, so nothing can be deleted because of it"
+                                    type: "boolean"
                                   other_year:
                                     description: "the names speak of different years, so they are not the same movie or series"
                                     type: "boolean"

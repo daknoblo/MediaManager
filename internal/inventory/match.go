@@ -97,7 +97,7 @@ func (s *Service) match(ctx context.Context, folder domain.Folder) error {
 	var rest []*domain.File
 	refused := map[*domain.File]*media.Title{}
 	for _, f := range files {
-		title := servers.byPath(folder.Path+"/"+f.Path, kindOf(f.Name.Kind))
+		title := servers.byPath(folder.Path, f.Path, kindOf(f.Name.Kind))
 		if title != nil {
 			other, err := s.otherYear(ctx, f.Name, title)
 			if err != nil {
@@ -488,8 +488,8 @@ func split(file string) []string {
 
 // byPath compares the end of the paths, because servers see the files in another
 // place.
-func (x *serverIndex) byPath(file, kind string) *media.Title {
-	parts := split(file)
+func (x *serverIndex) byPath(folder, file, kind string) *media.Title {
+	parts := split(folder + "/" + file)
 	base := parts[len(parts)-1]
 	best, shared := (*media.Title)(nil), 0
 	for _, f := range x.files[base] {
@@ -503,6 +503,9 @@ func (x *serverIndex) byPath(file, kind string) *media.Title {
 		case n == shared && best != nil && best.TMDBID != f.title.TMDBID:
 			best = nil
 		}
+	}
+	if shared == 1 && best != nil && naming.Elsewhere(file, "", best.TMDBID, best.Year, best.Name) {
+		best = nil // it was moved since the server has looked, into the directory of another title
 	}
 	// The name alone is enough if it says something.
 	if best != nil && best.Kind == kind && (shared > 1 || len(naming.Key(strings.TrimSuffix(base, path.Ext(base)))) >= 12) {

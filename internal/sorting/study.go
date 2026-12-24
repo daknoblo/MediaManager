@@ -105,6 +105,9 @@ type Clash struct {
 	// OtherYear is set if the names speak of different years: whatever the title, the two
 	// are not the same then, and none is a reason for the other to go.
 	OtherYear bool
+	// Misplaced is set if the old file lies in the directory of another title than the one a
+	// person assigned it to. It is no reason to delete anything either.
+	Misplaced bool
 }
 
 // Proposal is what MediaManager thinks about an entry.

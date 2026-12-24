@@ -45,6 +45,9 @@ var (
 	ErrChanged = errors.New("the files have changed")
 	// ErrLast reports that no version would be left.
 	ErrLast = errors.New("one version has to stay")
+	// ErrMisplaced reports a file in the directory of another title than the one a person
+	// assigned it to. Nobody knows which of the two it is.
+	ErrMisplaced = errors.New("a file lies in the directory of another title")
 	// ErrForeign reports a file that is no database of AutoFileMover.
 	ErrForeign = errors.New("this is no database of AutoFileMover")
 	// ErrNoAI reports that no language model may be asked.

@@ -78,6 +78,11 @@ no year. If the name is not enough, the file is listed under
 **Library > Files > Unclear files**, where you choose the title, or say that it is none.
 Your choice stays after the next scan, even if the years differ. This needs the permission *Sort*.
 
+It also goes with a file that is moved. If the file ends up in the folder of another title,
+nobody knows which of the two it is: the choice stays, but nothing is deleted because of it,
+neither this file nor another version in its favor. The page of the file says so and has the
+button *The assignment is right*. Files assigned before this version are checked the same way.
+
 ## Versions
 
 **Library > Versions** lists movies and episodes that exist more than once. These are

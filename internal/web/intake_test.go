@@ -31,7 +31,7 @@ func TestCodesAboutSortingHaveMessages(t *testing.T) {
 		"plan.step.":       {string(domain.StepPlanned), string(domain.StepWorking), string(domain.StepDone), string(domain.StepFailed), string(domain.StepUnclear)},
 		"compare.nowhere.": {"open", sorting.OutcomeSearching, sorting.OutcomeGone},
 		"compare.outcome.": {"open"},
-		"plan.stop.": {domain.StopGone, domain.StopChanged, domain.StopExists, domain.StopLast, domain.StopYear, domain.StopUnsupported, domain.StopReadOnly, domain.StopFull, domain.StopName, domain.StopDenied, domain.StopInUse,
+		"plan.stop.": {domain.StopGone, domain.StopChanged, domain.StopExists, domain.StopLast, domain.StopYear, domain.StopTitle, domain.StopUnsupported, domain.StopReadOnly, domain.StopFull, domain.StopName, domain.StopDenied, domain.StopInUse,
 			domain.StopPlace, domain.StopRule, domain.StopRights, domain.StopMismatch, domain.StopNeeds, domain.StopLost},
 	}
 	for _, o := range sorting.Outcomes {

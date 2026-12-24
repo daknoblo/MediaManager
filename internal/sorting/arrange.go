@@ -338,6 +338,9 @@ func (s *Service) clashes(ctx context.Context, item *store.IntakeItem, f *File, 
 		if c.OtherYear = naming.Apart([]string{inFolder(item, *f), f.Target}, inventory.Places(h)) || foreign != inventory.Foreign(h); c.OtherYear {
 			c.Replaceable, c.Covers = false, false
 		}
+		if c.Misplaced = naming.Misplaced(h); c.Misplaced {
+			c.Replaceable, c.Covers = false, false
+		}
 		c.SameName = fileops.Alike(c.Path, f.Target)
 		named = named || c.SameName
 		var err error

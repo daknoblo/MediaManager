@@ -194,6 +194,9 @@ type File struct {
 	Parser int // version of what read the name
 	Match  FileMatch
 	Reason string // why a person has to look at it
+	// Settled is where the file was, below its folder, when a person said which title it is.
+	// Empty if nobody did, or nobody knows where it was.
+	Settled string
 
 	// The title and, for series, the episodes the file is assigned to.
 	TitleKind     string

@@ -276,11 +276,25 @@ func Foreign(f *domain.File) bool {
 	})
 }
 
+// Misplaced reports whether nothing may be deleted because of a file: a person has assigned
+// it, and it was put into the directory of another title since.
+func Misplaced(f *domain.File) bool { return naming.Misplaced(f) }
+
+// BlockedTitle says that one of the versions lies in the directory of another title, so
+// nobody knows whether it is one.
+const BlockedTitle = "otherTitle"
+
 func grouped(list []*domain.File, profile quality.Profile) *Group {
 	f := list[0]
 	group := &Group{Kind: f.TitleKind, TMDBID: f.TMDBID, Name: f.TitleName, Year: f.TitleYear, Poster: f.Poster, Edition: f.Name.Edition, Suggestion: profile.Suggest(list)}
 	if f.TitleKind == media.MediaSeries {
 		group.Season, group.Episodes = f.Season, f.Episodes
+	}
+	if slices.ContainsFunc(list, naming.Misplaced) {
+		group.Keep, group.Reason, group.Blocked, group.Saving = nil, "", BlockedTitle, 0
+		for i := range group.Files {
+			group.Files[i].Extra = nil
+		}
 	}
 	group.AdminOnly = slices.ContainsFunc(list, func(f *domain.File) bool { return f.AdminOnly })
 	return group
@@ -359,6 +373,8 @@ type Row struct {
 	Versions int   // how many files have the same content
 	Suggest  bool  // the suggested one of them
 	Saving   int64 // by keeping the suggested one instead of this file
+	// Misplaced is set if a person assigned it, and it lies in the directory of another title now.
+	Misplaced bool
 }
 
 // Rate is the size per hour, or 0.
@@ -385,7 +401,7 @@ type FileList struct {
 }
 
 func (v *view) row(f *domain.File) Row {
-	r := Row{File: f, Aside: Aside(f)}
+	r := Row{File: f, Aside: Aside(f), Misplaced: naming.Misplaced(f)}
 	if f.Probe == domain.ProbeOK && r.Aside == "" && f.Name.Kind.Main() {
 		r.Notes = v.profile.Check(f, nil)
 	}

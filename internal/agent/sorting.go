@@ -24,6 +24,7 @@ type existingFile struct {
 	SameName    bool   `json:"same_name,omitempty"`
 	Replaceable bool   `json:"replaceable" jsonschema:"false if it has something the new file lacks, or is from another year"`
 	OtherYear   bool   `json:"other_year,omitempty" jsonschema:"the names speak of different years, so they are not the same movie or series"`
+	OtherTitle  bool   `json:"other_title,omitempty" jsonschema:"the file lies in the directory of another title than the one a person assigned it to, so nothing can be deleted because of it"`
 }
 
 type intakeFile struct {
@@ -75,7 +76,7 @@ func intakeFileOf(entry string, f sorting.File) intakeFile {
 		out.Title = &Title{Type: f.TitleKind, TMDBID: f.TMDBID, Name: f.Title, Year: f.Year}
 	}
 	for _, c := range f.Clashes {
-		x := existingFile{Path: c.Path, Verdict: c.Verdict, SameName: c.SameName, Replaceable: c.Replaceable, OtherYear: c.OtherYear}
+		x := existingFile{Path: c.Path, Verdict: c.Verdict, SameName: c.SameName, Replaceable: c.Replaceable, OtherYear: c.OtherYear, OtherTitle: c.Misplaced}
 		if c.File != nil {
 			x.FileID = c.File.ID
 		}

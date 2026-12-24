@@ -301,7 +301,7 @@ func clashChoices(f sorting.File, mayDelete bool) []string {
 // blockedText says why two files cannot be compared.
 func blockedText(t *i18n.Translator, code string) string {
 	switch code {
-	case quality.BlockedLength, quality.BlockedUnread, quality.BlockedUnconfirmed, quality.BlockedProfile:
+	case inventory.BlockedTitle, quality.BlockedLength, quality.BlockedUnread, quality.BlockedUnconfirmed, quality.BlockedProfile:
 		return t.T("versions.blocked." + code)
 	default:
 		return ""

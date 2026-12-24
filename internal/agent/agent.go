@@ -306,6 +306,8 @@ func (a *Service) explain(op *Op, err error) *Error {
 		return &Error{CodeOutdated, "the files are different from what was shown, or the plan is too old; ask again before deciding"}
 	case errors.Is(err, sorting.ErrLast):
 		return &Error{CodeConflict, "one version has to stay that could be examined and is as long as the title"}
+	case errors.Is(err, sorting.ErrMisplaced):
+		return &Error{CodeConflict, "one of the files lies in the directory of another title than the one a person assigned it to, so nothing is deleted because of it; a person has to confirm the title or move the file"}
 	case errors.Is(err, acquisition.ErrFiles), errors.Is(err, disk.ErrIO), errors.Is(err, disk.ErrTimeout), errors.Is(err, disk.ErrRoot):
 		return &Error{CodeUnavailable, "the media drive does not answer; nothing happened, try again later"}
 	case errors.Is(err, titles.ErrNotFound):

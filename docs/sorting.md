@@ -121,7 +121,9 @@ The original is not touched, and the automation stays off.
 first what goes and what stays, and confirm it within 15 minutes. One version that could
 be examined and is about as long as the title always remains. Right before a file is deleted, MediaManager checks again
 that it is still the file you saw, that the one that stays is there, and that their names
-do not say different years. If TMDB does not know the
+do not say different years. A file you assigned by hand that lies in the
+[folder of another title](files.md#recognition) neither goes nor counts as the one that
+stays until you confirm the assignment. If TMDB does not know the
 length of a title, look twice: two halves of a movie with unusual names can then look like
 two versions.
 

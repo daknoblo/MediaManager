@@ -127,6 +127,8 @@ func validNumbers(c FileChoice) bool {
 
 func planError(err error) error {
 	switch {
+	case errors.Is(err, fileops.ErrMisplaced):
+		return errors.Join(ErrMisplaced, err)
 	case errors.Is(err, fileops.ErrStale):
 		return errors.Join(ErrChanged, err)
 	case errors.Is(err, fileops.ErrPlan):
@@ -644,6 +646,11 @@ func (s *Service) RemoveVersions(ctx context.Context, actor domain.Actor, ids []
 			continue
 		}
 		left -= len(gone)
+		all := len(stay)
+		stay = slices.DeleteFunc(stay, naming.Misplaced)
+		if slices.ContainsFunc(gone, naming.Misplaced) || (all > 0 && len(stay) == 0) {
+			return domain.Plan{}, "", ErrMisplaced
+		}
 		stay = slices.DeleteFunc(stay, func(v *domain.File) bool {
 			return slices.ContainsFunc(gone, func(g *domain.File) bool { return !inventory.Instead(v, g) || inventory.Contradict(v, g) })
 		})

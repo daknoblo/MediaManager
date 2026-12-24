@@ -1,6 +1,7 @@
 package sorting
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -8,6 +9,8 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/fileops"
+	"github.com/daknoblo/MediaManager/internal/inventory"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/store"
 )
@@ -161,6 +164,70 @@ func TestTheLastCopyIsNeverAVersion(t *testing.T) {
 		f.scan()
 		f.protected("movies/Glasshouse (2015)/glasshouse-old.mkv")
 	})
+}
+
+// A file that was assigned by hand and then put into the directory of another title may be
+// that other title. The assignment stays, but nothing goes because of it, in either direction.
+func TestAFileInTheDirectoryOfAnotherTitleIsNoReasonToDelete(t *testing.T) {
+	const from, to, real = "films/Glasshouse (2015)/GH-master.mkv", "films/Another One/GH-master.mkv", housePlace + "glasshouse-old.mkv"
+	f := newFixture(t)
+	f.usual()
+	f.safety(config.SafetySettings{})
+	f.put(from, "1080 100 h264", 40_000)
+	f.put(real, "720 100 h264", 20_000)
+	f.scan()
+	f.assign(from, media.MediaMovie, 2, 0)
+	groups := must(f.files.AllVersions(t.Context(), f.deleter))
+	if len(groups) != 1 || groups[0].Blocked != "" {
+		t.Fatalf("at its place it is an ordinary version: %+v", groups)
+	}
+	plan, _, err := f.RemoveVersions(t.Context(), f.deleter, []int64{f.known(real).ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.move(from, to)
+	f.scan()
+	if v := f.known(to); v.Match != domain.FileManual || v.TMDBID != 2 {
+		t.Errorf("the assignment is lost: %s %d", v.Match, v.TMDBID)
+	}
+	// What was shown before the move is refused as well.
+	if _, _, err := f.Confirm(t.Context(), f.deleter, plan.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.idle()
+	if !f.has(real) || !f.has(to) {
+		t.Fatal("a file is gone")
+	}
+	for _, at := range []string{to, real} {
+		if _, _, err := f.RemoveVersions(t.Context(), f.deleter, []int64{f.known(at).ID}); !errors.Is(err, ErrMisplaced) {
+			t.Errorf("%s: %v", at, err)
+		}
+	}
+	groups = must(f.files.AllVersions(t.Context(), f.deleter))
+	if len(groups) != 1 || groups[0].Blocked != inventory.BlockedTitle || groups[0].Keep != nil || groups[0].Saving != 0 {
+		t.Errorf("no reason is shown: %+v", groups)
+	}
+	// Whoever goes around the inventory is stopped before the drive.
+	stamp := func(at string) domain.Stamp { return stampOfFile(f.known(at)) }
+	step := domain.Step{Kind: domain.StepDelete, Source: real, Stamp: stamp(real), Needs: -1, Survivors: []domain.Survivor{{Path: to, Stamp: stamp(to)}}, Note: domain.StepNote{TitleKind: media.MediaMovie, TMDBID: 2, Title: "Glasshouse", Year: 2015}}
+	if _, _, err := f.ops.Propose(t.Context(), f.deleter, domain.PlanVersions, "", []domain.Step{step}); !errors.Is(err, fileops.ErrMisplaced) {
+		t.Errorf("proposed: %v", err)
+	}
+	// A new download does not replace it either.
+	f.put("in/Glasshouse.2015.1080p.mkv", "1080 100 h264", 30_000)
+	f.ready()
+	for _, v := range f.entry("Glasshouse.2015.1080p.mkv").Files {
+		for _, c := range v.Clashes {
+			if c.Path == to && (!c.Misplaced || c.Replaceable || c.Covers) {
+				t.Errorf("clash: %+v", c)
+			}
+		}
+	}
+	// Somebody who looks at it there and says the same again settles it.
+	f.assign(to, media.MediaMovie, 2, 0)
+	if _, _, err := f.RemoveVersions(t.Context(), f.deleter, []int64{f.known(real).ID}); err != nil {
+		t.Errorf("after it was confirmed: %v", err)
+	}
 }
 
 // A correction of a person goes with a file that only gets another place, and with it the

@@ -337,6 +337,9 @@ templ fileBadges(t *i18n.Translator, r inventory.Row) {
 	if r.Match == domain.FileReview {
 		<span class="badge bg-amber-500/20 text-amber-200">{ t.T("file.reason." + r.Reason) }</span>
 	}
+	if r.Misplaced {
+		<span class="badge bg-amber-500/20 text-amber-200" title={ t.T("file.misplacedHint") }>{ t.T("file.misplaced") }</span>
+	}
 	if r.Match == domain.FileNew && r.Role != domain.RoleOther {
 		<span class="badge">{ t.T("file.waiting") }</span>
 	}
@@ -499,6 +502,9 @@ templ fileAssignment(d FileData) {
 							{ t.T("file.automatic") }
 						}
 					</p>
+					if d.Detail.Misplaced {
+						<p class="mt-1 text-sm text-amber-200" data-misplaced>{ t.T("file.misplacedHint") }</p>
+					}
 				case f.Match == domain.FileReview:
 					<p class="text-amber-200">{ t.T("file.reason." + f.Reason) }</p>
 				case f.Match == domain.FileIgnored:
@@ -511,6 +517,17 @@ templ fileAssignment(d FileData) {
 		</div>
 		if Can(ctx, domain.Sort) && f.Name.Kind.Main() {
 			<div class="flex flex-wrap gap-2">
+				if d.Detail.Misplaced {
+					<form method="post" action={ templ.SafeURL(filePath(f.ID) + "/assign") }>
+						@MutationEpoch()
+						<input type="hidden" name="back" value="file"/>
+						if f.TitleKind == media.MediaSeries {
+							<input type="hidden" name="season" value={ strconv.Itoa(f.Season) }/>
+							<input type="hidden" name="episodes" value={ numbersText(f.Episodes) }/>
+						}
+						<button class="btn-primary" type="submit" name="title" value={ kindParam(f.TitleKind) + ":" + strconv.FormatInt(f.TMDBID, 10) }>{ t.T("file.assignmentRight") }</button>
+					</form>
+				}
 				<a class="btn-ghost" href={ templ.SafeURL(filePath(f.ID) + "/assign") }>{ t.T("file.assign") }</a>
 				if f.Match == domain.FileManual || f.Match == domain.FileIgnored {
 					<form method="post" action={ templ.SafeURL(filePath(f.ID) + "/assign") }>
@@ -869,6 +886,9 @@ templ versionGroup(t *i18n.Translator, g *inventory.Group) {
 						if v.File == g.Keep {
 							<span class="badge bg-emerald-500/20 text-emerald-200">{ t.T("versions.keep") }</span>
 						}
+						if inventory.Misplaced(v.File) {
+							<span class="badge bg-amber-500/20 text-amber-200">{ t.T("file.misplaced") }</span>
+						}
 						<span class="font-medium">{ sizeText(t, v.File.Size) }</span>
 						@fileTech(t, v.File)
 						if v.File.AdminOnly {
@@ -901,7 +921,7 @@ templ versionRemoval(t *i18n.Translator, g *inventory.Group) {
 			@MutationEpoch()
 			for _, v := range g.Files {
 				<label class="flex items-start gap-2">
-					<input type="checkbox" class="checkbox mt-0.5" name="file" value={ strconv.FormatInt(v.File.ID, 10) }/>
+					<input type="checkbox" class="checkbox mt-0.5" name="file" value={ strconv.FormatInt(v.File.ID, 10) } disabled?={ inventory.Misplaced(v.File) }/>
 					<span class="min-w-0 [overflow-wrap:anywhere]">
 						{ baseName(v.File.Path) }
 						<span class="text-xs text-slate-500">{ sizeText(t, v.File.Size) }</span>

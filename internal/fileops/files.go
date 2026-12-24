@@ -25,6 +25,9 @@ var (
 	ErrPlan = errors.New("the plan is not possible")
 	// ErrStale reports a plan that is too old, used before, or not true any more.
 	ErrStale = errors.New("the plan is out of date")
+	// ErrMisplaced reports a deletion because of a file nobody knows the title of: it lies in
+	// the directory of another one than a person has assigned it to.
+	ErrMisplaced = errors.New("a file lies in the directory of another title")
 )
 
 // TaskFiles is the type of the tasks that carry out plans. The list of tasks would tell
@@ -309,6 +312,29 @@ func disputed(folders []domain.Folder, origins store.Origins, steps []domain.Ste
 	})
 }
 
+// misplaced reports whether a file would go, or another one in its favour, although it was put
+// into the directory of another title after a person had said what it is.
+func (f *Files) misplaced(ctx context.Context, steps []domain.Step, s domain.Step) (bool, error) {
+	if s.Kind != domain.StepDelete || s.Rule != "" {
+		return false, nil
+	}
+	places := []string{s.Source}
+	if s.Needs >= 0 && !naming.Video(s.Source) && steps[s.Needs].Kind == domain.StepDelete {
+		places[0] = steps[s.Needs].Source // it goes because its video does
+	}
+	for _, v := range s.Survivors {
+		places = append(places, v.Path)
+	}
+	for _, at := range places {
+		if v, err := f.store.FileAt(ctx, at); err != nil {
+			return false, err
+		} else if v != nil && naming.Misplaced(v) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // Propose looks at everything a plan concerns and stores it for confirmation. Nothing is
 // changed. The reason is set if confirming it would change nothing either.
 func (f *Files) Propose(ctx context.Context, actor domain.Actor, kind domain.PlanKind, ref string, steps []domain.Step) (p domain.Plan, reason string, err error) {
@@ -391,6 +417,11 @@ func (f *Files) Propose(ctx context.Context, actor domain.Actor, kind domain.Pla
 		}
 		if disputed(folders, origins, p.Steps, *s) {
 			return p, "", ErrPlan
+		}
+		if other, err := f.misplaced(ctx, p.Steps, *s); err != nil {
+			return p, "", err
+		} else if other {
+			return p, "", ErrMisplaced
 		}
 		if !automatic(actor, *s, home(folders, s.Source)) {
 			return p, "", ErrPlan
@@ -631,6 +662,14 @@ func (f *Files) step(ctx context.Context, p domain.Plan, s *domain.Step, who dom
 			return stop(domain.StopYear)
 		}
 		r.veto = domain.StopYear // it only stays if it is still there
+	}
+	if other, err := f.misplaced(ctx, p.Steps, *s); err != nil {
+		return err
+	} else if other {
+		if !begun {
+			return stop(domain.StopTitle)
+		}
+		r.veto = domain.StopTitle
 	}
 	// What came with a video only goes once everything has arrived, whoever decided it.
 	came := s.Rule != "" || (p.Kind == domain.PlanSort && s.Kind == domain.StepDelete && len(s.Survivors) == 0)

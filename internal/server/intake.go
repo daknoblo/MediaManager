@@ -33,6 +33,7 @@ var intakeErrors = []struct {
 	{sorting.ErrChanged, "changed"},
 	{fileops.ErrStale, "stale"},
 	{sorting.ErrLast, "last"},
+	{sorting.ErrMisplaced, "misplaced"},
 	{sorting.ErrBusy, "busy"},
 	{sorting.ErrForeign, "foreign"},
 	{sorting.ErrNoAI, "noAI"},
