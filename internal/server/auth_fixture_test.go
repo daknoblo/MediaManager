@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,6 +33,9 @@ import (
 	"github.com/daknoblo/MediaManager/internal/titles"
 	"github.com/daknoblo/MediaManager/internal/wishes"
 )
+
+// testAhead moves the clock of the intake, which waits until nothing changes any more.
+var testAhead atomic.Int64
 
 // Handlers reach storage only through services, so tests keep their own handle.
 var testStores sync.Map
@@ -67,7 +71,7 @@ func testServices(cfg *config.Manager, st *store.Store, log *slog.Logger) Servic
 	effects := fileops.New(cfg)
 	changes := fileops.NewFiles(effects, st, root, queue, audit.New(st, log), log)
 	acquire := acquisition.New(cfg, st, effects, model, lib, files, wish, queue, log).WithMedia(changes)
-	sorter := sorting.New(sorting.Parts{Config: cfg, Store: st, Disk: reader, Files: files, Changes: changes, Effects: effects, Titles: model, Downloads: acquire, AI: ai.New(cfg, foundry.Identity{}, log), Queue: queue, Log: log})
+	sorter := sorting.New(sorting.Parts{Config: cfg, Store: st, Disk: reader, Files: files, Changes: changes, Effects: effects, Titles: model, Downloads: acquire, AI: ai.New(cfg, foundry.Identity{}, log), Queue: queue, Log: log, Now: func() time.Time { return time.Now().Add(time.Duration(testAhead.Load())) }})
 	return Services{Files: files, Acquisition: acquire, Sorting: sorter, Changes: changes, Library: lib, Resets: reset.New(cfg, st), Planning: plan, Tasks: queue,
 		History: history.New(cfg, st, model, lib, queue, log, plan.RefreshSuggestions), Wishes: wish}
 }

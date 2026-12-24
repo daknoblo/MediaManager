@@ -917,6 +917,11 @@ templ takeoverBody(d TakeoverData) {
 					<input class="input" type="file" name="file" accept=".db,.sqlite,.sqlite3" required/>
 				</label>
 				<label class="grid gap-1">
+					<span class="text-slate-300">{ t.T("takeover.wal") }</span>
+					<input class="input" type="file" name="wal"/>
+					<span class="text-xs text-slate-500">{ t.T("takeover.walHint") }</span>
+				</label>
+				<label class="grid gap-1">
 					<span class="text-slate-300">{ t.T("takeover.prefix") }</span>
 					<input class="input" type="text" name="prefix" value="/dataroot" maxlength="500" required/>
 					<span class="text-xs text-slate-500">{ t.T("takeover.prefixHint") }</span>

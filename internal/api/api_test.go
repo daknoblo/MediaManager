@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -38,7 +39,6 @@ import (
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/naming"
 	"github.com/daknoblo/MediaManager/internal/planning"
-	"github.com/daknoblo/MediaManager/internal/probe"
 	"github.com/daknoblo/MediaManager/internal/scheduler"
 	"github.com/daknoblo/MediaManager/internal/sorting"
 	"github.com/daknoblo/MediaManager/internal/store"
@@ -71,6 +71,45 @@ func (catalog) Movie(_ context.Context, id int64) (tmdb.Movie, error) {
 	return tmdb.Movie{ID: id, Title: []string{"", "Glasshouse", "Concealed", "Elsewhere"}[id], OriginalLanguage: "en", ReleaseDate: "2015-03-01", Runtime: 100, IMDbID: fmt.Sprintf("tt000000%d", id)}, nil
 }
 
+// offline answers for TMDB, so that no test leaves the computer.
+type offline struct{ http.RoundTripper }
+
+func (o offline) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Hostname() == "127.0.0.1" {
+		return o.RoundTripper.RoundTrip(r)
+	}
+	status, body := http.StatusNotFound, "{}"
+	switch r.URL.Path {
+	case "/3/search/movie":
+		found := []map[string]any{}
+		for id := int64(1); id <= 3; id++ {
+			if m, _ := (catalog{}).Movie(r.Context(), id); strings.EqualFold(m.Title, r.URL.Query().Get("query")) {
+				found = append(found, map[string]any{"id": id, "title": m.Title, "release_date": m.ReleaseDate})
+			}
+		}
+		raw, _ := json.Marshal(map[string]any{"results": found})
+		status, body = http.StatusOK, string(raw)
+	case "/3/search/tv":
+		status, body = http.StatusOK, `{"results":[]}`
+	}
+	return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+}
+
+// prober says that every file is a movie of the length TMDB knows.
+type prober struct{}
+
+func (prober) Available() bool { return true }
+
+func (prober) Probe(_ context.Context, f *os.File) (domain.Technical, error) {
+	height := 1080
+	for _, h := range []int{720, 2160} {
+		if strings.Contains(f.Name(), strconv.Itoa(h)+"p") {
+			height = h
+		}
+	}
+	return domain.Technical{Height: height, Width: height * 16 / 9, Duration: 6000, Codec: "h264", Range: domain.RangeSDR}, nil
+}
+
 type fixture struct {
 	t        *testing.T
 	url      string
@@ -85,6 +124,7 @@ type fixture struct {
 	admin    domain.Actor
 	sorter   *sorting.Service
 	root     string
+	ahead    atomic.Int64 // of the clock of the intake
 	names    int
 }
 
@@ -107,6 +147,9 @@ func (b *lockedBuffer) String() string {
 
 func newFixture(t *testing.T, most int) *fixture {
 	t.Helper()
+	old := http.DefaultTransport
+	http.DefaultTransport = offline{old}
+	t.Cleanup(func() { http.DefaultTransport = old })
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "mediamanager.db"))
 	if err != nil {
@@ -140,7 +183,7 @@ func newFixture(t *testing.T, most int) *fixture {
 		t.Fatal(err)
 	}
 	reader := disk.New(root)
-	files := inventory.New(cfg, st, reader, probe.New(), model, lib, ai.New(cfg, foundry.Identity{}, log), queue, log, nil)
+	files := inventory.New(cfg, st, reader, prober{}, model, lib, ai.New(cfg, foundry.Identity{}, log), queue, log, nil)
 	lib.WithFiles(files)
 	f.files, f.titles = files, model
 	plan := planning.New(cfg, st, model, lib, queue, log)
@@ -148,7 +191,7 @@ func newFixture(t *testing.T, most int) *fixture {
 	effects := fileops.New(cfg)
 	changes := fileops.NewFiles(effects, st, root, queue, trail, log)
 	acquire := acquisition.New(cfg, st, effects, model, lib, files, wish, queue, log).WithMedia(changes)
-	f.root, f.sorter = root, sorting.New(sorting.Parts{Config: cfg, Store: st, Disk: reader, Files: files, Changes: changes, Effects: effects, Titles: model, Downloads: acquire, AI: ai.New(cfg, foundry.Identity{}, log), Queue: queue, Log: log})
+	f.root, f.sorter = root, sorting.New(sorting.Parts{Config: cfg, Store: st, Disk: reader, Files: files, Changes: changes, Effects: effects, Titles: model, Downloads: acquire, AI: ai.New(cfg, foundry.Identity{}, log), Queue: queue, Log: log, Now: func() time.Time { return time.Now().Add(time.Duration(f.ahead.Load())) }})
 	ctx, stop := context.WithCancel(context.Background())
 	ended := make(chan struct{})
 	go func() { defer close(ended); queue.Run(ctx) }()

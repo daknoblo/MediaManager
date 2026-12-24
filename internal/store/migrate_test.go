@@ -233,6 +233,56 @@ func TestUpgradeFromTheFourthStageKeepsFiles(t *testing.T) {
 	}
 }
 
+// Whatever an installation had chosen before, no update lets MediaManager change files.
+func TestUpgradeFromTheFifthStageOnlyShowsChanges(t *testing.T) {
+	all, err := loadMigrations(migrationsFS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for before, want := range map[string]string{
+		`{"whatIf":false,"agentsMayDelete":true}`: `1 1 1`,
+		`{"whatIf":true,"agentsMayDelete":false}`: `1 0 0`,
+		`{"agentsMayDelete":false}`:               `1 1 0`,
+	} {
+		path := filepath.Join(t.TempDir(), "mediamanager.db")
+		openAt(t, path, all, 22)
+		db, err := sql.Open("sqlite", "file:"+path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`
+        INSERT INTO settings(key, value, updated_at) VALUES('safety', ?, 'x'), ('downloads', '{"sabnzbd":{}}', 'x');
+        INSERT INTO users(email, name, role_id, created_at) SELECT 'user@example.com', '', id, 'x' FROM roles WHERE builtin = 'agent';
+        INSERT INTO api_tokens(token_hash, name, user_id, role_id, created_at) SELECT 'h', 'program', u.id, u.role_id, 'x' FROM users u WHERE email = 'user@example.com';
+        INSERT INTO titles(kind, tmdb_id, name) VALUES('movie', 5, 'Some movie');
+        INSERT INTO folders(path, role, admin_only, created_at) VALUES('in', 'download', 0, 'x'), ('films', 'movies', 1, 'x');
+        INSERT INTO files(folder_id, path, size, mtime_ns, first_seen, last_seen, match, title_id) SELECT f.id, 'a.mkv', 1, 1, 'x', 'x', 'manual', t.id FROM folders f, titles t;
+        INSERT INTO searches(title_id, purpose, origin, state, created_at) SELECT id, 'missing', 'person', 'done', 'x' FROM titles;
+        INSERT INTO releases(search_id, identity, name, indexer_id, indexer, size, link) SELECT id, 'r', 'Some.movie', 1, 'One', 1, 'l' FROM searches;
+        INSERT INTO downloads(title_id, purpose, identity, release, indexer_id, indexer, size, link, origin, state, job, storage, created_at, updated_at)
+            SELECT id, 'missing', 'r', 'Some.movie', 1, 'One', 1, 'l', 'person', 'done', 'j', '/data/in/Some.movie', 'x', 'x' FROM titles;
+        INSERT INTO removals(id, actor, items, created_at) VALUES('old', 'user:1', '[]', 'x');`, before); err != nil {
+			t.Fatal(err)
+		}
+		_ = db.Close()
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		if err := s.db.QueryRowContext(t.Context(), `SELECT json_extract(value, '$.whatIf') || ' ' || json_extract(value, '$.loadInPreview') || ' ' || json_extract(value, '$.agentsMayDelete') FROM settings WHERE key = 'safety'`).Scan(&got); err != nil || got != want {
+			t.Errorf("%s: %q, want %q, %v", before, got, want, err)
+		}
+		for table, want := range map[string]int{"files": 2, "folders": 2, "downloads": 1, "releases": 1, "removals": 1, "api_tokens": 1, "users": 1, "file_plans": 0, "intake_items": 0} {
+			var got int
+			if err := s.db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM `+table).Scan(&got); err != nil || got != want {
+				t.Errorf("%s: %d, want %d, %v", table, got, want, err)
+			}
+		}
+		_ = s.Close()
+	}
+}
+
 func TestOpenRejectsNewerDatabase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "mediamanager.db")
 	s, err := Open(path)

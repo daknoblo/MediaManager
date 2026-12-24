@@ -26,7 +26,7 @@ func (l onlyLocal) RoundTrip(r *http.Request) (*http.Response, error) {
 	if r.URL.Hostname() == "127.0.0.1" {
 		return l.real.RoundTrip(r)
 	}
-	return fixedAnswers{"/movie/7": `{"id":7,"title":"Glasshouse","original_title":"Glasshouse","original_language":"en","release_date":"2015-03-01","runtime":100}`}.RoundTrip(r)
+	return fixedAnswers{"/search/movie": `{"results":[]}`, "/search/tv": `{"results":[]}`, "/movie/7": `{"id":7,"title":"Glasshouse","original_title":"Glasshouse","original_language":"en","release_date":"2015-03-01","runtime":100}`}.RoundTrip(r)
 }
 
 // lockedLog can be read while something still writes to it.

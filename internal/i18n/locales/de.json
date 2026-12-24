@@ -1977,6 +1977,8 @@
   "takeover.open": "Kopie auswählen",
   "takeover.hint": "MediaManager liest eine Kopie der Datenbank und zeigt zuerst, was es findet. AutoFileMover selbst bleibt, wie es ist.",
   "takeover.file": "Kopie von autofilemover.db",
+  "takeover.wal": "Kopie von autofilemover.db-wal (falls vorhanden)",
+  "takeover.walHint": "Solange AutoFileMover läuft, stehen die neuesten Änderungen nur in dieser Datei. Kopiere beide zusammen oder beende es vorher.",
   "takeover.prefix": "Medienverzeichnis in AutoFileMover",
   "takeover.prefixHint": "Dieser Anfang der Pfade wird durch das Medienverzeichnis von MediaManager ersetzt.",
   "takeover.read": "Lesen und zeigen",

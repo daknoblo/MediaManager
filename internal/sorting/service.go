@@ -177,6 +177,7 @@ type Parts struct {
 	AI        *ai.Service
 	Queue     *tasks.Queue
 	Log       *slog.Logger
+	Now       func() time.Time // time.Now if empty
 }
 
 // New builds the service and registers what follows changes of files.
@@ -184,8 +185,11 @@ func New(p Parts) *Service {
 	if p.Log == nil {
 		p.Log = slog.Default()
 	}
+	if p.Now == nil {
+		p.Now = time.Now
+	}
 	s := &Service{cfg: p.Config, store: p.Store, disk: p.Disk, files: p.Files, ops: p.Changes, servers: p.Effects, titles: p.Titles, downloads: p.Downloads, ai: p.AI, queue: p.Queue, log: p.Log,
-		now: time.Now, wake: make(chan struct{}, 1), problems: map[int64]string{}, imports: map[string]takeover{}}
+		now: p.Now, wake: make(chan struct{}, 1), problems: map[int64]string{}, imports: map[string]takeover{}}
 	p.Changes.OnDone(func(ctx context.Context, _ domain.Plan, step domain.Step) {
 		if err := p.Files.Changed(ctx, step); err != nil {
 			s.log.Error("the inventory does not know about a change until the next scan", "change", step.ID, "err", err)

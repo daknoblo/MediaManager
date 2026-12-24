@@ -405,18 +405,25 @@ func (s *Server) handleTakeover(w http.ResponseWriter, r *http.Request) {
 // handleUploadTakeover reads the copy from memory and shows what is in it.
 func (s *Server) handleUploadTakeover(w http.ResponseWriter, r *http.Request) {
 	fail := func(err error) { s.finishIntake(w, r, takeoverPath, "", err) }
-	upload, _, err := r.FormFile("file")
+	read := func(field string) ([]byte, error) {
+		upload, _, err := r.FormFile(field)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = upload.Close() }()
+		return io.ReadAll(io.LimitReader(upload, maxUpload+1))
+	}
+	data, err := read("file")
 	if err != nil {
 		fail(sorting.ErrForeign)
 		return
 	}
-	defer upload.Close()
-	data, err := io.ReadAll(io.LimitReader(upload, maxUpload+1))
-	if err != nil {
+	wal, err := read("wal")
+	if err != nil && !errors.Is(err, http.ErrMissingFile) {
 		fail(sorting.ErrForeign)
 		return
 	}
-	t, err := s.sorting.PreviewTakeover(r.Context(), auth.ActorFrom(r.Context()), data, nil, r.FormValue("prefix"))
+	t, err := s.sorting.PreviewTakeover(r.Context(), auth.ActorFrom(r.Context()), data, wal, r.FormValue("prefix"))
 	if err != nil {
 		fail(err)
 		return

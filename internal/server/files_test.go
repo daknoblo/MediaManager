@@ -54,7 +54,7 @@ func (f *accessFixture) work(t *testing.T) {
 	st := testStore(f.Server)
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 		open := 0
-		for _, typ := range []string{"files.scan", "files.scan.hidden", "files.advice"} {
+		for _, typ := range []string{"files.scan", "files.scan.hidden", "files.advice", "files.change", "intake.ask"} {
 			tasks, err := st.OpenTasks(t.Context(), typ)
 			if err != nil {
 				t.Fatal(err)
@@ -65,7 +65,12 @@ func (f *accessFixture) work(t *testing.T) {
 			return
 		}
 	}
-	t.Fatal("tasks do not end")
+	var left []domain.Task
+	for _, typ := range []string{"files.scan", "files.scan.hidden", "files.advice", "files.change", "intake.ask"} {
+		tasks, _ := st.OpenTasks(t.Context(), typ)
+		left = append(left, tasks...)
+	}
+	t.Fatalf("tasks do not end: %+v", left)
 }
 
 // A library with a visible and a hidden folder and people with different rights.
@@ -73,8 +78,9 @@ func newFilesFixture(t *testing.T) *accessFixture {
 	t.Helper()
 	f := newAccessFixture(t)
 	fakeTMDB(t, map[string]string{
-		"/search/movie": `{"results":[{"id":1,"title":"The Cartographer","release_date":"2011-01-01"},{"id":4,"title":"Pale Horizon","release_date":"2001-01-01"}]}`,
+		"/search/movie": `{"results":[{"id":1,"title":"The Cartographer","release_date":"2011-01-01"},{"id":4,"title":"Pale Horizon","release_date":"2001-01-01"},{"id":5,"title":"Glass Lantern","release_date":"2003-01-01"}]}`,
 		"/movie/1":      `{"id":1,"title":"The Cartographer","release_date":"2011-01-01","runtime":100}`,
+		"/movie/5":      `{"id":5,"title":"Glass Lantern","release_date":"2003-01-01","runtime":100}`,
 		"/movie/4":      `{"id":4,"title":"Pale Horizon","release_date":"2001-01-01","runtime":100}`,
 	})
 	f.put(t, "Kino/The Cartographer (2011)/The.Cartographer.2011.1080p.x264.mkv", 90)
