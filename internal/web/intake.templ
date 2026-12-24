@@ -542,7 +542,9 @@ templ planBody(d PlanData) {
 		<a class="justify-self-start text-sm text-slate-400 hover:text-slate-200" href={ templ.SafeURL(d.back()) }>← { t.T("plan.back." + string(p.Kind)) }</a>
 		<div>
 			<h1 class="text-2xl font-semibold">
-				if p.State == domain.PlanOpen {
+				if p.State == domain.PlanOpen && d.Reason == "" && !d.Forbidden {
+					{ t.T("plan.sure") }
+				} else if p.State == domain.PlanOpen {
 					{ t.T("plan.question") }
 				} else {
 					{ t.T("plan.state." + string(p.State)) }

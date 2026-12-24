@@ -1872,6 +1872,7 @@
   "plan.back.sort": "To the download",
   "plan.back.versions": "Versions",
   "plan.back.download": "Downloads",
+  "plan.sure": "Shall this happen?",
   "plan.question": "This would happen",
   "plan.deletes": "What is deleted is gone at once and for good. Right before that MediaManager checks each file once more.",
   "plan.moves": "Nothing is deleted and nothing is overwritten.",

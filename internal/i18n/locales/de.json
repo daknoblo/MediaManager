@@ -1872,6 +1872,7 @@
   "plan.back.sort": "Zum Download",
   "plan.back.versions": "Mehrfach vorhanden",
   "plan.back.download": "Downloads",
+  "plan.sure": "Soll das passieren?",
   "plan.question": "Das würde passieren",
   "plan.deletes": "Gelöschtes ist sofort endgültig weg. Direkt vorher prüft MediaManager jede Datei noch einmal.",
   "plan.moves": "Es wird nichts gelöscht und nichts überschrieben.",
