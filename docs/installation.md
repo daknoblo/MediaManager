@@ -85,10 +85,30 @@ docker compose up -d
 ```
 
 If an update changes the database, MediaManager first saves a copy in
-`appdata/backup/` and keeps the last five. An older image refuses to open a
-newer database. To go back, stop the container, replace
-`appdata/mediamanager.db` with the copy, delete `mediamanager.db-wal` and
-`mediamanager.db-shm`, and start the older image.
+`appdata/backup/` and keeps the last five. The preview mode, stored comparisons and
+everything else stay as they are.
+
+### Go back to the image from before
+
+An older image refuses to open a newer database and says so in its log. The copy from
+before the update still fits:
+
+1. Stop the container: `docker compose stop`.
+2. Find the copy: `ls -t appdata/backup`. Its name contains the version of the
+   database and the time, for example `mediamanager-v25-20260131T120000.123456789.db`.
+3. Put it in place and remove what belongs to the newer database:
+
+   ```bash
+   cp appdata/backup/<name of the copy> appdata/mediamanager.db
+   rm -f appdata/mediamanager.db-wal appdata/mediamanager.db-shm
+   ```
+
+4. Enter the older image in the Compose file, for example by its digest or its
+   `sha-…` tag, and run `docker compose up -d`.
+
+What happened after the update is missing then: wishes, decisions, comparisons and
+settings. Files stay where they are. Loads that were handed over since then are known to
+SABnzbd, but no longer to MediaManager. You can update again at any time.
 
 From the first version that can [sort](sorting.md) on, the preview mode is on after an
 update, whatever was chosen before. Files are only moved or deleted once an administrator

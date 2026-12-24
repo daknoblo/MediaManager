@@ -63,6 +63,7 @@ bash scripts/network-drive-test.sh   # Samba and the Linux client; needs the ker
 | `internal/acquisition` | searches, limits of indexers, hand-over to SABnzbd, its queue; `fakes` for tests |
 | `internal/fileops` | the only way to change something outside, media files included: permission, preview mode, deletion by programs, journal and recovery |
 | `internal/sorting` | finished downloads: complete or not, title, target, collisions, automation, comparison |
+| `internal/chain` | how far a title, season or episode is, derived from searches, downloads, sorting and inventory; every page and program asks here |
 | `internal/agent` | what programs can do, each operation once with its permission |
 | `internal/api` | HTTP interface and MCP server on the internal port |
 | `internal/foundry`, `ai` | Azure sign-in and deployments; one connection to a language model for all features |

@@ -36,6 +36,9 @@ may take a couple of weeks.
   for time and output.
 - Files of folders that only administrators may see are left out of every list, number,
   search and title page on the server. Logs do not name them.
+- How far something is on its way is worked out for each person from what that person may
+  see. Nobody learns who wished for something without the permission to decide about
+  wishes, and people who only wish get no names of releases, programs or folders.
 - Programs use a port of their own that is not published, and only with a token. Tokens
   are stored as SHA-256 hashes, act with the permissions their role and their owner share,
   and end with the account. Settings, accounts and folders for administrators are out of

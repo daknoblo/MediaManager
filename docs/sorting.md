@@ -27,10 +27,11 @@ it and where it is now.
 | Other subdirectory, title directory or media folder | look at these before you switch over |
 | Sorted nevertheless | MediaManager wanted to leave or delete it, but it is in the library |
 | Not found | deleted, or in a place that is no media folder |
-| Being looked for | it disappeared a moment ago and is found with the next scan |
+| Being looked for | it disappeared a moment ago and has not been found yet |
 
-The comparison needs a scan after the other program has moved something. If it is well
-under way, read the folders once a day at least.
+For half an hour MediaManager looks for the file itself, in directories that are called
+like the title. In any other place only the next scan finds it, so read the folders once a
+day at least. What MediaManager has sorted itself is not compared.
 
 ## Switch over
 
@@ -70,7 +71,7 @@ where it is until something about it changes.
 
 This is recognized by title and episode, not by the file name. The new file is compared
 by your [quality profile](files.md#quality-profile): better, worse, equal, or not
-comparable.
+comparable. **Downloads > Sort** shows the result before you open an entry.
 
 | Choice | What happens |
 | --- | --- |
@@ -102,8 +103,10 @@ forgotten if you keep both. *Replace* and *Discard* need the permission *Delete*
   names nobody else understands. It receives names of the files, your hint and the folder
   notes, but nothing about folders that only administrators see. Its answer counts only
   if TMDB knows the title, and it never leads to a deletion.
-- **Have media servers read again afterwards:** asks your Jellyfin servers to read their libraries, once for
-  everything that was sorted within two minutes.
+- **Have media servers read again afterwards:** tells your Jellyfin servers which files are
+  new or gone, once for everything that was sorted within two minutes. A server that does
+  not know this request reads its libraries completely. Some minutes later MediaManager
+  reads the library of the server again.
 
 ### Take over from AutoFileMover
 

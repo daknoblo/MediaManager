@@ -73,6 +73,9 @@ If the container is reached under another name than `mediamanager`, add it to
   models with a context of a million tokens. For smaller ones set `MM_API_MAX_BYTES`, or
   use `limit`.
 - **Nothing happened** is an answer too: `"executed": false` with a reason.
+- **How far something is:** `list_progress` returns the same
+  [chain](downloads.md#on-the-way) as the interface: step, state, reason, and in
+  `next_operation` what leads on. `get_title`, `list_gaps` and `list_wishes` contain it as well.
 - **Deciding:** `list_review_items` shows downloads that need a decision and files whose
   title is unclear. `resolve_review_item` chooses the title, sorts the download or leaves
   it. The rules are those of the [interface](sorting.md).

@@ -4,6 +4,18 @@ Everything under **Planning** belongs to the signed-in person. See
 [accounts](accounts.md#private-and-shared) for what is private and what is shared.
 Metadata comes from TMDB, so an administrator has to enter a TMDB key first.
 
+## Start page
+
+It collects what matters to you and stays current while it is open:
+
+- services and folders that do not answer
+- what you have to decide, what is on its [way](downloads.md#on-the-way) and what is new
+- titles, gaps and the space that could be saved
+- your next releases, what you are watching and a few suggestions
+
+You only see what your role allows. Somebody who may only wish finds the own wishes there
+with how far they are, but no names of releases, programs or people.
+
 ## Watchlist
 
 Mark a title with **Add to watchlist** on any card, or choose a status on its

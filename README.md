@@ -36,6 +36,9 @@ administrator decides when that is more than a preview.
   Optionally with picks from an AI model, for those who agree.
 - **Cancellation check:** what only one of your subscriptions has, what others have
   too, and what you already own.
+- **One chain from gap to library:** missing or wished for, search, choice, loading,
+  sorting, available. Every page shows the same state, the next step and, if it is stuck,
+  the reason. The start page collects what waits for you.
 - **Search and downloads:** finds releases through Prowlarr for gaps, wishes and titles
   that could be smaller or better, explains which ones fit your quality profile, and hands
   the one you confirm over to SABnzbd. Shows and controls its queue.

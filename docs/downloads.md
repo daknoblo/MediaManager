@@ -51,7 +51,12 @@ Indexers that know IDs of movies and series are asked by ID, the others by name.
 page explains for every release why it fits or what speaks against it: another title,
 year or episode, only a part of it, not smaller, not better, or something your
 [quality profile](files.md#quality-profile) rejects. What a release contains is read
-from its name, so it is a promise and no fact.
+from its name, so it is a promise and no fact. Subtitles do not count as a language:
+*German.Subbed* has no German audio track.
+
+If the library has something of it already, every release says whether it would be
+better, worse, as good or partly both, with the reasons of your quality profile. You can
+load a worse one, but it is not what the button suggests.
 
 Searching loads nothing. The result can be used for seven days.
 
@@ -79,7 +84,7 @@ something, the download is *unclear*. MediaManager then looks for it in the queu
 history, and only a person can decide to hand it over again. For the same movie, season
 or episode there is only one download at a time.
 
-**Downloads** shows the queue with speed, remaining size and files, and the history.
+**Downloads > Queue** shows the queue with speed, remaining size and files, and the history.
 With the permission *Load* you can pause, resume, prioritize and remove one job or all.
 After every change SABnzbd is read again, and the page shows what it really did.
 
@@ -90,6 +95,28 @@ the role *Downloads*, and leaves them otherwise.
 
 If SABnzbd or Prowlarr does not answer, the last state stays with its age, and searches
 and downloads continue as soon as they are back.
+
+## On the way
+
+Whatever is wanted goes through the same steps: **missing or wish → search →
+choice → loading → sorting → available**. **Downloads > On the way** lists everything
+between the first and the last one, what you have to decide first. The start page, the page
+of the title, gaps, wishes and [programs](programs.md) show the same state with the next
+step. If something is stuck, the reason stands beside it, with the button that helps or
+the permission somebody needs for it.
+
+| State | What it means |
+| --- | --- |
+| Waiting, *SABnzbd* or *Prowlarr does not answer* | nothing is lost; it goes on once the service is back |
+| Hand-over unclear | MediaManager looks in SABnzbd first. If it is not there, a person decides |
+| Loading failed | choose another release of the same search, or search again |
+| Loaded, but outside the download folders | the folder has no [role](files.md#choose-folders), or is not below the media directory |
+| Sorting: up to you | the download is unclear, see [sorting](sorting.md#how-an-entry-gets-its-place) |
+| Would be sorted | the end in [preview mode](sorting.md#start-with-a-preview). If another program sorts it, it becomes *Available* |
+| Taken by another program, sorted differently than expected, not found again | the file has left the download folder without MediaManager. The comparison shows where it is, if it was found |
+
+What is available leaves the gaps, watchlists and wishes at once. No complete scan is
+needed for that. After a restart everything goes on where it was.
 
 ## Preview mode and deletion by programs
 
