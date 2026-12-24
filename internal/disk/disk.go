@@ -15,6 +15,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -326,7 +327,16 @@ func (d *Disk) listOnce(ctx context.Context, dir *os.Root, path string, files bo
 	if err != nil {
 		return out, err
 	}
-	defer closeFile(f)
+	// A directory must not be closed while an abandoned access still reads it: package os
+	// does not survive that.
+	var reading sync.Mutex
+	defer func() {
+		go func() {
+			reading.Lock()
+			defer reading.Unlock()
+			_ = f.Close()
+		}()
+	}()
 	type part struct {
 		folders  []string
 		files    []Entry
@@ -336,6 +346,8 @@ func (d *Disk) listOnce(ctx context.Context, dir *os.Root, path string, files bo
 	}
 	for {
 		p, err := do(ctx, d, "list", path, func() (part, error) {
+			reading.Lock()
+			defer reading.Unlock()
 			var p part
 			entries, err := f.ReadDir(batch)
 			p.seen = len(entries)

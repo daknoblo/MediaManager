@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -168,6 +169,23 @@ func TestADeadDriveBlocksNobody(t *testing.T) {
 	cancel()
 	if err := d.Mounted(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("%v", err)
+	}
+}
+
+// Whoever stops waiting closes the directory while it is still being read.
+func TestStoppingInTheMiddleOfADirectory(t *testing.T) {
+	root := t.TempDir()
+	for i := range 400 {
+		if err := os.WriteFile(filepath.Join(root, strconv.Itoa(i)), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := New(root)
+	d.Retries = nil
+	for i := range 3000 {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Duration(i%40)*10*time.Microsecond)
+		_, _ = d.List(ctx, ".")
+		cancel()
 	}
 }
 
