@@ -47,6 +47,11 @@ var navAreas = []navArea{
 		{id: NavDownloads, href: "/downloads", label: "nav.downloads", need: domain.LibraryView},
 		{id: NavReleases, href: "/releases", label: "nav.releases", need: domain.Download},
 	}},
+	{"intake", "nav.intake", []navItem{
+		{id: NavIntake, href: "/intake", label: "nav.review", need: domain.LibraryView},
+		{id: NavChanges, href: "/changes", label: "nav.changes", need: domain.LibraryView},
+		{id: NavCompare, href: "/intake/compare", label: "nav.compare", need: domain.LibraryView},
+	}},
 	{"admin", "nav.admin", []navItem{
 		{id: NavLogs, href: "/logs", label: "nav.logs", need: domain.LibraryView},
 		{id: NavUsers, href: "/users", label: "nav.users", need: domain.Users},

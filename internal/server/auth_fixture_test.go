@@ -26,6 +26,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/planning"
 	"github.com/daknoblo/MediaManager/internal/reset"
+	"github.com/daknoblo/MediaManager/internal/sorting"
 	"github.com/daknoblo/MediaManager/internal/store"
 	"github.com/daknoblo/MediaManager/internal/tasks"
 	"github.com/daknoblo/MediaManager/internal/titles"
@@ -46,7 +47,7 @@ func useStore(s *Server, st *store.Store) {
 	services := testServices(s.cfg, st, s.log)
 	s.library, s.resets, s.planning, s.tasks = services.Library, services.Resets, services.Planning, services.Tasks
 	s.history, s.wishes, s.files = services.History, services.Wishes, services.Files
-	s.acquire = services.Acquisition
+	s.acquire, s.sorting, s.changes = services.Acquisition, services.Sorting, services.Changes
 	s.ai = ai.New(s.cfg, foundry.Identity{}, s.log)
 }
 
@@ -63,7 +64,11 @@ func testServices(cfg *config.Manager, st *store.Store, log *slog.Logger) Servic
 	files := inventory.New(cfg, st, reader, testProbe{}, model, lib, ai.New(cfg, foundry.Identity{}, log), queue, log, nil)
 	lib.WithFiles(files)
 	wish := wishes.New(st, plan, lib, log)
-	return Services{Files: files, Acquisition: acquisition.New(cfg, st, fileops.New(cfg), model, lib, files, wish, queue, log), Library: lib, Resets: reset.New(cfg, st), Planning: plan, Tasks: queue,
+	effects := fileops.New(cfg)
+	changes := fileops.NewFiles(effects, st, root, queue, audit.New(st, log), log)
+	acquire := acquisition.New(cfg, st, effects, model, lib, files, wish, queue, log).WithMedia(changes)
+	sorter := sorting.New(sorting.Parts{Config: cfg, Store: st, Disk: reader, Files: files, Changes: changes, Effects: effects, Titles: model, Downloads: acquire, AI: ai.New(cfg, foundry.Identity{}, log), Queue: queue, Log: log})
+	return Services{Files: files, Acquisition: acquire, Sorting: sorter, Changes: changes, Library: lib, Resets: reset.New(cfg, st), Planning: plan, Tasks: queue,
 		History: history.New(cfg, st, model, lib, queue, log, plan.RefreshSuggestions), Wishes: wish}
 }
 

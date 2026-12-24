@@ -26,6 +26,7 @@ var downloadErrors = []struct {
 	err  error
 	code string
 }{
+	{errSure, "sure"},
 	{acquisition.ErrActive, "active"},
 	{acquisition.ErrLoaded, "loaded"},
 	{acquisition.ErrStale, "stale"},
@@ -34,6 +35,7 @@ var downloadErrors = []struct {
 	{acquisition.ErrState, "state"},
 	{acquisition.ErrOffline, "offline"},
 	{acquisition.ErrUnchanged, "unchanged"},
+	{acquisition.ErrFiles, "files"},
 	{acquisition.ErrNotConfigured, "notConfigured"},
 	{planning.ErrNotConfigured, "noTMDB"},
 	{acquisition.ErrInvalid, "invalid"},
@@ -94,6 +96,9 @@ func (s *Server) finishDownloads(w http.ResponseWriter, r *http.Request, target,
 	case reason == fileops.AgentsMayNotDelete:
 		noteOutcome(r, audit.Preview, reason)
 		q.Set("done", "agentsMayNotDelete")
+	case reason == fileops.ReadOnly:
+		noteOutcome(r, audit.Preview, reason)
+		q.Set("done", "readOnly")
 	case reason != "":
 		noteOutcome(r, audit.Preview, reason)
 		q.Set("done", "preview")
@@ -207,6 +212,9 @@ func (s *Server) handleExecuteRemoval(w http.ResponseWriter, r *http.Request) {
 	}
 	noteOutcomeOf(r, err, out.Reason, strings.Join(jobs, ","))
 	done := "deleted"
+	if len(out.Plans) > 0 && err == nil {
+		done = "deleting"
+	}
 	if out.Unchanged > 0 {
 		done = "partly"
 	}
@@ -364,13 +372,21 @@ func (s *Server) handleSaveProwlarr(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSafety(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, web.SafetySettings(web.SafetyData{Layout: s.layout(r, web.NavSettings), Safety: s.acquire.Safety(), Feedback: downloadsFeedback(r.URL.Query())}))
+	d := web.SafetyData{Layout: s.layout(r, web.NavSettings), Safety: s.acquire.Safety(), Feedback: downloadsFeedback(r.URL.Query())}
+	d.ReadOnly = s.changes != nil && s.changes.ReadOnly(r.Context())
+	s.render(w, r, web.SafetySettings(d))
 }
 
+// errSure reports that nobody agreed to files being changed.
+var errSure = errors.New("this has to be confirmed")
+
 func (s *Server) handleSaveSafety(w http.ResponseWriter, r *http.Request) {
-	v := config.SafetySettings{WhatIf: r.PostForm.Get("what_if") == "1", AgentsMayDelete: r.PostForm.Get("agents_delete") == "1"}
-	err := s.acquire.SetSafety(r.Context(), auth.ActorFrom(r.Context()), v)
-	noteOutcomeOf(r, err, "", "what-if "+onOff(v.WhatIf)+", programs may delete "+onOff(v.AgentsMayDelete))
+	v := config.SafetySettings{WhatIf: r.PostForm.Get("what_if") == "1", AgentsMayDelete: r.PostForm.Get("agents_delete") == "1", LoadInPreview: r.PostForm.Get("load") == "1"}
+	err := errSure
+	if v.WhatIf || !s.acquire.Safety().WhatIf || r.PostForm.Get("sure") == "1" {
+		err = s.acquire.SetSafety(r.Context(), auth.ActorFrom(r.Context()), v)
+	}
+	noteOutcomeOf(r, err, "", "what-if "+onOff(v.WhatIf)+", loading in preview "+onOff(v.LoadInPreview)+", programs may delete "+onOff(v.AgentsMayDelete))
 	s.finishDownloads(w, r, "/settings/safety", "saved", "", err)
 }
 

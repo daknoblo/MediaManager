@@ -45,6 +45,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/reset"
 	"github.com/daknoblo/MediaManager/internal/scheduler"
 	"github.com/daknoblo/MediaManager/internal/server"
+	"github.com/daknoblo/MediaManager/internal/sorting"
 	"github.com/daknoblo/MediaManager/internal/store"
 	"github.com/daknoblo/MediaManager/internal/tasks"
 	"github.com/daknoblo/MediaManager/internal/titles"
@@ -173,14 +174,29 @@ func run() error {
 	language := ai.New(cfg, foundry.IdentityFromEnv(os.Getenv), logger)
 	plan := planning.New(cfg, st, model, lib, queue, logger).WithAI(language)
 
-	files := inventory.New(cfg, st, disk.New(envDefault("MM_MEDIA_DIR", "/data")), probe.New(), model, lib, language, queue, logger, sched.Recompute)
+	mediaDir := envDefault("MM_MEDIA_DIR", "/data")
+	reader := disk.New(mediaDir)
+	files := inventory.New(cfg, st, reader, probe.New(), model, lib, language, queue, logger, sched.Recompute)
 	lib.WithFiles(files)
 	if err := files.Refresh(context.Background()); err != nil {
 		logger.Error("media folders do not count as library until the next scan", "err", err)
 	}
 
 	wish := wishes.New(st, plan, lib, logger)
-	acquire := acquisition.New(cfg, st, fileops.New(cfg), model, lib, files, wish, queue, logger)
+	effects := fileops.New(cfg)
+	changes := fileops.NewFiles(effects, st, mediaDir, queue, access.Audit, logger)
+	acquire := acquisition.New(cfg, st, effects, model, lib, files, wish, queue, logger).WithMedia(changes)
+	sorter := sorting.New(sorting.Parts{Config: cfg, Store: st, Disk: reader, Files: files, Changes: changes, Effects: effects, Titles: model, Downloads: acquire, AI: language, Queue: queue, Log: logger})
+	acquire.OnArrival(sorter.Wake)
+	acquire.OnSafety(func(ctx context.Context) {
+		if err := changes.Nudge(ctx); err != nil {
+			logger.Error("waiting changes of files could not be continued", "err", err)
+		}
+		sorter.Wake()
+	})
+	if err := sorter.Resume(context.Background()); err != nil {
+		return err
+	}
 
 	services := server.Services{
 		Files:       files,
@@ -190,6 +206,8 @@ func run() error {
 		History:     history.New(cfg, st, model, lib, queue, logger, plan.RefreshSuggestions),
 		Wishes:      wish,
 		Acquisition: acquire,
+		Sorting:     sorter,
+		Changes:     changes,
 		Tasks:       queue,
 		Resets:      reset.New(cfg, st),
 		Scheduler:   sched,
@@ -200,7 +218,8 @@ func run() error {
 	defer stop()
 
 	var workers sync.WaitGroup
-	workers.Add(4)
+	workers.Add(5)
+	go func() { defer workers.Done(); sorter.Run(ctx) }()
 	go func() { defer workers.Done(); acquire.Run(ctx) }()
 	go func() { defer workers.Done(); sched.Run(ctx) }()
 	go func() { defer workers.Done(); queue.Run(ctx) }()
@@ -219,7 +238,7 @@ func run() error {
 		IdleTimeout:       120 * time.Second,
 	}
 
-	programs := agent.New(agent.Services{Acquisition: acquire, Files: files, Library: lib, Planning: plan, Wishes: wish, Scheduler: sched, Config: cfg}, access.Audit, logger, answerBytes)
+	programs := agent.New(agent.Services{Acquisition: acquire, Files: files, Sorting: sorter, Changes: changes, Library: lib, Planning: plan, Wishes: wish, Scheduler: sched, Config: cfg}, access.Audit, logger, answerBytes)
 	apiServer := api.Listen(sign.ProgramAddr, api.New(api.Options{Accounts: access.Gate.Accounts, Hosts: access.Gate.Hosts, Agent: programs, Audit: access.Audit, Log: logger}), logger)
 
 	errCh := make(chan error, 2)

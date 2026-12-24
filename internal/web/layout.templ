@@ -23,6 +23,9 @@ templ navLink(t *i18n.Translator, item navItem, active string) {
 		if item.id == NavWishes {
 			@wishesBadge(t)
 		}
+		if item.id == NavIntake {
+			@intakeBadge(t)
+		}
 	</a>
 }
 
@@ -38,6 +41,12 @@ templ wishesBadge(t *i18n.Translator) {
 	}
 }
 
+templ intakeBadge(t *i18n.Translator) {
+	if n := viewer(ctx).Intake; n > 0 {
+		<span class="badge bg-amber-500/20 text-amber-200" title={ plural(t, "intake.open", n) }>{ strconv.Itoa(n) }</span>
+	}
+}
+
 // navAreaLinks are the entries of the header: one per area, leading to its
 // first page.
 templ navAreaLinks(l Layout) {
@@ -47,6 +56,9 @@ templ navAreaLinks(l Layout) {
 				{ l.T.T(area.label) }
 				if area.id == "admin" && Can(ctx, domain.Users) {
 					@waitingBadge(l.T)
+				}
+				if area.id == "intake" {
+					@intakeBadge(l.T)
 				}
 				if area.id == "planning" {
 					@wishesBadge(l.T)

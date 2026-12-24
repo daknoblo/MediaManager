@@ -23,6 +23,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/auth"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/fileops"
 	"github.com/daknoblo/MediaManager/internal/foundry"
 	"github.com/daknoblo/MediaManager/internal/history"
 	"github.com/daknoblo/MediaManager/internal/i18n"
@@ -34,6 +35,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/refresher"
 	"github.com/daknoblo/MediaManager/internal/reset"
 	"github.com/daknoblo/MediaManager/internal/scheduler"
+	"github.com/daknoblo/MediaManager/internal/sorting"
 	"github.com/daknoblo/MediaManager/internal/tasks"
 	"github.com/daknoblo/MediaManager/internal/version"
 	"github.com/daknoblo/MediaManager/internal/web"
@@ -57,6 +59,8 @@ type Server struct {
 	tasks           *tasks.Queue
 	files           *inventory.Service
 	acquire         *acquisition.Service
+	sorting         *sorting.Service
+	changes         *fileops.Files
 	sched           *scheduler.Scheduler
 	suggest         *suggest.Service
 	refresher       *refresher.Refresher
@@ -87,6 +91,8 @@ type Services struct {
 	Files     *inventory.Service
 
 	Acquisition *acquisition.Service
+	Sorting     *sorting.Service
+	Changes     *fileops.Files
 }
 
 // New constructs a Server.
@@ -105,6 +111,8 @@ func New(cfg *config.Manager, services Services, logs *logbuf.Buffer, catalog *i
 		tasks:    services.Tasks,
 		files:    services.Files,
 		acquire:  services.Acquisition,
+		sorting:  services.Sorting,
+		changes:  services.Changes,
 		logs:     logs,
 		catalog:  catalog,
 		log:      log,
@@ -334,7 +342,7 @@ func limitRequestBody(next http.Handler) http.Handler {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
 		default:
 			limit := int64(maxRequestBody)
-			if r.URL.Path == importPath {
+			if r.URL.Path == importPath || r.URL.Path == takeoverPath {
 				limit = maxUpload
 				r = r.WithContext(context.WithValue(r.Context(), restKey{}, r.Body))
 			}

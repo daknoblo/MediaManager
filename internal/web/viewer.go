@@ -19,6 +19,8 @@ type Viewer struct {
 	// Wishes counts what is new about wishes: requests to decide about and
 	// decisions about own ones.
 	Wishes int
+	// Intake counts downloads somebody has to decide about, for people who sort.
+	Intake int
 }
 
 type viewerKey struct{}

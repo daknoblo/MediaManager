@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -29,7 +30,14 @@ func (s *Server) admission(next http.Handler) http.Handler {
 			return
 		}
 		defer release()
-		if r.Method == http.MethodPost && r.URL.Path == importPath {
+		back := ""
+		switch r.URL.Path {
+		case importPath:
+			back = "/history?error=%s#import"
+		case takeoverPath:
+			back = takeoverPath + "?error=%s"
+		}
+		if r.Method == http.MethodPost && back != "" {
 			// Nothing of a file is read before there is room for it.
 			wait := time.NewTimer(uploadWait)
 			defer wait.Stop()
@@ -41,7 +49,7 @@ func (s *Server) admission(next http.Handler) http.Handler {
 			case <-wait.C:
 				discardRest(r)
 				noteOutcome(r, outcomeOf(http.StatusTooManyRequests), "busy")
-				http.Redirect(w, r, "/history?error=busy#import", http.StatusSeeOther)
+				http.Redirect(w, r, fmt.Sprintf(back, "busy"), http.StatusSeeOther)
 				return
 			}
 		}
@@ -52,10 +60,10 @@ func (s *Server) admission(next http.Handler) http.Handler {
 				err = r.ParseMultipartForm(maxUpload)
 			}
 			var tooLarge *http.MaxBytesError
-			if errors.As(err, &tooLarge) && r.URL.Path == importPath {
+			if errors.As(err, &tooLarge) && back != "" {
 				discardRest(r)
 				noteOutcome(r, outcomeOf(http.StatusBadRequest), "tooLarge")
-				http.Redirect(w, r, "/history?error=tooLarge#import", http.StatusSeeOther)
+				http.Redirect(w, r, fmt.Sprintf(back, "tooLarge"), http.StatusSeeOther)
 				return
 			}
 			if err != nil {
@@ -92,6 +100,9 @@ func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
 		if s.acquire != nil {
 			s.acquire.AfterReset(r.Context())
 		}
+		if s.sorting != nil {
+			s.sorting.AfterReset(r.Context())
+		}
 		s.activities.Clear()
 		s.diagnosticCache.mu.Lock()
 		s.diagnosticCache.data = web.DiagnosticsData{}
@@ -108,6 +119,9 @@ func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
 		code, message := http.StatusInternalServerError, s.translator(r).T("settings.reset.failed")
 		if errors.Is(err, maintenance.ErrBusy) {
 			code, message = http.StatusConflict, s.translator(r).T("settings.reset.busy")
+		}
+		if errors.Is(err, reset.ErrUnfinished) {
+			code, message = http.StatusConflict, s.translator(r).T("settings.reset.unfinished")
 		}
 		if errors.Is(err, maintenance.ErrStale) {
 			code, message = http.StatusConflict, s.translator(r).T("settings.reset.stale")

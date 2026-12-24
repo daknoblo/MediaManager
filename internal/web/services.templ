@@ -114,16 +114,24 @@ templ safetyBody(d SafetyData) {
 			<p class="mt-1 text-sm text-slate-400">{ t.T("safety.hint") }</p>
 		</div>
 		@downloadsFeedback(t, d.Feedback)
+		if d.ReadOnly {
+			<div role="status" data-preview="read_only" class="grid gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+				<p class="font-medium">{ t.T("intake.readOnly") }</p>
+				<p>{ t.T("intake.readOnlyHint") }</p>
+			</div>
+		}
 		<form method="post" action="/settings/safety" class="card grid gap-4">
 			@MutationEpoch()
-			<label class="flex items-start gap-2 text-sm">
-				<input type="checkbox" class="checkbox mt-0.5" name="what_if" value="1" checked?={ d.Safety.WhatIf }/>
-				<span><span class="font-medium text-slate-200">{ t.T("safety.whatIf") }</span><span class="block text-slate-400">{ t.T("safety.whatIfHint") }</span></span>
-			</label>
-			<label class="flex items-start gap-2 text-sm">
-				<input type="checkbox" class="checkbox mt-0.5" name="agents_delete" value="1" checked?={ d.Safety.AgentsMayDelete }/>
-				<span><span class="font-medium text-slate-200">{ t.T("safety.agents") }</span><span class="block text-slate-400">{ t.T("safety.agentsHint") }</span></span>
-			</label>
+			{{ admin := Administrator(ctx) }}
+			@settingBox("what_if", t.T("safety.whatIf"), t.T("safety.whatIfHint"), d.Safety.WhatIf, d.Safety.WhatIf && !admin)
+			if d.Safety.WhatIf && admin {
+				<label class="ml-6 flex items-start gap-2 rounded-lg border border-rose-500/40 bg-rose-500/5 p-3 text-sm text-rose-100">
+					<input type="checkbox" class="checkbox mt-0.5" name="sure" value="1"/>
+					<span>{ t.T("safety.sure") }</span>
+				</label>
+			}
+			@settingBox("load", t.T("safety.load"), t.T("safety.loadHint"), d.Safety.LoadInPreview, !d.Safety.LoadInPreview && !admin)
+			@settingBox("agents_delete", t.T("safety.agents"), t.T("safety.agentsHint"), d.Safety.AgentsMayDelete, !d.Safety.AgentsMayDelete && !admin)
 			<p class="text-xs text-slate-500">{ t.T("safety.note") }</p>
 			<button class="btn-primary justify-self-start" type="submit">{ t.T("svc.save") }</button>
 		</form>

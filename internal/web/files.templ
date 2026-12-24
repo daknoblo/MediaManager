@@ -822,6 +822,9 @@ templ versionCard(d VersionsData, g *inventory.Group) {
 			}
 		</div>
 		@versionGroup(t, g)
+		if Can(ctx, domain.Delete) {
+			@versionRemoval(t, g)
+		}
 		if key := d.List.Signature(g); key != "" && d.List.AI != "" {
 			@versionAdvice(d, g, key)
 		}
@@ -864,6 +867,31 @@ templ versionGroup(t *i18n.Translator, g *inventory.Group) {
 			}
 		</ul>
 	</div>
+}
+
+// versionRemoval offers to delete versions. Nothing is chosen from the start, and a page
+// in between shows what would go.
+templ versionRemoval(t *i18n.Translator, g *inventory.Group) {
+	<details class="border-t border-slate-800 pt-3 text-sm">
+		<summary class="cursor-pointer text-slate-300">{ t.T("versions.remove") }</summary>
+		<form method="post" action="/versions/removal" class="mt-3 grid gap-2">
+			@MutationEpoch()
+			for _, v := range g.Files {
+				<label class="flex items-start gap-2">
+					<input type="checkbox" class="checkbox mt-0.5" name="file" value={ strconv.FormatInt(v.File.ID, 10) }/>
+					<span class="min-w-0 [overflow-wrap:anywhere]">
+						{ baseName(v.File.Path) }
+						<span class="text-xs text-slate-500">{ sizeText(t, v.File.Size) }</span>
+						if v.File == g.Keep {
+							<span class="badge bg-emerald-500/20 text-emerald-200">{ t.T("versions.keep") }</span>
+						}
+					</span>
+				</label>
+			}
+			<p class="text-xs text-slate-500">{ t.T("versions.removeHint") }</p>
+			<button class="btn-ghost justify-self-start text-rose-300" type="submit">{ t.T("versions.removeShow") }</button>
+		</form>
+	</details>
 }
 
 templ versionAdvice(d VersionsData, g *inventory.Group, key string) {

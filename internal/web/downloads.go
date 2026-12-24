@@ -15,7 +15,7 @@ import (
 )
 
 // DownloadsDone are the codes of successful changes about downloads and searches.
-var DownloadsDone = []string{"loading", "existing", "changed", "partly", "removed", "deleted", "retried", "cancelled", "saved", "preview", "agentsMayNotDelete"}
+var DownloadsDone = []string{"loading", "existing", "changed", "partly", "removed", "deleted", "deleting", "readOnly", "retried", "cancelled", "saved", "preview", "agentsMayNotDelete"}
 
 // DownloadsData is the model of the page about downloads.
 type DownloadsData struct {
@@ -59,6 +59,7 @@ type ConnectionsData struct {
 type SafetyData struct {
 	Layout   Layout
 	Safety   config.SafetySettings
+	ReadOnly bool // the media are mounted for reading only
 	Feedback Feedback
 }
 

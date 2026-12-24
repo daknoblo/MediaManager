@@ -1,0 +1,996 @@
+package web
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/fileops"
+	"github.com/daknoblo/MediaManager/internal/i18n"
+	"github.com/daknoblo/MediaManager/internal/media"
+	"github.com/daknoblo/MediaManager/internal/sorting"
+)
+
+templ intakeFeedback(t *i18n.Translator, f Feedback) {
+	if f.Error != "" {
+		<div role="alert" class="alert-error rounded-lg px-4 py-3 text-sm">{ t.T("intake.error." + f.Error) }</div>
+	} else if f.Done != "" {
+		<div role="status" class="alert-ok rounded-lg px-4 py-3 text-sm">{ t.T("intake.done." + f.Done) }</div>
+	}
+}
+
+// previewBanner says that files stay as they are, and why.
+templ previewBanner(t *i18n.Translator, reason string) {
+	if reason != "" {
+		<div role="status" data-preview={ reason } class="grid gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+			if reason == fileops.ReadOnly {
+				<p class="font-medium">{ t.T("intake.readOnly") }</p>
+				<p>{ t.T("intake.readOnlyHint") }</p>
+			} else {
+				<p class="font-medium">{ t.T("intake.preview") }</p>
+				<p>{ t.T("intake.previewHint") }</p>
+			}
+			<p class="flex flex-wrap gap-x-4">
+				<a class="underline hover:text-amber-100" href="/intake/compare">{ t.T("nav.compare") }</a>
+				if Can(ctx, domain.Settings) {
+					<a class="underline hover:text-amber-100" href="/settings/safety">{ t.T("settings.tab.safety") }</a>
+				}
+			</p>
+		</div>
+	}
+}
+
+templ Intake(d IntakeData) {
+	@Page(d.Layout, intakeBody(d))
+}
+
+templ intakeBody(d IntakeData) {
+	{{ t := d.Layout.T }}
+	{{ l := d.List }}
+	<div class="grid gap-4">
+		<div class="flex flex-wrap items-start justify-between gap-3">
+			<div>
+				<h1 class="text-2xl font-semibold">{ t.T("nav.review") }</h1>
+				<p class="mt-1 text-sm text-slate-400">{ t.T("intake.hint") }</p>
+			</div>
+			if Can(ctx, domain.Sort) && l.Folders > 0 {
+				<form method="post" action="/intake/look">
+					@MutationEpoch()
+					<button class="btn-ghost" type="submit">{ t.T("intake.look") }</button>
+				</form>
+			}
+		</div>
+		@intakeFeedback(t, d.Feedback)
+		@previewBanner(t, l.Preview)
+		for path, code := range l.Problems {
+			<div role="alert" class="alert-error rounded-lg px-4 py-3 text-sm">{ path }: { t.T("folder.problem." + code) } { t.T("intake.folderProblem") }</div>
+		}
+		if l.Folders == 0 {
+			<div class="card grid justify-items-start gap-3 text-sm text-slate-300">
+				<p>{ t.T("intake.noFolder") }</p>
+				if Administrator(ctx) {
+					<a class="btn-primary" href="/folders">{ t.T("files.chooseFolders") }</a>
+				}
+			</div>
+		} else {
+			<nav class="flex flex-wrap gap-2" aria-label={ t.T("files.show") }>
+				for _, show := range sorting.Views {
+					<a class={ "chip", templ.KV("chip-active", l.Show == show) } href={ templ.SafeURL(d.url(show, 1)) }
+						if l.Show == show {
+							aria-current="page"
+						}
+					>{ t.T("intake.show." + show) } <span class="text-slate-400">{ strconv.Itoa(l.Counts[show]) }</span></a>
+				}
+			</nav>
+			<p class="text-sm text-slate-400">
+				{ t.T("intake.showHint." + l.Show) }
+				if l.Show == sorting.ShowCertain && l.Preview == "" {
+					if l.Settings.Auto {
+						{ t.T("intake.autoOn") }
+					} else {
+						{ t.T("intake.autoOff") }
+					}
+				}
+			</p>
+			if len(l.Entries) == 0 {
+				<p class="card text-sm text-slate-300">{ t.T("intake.none." + l.Show) }</p>
+			}
+			<ul class="grid gap-3">
+				for _, e := range l.Entries {
+					@intakeCard(t, e)
+				}
+			</ul>
+			if l.Pages > 1 {
+				@pager(t, l.Number, l.Pages, l.Number < l.Pages, func(n int) string { return d.url(l.Show, n) })
+			}
+			if !l.LookedAt.IsZero() {
+				<p class="text-xs text-slate-500">{ t.T("intake.lookedAt", FormatTimeValue(l.LookedAt)) }</p>
+			}
+		}
+	</div>
+}
+
+templ intakeReason(t *i18n.Translator, e sorting.Entry) {
+	if e.IntakeItem.Reason != "" {
+		if e.State == sorting.StateWaiting {
+			{ t.T("intake.wait." + e.IntakeItem.Reason) }
+		} else {
+			{ t.T("intake.why." + e.IntakeItem.Reason) }
+		}
+	}
+}
+
+templ intakeCard(t *i18n.Translator, e sorting.Entry) {
+	{{ main := e.Main() }}
+	<li class="card flex items-start gap-3 p-3 sm:p-4" data-item={ strconv.FormatInt(e.ID, 10) } data-state={ e.State }>
+		<div class="w-12 shrink-0">
+			if main != nil {
+				@poster(main.Poster, main.TitleKind, "rounded text-base")
+			} else {
+				@poster("", "", "rounded text-base")
+			}
+		</div>
+		<div class="grid min-w-0 flex-1 gap-1">
+			<div class="flex flex-wrap items-start justify-between gap-2">
+				<h2 class="min-w-0 font-medium [overflow-wrap:anywhere]"><a class="hover:underline" href={ templ.SafeURL("/intake/" + strconv.FormatInt(e.ID, 10)) }>{ e.Name }</a></h2>
+				<span class="flex flex-wrap gap-1">
+					if e.AdminOnly || e.Concealed {
+						@hiddenBadge(t)
+					}
+					<span class={ "badge", intakeState(e.State) }>{ t.T("intake.state." + e.State) }</span>
+				</span>
+			</div>
+			<p class="text-xs text-slate-400">{ plural(t, "files.amount", len(e.Files)) } · { sizeText(t, e.Size) }</p>
+			if main != nil && main.Known() {
+				<p class="text-sm text-slate-200">
+					if e.Several() {
+						{ t.T("intake.several") }
+					} else if e.Videos() > 1 {
+						{ main.Title } · { plural(t, "intake.videos", e.Videos()) }
+					} else {
+						{ sortedTitle(*main) }
+					}
+					<span class="text-xs text-slate-500">{ t.T("intake.sure", e.Confidence()) }</span>
+				</p>
+				if main.Target != "" && e.State != sorting.StateDone && e.State != sorting.StateGone {
+					<p class="text-xs text-slate-500 [overflow-wrap:anywhere]">→ { dirName(main.Target) }</p>
+				}
+			}
+			if e.IntakeItem.Reason != "" {
+				<p class={ "text-sm", templ.KV("text-amber-200", e.State == sorting.StateReview), templ.KV("text-slate-400", e.State != sorting.StateReview) }>
+					@intakeReason(t, e)
+				</p>
+			}
+		</div>
+	</li>
+}
+
+templ IntakeItem(d IntakeItemData) {
+	@Page(d.Layout, intakeItemBody(d))
+}
+
+templ intakeItemBody(d IntakeItemData) {
+	{{ t := d.Layout.T }}
+	{{ e := d.Detail }}
+	<div class="grid gap-4">
+		<a class="justify-self-start text-sm text-slate-400 hover:text-slate-200" href="/intake">← { t.T("nav.review") }</a>
+		<div>
+			<h1 class="text-xl font-semibold [overflow-wrap:anywhere]">{ e.Name }</h1>
+			<p class="mt-1 text-sm text-slate-500 [overflow-wrap:anywhere]">{ e.IntakeItem.Folder } · { plural(t, "files.amount", len(e.Files)) } · { sizeText(t, e.Size) }</p>
+			<p class="mt-2 flex flex-wrap items-center gap-2 text-sm">
+				<span class={ "badge", intakeState(e.State) }>{ t.T("intake.state." + e.State) }</span>
+				if e.AdminOnly || e.Concealed {
+					@hiddenBadge(t)
+				}
+				<span class="text-slate-300">
+					@intakeReason(t, e.Entry)
+				</span>
+			</p>
+		</div>
+		@intakeFeedback(t, d.Feedback)
+		@previewBanner(t, e.Preview)
+		if e.Problem != "" {
+			<div role="alert" class="alert-error rounded-lg px-4 py-3 text-sm">{ t.T("folder.problem." + e.Problem) } { t.T("intake.noTargets") }</div>
+		}
+		if e.State != sorting.StateGone && e.State != sorting.StateWorking && e.Videos() > 0 {
+			@intakeTitle(d)
+		}
+		if d.open() {
+			@intakeForm(d)
+		} else {
+			@intakeFiles(t, e.Entry)
+		}
+		if Can(ctx, domain.Sort) && e.State != sorting.StateGone && e.State != sorting.StateWorking {
+			<div class="flex flex-wrap gap-2">
+				<form method="post" action={ templ.SafeURL(d.address("/refresh")) }>
+					@MutationEpoch()
+					<button class="btn-ghost" type="submit">{ t.T("intake.refresh") }</button>
+				</form>
+				if e.State != sorting.StateKept {
+					<form method="post" action={ templ.SafeURL(d.address("/keep")) }>
+						@MutationEpoch()
+						<button class="btn-ghost" type="submit" name="keep" value="1" title={ t.T("intake.keepHint") }>{ t.T("intake.keep") }</button>
+					</form>
+				}
+			</div>
+			<p class="text-xs text-slate-500">{ t.T("intake.keepHint") }</p>
+		}
+		for _, p := range e.Plans {
+			<section class="card grid gap-2" aria-label={ t.T("plan.done") }>
+				<h2 class="flex flex-wrap items-center justify-between gap-2 font-semibold">
+					<a class="hover:underline" href={ templ.SafeURL("/plans/" + p.ID) }>{ t.T("plan.done") }</a>
+					<span class="text-xs font-normal text-slate-500">{ FormatTimeValue(p.ConfirmedAt) } · { planActor(t, p.ActorType, p.Actor) }</span>
+				</h2>
+				@planSteps(t, p.Steps)
+			</section>
+		}
+	</div>
+}
+
+// intakeTitle shows what was recognized and lets a person choose another title.
+templ intakeTitle(d IntakeItemData) {
+	{{ t := d.Layout.T }}
+	{{ e := d.Detail }}
+	{{ main := e.Main() }}
+	<section class="card grid gap-3" aria-labelledby="item-title">
+		<div class="flex items-start gap-3">
+			<div class="w-14 shrink-0">
+				@poster(main.Poster, main.TitleKind, "rounded text-base")
+			</div>
+			<div class="grid min-w-0 flex-1 gap-1">
+				<h2 id="item-title" class="font-semibold">
+					if main.Known() {
+						<a class="hover:underline" href={ templ.SafeURL(media.TitlePath(main.TitleKind, main.TMDBID)) }>
+							if e.Several() {
+								{ t.T("intake.several") }
+							} else if e.Videos() > 1 {
+								{ main.Title }
+							} else {
+								{ sortedTitle(*main) }
+							}
+						</a>
+					} else {
+						{ t.T("intake.unknownTitle") }
+					}
+				</h2>
+				if e.Choice.TMDBID > 0 {
+					<p class="text-sm text-slate-400">{ t.T("intake.chosenBy", e.Choice.By) }</p>
+				} else if main.Known() {
+					<p class="text-sm text-slate-400">{ t.T("intake.sure", e.Confidence()) }</p>
+				}
+				if a := e.AI; a != nil {
+					<div class="text-sm" data-ai>
+						if a.Problem != "" {
+							<p class="text-amber-200">{ t.T("ai.failed") }</p>
+						} else if a.TMDBID > 0 {
+							<p class="text-indigo-200">{ t.T("intake.aiSays", titleText(media.Title{Name: a.Title, Year: a.Year}), a.Confidence) }</p>
+						} else {
+							<p class="text-slate-400">{ t.T("intake.aiUnknown") }</p>
+						}
+						if a.Reason != "" {
+							<p class="text-xs text-slate-400">{ a.Reason }</p>
+						}
+					</div>
+				}
+			</div>
+		</div>
+		if Can(ctx, domain.Sort) {
+			<details open?={ d.Searching || !main.Known() }>
+				<summary class="cursor-pointer text-sm text-indigo-300 hover:underline">{ t.T("intake.otherTitle") }</summary>
+				<div class="mt-3 grid gap-3">
+					<form method="get" action={ templ.SafeURL(d.address("")) } role="search" class="flex flex-wrap gap-2">
+						<select class="select-filter" name="kind" aria-label={ t.T("filter.kind") }>
+							<option value="movie" selected?={ d.kind() == media.MediaMovie }>{ t.T("filter.movies") }</option>
+							<option value="tv" selected?={ d.kind() == media.MediaSeries }>{ t.T("filter.series") }</option>
+						</select>
+						<input class="input min-w-0 flex-1" type="search" name="q" maxlength="200" value={ d.query() } placeholder={ t.T("discover.search") } aria-label={ t.T("discover.search") }/>
+						<button class="btn-ghost" type="submit">{ t.T("discover.searchAction") }</button>
+					</form>
+					if d.Searching && len(d.Results) == 0 {
+						<p class="text-sm text-slate-300">{ t.T("file.nothingFound") }</p>
+					}
+					<form method="post" action={ templ.SafeURL(d.address("/title")) } class="grid gap-3">
+						@MutationEpoch()
+						if len(d.Results) > 0 {
+							<div class="grid grid-cols-2 gap-3 sm:grid-cols-4 md:grid-cols-6">
+								for _, r := range d.Results {
+									<div class="grid min-w-0 content-between gap-2 rounded-xl bg-slate-900/60 p-2">
+										<div>
+											@poster(r.Poster, r.Kind, "")
+											<p class="mt-1 text-sm">{ r.Name }</p>
+											if r.Year > 0 {
+												<p class="text-xs text-slate-500">{ strconv.Itoa(r.Year) }</p>
+											}
+										</div>
+										<button class="btn-ghost w-full text-xs" type="submit" name="title" value={ kindParam(r.Kind) + ":" + strconv.FormatInt(r.TMDBID, 10) }>{ t.T("file.choose") }</button>
+									</div>
+								}
+							</div>
+						}
+						if e.Choice.TMDBID > 0 {
+							<button class="btn-ghost justify-self-start" type="submit" name="title" value="automatic">{ t.T("intake.automatic") }</button>
+						}
+					</form>
+					if e.CanAsk {
+						<form method="post" action={ templ.SafeURL(d.address("/ask")) }>
+							@MutationEpoch()
+							<button class="btn-ghost" type="submit">
+								if e.AI != nil {
+									{ t.T("intake.askAgain") }
+								} else {
+									{ t.T("intake.askAI") }
+								}
+							</button>
+						</form>
+					}
+				</div>
+			</details>
+		}
+	</section>
+}
+
+// intakeFiles lists the files without a choice.
+templ intakeFiles(t *i18n.Translator, e sorting.Entry) {
+	if len(e.Files) > 0 {
+		<ul class="card divide-y divide-slate-800">
+			for _, f := range e.Files {
+				<li class="grid gap-1 py-2 text-sm">
+					@intakeFile(t, e.Name, f)
+				</li>
+			}
+		</ul>
+	}
+}
+
+templ intakeFile(t *i18n.Translator, name string, f sorting.File) {
+	<p class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+		<span class="font-medium [overflow-wrap:anywhere]">{ shownPath(name, f) }</span>
+		<span class="text-xs text-slate-500">{ sizeText(t, f.Size) }</span>
+		if f.Kind != sorting.KindVideo && f.Kind != sorting.KindOther {
+			<span class="badge">
+				if f.Rule != "" {
+					{ t.T("intake.rule." + f.Rule) }
+				} else {
+					{ t.T("intake.kind." + f.Kind) }
+				}
+			</span>
+		}
+	</p>
+	if f.Kind == sorting.KindVideo {
+		<div class="flex flex-wrap items-center gap-2">
+			if f.Known() {
+				<span class="text-slate-300">{ sortedTitle(f) }</span>
+				<span class="text-xs text-slate-500">{ t.T("intake.sure", f.Confidence) }</span>
+			}
+			if f.Probe != domain.ProbeNone {
+				@fileTech(t, techFile(f))
+			}
+		</div>
+		if f.Reason != "" {
+			<p class="text-xs text-amber-200">{ t.T("intake.why." + f.Reason) }</p>
+		}
+	}
+}
+
+templ intakeForm(d IntakeItemData) {
+	{{ t := d.Layout.T }}
+	{{ e := d.Detail }}
+	{{ may := Can(ctx, domain.Sort) }}
+	{{ mayDelete := Can(ctx, domain.Delete) }}
+	<form method="post" action={ templ.SafeURL(d.address("/sort")) } class="grid gap-4">
+		@MutationEpoch()
+		<input type="hidden" name="signature" value={ e.Signature }/>
+		if e.Main() != nil && e.Main().Known() && !e.Several() && len(e.Folders) > 0 {
+			<fieldset class="card grid gap-3" disabled?={ !may }>
+				<legend class="sr-only">{ t.T("intake.target") }</legend>
+				<h2 class="font-semibold">{ t.T("intake.target") }</h2>
+				<div class="grid gap-3 sm:grid-cols-2">
+					<label class="grid gap-1 text-sm">
+						<span class="text-slate-300">{ t.T("files.folder") }</span>
+						<select class="input" name="folder">
+							for _, f := range e.Folders {
+								<option value={ strconv.FormatInt(f.ID, 10) } selected?={ f.ID == e.Proposal.Folder }>{ f.Path }</option>
+							}
+						</select>
+					</label>
+					<label class="grid gap-1 text-sm">
+						<span class="text-slate-300">{ t.T("intake.dir") }</span>
+						<input class="input" type="text" name="dir" maxlength="240" value={ e.Dir }/>
+					</label>
+				</div>
+				<p class="text-xs text-slate-500">
+					if e.Fresh {
+						{ t.T("intake.dirNew") }
+					} else if e.Dir != "" {
+						{ t.T("intake.dirThere") }
+					}
+					if e.Main().TitleKind == media.MediaSeries {
+						{ t.T("intake.seasons") }
+					}
+				</p>
+			</fieldset>
+		}
+		<section class="card grid gap-1" aria-labelledby="item-files">
+			<h2 id="item-files" class="font-semibold">{ t.T("nav.files") }</h2>
+			<ul class="divide-y divide-slate-800">
+				for i, f := range e.Files {
+					{{ n := strconv.Itoa(i) }}
+					<li class="grid gap-2 py-3 text-sm" data-kind={ f.Kind }>
+						<input type="hidden" name="path" value={ f.Path }/>
+						<div class="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-start">
+							<div class="grid min-w-0 gap-1">
+								@intakeFile(t, e.Name, f)
+								if f.Target != "" {
+									<p class="text-xs text-slate-500 [overflow-wrap:anywhere]">→ { f.Target }</p>
+								}
+							</div>
+							if may {
+								<select class="select-filter" name={ "action." + n } aria-label={ t.T("intake.actionFor", shownPath(e.Name, f)) }>
+									for _, a := range actions(f, mayDelete) {
+										<option value={ a } selected?={ a == firstAction(f, mayDelete) }>{ t.T("intake.action." + a) }</option>
+									}
+								</select>
+							}
+						</div>
+						if may && f.Kind == sorting.KindVideo && f.TitleKind == media.MediaSeries {
+							<div class="flex flex-wrap gap-3">
+								<label class="grid gap-1">
+									<span class="text-xs text-slate-400">{ t.T("file.season") }</span>
+									<input class="input w-20" type="number" name={ "season." + n } min="0" max="9999" value={ strconv.Itoa(max(0, f.Season)) }/>
+								</label>
+								<label class="grid gap-1">
+									<span class="text-xs text-slate-400">{ t.T("file.episodes") }</span>
+									<input class="input w-28" type="text" name={ "episodes." + n } pattern="[0-9,\- ]*" value={ numbersText(f.Episodes) } placeholder="3-4"/>
+								</label>
+							</div>
+						}
+						for _, c := range f.Clashes {
+							@intakeClash(t, c)
+						}
+						if may && len(f.Clashes) > 0 {
+							<fieldset class="grid gap-1">
+								<legend class="text-xs text-slate-400">{ t.T("clash.question") }</legend>
+								for _, choice := range clashChoices(f, mayDelete) {
+									<label class="flex items-start gap-2">
+										<input type="radio" class="mt-1" name={ "clash." + n } value={ choice }/>
+										<span>{ t.T("clash." + choice) }<span class="block text-xs text-slate-500">{ t.T("clash." + choice + "Hint") }</span></span>
+									</label>
+								}
+							</fieldset>
+						}
+					</li>
+				}
+			</ul>
+		</section>
+		if may {
+			<div class="grid gap-1">
+				<button class="btn-primary justify-self-start" type="submit">
+					if e.Preview != "" {
+						{ t.T("intake.showPlan") }
+					} else {
+						{ t.T("intake.sort") }
+					}
+				</button>
+				<p class="text-xs text-slate-500">{ t.T("intake.sortHint") }</p>
+			</div>
+		}
+	</form>
+}
+
+templ intakeClash(t *i18n.Translator, c sorting.Clash) {
+	<div class="grid gap-1 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3" data-clash={ c.Verdict }>
+		<p class="flex flex-wrap items-center gap-2">
+			<span class="font-medium text-amber-200">{ t.T("clash.title") }</span>
+			<span class={ "badge", verdictColor(c.Verdict) }>{ t.T("clash.verdict." + c.Verdict) }</span>
+			if c.SameName {
+				<span class="badge">{ t.T("clash.sameName") }</span>
+			}
+		</p>
+		if c.File != nil {
+			<a class="text-xs text-slate-300 [overflow-wrap:anywhere] hover:underline" href={ templ.SafeURL(filePath(c.File.ID)) }>{ c.Path }</a>
+			<div class="flex flex-wrap items-center gap-2">
+				<span class="text-xs text-slate-400">{ sizeText(t, c.File.Size) }</span>
+				@fileTech(t, c.File)
+			</div>
+		} else {
+			<p class="text-xs text-slate-300 [overflow-wrap:anywhere]">{ c.Path }</p>
+		}
+		if text := blockedText(t, c.Blocked); text != "" && c.File != nil {
+			<p class="text-xs text-slate-400">{ text }</p>
+		}
+		if len(c.New) > 0 {
+			<p class="text-xs text-sky-200">{ t.T("clash.new") }</p>
+			<ul class="list-inside list-disc text-xs text-sky-200">
+				for _, n := range c.New {
+					<li>{ noteText(t, n) }</li>
+				}
+			</ul>
+		}
+		if len(c.Old) > 0 {
+			<p class="text-xs text-slate-300">{ t.T("clash.old") }</p>
+			<ul class="list-inside list-disc text-xs text-slate-300">
+				for _, n := range c.Old {
+					<li>{ noteText(t, n) }</li>
+				}
+			</ul>
+		}
+		if c.File != nil && !c.Replaceable {
+			<p class="text-xs text-amber-200">{ t.T("clash.notReplaceable") }</p>
+		}
+	</div>
+}
+
+func planActor(t *i18n.Translator, kind, label string) string {
+	if kind == domain.ActorSystem {
+		return t.T("plan.automatic")
+	}
+	return label
+}
+
+templ Plan(d PlanData) {
+	@Page(d.Layout, planBody(d))
+}
+
+templ planBody(d PlanData) {
+	{{ t := d.Layout.T }}
+	{{ p := d.Plan }}
+	<div id="plan" class="grid gap-4"
+		if d.running() {
+			hx-get={ "/plans/" + p.ID } hx-select="#plan" hx-trigger="every 2s" hx-swap="outerHTML"
+		}
+	>
+		<a class="justify-self-start text-sm text-slate-400 hover:text-slate-200" href={ templ.SafeURL(d.back()) }>← { t.T("plan.back." + string(p.Kind)) }</a>
+		<div>
+			<h1 class="text-2xl font-semibold">
+				if p.State == domain.PlanOpen {
+					{ t.T("plan.question") }
+				} else {
+					{ t.T("plan.state." + string(p.State)) }
+				}
+			</h1>
+			<p class="mt-1 text-sm text-slate-400">
+				if p.State == domain.PlanOpen {
+					if p.Deletes() {
+						{ t.T("plan.deletes") }
+					} else {
+						{ t.T("plan.moves") }
+					}
+				} else {
+					{ FormatTimeValue(p.ConfirmedAt) } · { planActor(t, p.ActorType, p.Actor) }
+				}
+			</p>
+		</div>
+		@intakeFeedback(t, d.Feedback)
+		@previewBanner(t, d.Reason)
+		if p.State == domain.PlanConfirmed && p.Problem != "" {
+			<div role="status" class="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">{ t.T("plan.waits." + p.Problem) }</div>
+		}
+		<section class="card" aria-label={ t.T("plan.steps") }>
+			@planSteps(t, p.Steps)
+		</section>
+		if p.State == domain.PlanOpen && !d.Forbidden && d.Reason == "" {
+			<div class="flex flex-wrap gap-2">
+				<form method="post" action={ templ.SafeURL("/plans/" + p.ID + "/confirm") }>
+					@MutationEpoch()
+					<button class={ templ.KV("btn-danger", p.Deletes()), templ.KV("btn-primary", !p.Deletes()) } type="submit">
+						if p.Deletes() {
+							{ t.T("plan.confirmDelete") }
+						} else {
+							{ t.T("plan.confirm") }
+						}
+					</button>
+				</form>
+				<a class="btn-ghost" href={ templ.SafeURL(d.back()) }>{ t.T("plan.cancel") }</a>
+			</div>
+			<p class="text-xs text-slate-500">{ t.T("plan.valid") }</p>
+		}
+	</div>
+}
+
+templ planSteps(t *i18n.Translator, steps []domain.Step) {
+	<ol class="divide-y divide-slate-800">
+		for _, v := range steps {
+			if v.Kind != domain.StepTidy {
+				<li class="grid gap-1 py-2 text-sm" data-step={ string(v.Kind) } data-step-state={ string(v.State) }>
+					@stepLine(t, v)
+				</li>
+			} else {
+				<li class="py-2 text-xs text-slate-500 [overflow-wrap:anywhere]">{ t.T("plan.tidy", v.Source) }</li>
+			}
+		}
+	</ol>
+}
+
+templ stepLine(t *i18n.Translator, v domain.Step) {
+	<p class="flex flex-wrap items-center gap-2">
+		<span class={ "badge", templ.KV("bg-rose-500/20 text-rose-200", v.Kind == domain.StepDelete), templ.KV("bg-sky-500/20 text-sky-200", v.Kind == domain.StepMove) }>{ t.T("plan.kind." + string(v.Kind)) }</span>
+		if v.State != domain.StepPlanned {
+			<span class={ "badge", stepColor(v.State) }>{ t.T("plan.step." + string(v.State)) }</span>
+		}
+		<span class="text-xs text-slate-500">{ sizeText(t, v.Stamp.Size) }</span>
+		if v.Note.Title != "" {
+			<span class="text-slate-300">{ noteTitle(v.Note) }</span>
+		}
+	</p>
+	<p class="[overflow-wrap:anywhere]">{ v.Source }</p>
+	if v.Target != "" {
+		<p class="text-slate-400 [overflow-wrap:anywhere]">→ { v.Target }</p>
+	}
+	if v.Kind == domain.StepDelete && len(v.Survivors) > 0 {
+		<p class="text-xs text-slate-400 [overflow-wrap:anywhere]">{ t.T("plan.stays") }
+			for i, s := range v.Survivors {
+				if i > 0 {
+					,&#32;
+				}
+				{ s.Path }
+			}
+		</p>
+	}
+	if v.Rule != "" {
+		<p class="text-xs text-slate-400">{ t.T("intake.rule." + v.Rule) }</p>
+	}
+	if v.Problem != "" {
+		<p class={ "text-xs", templ.KV("text-rose-200", v.State == domain.StepFailed || v.State == domain.StepUnclear), templ.KV("text-slate-400", v.State == domain.StepWorking) }>{ t.T("plan.stop." + v.Problem) }</p>
+	}
+}
+
+templ Changes(d ChangesData) {
+	@Page(d.Layout, changesBody(d))
+}
+
+templ changesBody(d ChangesData) {
+	{{ t := d.Layout.T }}
+	<div class="grid gap-4">
+		<div>
+			<h1 class="text-2xl font-semibold">{ t.T("nav.changes") }</h1>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("changes.hint") }</p>
+		</div>
+		@intakeFeedback(t, d.Feedback)
+		if len(d.List) == 0 {
+			<p class="card text-sm text-slate-300">{ t.T("changes.none") }</p>
+		} else {
+			<ul class="card divide-y divide-slate-800">
+				for _, c := range d.List {
+					@changeLine(t, c)
+				}
+			</ul>
+		}
+		if d.Pages > 1 {
+			@pager(t, d.Number, d.Pages, d.Number < d.Pages, func(n int) string { return "/changes?page=" + strconv.Itoa(n) })
+		}
+	</div>
+}
+
+templ changeLine(t *i18n.Translator, c fileops.Change) {
+	<li class="grid gap-1 py-3 text-sm" data-change={ strconv.FormatInt(c.ID, 10) }>
+		@stepLine(t, c.Step)
+		<p class="flex flex-wrap gap-x-3 text-xs text-slate-500">
+			if !c.FinishedAt.IsZero() {
+				<span>{ FormatTimeValue(c.FinishedAt) }</span>
+			} else if c.Waits != "" {
+				<span class="text-amber-200">{ t.T("plan.waits." + c.Waits) }</span>
+			}
+			<span>{ planActor(t, c.ActorType, c.Actor) }</span>
+			if c.Concealed {
+				@hiddenBadge(t)
+			}
+			<a class="hover:underline" href={ templ.SafeURL("/plans/" + c.Plan) }>{ t.T("changes.plan") }</a>
+		</p>
+	</li>
+}
+
+templ Comparison(d ComparisonData) {
+	@Page(d.Layout, comparisonBody(d))
+}
+
+templ comparisonBody(d ComparisonData) {
+	{{ t := d.Layout.T }}
+	{{ r := d.Result }}
+	<div class="grid gap-4">
+		<div>
+			<h1 class="text-2xl font-semibold">{ t.T("nav.compare") }</h1>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("compare.hint") }</p>
+		</div>
+		@intakeFeedback(t, d.Feedback)
+		@previewBanner(t, d.Preview)
+		if d.Preview == "" {
+			<p class="rounded-lg border border-slate-700 px-4 py-3 text-sm text-slate-300">{ t.T("compare.off") }</p>
+		}
+		<dl class="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+			@comparisonNumber(t.T("compare.settled"), strconv.Itoa(r.Settled), t.T("compare.settledHint"))
+			@comparisonNumber(t.T("compare.agreed"), strconv.Itoa(r.Agreed), t.T("compare.agreedHint"))
+			@comparisonNumber(t.T("compare.sure"), strconv.Itoa(r.Sure), t.T("compare.sureHint"))
+			@comparisonNumber(t.T("compare.wrong"), strconv.Itoa(r.Wrong), t.T("compare.wrongHint"))
+		</dl>
+		<nav class="flex flex-wrap gap-2" aria-label={ t.T("files.show") }>
+			<a class={ "chip", templ.KV("chip-active", r.Outcome == "") } href="/intake/compare">{ t.T("filter.all") }</a>
+			for _, o := range sorting.Outcomes {
+				if r.Counts[o] > 0 || r.Outcome == outcomeKey(o) {
+					<a class={ "chip", templ.KV("chip-active", r.Outcome == outcomeKey(o)) } href={ templ.SafeURL(d.url(outcomeKey(o), 1)) }>{ t.T("compare.outcome." + outcomeKey(o)) } <span class="text-slate-400">{ strconv.Itoa(r.Counts[o]) }</span></a>
+				}
+			}
+		</nav>
+		if len(r.List) == 0 {
+			<p class="card text-sm text-slate-300">{ t.T("compare.none") }</p>
+		} else {
+			<ul class="grid gap-3">
+				for _, v := range r.List {
+					<li class="card grid gap-1 p-3 text-sm" data-outcome={ outcomeKey(v.Outcome) }>
+						<p class="flex flex-wrap items-start justify-between gap-2">
+							<span class="min-w-0 font-medium [overflow-wrap:anywhere]">{ v.Source }</span>
+							<span class={ "badge", outcomeColor(v.Outcome) }>{ t.T("compare.outcome." + outcomeKey(v.Outcome)) }</span>
+						</p>
+						if v.Note.Title != "" {
+							<p class="text-slate-300">{ noteTitle(v.Note) } <span class="text-xs text-slate-500">{ t.T("intake.sure", v.Confidence) }</span></p>
+						}
+						<dl class="grid gap-x-4 gap-y-1 text-xs sm:grid-cols-2">
+							<div>
+								<dt class="text-slate-500">{ t.T("compare.wanted") }</dt>
+								<dd class="text-slate-300 [overflow-wrap:anywhere]">
+									switch v.Action {
+										case sorting.ActionMove:
+											{ v.Target }
+										case sorting.ActionDelete:
+											{ t.T("intake.action.delete") }
+										default:
+											{ t.T("intake.action.keep") }
+									}
+								</dd>
+							</div>
+							<div>
+								<dt class="text-slate-500">{ t.T("compare.found") }</dt>
+								<dd class="text-slate-300 [overflow-wrap:anywhere]">
+									if v.Found != "" {
+										{ v.Found }
+									} else {
+										{ t.T("compare.nowhere." + outcomeKey(v.Outcome)) }
+									}
+								</dd>
+							</div>
+						</dl>
+						<p class="text-xs text-slate-500">
+							{ FormatTimeValue(v.DecidedAt) } ·
+							if v.By != "" {
+								{ t.T("compare.byPerson", v.By) }
+							} else if v.Certain {
+								{ t.T("compare.certain") }
+							} else {
+								{ t.T("compare.unsure") }
+								if v.Action != sorting.ActionDelete && v.Reason != "" {
+									{ t.T("intake.why." + v.Reason) }
+								}
+							}
+						</p>
+					</li>
+				}
+			</ul>
+			if r.Pages > 1 {
+				@pager(t, r.Number, r.Pages, r.Number < r.Pages, func(n int) string { return d.url(r.Outcome, n) })
+			}
+		}
+		if Administrator(ctx) && (len(r.List) > 0 || r.Outcome != "") {
+			<details class="card">
+				<summary class="cursor-pointer text-sm text-slate-300">{ t.T("compare.clear") }</summary>
+				<form method="post" action="/intake/compare/clear" class="mt-3 grid gap-3">
+					@MutationEpoch()
+					<label class="flex items-start gap-2 text-sm">
+						<input type="checkbox" class="checkbox mt-0.5" name="sure" value="1" required/>
+						<span>{ t.T("compare.clearHint") }</span>
+					</label>
+					<button class="btn-ghost justify-self-start" type="submit">{ t.T("compare.clear") }</button>
+				</form>
+			</details>
+		}
+	</div>
+}
+
+templ comparisonNumber(label, value, hint string) {
+	<div class="rounded-lg bg-slate-900/60 p-3">
+		<dt class="text-xs text-slate-400">{ label }</dt>
+		<dd class="text-xl font-semibold">{ value }</dd>
+		<dd class="text-xs text-slate-500">{ hint }</dd>
+	</div>
+}
+
+templ SortingSettings(d SortingData) {
+	@Page(d.Layout, sortingBody(d))
+}
+
+templ settingBox(name, title, hint string, checked, disabled bool) {
+	<label class="flex items-start gap-2 text-sm">
+		<input type="checkbox" class="checkbox mt-0.5" name={ name } value="1" checked?={ checked } disabled?={ disabled }/>
+		<span><span class="font-medium text-slate-200">{ title }</span><span class="block text-slate-400">{ hint }</span></span>
+	</label>
+	if disabled && checked {
+		<input type="hidden" name={ name } value="1"/>
+	}
+}
+
+templ sortingBody(d SortingData) {
+	{{ t := d.Layout.T }}
+	{{ v := d.Settings }}
+	{{ admin := Administrator(ctx) }}
+	<h1 class="mb-4 text-2xl font-semibold">{ t.T("nav.settings") }</h1>
+	@settingsNav(t, "sorting")
+	<div class="grid gap-4">
+		<div>
+			<h2 class="text-xl font-semibold">{ t.T("settings.tab.sorting") }</h2>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("sorting.hint") }</p>
+		</div>
+		@intakeFeedback(t, d.Feedback)
+		@previewBanner(t, d.Preview)
+		<form method="post" action="/settings/sorting" class="card grid gap-5">
+			@MutationEpoch()
+			@settingBox("auto", t.T("sorting.auto"), t.T("sorting.autoHint"), v.Auto, !admin && !v.Auto)
+			@settingBox("auto_delete", t.T("sorting.autoDelete"), t.T("sorting.autoDeleteHint"), v.AutoDelete, !admin && !v.AutoDelete)
+			<label class="grid max-w-xs gap-1 text-sm">
+				<span class="text-slate-300">{ t.T("sorting.threshold") }</span>
+				<input class="input" type="number" name="threshold" min={ strconv.Itoa(sorting.LeastThreshold) } max="100" value={ strconv.Itoa(v.Threshold) } required/>
+				<span class="text-xs text-slate-500">{ t.T("sorting.thresholdHint") }</span>
+			</label>
+			<label class="grid max-w-xs gap-1 text-sm">
+				<span class="text-slate-300">{ t.T("sorting.quiet") }</span>
+				<input class="input" type="number" name="quiet" min="1" max={ strconv.Itoa(sorting.MostQuiet) } value={ strconv.Itoa(v.Quiet) } required/>
+				<span class="text-xs text-slate-500">{ t.T("sorting.quietHint") }</span>
+			</label>
+			<label class="grid gap-1 text-sm">
+				<span class="text-slate-300">{ t.T("sorting.ignore") }</span>
+				<textarea class="input min-h-24" name="ignore" rows="4">{ strings.Join(v.Ignore, "\n") }</textarea>
+				<span class="text-xs text-slate-500">{ t.T("sorting.ignoreHint") }</span>
+			</label>
+			@settingBox("rescan", t.T("sorting.rescan"), t.T("sorting.rescanHint"), v.Rescan, false)
+			<div class="grid gap-3 border-t border-slate-800 pt-4">
+				if d.Service != "" {
+					@settingBox("use_ai", t.T("sorting.ai"), t.T("sorting.aiHint", d.Service), v.UseAI, false)
+				} else {
+					<p class="text-sm text-slate-400">{ t.T("sorting.noAI") }</p>
+				}
+				<label class="grid gap-1 text-sm">
+					<span class="text-slate-300">{ t.T("sorting.context") }</span>
+					<textarea class="input min-h-24" name="context" rows="5" maxlength="8000">{ v.Context }</textarea>
+					<span class="text-xs text-slate-500">{ t.T("sorting.contextHint") }</span>
+				</label>
+			</div>
+			<button class="btn-primary justify-self-start" type="submit">{ t.T("svc.save") }</button>
+		</form>
+		if admin {
+			<section class="card grid gap-3" aria-labelledby="notes">
+				<h3 id="notes" class="font-semibold">{ t.T("sorting.notes") }</h3>
+				<p class="text-sm text-slate-400">{ t.T("sorting.notesHint") }</p>
+				if len(d.Notes) > 0 {
+					<ul class="divide-y divide-slate-800">
+						for _, n := range d.Notes {
+							<li class="py-2">
+								<form method="post" action="/settings/sorting/notes" class="grid gap-2 text-sm">
+									@MutationEpoch()
+									<input type="hidden" name="path" value={ n.Path }/>
+									<label class="grid gap-1">
+										<span class="text-slate-300 [overflow-wrap:anywhere]">{ n.Path }</span>
+										<textarea class="input" name="note" rows="2" maxlength="2000">{ n.Note }</textarea>
+									</label>
+									<button class="btn-ghost justify-self-start" type="submit">{ t.T("svc.save") }</button>
+								</form>
+							</li>
+						}
+					</ul>
+				}
+				<form method="post" action="/settings/sorting/notes" class="grid gap-2 border-t border-slate-800 pt-3 text-sm">
+					@MutationEpoch()
+					<label class="grid gap-1">
+						<span class="text-slate-300">{ t.T("sorting.notePath") }</span>
+						<input class="input" type="text" name="path" maxlength="1000" placeholder="movies" required/>
+					</label>
+					<label class="grid gap-1">
+						<span class="text-slate-300">{ t.T("sorting.note") }</span>
+						<textarea class="input" name="note" rows="2" maxlength="2000"></textarea>
+					</label>
+					<button class="btn-ghost justify-self-start" type="submit">{ t.T("sorting.noteAdd") }</button>
+				</form>
+			</section>
+			<section class="card grid justify-items-start gap-2 text-sm">
+				<h3 class="font-semibold">{ t.T("takeover.title") }</h3>
+				<p class="text-slate-400">{ t.T("takeover.short") }</p>
+				<a class="btn-ghost" href="/settings/sorting/import">{ t.T("takeover.open") }</a>
+			</section>
+		}
+	</div>
+}
+
+templ Takeover(d TakeoverData) {
+	@Page(d.Layout, takeoverBody(d))
+}
+
+templ takeoverBody(d TakeoverData) {
+	{{ t := d.Layout.T }}
+	<div class="grid gap-4">
+		<a class="justify-self-start text-sm text-slate-400 hover:text-slate-200" href="/settings/sorting">← { t.T("settings.tab.sorting") }</a>
+		<div>
+			<h1 class="text-2xl font-semibold">{ t.T("takeover.title") }</h1>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("takeover.hint") }</p>
+		</div>
+		@intakeFeedback(t, d.Feedback)
+		if d.Found == nil {
+			<form method="post" action="/settings/sorting/import" enctype="multipart/form-data" class="card grid gap-3 text-sm">
+				@MutationEpoch()
+				<label class="grid gap-1">
+					<span class="text-slate-300">{ t.T("takeover.file") }</span>
+					<input class="input" type="file" name="file" accept=".db,.sqlite,.sqlite3" required/>
+				</label>
+				<label class="grid gap-1">
+					<span class="text-slate-300">{ t.T("takeover.prefix") }</span>
+					<input class="input" type="text" name="prefix" value="/dataroot" maxlength="500" required/>
+					<span class="text-xs text-slate-500">{ t.T("takeover.prefixHint") }</span>
+				</label>
+				<button class="btn-primary justify-self-start" type="submit">{ t.T("takeover.read") }</button>
+				<p class="text-xs text-slate-500">{ t.T("takeover.private") }</p>
+			</form>
+		} else {
+			{{ f := d.Found }}
+			<form method="post" action="/settings/sorting/import/apply" class="grid gap-4">
+				@MutationEpoch()
+				<input type="hidden" name="id" value={ f.ID }/>
+				<section class="card grid gap-4 text-sm">
+					if f.Threshold > 0 {
+						@settingBox("threshold", t.T("sorting.threshold"), strconv.Itoa(f.Threshold)+" %", true, false)
+					}
+					if len(f.Ignore) > 0 {
+						@settingBox("ignore", t.T("sorting.ignore"), strings.Join(f.Ignore, ", "), true, false)
+					}
+					if f.Context != "" {
+						@settingBox("context", t.T("sorting.context"), f.Context, true, false)
+					}
+					if inside := d.notes(true); len(inside) > 0 {
+						@settingBox("notes", t.T("sorting.notes"), plural(t, "takeover.notes", len(inside)), true, false)
+						<ul class="ml-6 grid gap-2">
+							for _, n := range inside {
+								<li>
+									<p class="font-medium text-slate-300 [overflow-wrap:anywhere]">{ n.Path }</p>
+									<p class="text-slate-400">{ n.Note }</p>
+									if n.Old != "" && n.Old != n.Note {
+										<p class="text-xs text-amber-200">{ t.T("takeover.replaces", n.Old) }</p>
+									}
+								</li>
+							}
+						</ul>
+					}
+					if outside := d.notes(false); len(outside) > 0 {
+						<div class="text-amber-200">
+							<p>{ t.T("takeover.outside", f.Prefix) }</p>
+							<ul class="list-inside list-disc text-xs">
+								for _, n := range outside {
+									<li class="[overflow-wrap:anywhere]">{ n.Outside }</li>
+								}
+							</ul>
+						</div>
+					}
+				</section>
+				if len(f.Folders) > 0 {
+					<section class="card grid gap-2 text-sm">
+						<h2 class="font-semibold">{ t.T("takeover.folders") }</h2>
+						<p class="text-slate-400">{ t.T("takeover.foldersHint") }</p>
+						<ul class="grid gap-1">
+							for _, x := range f.Folders {
+								<li class="flex flex-wrap items-center gap-2">
+									<span class="[overflow-wrap:anywhere]">{ x.Path }</span>
+									<span class="text-slate-500">{ t.T("folder.role." + string(x.Role)) }</span>
+									if x.Now == x.Role {
+										<span class="badge bg-emerald-500/20 text-emerald-200">{ t.T("takeover.same") }</span>
+									} else if x.Now != "" {
+										<span class="badge bg-amber-500/20 text-amber-200">{ t.T("takeover.differs", t.T("folder.role." + string(x.Now))) }</span>
+									} else {
+										<span class="badge">{ t.T("takeover.missing") }</span>
+									}
+								</li>
+							}
+						</ul>
+					</section>
+				}
+				<p class="text-sm text-slate-400">{ t.T("takeover.never") }</p>
+				<div class="flex flex-wrap gap-2">
+					<button class="btn-primary" type="submit">{ t.T("takeover.apply") }</button>
+					<a class="btn-ghost" href="/settings/sorting">{ t.T("plan.cancel") }</a>
+				</div>
+			</form>
+		}
+	</div>
+}

@@ -161,8 +161,20 @@ func TestLoadingInTheInterface(t *testing.T) {
 	if w := f.send("POST", "/downloads/control", testAdmin, url.Values{"action": {"remove"}, "all": {"1"}}); w.Header().Get("Location") != "/downloads?error=invalid" {
 		t.Errorf("everything was removed without being sure: %s", w.Header().Get("Location"))
 	}
-	// Deleting shows first what it would do.
+	// Deleting shows first what it would do. After an installation nothing is deleted.
 	w := f.send("POST", "/downloads/removal", testAdmin, url.Values{"job": {"SABnzbd_nzo_1"}})
+	if plan := regexp.MustCompile(`name="plan" value="([^"]+)"`).FindStringSubmatch(w.Body.String()); plan != nil {
+		if w := f.send("POST", "/downloads/removal/execute", testAdmin, url.Values{"plan": {plan[1]}}); w.Header().Get("Location") != "/downloads?done=preview" || len(f.sab.Deleted) != 0 {
+			t.Errorf("deleting in preview mode: %s", w.Header().Get("Location"))
+		}
+	}
+	if w := f.send("POST", "/settings/safety", testAdmin, url.Values{"agents_delete": {"0"}}); w.Header().Get("Location") != "/settings/safety?error=sure" {
+		t.Errorf("preview mode switched off by accident: %s", w.Header().Get("Location"))
+	}
+	if w := f.send("POST", "/settings/safety", testAdmin, url.Values{"sure": {"1"}}); w.Header().Get("Location") != "/settings/safety?done=saved" {
+		t.Errorf("switching the preview mode off: %s", w.Header().Get("Location"))
+	}
+	w = f.send("POST", "/downloads/removal", testAdmin, url.Values{"job": {"SABnzbd_nzo_1"}})
 	plan := regexp.MustCompile(`name="plan" value="([^"]+)"`).FindStringSubmatch(w.Body.String())
 	if w.Code != http.StatusOK || plan == nil || len(f.sab.Deleted) != 0 {
 		t.Fatalf("preview: %d", w.Code)

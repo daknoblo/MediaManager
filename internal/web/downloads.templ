@@ -413,6 +413,8 @@ templ removalBody(d RemovalData) {
 					<p class="text-slate-400">
 						if i.Kept {
 							{ t.T("dl.deleteKept") }
+						} else if i.Files > 0 {
+							{ plural(t, "dl.deleteFiles", i.Files) } { t.T("dl.deleteLoaded", sizeText(t, i.Loaded)) }
 						} else if i.Loaded > 0 {
 							{ t.T("dl.deleteLoaded", sizeText(t, i.Loaded)) }
 						} else {
