@@ -421,6 +421,13 @@ templ removalBody(d RemovalData) {
 							{ t.T("dl.deleteNothing") }
 						}
 					</p>
+					if len(i.Paths) > 0 {
+						<ul class="max-h-72 overflow-y-auto text-xs text-slate-400">
+							for _, p := range i.Paths {
+								<li class="[overflow-wrap:anywhere]">{ p }</li>
+							}
+						</ul>
+					}
 				</li>
 			}
 		</ul>

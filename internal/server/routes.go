@@ -118,6 +118,7 @@ func (s *Server) routes() []route {
 		{"GET /intake/compare", view, "", s.handleComparison},
 		{"POST /intake/compare/clear", admin, "intake.clear", s.handleClearComparison},
 		{"GET /changes", view, "", s.handleChanges},
+		{"POST /changes/return", sortP, "files.return", s.handleGiveBack},
 		{"GET /plans/{id}", view, "", s.handlePlan},
 		// Which permission a plan needs depends on what is in it. internal/fileops decides.
 		{"POST /plans/{id}/confirm", view, "files.confirm", s.handleConfirmPlan},

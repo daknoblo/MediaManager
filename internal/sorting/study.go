@@ -51,6 +51,7 @@ const (
 	WhyAI       = "ai"       // a language model recognized it
 	WhyUnsure   = "unsure"   // not certain enough
 	WhyProblem  = "problem"  // sorting did not work, see the plan
+	WhySeveral  = "several"  // several titles, perhaps the folder of a whole category
 	WhyLeftover = "leftover" // sorted, but something stayed
 )
 
@@ -94,6 +95,7 @@ type Clash struct {
 	inventory.Comparison
 	SameName bool
 	// Replaceable is false if the new file does not have everything the old one has.
+	Covers      bool // the library has everything the new file has
 	Replaceable bool
 }
 
@@ -424,15 +426,21 @@ func (s *Service) companions(ctx context.Context, item *store.IntakeItem, p *Pro
 			if f.Rule == naming.RestSample && f.Size <= smallest/10 && examined {
 				// The name says that it is a sample, and so do its size and its length.
 				tech, state := s.files.Examine(ctx, source(item, *f))
-				certain = state == domain.ProbeOK && tech.Duration > 0 && tech.Duration < 5*60
+				certain = state == domain.ProbeOK && tech.Duration > 0 && tech.Duration < naming.LongestSample
 				for _, v := range videos {
 					certain = certain && v.Tech.Duration > 5*tech.Duration
 				}
 				f.Tech, f.Probe = tech, state
 			}
-			if certain {
-				f.Confidence = sureRest
+			// Only next to a video, in a directory that belongs to it and to nothing else.
+			certain = certain && slices.ContainsFunc(videos, func(v *File) bool {
+				at := source(item, *v)
+				return naming.Beside(source(item, *f), at) && naming.Named(at, v.Title)
+			})
+			if !certain {
+				continue // whatever the threshold is
 			}
+			f.Confidence = sureRest
 			if settings.AutoDelete && f.Confidence >= settings.Threshold {
 				f.Action = ActionDelete
 			}
@@ -474,6 +482,11 @@ func reasonOf(p Proposal, settings Settings, arrival acquisition.Arrival, disc, 
 				return f.Reason
 			}
 			return domain.DoubtUnknown
+		}
+	}
+	for _, f := range videos {
+		if f.TMDBID != videos[0].TMDBID || f.TitleKind != videos[0].TitleKind {
+			return WhySeveral
 		}
 	}
 	for _, f := range videos {

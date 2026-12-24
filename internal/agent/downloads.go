@@ -420,12 +420,13 @@ type previewInput struct {
 }
 
 type removalItem struct {
-	JobID    string `json:"job_id"`
-	Name     string `json:"name"`
-	Bytes    int64  `json:"bytes" jsonschema:"loaded so far, would be deleted"`
-	Finished bool   `json:"finished,omitempty"`
-	Kept     bool   `json:"files_stay,omitempty" jsonschema:"the files of the complete download are not in a download folder: only the entry disappears"`
-	Files    int    `json:"files,omitempty" jsonschema:"of a complete download, would be deleted"`
+	JobID    string   `json:"job_id"`
+	Name     string   `json:"name"`
+	Bytes    int64    `json:"bytes" jsonschema:"loaded so far, would be deleted"`
+	Finished bool     `json:"finished,omitempty"`
+	Kept     bool     `json:"files_stay,omitempty" jsonschema:"the files of the complete download are not in a download folder: only the entry disappears"`
+	Files    int      `json:"files,omitempty" jsonschema:"of a complete download, would be deleted"`
+	Paths    []string `json:"paths,omitempty" jsonschema:"these files, at most 200 of them"`
 }
 
 type previewOutput struct {
@@ -438,7 +439,7 @@ type previewOutput struct {
 func removalItems(in []acquisition.RemovalItem) []removalItem {
 	out := []removalItem{}
 	for _, i := range in {
-		out = append(out, removalItem{i.Job, i.Name, i.Loaded, i.Finished, i.Kept, i.Files})
+		out = append(out, removalItem{i.Job, i.Name, i.Loaded, i.Finished, i.Kept, i.Files, i.Paths[:min(len(i.Paths), 200)]})
 	}
 	return out
 }

@@ -1289,3 +1289,69 @@ func TestConsentIsNotRenewedByAccident(t *testing.T) {
 		t.Fatalf("%+v", v)
 	}
 }
+
+// The directory of a category is one entry with the downloads of many.
+func TestACategoryIsNoDownload(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	f.settings(func(v *Settings) { v.Auto, v.AutoDelete, v.Threshold = true, true, 50 })
+	f.put("in/films/Glasshouse.2015.1080p.mkv", "1080 100 h264", 40_000)
+	f.put("in/films/My.Novel.2014/chapter one.txt", "", 90)
+	f.put("in/films/Some.Backup/data.par2", "", 90)
+	f.put("in/both/The.Cartographer.2011/The.Cartographer.2011.mkv", "1080 100 h264", 40_000)
+	f.put("in/both/Deep.Ice.2016/Deep.Ice.2016.mkv", "1080 100 h264", 40_000)
+	f.put("in/busy/_UNPACK_Glasshouse.1998/Glasshouse.1998.mkv", "1080 100 h264", 40_000)
+	f.ready()
+	for _, at := range []string{"in/films/My.Novel.2014/chapter one.txt", "in/films/Some.Backup/data.par2", "in/both/The.Cartographer.2011/The.Cartographer.2011.mkv", "in/busy/_UNPACK_Glasshouse.1998/Glasshouse.1998.mkv"} {
+		if !f.has(at) {
+			t.Errorf("%s is gone: %v", at, f.tree())
+		}
+	}
+	if d := f.entry("both"); d.State != StateReview || d.IntakeItem.Reason != WhySeveral {
+		t.Errorf("%s %s", d.State, d.IntakeItem.Reason)
+	}
+	if d := f.entry("busy"); d.State != StateWaiting || d.IntakeItem.Reason != WaitGrow {
+		t.Errorf("%s %s", d.State, d.IntakeItem.Reason)
+	}
+}
+
+// However low the threshold is, an episode is no sample.
+func TestAnEpisodeIsNoSample(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	f.settings(func(v *Settings) { v.Auto, v.AutoDelete, v.Threshold = true, true, 50 })
+	dir := "in/Neon.Harbour.S01E01-E02/"
+	f.put(dir+"Neon.Harbour.S01E01.mkv", "1080 50 h264", 90_000)
+	f.put(dir+"Neon.Harbour.S01E02.The.Free.Sample.mkv", "1080 50 h264", 5_000)
+	f.ready()
+	if !f.has(dir+"Neon.Harbour.S01E02.The.Free.Sample.mkv") && !f.has("shows/Neon Harbour (2015)/Season 01/Neon.Harbour.S01E02.The.Free.Sample.mkv") {
+		t.Fatal(f.tree())
+	}
+}
+
+// Two halves are no versions of each other, and nothing is discarded that the library
+// does not have completely.
+func TestHalvesAreNoVersions(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	f.put(housePlace+"CD1/film.avi", "576 52 h264", 20_000)
+	f.put(housePlace+"CD2/film.avi", "576 51 h264", 19_000)
+	f.put("shows/Neon Harbour (2015)/Season 01/Neon.Harbour.S01E01.mkv", "1080 50 h264", 20_000)
+	f.scan()
+	files := must(f.st.Files(t.Context()))
+	for _, x := range files {
+		if x.Folder == "films" {
+			if _, _, err := f.RemoveVersions(t.Context(), f.deleter, []int64{x.ID}); err == nil {
+				t.Errorf("%s can be deleted as a version", x.Path)
+			}
+		}
+	}
+	f.put("in/Glasshouse.2015.1080p.mkv", "1080 100 h264", 40_000)
+	f.put("in/Neon.Harbour.S01E01E02.mkv", "1080 100 h264", 40_000)
+	f.ready()
+	for _, name := range []string{"Glasshouse.2015.1080p.mkv", "Neon.Harbour.S01E01E02.mkv"} {
+		if _, err := f.sort(f.deleter, name, Order{Clash: ClashDiscard}); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

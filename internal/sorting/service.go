@@ -592,7 +592,7 @@ func (s *Service) unfinished(files []Listed, arrival acquisition.Arrival, settin
 	}
 	newest := int64(0)
 	for _, f := range files {
-		if naming.Growing(path.Base(f.Path)) {
+		if naming.Growing(path.Base(f.Path)) || slices.ContainsFunc(strings.Split(f.Path, "/"), naming.Unfinished) {
 			return WaitGrow
 		}
 		if f.ModTime <= now.UnixNano() { // clocks can differ

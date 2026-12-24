@@ -15,7 +15,7 @@ import (
 )
 
 // IntakeDone are the codes of successful changes about sorting.
-var IntakeDone = []string{"looking", "refreshed", "asked", "kept", "titled", "started", "preview", "saved", "noted", "taken", "cleared"}
+var IntakeDone = []string{"looking", "refreshed", "asked", "kept", "titled", "started", "preview", "saved", "noted", "taken", "cleared", "returned"}
 
 // IntakeData is the model of the list of downloads to sort.
 type IntakeData struct {
@@ -112,6 +112,7 @@ func (d PlanData) back() string {
 type ChangesData struct {
 	Layout   Layout
 	List     []fileops.Change
+	Strays   []fileops.StrayFile
 	Number   int
 	Pages    int
 	Feedback Feedback
@@ -275,7 +276,7 @@ func clashChoices(f sorting.File, mayDelete bool) []string {
 	replace, discard := true, false
 	for _, c := range f.Clashes {
 		replace = replace && c.File != nil && c.Replaceable
-		discard = discard || c.File != nil
+		discard = discard || (c.File != nil && c.Covers)
 	}
 	if replace {
 		out = append(out, sorting.ClashReplace)

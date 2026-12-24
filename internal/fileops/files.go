@@ -227,6 +227,18 @@ func automatic(actor domain.Actor, s domain.Step, folder *domain.Folder) bool {
 	})
 }
 
+// remains reports whether something that goes without a person came with a video of the
+// same plan: it lies next to it, in a directory that is named like it. A folder with the
+// downloads of a whole category is none.
+func remains(steps []domain.Step, s domain.Step) bool {
+	if s.Rule == naming.RestSample && (s.Note.Tech == nil || s.Note.Tech.Duration <= 0 || s.Note.Tech.Duration >= naming.LongestSample) {
+		return false // only its length tells a sample from an episode
+	}
+	return slices.ContainsFunc(steps, func(o domain.Step) bool {
+		return o.Kind == domain.StepMove && naming.Video(o.Source) && naming.Beside(s.Source, o.Source) && naming.Named(o.Source, o.Note.Title)
+	})
+}
+
 // Propose looks at everything a plan concerns and stores it for confirmation. Nothing is
 // changed. The reason is set if confirming it would change nothing either.
 func (f *Files) Propose(ctx context.Context, actor domain.Actor, kind domain.PlanKind, ref string, steps []domain.Step) (p domain.Plan, reason string, err error) {
@@ -304,8 +316,8 @@ func (f *Files) Propose(ctx context.Context, actor domain.Actor, kind domain.Pla
 			return p, "", ErrPlan
 		}
 		token := fmt.Sprintf("%s-%d", p.ID[:12], i)
-		dir, _ := split(s.Source)
-		s.Aside = dir + "/" + ownPrefix + token + ".old"
+		dir, name := split(s.Source)
+		s.Aside = dir + "/" + asideName(token, name)
 		if s.Kind == domain.StepMove {
 			dir, _ = split(s.Target)
 			s.Partial = dir + "/" + ownPrefix + token + ".partial"
@@ -315,7 +327,7 @@ func (f *Files) Propose(ctx context.Context, actor domain.Actor, kind domain.Pla
 	// was sure about something.
 	guessed := slices.ContainsFunc(p.Steps, func(s domain.Step) bool { return s.Note.Guessed })
 	for _, s := range p.Steps {
-		if guessed && s.Rule != "" {
+		if s.Rule != "" && (guessed || !remains(p.Steps, s)) {
 			return p, "", ErrPlan
 		}
 		for _, v := range s.Survivors {
@@ -522,16 +534,28 @@ func (f *Files) step(ctx context.Context, p domain.Plan, s *domain.Step, who dom
 	if s.Needs >= 0 && p.Steps[s.Needs].State != domain.StepDone && !begun {
 		return stop(domain.StopNeeds)
 	}
+	if s.Rule != "" && !begun && slices.ContainsFunc(p.Steps, func(o domain.Step) bool {
+		return o.Kind == domain.StepMove && naming.Video(o.Source) && o.State != domain.StepDone
+	}) {
+		return stop(domain.StopNeeds)
+	}
 	folders, err := f.store.Folders(ctx)
 	if err != nil {
 		return err
 	}
 	h, err := where(folders, who, *s)
 	if err != nil || (!begun && !automatic(who, *s, h)) {
-		if begun {
-			return unclear{domain.StopPlace}
+		switch {
+		case !begun:
+			return stop(domain.StopPlace)
+		case s.Kind == domain.StepDelete:
+			// The folders have changed. Then it stays, under its own name.
+			r := &runner{d: f.drive, settle: f.settle, save: f.save}
+			return r.back(ctx, s, domain.StopPlace)
+		case s.Kind != domain.StepMove:
+			return stop(domain.StopPlace)
 		}
-		return stop(domain.StopPlace)
+		h = &domain.Folder{} // half a move helps nobody, and its directories are there
 	}
 	if s.State != domain.StepWorking {
 		s.State, s.StartedAt = domain.StepWorking, f.now()
@@ -741,4 +765,74 @@ func (f *Files) Everything(ctx context.Context, at string) ([]domain.Step, error
 // Reason says whether confirming a plan would only show it, for the page that asks.
 func (f *Files) Reason(ctx context.Context, actor domain.Actor, p domain.Plan) (string, error) {
 	return f.decide(ctx, actor, p)
+}
+
+// StrayFile is a file that has lost its way: it still has the name it only got for a moment.
+type StrayFile struct {
+	Path     string // below the root
+	Original string // the path it gets back
+	Size     int64
+}
+
+// Strays returns what the last scans have found, for people who may know about it. Usually
+// there is nothing.
+func (f *Files) Strays(ctx context.Context, actor domain.Actor) ([]StrayFile, error) {
+	if !actor.Can(domain.LibraryView) {
+		return nil, domain.ErrForbidden
+	}
+	list, err := f.store.Strays(ctx)
+	if err != nil || len(list) == 0 {
+		return nil, err
+	}
+	folders, err := f.store.Folders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []StrayFile
+	for _, v := range list {
+		h := home(folders, v.Path)
+		if h == nil || (h.AdminOnly && !actor.Administrator()) {
+			continue
+		}
+		dir, name := split(v.Path)
+		s := StrayFile{Path: v.Path, Size: v.Size}
+		if original, ok := Stray(name); ok {
+			s.Original = dir + "/" + original
+		}
+		if v.Original != "" {
+			_, original := split(v.Original)
+			s.Original = dir + "/" + original
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+// GiveBack gives such a file its name back, where it is now. Nothing is overwritten.
+func (f *Files) GiveBack(ctx context.Context, actor domain.Actor, at string) (reason string, err error) {
+	if reason, err = f.Decide(ctx, actor, MoveFile); err != nil || reason != "" {
+		return reason, err
+	}
+	list, err := f.Strays(ctx, actor)
+	if err != nil {
+		return "", err
+	}
+	i := slices.IndexFunc(list, func(s StrayFile) bool { return s.Path == at })
+	if i < 0 {
+		return "", domain.ErrNotFound
+	}
+	r := &runner{d: f.drive, settle: f.settle, save: func(context.Context, *domain.Step) error { return nil }}
+	s := domain.Step{Kind: domain.StepDelete, Source: list[i].Original, Aside: at}
+	var done stop
+	if err := r.restore(ctx, &s, "returned"); !errors.As(err, &done) {
+		var w wait
+		if errors.As(err, &w) {
+			return "", w.err
+		}
+		return "", err
+	}
+	if f.audit != nil {
+		f.audit.Record(ctx, actor, audit.Event{Action: "file.return", ObjectType: "change", Outcome: audit.OK})
+	}
+	return "", f.store.DropStray(ctx, at)
 }

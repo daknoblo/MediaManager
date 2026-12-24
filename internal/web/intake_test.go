@@ -19,7 +19,7 @@ func TestCodesAboutSortingHaveMessages(t *testing.T) {
 		"intake.done.": IntakeDone,
 		"intake.why.": {domain.DoubtTitle, domain.DoubtEpisode, domain.DoubtDate, domain.DoubtUnknown, domain.DoubtAmbiguous, sorting.WhyArchive, sorting.WhyDisc, sorting.WhyNoVideo, sorting.WhyFolder,
 			sorting.WhyClash, sorting.WhyTwice, sorting.WhyFailed, sorting.WhyYear, sorting.WhyEpisode, sorting.WhyShort, sorting.WhyLength, sorting.WhyUnread, sorting.WhyPart, sorting.WhyOther, sorting.WhyAI,
-			sorting.WhyUnsure, sorting.WhyProblem, sorting.WhyLeftover},
+			sorting.WhyUnsure, sorting.WhyProblem, sorting.WhySeveral, sorting.WhyLeftover},
 		"intake.wait.":     {sorting.WaitBusy, sorting.WaitQuiet, sorting.WaitRead, sorting.WaitGrow, sorting.WaitEmpty, sorting.WaitLookup},
 		"intake.state.":    {sorting.StateWaiting, sorting.StateReview, sorting.StateCertain, sorting.StateWorking, sorting.StateDone, sorting.StateKept, sorting.StateGone},
 		"intake.rule.":     {naming.RestSample, naming.RestProof, naming.RestJunk, naming.RestRepair},

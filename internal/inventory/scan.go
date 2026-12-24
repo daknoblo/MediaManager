@@ -9,6 +9,7 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/disk"
 	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/fileops"
 	"github.com/daknoblo/MediaManager/internal/naming"
 	"github.com/daknoblo/MediaManager/internal/probe"
 	"github.com/daknoblo/MediaManager/internal/store"
@@ -111,6 +112,7 @@ func (s *Service) list(ctx context.Context, folder domain.Folder) (string, error
 	found := 0
 	doubtful := map[string]bool{} // directories and files nothing is known about
 	emptied := map[string]*loss{} // directories with nothing in them
+	var strays []store.Stray
 	code, broken := "", 0
 	var batch []store.SeenFile
 	flush := func() error {
@@ -138,7 +140,10 @@ func (s *Service) list(ctx context.Context, folder domain.Folder) (string, error
 			doubtful[path.Join(dir, name)] = true
 		}
 		for _, e := range l.Files {
-			if !naming.Video(e.Name) {
+			if _, ok := fileops.Stray(e.Name); ok && len(strays) < 1000 {
+				strays = append(strays, store.Stray{Path: path.Join(folder.Path, dir, e.Name), Size: e.Size})
+			}
+			if !naming.Video(e.Name) || fileops.Own(e.Name) {
 				continue
 			}
 			found++
@@ -216,6 +221,11 @@ func (s *Service) list(ctx context.Context, folder domain.Folder) (string, error
 	}
 	if code == "" && len(unsure) > 0 {
 		code = domain.ProblemPartial
+	}
+	if code == "" || len(strays) > 0 {
+		if err := s.store.SetStrays(ctx, folder.ID, strays); err != nil {
+			return "", err
+		}
 	}
 	return code, s.store.ConcludeScan(ctx, folder.ID, gone, unsure, code)
 }

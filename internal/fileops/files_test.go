@@ -40,6 +40,8 @@ type library struct {
 	person domain.Actor
 	// known are the contents of all files there ever were, by name of the first place.
 	known map[string]string
+	// empties says that a reserved name is no surprise.
+	empties bool
 	// may are contents that somebody confirmed to delete.
 	may map[string]bool
 }
@@ -197,6 +199,13 @@ func (l *library) content() map[string]string {
 				return err
 			}
 			raw, err := os.ReadFile(p)
+			for range 60 {
+				if !errors.Is(err, unix.EINVAL) {
+					break
+				}
+				time.Sleep(50 * time.Millisecond) // a network drive says so about a file with two names
+				raw, err = os.ReadFile(p)
+			}
 			if err != nil {
 				return err
 			}
@@ -224,7 +233,7 @@ func (l *library) content() map[string]string {
 func (l *library) sound(when string) {
 	l.t.Helper()
 	there := map[string]bool{}
-	whole := map[string]bool{}
+	whole := map[string]bool{"": l.empties} // a name that was reserved
 	for _, text := range l.known {
 		whole[text] = true
 	}
@@ -245,7 +254,7 @@ func (l *library) sound(when string) {
 func (l *library) watch(when, op string, after bool) {
 	l.t.Helper()
 	switch op {
-	case "rename", "link", "hide", "unlink", "create", "write", "close", "rmdir":
+	case "rename", "link", "hide", "unlink", "create", "write", "close", "rmdir", "reserve", "replace":
 		if after {
 			l.sound(when + ", " + op)
 		}
@@ -322,6 +331,21 @@ func otherDrive(op, at string) error {
 	return nil
 }
 
+// noNames is a drive that can neither rename exclusively nor give a file two names.
+func noNames(op, _ string) error {
+	if op == "rename" || op == "link" {
+		return errUnsupported
+	}
+	return nil
+}
+
+func plainAndOther(op, at string) error {
+	if err := otherDrive(op, at); err != nil {
+		return err
+	}
+	return noNames(op, at)
+}
+
 func bothOdd(op, at string) error {
 	if err := otherDrive(op, at); err != nil {
 		return err
@@ -350,6 +374,9 @@ func scenarios() []scenario {
 		{"sort without exclusive rename", sorting, []string{sample}, noRename, sorted},
 		{"sort to another drive", sorting, []string{sample}, otherDrive, sorted},
 		{"sort to another drive without exclusive rename", sorting, []string{sample}, bothOdd, sorted},
+		{"sort without exclusive names", sorting, []string{sample}, noNames, sorted},
+		{"sort to another drive without exclusive names", sorting, []string{sample}, plainAndOther, sorted},
+		{"replace under the same name without exclusive names", sameName, []string{old}, noNames, swapped},
 		{"replace", replacing, []string{old}, nil, replaced},
 		{"replace from another drive", replacing, []string{old}, otherDrive, replaced},
 		{"replace under the same name", sameName, []string{old}, nil, swapped},
@@ -358,8 +385,7 @@ func scenarios() []scenario {
 			map[string]string{movie: movie, bystander: bystander, sub: sub, sample: sample}},
 	}
 	if os.Getenv("MM_TEST_DRIVE") != "" {
-		// Drives in the network rename exclusively, and a file with two names cannot always
-		// be read there, so these tests could not look at what is going on.
+		// There the drive decides which way it goes.
 		all = slices.DeleteFunc(all, func(s scenario) bool { return strings.Contains(s.name, "without exclusive rename") })
 	}
 	return all
@@ -405,6 +431,7 @@ func TestInterruptionsAtEveryStepLoseNothing(t *testing.T) {
 			total := 0
 			clean := newLibrary(t)
 			clean.usual()
+			clean.empties = strings.Contains(sc.name, "without exclusive names")
 			id := clean.confirm(sc.steps()...)
 			for _, name := range sc.deletes {
 				clean.may[name] = true
@@ -448,6 +475,7 @@ func TestInterruptionsAtEveryStepLoseNothing(t *testing.T) {
 					when := fmt.Sprintf("%s at access %d of %d", b.name, at, total)
 					l := newLibrary(t)
 					l.usual()
+					l.empties = clean.empties
 					id := l.confirm(sc.steps()...)
 					for _, name := range sc.deletes {
 						l.may[name] = true
@@ -772,6 +800,7 @@ func TestTheConnectionBreaks(t *testing.T) {
 				at := 1 + rand.IntN(total)
 				l := newLibrary(t)
 				l.usual()
+				l.empties = strings.Contains(sc.name, "without exclusive names")
 				id := l.confirm(sc.steps()...)
 				for _, name := range sc.deletes {
 					l.may[name] = true
@@ -869,6 +898,9 @@ func TestWhatMayBeDeletedWithoutAPerson(t *testing.T) {
 	auto := func(at, rule string, needs int, stays ...string) []domain.Step {
 		s := remove(at, needs, stays...)
 		s.Rule = rule
+		if rule == "sample" {
+			s.Note.Tech = &domain.Technical{Duration: 60}
+		}
 		return []domain.Step{move(movie, newer), s}
 	}
 	system := domain.SystemActor()
@@ -1065,4 +1097,208 @@ func TestGivingBackUnderAnotherName(t *testing.T) {
 			t.Fatalf("%s: %+v", name, p)
 		}
 	}
+}
+
+// Another program creates a file of the same name at the same moment. Whoever is first,
+// both files exist afterwards.
+func TestNobodyIsOverwritten(t *testing.T) {
+	l := newLibrary(t)
+	moved := 0
+	for i := range 150 {
+		from, to := fmt.Sprintf("downloads/File %d.mkv", i), fmt.Sprintf("movies/File %d.mkv", i)
+		l.put(from, 2000)
+		id := l.confirm(move(from, to))
+		pause := time.Duration(rand.IntN(300)) * time.Microsecond
+		var once sync.Once
+		theirs := make(chan bool, 1)
+		l.drive.fault = func(op, _ string, after bool) error {
+			if (op == "rename" || op == "link" || op == "reserve") && !after {
+				once.Do(func() {
+					go func() {
+						time.Sleep(pause)
+						f, err := os.OpenFile(filepath.Join(l.root, to), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+						if err == nil {
+							_, _ = f.WriteString("theirs")
+							err = f.Close()
+						}
+						theirs <- err == nil
+					}()
+				})
+			}
+			return nil
+		}
+		for l.plan(id).State == domain.PlanConfirmed {
+			if err, _ := l.attempt(id); err != nil && !tasks.Waits(err) {
+				t.Fatal(err)
+			}
+		}
+		made, done := <-theirs, l.plan(id).State == domain.PlanDone
+		raw, err := os.ReadFile(filepath.Join(l.root, to))
+		_, still := os.Stat(filepath.Join(l.root, from))
+		switch {
+		case err != nil:
+			t.Fatal(err)
+		case made == done:
+			t.Fatalf("%d: created by the other program: %v, moved: %v", i, made, done)
+		case done && string(raw) != l.known[from], made && string(raw) != "theirs", made && still != nil:
+			t.Fatalf("%d: a file is lost", i)
+		case done:
+			moved++
+		}
+	}
+	t.Logf("%d of 150 moved", moved)
+}
+
+// losing is a deletion that finds out at the last moment that the file has to stay.
+func losing(t *testing.T) (*library, string) {
+	t.Helper()
+	l := newLibrary(t)
+	l.usual()
+	id := l.confirm(remove(old, -1, movie))
+	gone := false
+	l.drive.fault = func(op, _ string, after bool) error {
+		if op == "unlink" || op == "rename" || op == "hide" {
+			if after && !gone {
+				gone = true
+				l.may[movie] = true // by another program
+				return os.Remove(filepath.Join(l.root, movie))
+			}
+		}
+		return nil
+	}
+	return l, id
+}
+
+func (l *library) finish(id string) {
+	l.t.Helper()
+	for l.plan(id).State == domain.PlanConfirmed {
+		if err, _ := l.attempt(id); err != nil && !tasks.Waits(err) {
+			l.t.Fatal(err)
+		}
+	}
+}
+
+// A file that was about to be deleted and has to stay never keeps the name only the
+// journal knows.
+func TestAFileIsAlwaysGivenBack(t *testing.T) {
+	t.Run("while another program uses it", func(t *testing.T) {
+		l, id := losing(t)
+		first, busy := l.drive.fault, 5
+		l.drive.fault = func(op, at string, after bool) error {
+			if from, _, _ := strings.Cut(at, pathPair); !after && op != "unlink" && strings.Contains(at, pathPair) && Own(path.Base(from)) && busy > 0 {
+				busy--
+				return unix.EBUSY
+			}
+			return first(op, at, after)
+		}
+		l.finish(id)
+		l.sound("busy")
+		l.clean("busy")
+	})
+	t.Run("although the folder is none any more", func(t *testing.T) {
+		l, id := losing(t)
+		first, broken := l.drive.fault, false
+		l.drive.fault = func(op, at string, after bool) error {
+			if err := first(op, at, after); err != nil || broken {
+				return errors.Join(err, unix.EIO)
+			}
+			broken = (op == "rename" || op == "hide") && after
+			return nil
+		}
+		if err, _ := l.attempt(id); !tasks.Waits(err) {
+			t.Fatal(err)
+		}
+		if busy, err := l.st.FilesOnTheWay(t.Context(), "movies"); err != nil || !busy {
+			t.Fatal("the folder could be given up", err)
+		}
+		if err := l.st.RemoveFolder(t.Context(), l.folder("movies")); err != nil {
+			t.Fatal(err)
+		}
+		l.drive.fault = nil
+		l.finish(id)
+		l.sound("folder removed")
+		l.clean("folder removed")
+	})
+	t.Run("after its directory was renamed", func(t *testing.T) {
+		l, id := losing(t)
+		first, did := l.drive.fault, false
+		l.drive.fault = func(op, at string, after bool) error {
+			err := first(op, at, after)
+			if (op == "rename" || op == "hide") && after && !did {
+				did = true
+				return os.Rename(filepath.Join(l.root, place), filepath.Join(l.root, "movies/Elsewhere"))
+			}
+			return err
+		}
+		l.finish(id)
+		l.drive.fault = nil
+		l.sound("directory renamed")
+		var strays []store.Stray
+		for name := range l.content() {
+			if original, ok := Stray(path.Base(name)); ok {
+				if original != path.Base(old) {
+					t.Errorf("the name is lost: %s", name)
+				}
+				strays = append(strays, store.Stray{Path: name, Size: 1})
+			}
+		}
+		if len(strays) != 1 {
+			t.Fatal(strays)
+		}
+		if err := l.st.SetStrays(t.Context(), l.folder("movies"), strays); err != nil {
+			t.Fatal(err)
+		}
+		if reason, err := l.GiveBack(t.Context(), l.person, strays[0].Path); err != nil || reason != "" {
+			t.Fatal(reason, err)
+		}
+		l.sound("given back")
+		l.clean("given back")
+		if list, err := l.Strays(t.Context(), l.person); err != nil || len(list) != 0 {
+			t.Fatal(list, err)
+		}
+	})
+}
+
+func (l *library) folder(at string) int64 {
+	l.t.Helper()
+	folders, err := l.st.Folders(l.t.Context())
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	return folders[slices.IndexFunc(folders, func(f domain.Folder) bool { return f.Path == at })].ID
+}
+
+// Without a person only what came with the video goes, and only once everything arrived.
+func TestRemaindersOfOthersStay(t *testing.T) {
+	l := newLibrary(t)
+	second := entry + "/Glasshouse.2015.Part.Two.mkv"
+	for name, size := range map[string]int{"downloads/films/Glasshouse.2015.mkv": 90_000, "downloads/films/Novel/chapter.txt": 90, "downloads/films/list.txt": 80, movie: 95_000, second: 91_000, entry + "/note.txt": 70} {
+		l.put(name, size)
+	}
+	system := domain.SystemActor()
+	rest := func(at string, needs int, stays ...string) domain.Step {
+		s := remove(at, needs, stays...)
+		s.Rule = "junk"
+		return s
+	}
+	for _, at := range []string{"downloads/films/Novel/chapter.txt", "downloads/films/list.txt"} {
+		_, _, err := l.Propose(t.Context(), system, domain.PlanSort, "", []domain.Step{move("downloads/films/Glasshouse.2015.mkv", place+"/a.mkv"), rest(at, 0, place+"/a.mkv")})
+		if !errors.Is(err, ErrPlan) {
+			t.Errorf("%s: %v", at, err)
+		}
+	}
+	p, _, err := l.Propose(t.Context(), system, domain.PlanSort, "", []domain.Step{move(movie, newer), move(second, place+"/b.mkv"), rest(entry+"/note.txt", 0, newer, place+"/b.mkv")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	delete(l.known, second)
+	l.put(second, 91_001)
+	if _, _, err := l.Confirm(t.Context(), system, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	l.finish(p.ID)
+	if got := l.plan(p.ID); got.Steps[0].State != domain.StepDone || got.Steps[2].Problem != domain.StopNeeds {
+		t.Fatalf("%+v", got.Steps)
+	}
+	l.sound("one of two arrived")
 }

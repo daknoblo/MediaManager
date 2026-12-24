@@ -87,6 +87,32 @@ func Remainder(file string, size int64) string {
 	return ""
 }
 
+// LongestSample is how long a sample can be at most, in seconds.
+const LongestSample = 5 * 60
+
+// Beside reports whether a file lies next to a video or in a directory next to it that is
+// only there for such files.
+func Beside(file, video string) bool {
+	dir, home := path.Dir(file), path.Dir(video)
+	if dir == home {
+		return true
+	}
+	return path.Dir(dir) == home && slices.Contains([]string{"sample", "samples", "proof", "screens", "screenshots"}, strings.ToLower(path.Base(dir)))
+}
+
+// Named reports whether the directory of a video is named like the video or its title, so
+// that it holds this download and no others.
+func Named(video, title string) bool {
+	dir := path.Base(path.Dir(video))
+	for _, role := range []domain.FolderRole{domain.RoleMovies, domain.RoleSeries} {
+		name, file := Parse(role, dir+".mkv").Title, Parse(role, path.Base(video)).Title
+		if name != "" && (Same(name, title) || Same(name, file)) {
+			return true
+		}
+	}
+	return false
+}
+
 // Belongs reports whether a sidecar is meant for a video: its name is the same, with a
 // language or a remark behind it at most.
 func Belongs(sidecar, video string) bool {

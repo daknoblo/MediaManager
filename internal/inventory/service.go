@@ -360,6 +360,11 @@ func (s *Service) UpdateFolder(ctx context.Context, actor domain.Actor, id int64
 	if role == old.Role && adminOnly == old.AdminOnly {
 		return s.publish(ctx) // in case an earlier attempt ended before
 	}
+	if role != old.Role {
+		if err := s.unused(ctx, *old); err != nil {
+			return err
+		}
+	}
 	// A running scan still works with the old values.
 	if err := s.stop(ctx, id); err != nil {
 		return err
@@ -377,10 +382,27 @@ func (s *Service) UpdateFolder(ctx context.Context, actor domain.Actor, id int64
 	return s.enqueue(ctx, *old, false)
 }
 
+// unused refuses while a file of the folder is on its way: it may have a name at the
+// moment that only the journal knows.
+func (s *Service) unused(ctx context.Context, folder domain.Folder) error {
+	busy, err := s.store.FilesOnTheWay(ctx, folder.Path)
+	if err == nil && busy {
+		return ErrBusy
+	}
+	return err
+}
+
 // RemoveFolder forgets a folder. Its files stay where they are.
 func (s *Service) RemoveFolder(ctx context.Context, actor domain.Actor, id int64) error {
 	if !actor.Administrator() {
 		return domain.ErrForbidden
+	}
+	if folder, err := s.store.Folder(ctx, id); err != nil {
+		return err
+	} else if folder != nil {
+		if err := s.unused(ctx, *folder); err != nil {
+			return err
+		}
 	}
 	if err := s.stop(ctx, id); err != nil {
 		return err

@@ -326,8 +326,8 @@ func TestTakeoverFromAutoFileMover(t *testing.T) {
 // Deleting a finished download takes its files along, but nothing next to it.
 func TestDeletingAFinishedDownloadWithItsFiles(t *testing.T) {
 	f := newDownloadsFixture(t)
-	f.put(t, "loading/Glasshouse/Glasshouse.2015.mkv", 90)
-	f.put(t, "loading/Glasshouse/info.txt", 9)
+	f.put(t, "loading/Glasshouse.2015.1080p.WEB.x264-GRP/Glasshouse.2015.mkv", 90)
+	f.put(t, "loading/Glasshouse.2015.1080p.WEB.x264-GRP/info.txt", 9)
 	f.put(t, "loading/Other/Other.mkv", 80)
 	for _, form := range []url.Values{{"path": {"loading"}, "role": {"download"}}} {
 		if w := f.send("POST", "/folders", testAdmin, form); !strings.Contains(w.Header().Get("Location"), "done=folderAdded") {
@@ -337,7 +337,7 @@ func TestDeletingAFinishedDownloadWithItsFiles(t *testing.T) {
 	_, release := f.search(t)
 	f.send("POST", "/downloads", testAdmin, url.Values{"release": {release}, "search": {"1"}})
 	f.runTasks(t, testAdmin, "/downloads", `data-job="SABnzbd_nzo_1"`)
-	f.sab.Finish("Completed", f.files.Root()+"/loading/Glasshouse", "")
+	f.sab.Finish("Completed", f.files.Root()+"/loading/Glasshouse.2015.1080p.WEB.x264-GRP", "")
 	if html := f.runTasks(t, testAdmin, "/downloads", `data-entry="SABnzbd_nzo_1"`); html == "" {
 		t.Fatal("not finished")
 	}
@@ -354,10 +354,37 @@ func TestDeletingAFinishedDownloadWithItsFiles(t *testing.T) {
 		_, err := os.Stat(filepath.Join(f.files.Root(), name))
 		return os.IsNotExist(err)
 	}
-	for deadline := time.Now().Add(5 * time.Second); !gone("loading/Glasshouse") && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(5 * time.Second); !gone("loading/Glasshouse.2015.1080p.WEB.x264-GRP") && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		f.work(t)
 	}
-	if !gone("loading/Glasshouse") || gone("loading/Other/Other.mkv") || gone("loading") {
+	if !gone("loading/Glasshouse.2015.1080p.WEB.x264-GRP") || gone("loading/Other/Other.mkv") || gone("loading") {
 		t.Fatal(f.tree(t))
+	}
+}
+
+// SABnzbd can put several downloads into one directory. Then nobody knows whose files
+// they are.
+func TestASharedDirectoryIsNotDeleted(t *testing.T) {
+	f := newDownloadsFixture(t)
+	f.put(t, "loading/films/Glasshouse.2015.1080p.WEB.x264-GRP.mkv", 90)
+	f.put(t, "loading/films/Other.mkv", 80)
+	if w := f.send("POST", "/folders", testAdmin, url.Values{"path": {"loading"}, "role": {"download"}}); !strings.Contains(w.Header().Get("Location"), "done=folderAdded") {
+		t.Fatal(w.Header().Get("Location"))
+	}
+	_, release := f.search(t)
+	f.send("POST", "/downloads", testAdmin, url.Values{"release": {release}, "search": {"1"}})
+	f.runTasks(t, testAdmin, "/downloads", `data-job="SABnzbd_nzo_1"`)
+	f.sab.Finish("Completed", f.files.Root()+"/loading/films", "")
+	f.runTasks(t, testAdmin, "/downloads", `data-entry="SABnzbd_nzo_1"`)
+	f.send("POST", "/settings/safety", testAdmin, url.Values{"sure": {"1"}})
+	w := f.send("POST", "/downloads/removal", testAdmin, url.Values{"job": {"SABnzbd_nzo_1"}})
+	plan := regexp.MustCompile(`name="plan" value="([^"]+)"`).FindStringSubmatch(w.Body.String())
+	if plan == nil || strings.Contains(w.Body.String(), "Other.mkv") {
+		t.Fatalf("%d", w.Code)
+	}
+	f.send("POST", "/downloads/removal/execute", testAdmin, url.Values{"plan": {plan[1]}})
+	f.work(t)
+	if tree := f.tree(t); !strings.Contains(tree, "Other.mkv") || !strings.Contains(tree, "Glasshouse") {
+		t.Fatal(tree)
 	}
 }

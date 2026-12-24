@@ -256,3 +256,64 @@ func (s *Store) PlansFor(ctx context.Context, kind domain.PlanKind, ref string) 
 
 // ErrUnfinished reports changes of files that have to come to an end first.
 var ErrUnfinished = errors.New("changes of files are not finished")
+
+// FilesOnTheWay reports whether a step that has begun concerns a folder.
+func (s *Store) FilesOnTheWay(ctx context.Context, folder string) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM file_steps s JOIN file_plans p ON p.id = s.plan_id WHERE p.state = 'confirmed' AND s.state = 'working' AND s.phase <> ''
+        AND (substr(s.source, 1, length(?1) + 1) = ?1 || '/' OR substr(s.target, 1, length(?1) + 1) = ?1 || '/')`, folder).Scan(&n)
+	if err != nil {
+		return false, fmt.Errorf("store: files on the way: %w", err)
+	}
+	return n > 0, nil
+}
+
+// Stray is a file under a name MediaManager gives only for a moment.
+type Stray struct {
+	Path string
+	Size int64
+	// Original is the path it had, if the journal knows it.
+	Original string
+}
+
+// SetStrays stores what a complete scan of a folder has found.
+func (s *Store) SetStrays(ctx context.Context, folder int64, list []Stray) error {
+	return s.tx(ctx, func(q querier) error {
+		if _, err := q.ExecContext(ctx, `DELETE FROM file_strays WHERE folder_id = ?`, folder); err != nil {
+			return fmt.Errorf("store: strays: %w", err)
+		}
+		for _, v := range list {
+			if _, err := q.ExecContext(ctx, `INSERT OR REPLACE INTO file_strays(path, folder_id, size) VALUES(?, ?, ?)`, v.Path, folder, v.Size); err != nil {
+				return fmt.Errorf("store: strays: %w", err)
+			}
+		}
+		return nil
+	})
+}
+
+// Strays returns files that no plan is working on any more but still have such a name.
+func (s *Store) Strays(ctx context.Context) ([]Stray, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT f.path, f.size, COALESCE((SELECT s.source FROM file_steps s WHERE s.aside = f.path LIMIT 1), '') FROM file_strays f
+        WHERE NOT EXISTS (SELECT 1 FROM file_steps s JOIN file_plans p ON p.id = s.plan_id WHERE p.state = 'confirmed' AND s.aside = f.path) ORDER BY f.path`)
+	if err != nil {
+		return nil, fmt.Errorf("store: strays: %w", err)
+	}
+	defer rows.Close()
+	var out []Stray
+	for rows.Next() {
+		var v Stray
+		if err := rows.Scan(&v.Path, &v.Size, &v.Original); err != nil {
+			return nil, fmt.Errorf("store: strays: %w", err)
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// DropStray forgets one.
+func (s *Store) DropStray(ctx context.Context, path string) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM file_strays WHERE path = ?`, path); err != nil {
+		return fmt.Errorf("store: strays: %w", err)
+	}
+	return nil
+}

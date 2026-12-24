@@ -211,6 +211,13 @@ func note(f File) domain.StepNote {
 	return n
 }
 
+func remainder(f File) domain.StepNote {
+	if f.Probe != domain.ProbeOK {
+		return domain.StepNote{}
+	}
+	return domain.StepNote{Tech: &f.Tech}
+}
+
 func stampOf(l Listed) domain.Stamp { return domain.Stamp{Size: l.Size, ModTime: l.ModTime} }
 
 func stampOfFile(f *domain.File) domain.Stamp {
@@ -294,12 +301,12 @@ func (s *Service) steps(ctx context.Context, actor domain.Actor, item *store.Int
 		case ClashDiscard:
 			v := domain.Step{Kind: domain.StepDelete, Source: from, Stamp: stampOf(f.Listed), Needs: -1, Note: note(f)}
 			for _, c := range f.Clashes {
-				if c.File != nil {
+				if c.File != nil && c.Covers {
 					v.Survivors = append(v.Survivors, domain.Survivor{Path: c.Path, Stamp: stampOfFile(c.File)})
 				}
 			}
 			if len(v.Survivors) == 0 {
-				return nil, ErrInvalid // nothing says that the other file has the same content
+				return nil, ErrInvalid // something would be missing, or nobody knows
 			}
 			last = append(last, v)
 		case ClashBoth:
@@ -416,7 +423,7 @@ func (s *Service) sortCertain(ctx context.Context, item *store.IntakeItem, p Pro
 				steps = append(steps, domain.Step{Kind: domain.StepMove, Source: source(item, f), Target: f.Target, Stamp: stampOf(f.Listed), Needs: first[f.Of]})
 			}
 		case f.Kind == KindRest && f.Action == ActionDelete && !guessed && settings.AutoDelete && f.Confidence >= settings.Threshold:
-			last = append(last, domain.Step{Kind: domain.StepDelete, Source: source(item, f), Stamp: stampOf(f.Listed), Needs: 0, Survivors: slices.Clone(stays), Rule: f.Rule})
+			last = append(last, domain.Step{Kind: domain.StepDelete, Source: source(item, f), Stamp: stampOf(f.Listed), Needs: 0, Survivors: slices.Clone(stays), Rule: f.Rule, Note: remainder(f)})
 		}
 	}
 	steps = append(steps, last...)

@@ -648,6 +648,26 @@ templ changesBody(d ChangesData) {
 			<p class="mt-1 text-sm text-slate-400">{ t.T("changes.hint") }</p>
 		</div>
 		@intakeFeedback(t, d.Feedback)
+		if len(d.Strays) > 0 {
+			<section class="grid gap-3 rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm" data-strays aria-labelledby="strays">
+				<h2 id="strays" class="font-semibold text-rose-100">{ t.T("stray.title") }</h2>
+				<p class="text-rose-100">{ t.T("stray.hint") }</p>
+				<ul class="divide-y divide-rose-500/20">
+					for _, v := range d.Strays {
+						<li class="flex flex-wrap items-center justify-between gap-2 py-2">
+							<span class="min-w-0 [overflow-wrap:anywhere]">{ v.Original } <span class="text-xs text-slate-400">{ sizeText(t, v.Size) }</span></span>
+							if Can(ctx, domain.Sort) {
+								<form method="post" action="/changes/return">
+									@MutationEpoch()
+									<input type="hidden" name="path" value={ v.Path }/>
+									<button class="btn-ghost" type="submit">{ t.T("stray.return") }</button>
+								</form>
+							}
+						</li>
+					}
+				</ul>
+			</section>
+		}
 		if len(d.List) == 0 {
 			<p class="card text-sm text-slate-300">{ t.T("changes.none") }</p>
 		} else {

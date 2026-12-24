@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -287,6 +288,8 @@ type RemovalItem struct {
 	// Plan is what deletes the files of a complete download.
 	Plan  string `json:"plan,omitempty"`
 	Files int    `json:"files,omitempty"`
+	// Paths are these files, below the root.
+	Paths []string `json:"paths,omitempty"`
 }
 
 // Removal is what would be deleted.
@@ -324,6 +327,31 @@ func (s *Service) PreviewRemoval(ctx context.Context, actor domain.Actor, jobs [
 	return out, s.store.AddRemoval(ctx, store.Removal{ID: out.ID, Actor: actor.Key(), Items: raw, CreatedAt: s.now()})
 }
 
+// shared reports whether the directory a job ended in holds more than this job: it is not
+// named after it, or another job ended there as well, above or below. Then its files are
+// not deleted, because nobody can tell which ones they are.
+func (s *Service) shared(place string, job sabnzbd.Entry) bool {
+	named := strings.ToLower(releaseOf(path.Base(place)))
+	if name := strings.ToLower(releaseOf(job.Name)); named != name && !numbered(named, name) {
+		return true
+	}
+	s.live.mu.Lock()
+	defer s.live.mu.Unlock()
+	for _, e := range s.live.history {
+		other, ok := target(s.files.Root(), e.Storage)
+		if ok && e.ID != job.ID && (covers(place, other) || covers(other, place)) {
+			return true
+		}
+	}
+	return false
+}
+
+// numbered reports whether a directory got a number because its name was taken.
+func numbered(dir, name string) bool {
+	rest, ok := strings.CutPrefix(dir, name+" ")
+	return ok && len(rest) > 0 && strings.Trim(rest, "0123456789") == ""
+}
+
 // withMedia adds the files of complete downloads to a preview.
 func (s *Service) withMedia(ctx context.Context, actor domain.Actor, sel selection, out *Removal) error {
 	if s.media == nil {
@@ -342,6 +370,9 @@ func (s *Service) withMedia(ctx context.Context, actor domain.Actor, sel selecti
 		if !ok {
 			continue
 		}
+		if s.shared(place, sel.finished[at]) {
+			continue // there are files of others
+		}
 		steps, err := s.media.Everything(ctx, place)
 		if errors.Is(err, fileops.ErrPlan) || (err == nil && len(steps) == 0) {
 			continue // not in a download folder, or sorted already
@@ -349,13 +380,13 @@ func (s *Service) withMedia(ctx context.Context, actor domain.Actor, sel selecti
 		if err != nil {
 			return errors.Join(ErrFiles, err)
 		}
-		files, size := 0, int64(0)
+		files, size := []string{}, int64(0)
 		for _, v := range steps {
 			if v.Kind == domain.StepDelete {
-				files, size = files+1, size+v.Stamp.Size
+				files, size = append(files, v.Source), size+v.Stamp.Size
 			}
 		}
-		if files == 0 {
+		if len(files) == 0 {
 			continue
 		}
 		plan, reason, err := s.media.Propose(ctx, actor, domain.PlanDownload, item.Job, steps)
@@ -365,7 +396,7 @@ func (s *Service) withMedia(ctx context.Context, actor domain.Actor, sel selecti
 		if out.Reason == "" {
 			out.Reason = reason
 		}
-		item.Plan, item.Files, item.Loaded, item.Kept = plan.ID, files, size, false
+		item.Plan, item.Files, item.Paths, item.Loaded, item.Kept = plan.ID, len(files), files, size, false
 	}
 	return nil
 }

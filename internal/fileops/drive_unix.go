@@ -109,7 +109,7 @@ func (d *drive) inside(at string, fn func(dir int, name string) error) error {
 func factsOf(st *unix.Stat_t) facts {
 	kind := uint32(st.Mode) & unix.S_IFMT
 	return facts{exists: true, regular: kind == unix.S_IFREG, dir: kind == unix.S_IFDIR, size: st.Size, modTime: st.Mtim.Nano(),
-		mode: uint32(st.Mode) & 0o777} //nolint:unconvert // differs between systems
+		mode: uint32(st.Mode) & 0o777, links: uint64(st.Nlink), inode: st.Ino} //nolint:unconvert // differs between systems
 }
 
 func (d *drive) rootThere() error {
@@ -147,6 +147,10 @@ func (d *drive) openFile(at string) (out *os.File, err error) {
 		fd, err := again(func() (int, error) {
 			return unix.Openat(dir, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
 		})
+		if errors.Is(err, unix.EINVAL) {
+			// A network drive says so for a moment about a file with two names.
+			return errors.Join(disk.ErrIO, err)
+		}
 		if err != nil {
 			return err
 		}
@@ -212,6 +216,29 @@ func (d *drive) renameRandom(from, to string) error {
 		return disk.ErrPath
 	}
 	return d.both(from, to, unix.Renameat)
+}
+
+// occupy takes a name with an empty file. It fails if the name is taken.
+func (d *drive) occupy(at string) error {
+	f, err := d.create(at, 0o666)
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
+// renameOverEmpty renames a file to a name that was taken with occupy.
+func (d *drive) renameOverEmpty(from, to string) error {
+	return d.both(from, to, func(fromDir int, fromName string, toDir int, toName string) error {
+		var st unix.Stat_t
+		if err := unix.Fstatat(toDir, toName, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			return err
+		}
+		if f := factsOf(&st); !f.regular || f.size > 0 {
+			return errExists
+		}
+		return unix.Renameat(fromDir, fromName, toDir, toName)
+	})
 }
 
 func (d *drive) hardlink(from, to string) error {

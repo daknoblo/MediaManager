@@ -10,7 +10,9 @@ There is no trash. Whatever is deleted is gone at once and for good.
 
 1. Mount your media as described under [files](files.md#mount-the-media). `:ro` is enough.
 2. Give the folder SABnzbd puts finished downloads in the role *Downloads*, and your
-   libraries the roles *Movies*, *Series* or *Documentaries*.
+   libraries the roles *Movies*, *Series* or *Documentaries*. Choose the folder that
+   directly contains the directories of the downloads: if SABnzbd makes one for every
+   category, such as `complete/movies`, choose each of these.
 3. Enter the TMDB key if it is missing. Without it no title is recognized.
 
 New entries of the download folder now appear under **Downloads > Sort**, each with title,
@@ -59,8 +61,8 @@ Directories that exist already are used, whatever they are called. **File names 
 they are.** Subtitles, NFO files and pictures of the same name go with their video.
 
 What is doubtful waits for a decision: several titles fit, the year or the episode is
-unknown, the length does not fit, there is an archive or a disc, no folder fits, or the
-library has it already. On the page of the entry you choose title, folder and directory,
+unknown, the length does not fit, there is an archive, a disc or more than one title, no
+folder fits, or the library has it already. On the page of the entry you choose title, folder and directory,
 and for every file whether it moves, stays or is deleted. *Leave it here* keeps the entry
 where it is until something about it changes.
 
@@ -77,7 +79,7 @@ comparable.
 | Discard | the new file is deleted, the library stays as it is |
 
 *Replace* is not offered if the old file has something the new one lacks, such as a
-second episode. *Replace* and *Discard* need the permission *Delete* and a confirmation.
+second episode, and *Discard* not in the opposite case. *Replace* and *Discard* need the permission *Delete* and a confirmation.
 
 ## Automation
 
@@ -86,8 +88,10 @@ second episode. *Replace* and *Discard* need the permission *Delete* and a confi
 - **Sort automatically:** moves entries in which every file is at least as certain as the
   threshold (90 %). Whatever the library has already always waits for a person.
 - **Delete remainders as well:** deletes what is certainly worthless next to a video that has
-  arrived safely: short samples, pictures of the release, link files, checksums and
-  repair data. Never episodes, movies, archives or anything unknown.
+  arrived safely: short samples, pictures of the release, notes, link files, checksums and
+  repair data, if they are in the directory of that video and the directory is named after
+  it. Never episodes, movies, archives or anything unknown, and nothing at all if the AI
+  recognized the title.
 - **Ignore:** entries with these words or patterns, such as `*.iso`, are ignored.
 - **Notes about folders:** what a folder is for, in your words.
 - **AI:** if an [AI](configuration.md#ai) is set up and allowed here, it is asked about
@@ -112,7 +116,8 @@ be examined always remains. Right before a file is deleted, MediaManager checks 
 that it is still the file you saw and that the one that stays is there.
 
 Finished downloads are deleted under **Downloads** with *Delete with files*. That
-includes everything in the directory of the download.
+includes everything in the directory of the download. If the directory is not named after
+the download or another download ended there as well, the files stay.
 
 ## What can go wrong
 
@@ -120,11 +125,15 @@ includes everything in the directory of the download.
 
 Every step is written down before it begins. After a crash, a restart or a lost
 connection MediaManager looks at the drive, then finishes the step or takes it back. Until
-then a file can have a name that starts with `.mm-`. Do not delete such files while
-something is waiting.
+then a file can have a name that starts with `.mm-` and contains its own name. Never delete
+such files yourself: they can be the only copy. If one is left, because its directory was
+renamed or an older database restored at that moment, the next scan finds it, and
+**Downloads > Changes** offers to give it its name back.
 
 - Nothing is ever overwritten. If the name is taken at the last moment, the file stays
-  where it is.
+  where it is. Network drives of Windows and Samba do not promise that when a file is
+  renamed, so there it gets its new name as a second one before the old one goes. If the
+  drive does not know second names either, an empty file keeps the name free for a moment.
 - A file only goes to its target complete. Between two drives it is copied, read again
   and compared before the original is deleted.
 - If a file changes or disappears between your decision and the move, the step stops.
@@ -134,7 +143,7 @@ something is waiting.
 | --- | --- |
 | The media are mounted for reading only | remove `:ro`, restart |
 | No permission | see below |
-| The drive cannot move without the risk of overwriting | use a drive that supports renaming without overwriting or hard links |
+| The drive cannot move without the risk of overwriting | only for empty files on some drives; move them yourself |
 | The drive does not answer | nothing; it continues by itself |
 
 ### Permissions

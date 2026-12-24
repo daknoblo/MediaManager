@@ -41,11 +41,18 @@ type facts struct {
 	size    int64
 	modTime int64
 	mode    uint32
+	links   uint64
+	inode   uint64
+}
+
+// same reports whether two names belong to one file. No is no proof of the opposite.
+func (f facts) same(o facts) bool {
+	return f.regular && o.regular && f.links > 1 && o.links > 1 && f.inode == o.inode && f.inode != 0 && f.size == o.size && f.modTime == o.modTime
 }
 
 // drive changes files below one root. Every place is reached one directory after the
 // other without following symbolic links, so no name leads anywhere else. Nothing here
-// overwrites: there is no function that could.
+// overwrites anything but an empty file this package has made to keep a name free.
 //
 // An error of a change says nothing about whether it happened. A connection can break
 // after the server has done it. Callers have to look.
@@ -234,6 +241,19 @@ func (d *drive) printed(ctx context.Context, at string) (facts, string, error) {
 	return r.facts, r.print, err
 }
 
+// part reads the next piece of a file. Each attempt has memory of its own: one that took
+// too long can still end while the next one is used.
+func (d *drive) part(ctx context.Context, file *os.File, at string, offset int64) ([]byte, error) {
+	return read(ctx, d, "read", at, func() ([]byte, error) {
+		buf := make([]byte, copyPart)
+		n, err := file.ReadAt(buf, offset)
+		if errors.Is(err, io.EOF) {
+			err = nil
+		}
+		return buf[:n], err
+	})
+}
+
 // checksum reads a whole file.
 func (d *drive) checksum(ctx context.Context, at string) (facts, string, error) {
 	f, err := d.look(ctx, at)
@@ -250,23 +270,16 @@ func (d *drive) checksum(ctx context.Context, at string) (facts, string, error) 
 	defer disk.Close(file)
 	forget(file)
 	h := sha256.New()
-	buf := make([]byte, copyPart)
 	for offset := int64(0); ; {
-		n, err := read(ctx, d, "read", at, func() (int, error) {
-			n, err := file.ReadAt(buf, offset)
-			if errors.Is(err, io.EOF) {
-				err = nil
-			}
-			return n, err
-		})
+		buf, err := d.part(ctx, file, at, offset)
 		if err != nil {
 			return facts{}, "", err
 		}
-		if n == 0 {
+		if len(buf) == 0 {
 			break
 		}
-		h.Write(buf[:n])
-		offset += int64(n)
+		h.Write(buf)
+		offset += int64(len(buf))
 	}
 	info, err := read(ctx, d, "stat", at, func() (facts, error) { return fstat(file) })
 	return info, hex.EncodeToString(h.Sum(nil)), err
@@ -364,26 +377,19 @@ func (d *drive) copy(ctx context.Context, from, to string, want facts) (string, 
 		}
 	}()
 	h := sha256.New()
-	buf := make([]byte, copyPart)
 	for offset := int64(0); ; {
-		n, err := read(ctx, d, "read", from, func() (int, error) {
-			n, err := in.ReadAt(buf, offset)
-			if errors.Is(err, io.EOF) {
-				err = nil
-			}
-			return n, err
-		})
+		buf, err := d.part(ctx, in, from, offset)
 		if err != nil {
 			return "", err
 		}
-		if n == 0 {
+		if len(buf) == 0 {
 			break
 		}
-		h.Write(buf[:n])
-		if err := d.change(ctx, "write", to, func() error { _, err := out.WriteAt(buf[:n], offset); return err }); err != nil {
+		h.Write(buf)
+		if err := d.change(ctx, "write", to, func() error { _, err := out.WriteAt(buf, offset); return err }); err != nil {
 			return "", err
 		}
-		offset += int64(n)
+		offset += int64(len(buf))
 	}
 	// The time belongs to the content. Not every drive lets it be set.
 	_ = d.change(ctx, "times", to, func() error { return setTime(out, want.modTime) })
@@ -417,6 +423,16 @@ func (d *drive) move(ctx context.Context, from, to string) error {
 // link gives a file a second name. It fails if the name is taken.
 func (d *drive) link(ctx context.Context, from, to string) error {
 	return d.change(ctx, "link", from+pathPair+to, func() error { return d.hardlink(from, to) })
+}
+
+// reserve takes a name with an empty file. It fails if the name is taken.
+func (d *drive) reserve(ctx context.Context, at string) error {
+	return d.change(ctx, "reserve", at, func() error { return d.occupy(at) })
+}
+
+// fill gives a file a name that was reserved.
+func (d *drive) fill(ctx context.Context, from, to string) error {
+	return d.change(ctx, "replace", from+pathPair+to, func() error { return d.renameOverEmpty(from, to) })
 }
 
 // hide gives a file a name nobody else can have, because it is random. That works on

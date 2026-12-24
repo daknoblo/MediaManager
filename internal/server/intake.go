@@ -336,7 +336,22 @@ func (s *Server) handleChanges(w http.ResponseWriter, r *http.Request) {
 		s.intakeFailed(w, r, err)
 		return
 	}
-	s.render(w, r, web.Changes(web.ChangesData{Layout: s.layout(r, web.NavChanges), List: list, Number: page, Pages: max(1, (total+changesPerPage-1)/changesPerPage), Feedback: intakeFeedback(q)}))
+	strays, err := s.changes.Strays(r.Context(), auth.ActorFrom(r.Context()))
+	if err != nil {
+		s.intakeFailed(w, r, err)
+		return
+	}
+	s.render(w, r, web.Changes(web.ChangesData{Layout: s.layout(r, web.NavChanges), List: list, Strays: strays, Number: page, Pages: max(1, (total+changesPerPage-1)/changesPerPage), Feedback: intakeFeedback(q)}))
+}
+
+func (s *Server) handleGiveBack(w http.ResponseWriter, r *http.Request) {
+	reason, err := s.changes.GiveBack(r.Context(), auth.ActorFrom(r.Context()), r.PostForm.Get("path"))
+	done := "returned"
+	if reason != "" {
+		noteOutcome(r, audit.Preview, reason)
+		done = "preview"
+	}
+	s.finishIntake(w, r, "/changes", done, err)
 }
 
 func (s *Server) handleComparison(w http.ResponseWriter, r *http.Request) {

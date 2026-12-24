@@ -327,7 +327,7 @@ func (s *Service) clashes(ctx context.Context, f *File, have []*domain.File) err
 		if !sameContent(fresh, h) {
 			continue
 		}
-		c := Clash{File: h, Path: h.Folder + "/" + h.Path, Replaceable: h.Confirmed && coversAll(fresh, h)}
+		c := Clash{File: h, Path: h.Folder + "/" + h.Path, Replaceable: h.Confirmed && coversAll(fresh, h), Covers: h.Confirmed && coversAll(h, fresh)}
 		c.SameName = fileops.Alike(c.Path, f.Target)
 		named = named || c.SameName
 		var err error
@@ -366,7 +366,7 @@ func sameContent(fresh, old *domain.File) bool {
 	return fresh.Season == old.Season && slices.ContainsFunc(fresh.Episodes, func(n int) bool { return slices.Contains(old.Episodes, n) })
 }
 
-// coversAll reports whether nothing would be missing without the old file.
+// coversAll reports whether nothing would be missing without the second file.
 func coversAll(fresh, old *domain.File) bool {
 	if fresh.Name.Part != old.Name.Part || fresh.Name.MaybePart != old.Name.MaybePart {
 		return false

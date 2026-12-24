@@ -45,12 +45,14 @@ func (s *Service) Arrivals(ctx context.Context) (Arrivals, error) {
 	return Arrivals{root: s.files.Root(), current: s.live.health.OK(), jobs: s.live.queue.Jobs, history: s.live.history, stored: stored}, nil
 }
 
-// Of returns what is known about an entry. at is its path below the root.
+// Of returns what is known about an entry. at is its path below the root. Only a job that
+// ended exactly there says something about it: next to one that ended somewhere below there
+// can be others.
 func (a Arrivals) Of(at string) Arrival {
 	name := path.Base(at)
 	var out Arrival
 	for i, d := range a.stored {
-		if to, ok := target(a.root, d.Storage); ok && d.State == domain.DownloadDone && covers(at, to) {
+		if to, ok := target(a.root, d.Storage); ok && d.State == domain.DownloadDone && strings.EqualFold(at, to) {
 			out = Arrival{State: ArrivalDone, Download: &a.stored[i]}
 			break
 		}
@@ -71,7 +73,7 @@ func (a Arrivals) Of(at string) Arrival {
 		}
 		switch e.Status {
 		case "completed":
-			if ok && covers(at, to) {
+			if ok && strings.EqualFold(at, to) {
 				out.State = ArrivalDone
 			}
 		case "failed":

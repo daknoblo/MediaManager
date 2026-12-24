@@ -18,7 +18,7 @@ import (
 
 // Version changes whenever Parse reads names differently, so that stored readings
 // are renewed.
-const Version = 1
+const Version = 2
 
 // videos are the extensions that count as video files.
 var videos = map[string]bool{"mkv": true, "mp4": true, "m4v": true, "mov": true, "avi": true, "webm": true, "ts": true, "mts": true, "m2ts": true,
@@ -67,10 +67,11 @@ var (
 	seasonTail  = rx(`[\s._-]+(?:staffel|season|s)[\s._-]*([0-9]{1,3})(?:[\s._-].*)?$`)
 	specialsDir = map[string]bool{"specials": true, "special": true, "staffel 0": true, "season 0": true, "staffel 00": true, "season 00": true}
 
-	partDisc = rx(`[\s._\-(\[](?:cd|dvd|disc|disk)[\s._-]?([1-9][0-9]?|[a-d])` + stop)
-	partWord = rx(`[\s._\-(\[](?:part|pt|teil)[\s._-]?([1-9][0-9]?|[a-d])[)\]]?$`)
-	partDash = rx(`-(?:part|pt)([1-9][0-9]?)$`)
-	partSoft = rx(edge + `(?:part|pt|teil)[\s._-]?([1-9][0-9]?)` + stop)
+	partDirectory = rx(`^(?:cd|dvd|disc|disk|part|teil)[\s._-]*([1-9][0-9]?|[a-d])$`)
+	partDisc      = rx(`[\s._\-(\[](?:cd|dvd|disc|disk)[\s._-]?([1-9][0-9]?|[a-d])` + stop)
+	partWord      = rx(`[\s._\-(\[](?:part|pt|teil)[\s._-]?([1-9][0-9]?|[a-d])[)\]]?$`)
+	partDash      = rx(`-(?:part|pt)([1-9][0-9]?)$`)
+	partSoft      = rx(edge + `(?:part|pt|teil)[\s._-]?([1-9][0-9]?)` + stop)
 
 	yearBrackets = regexp.MustCompile(`[(\[{]((?:19|20)[0-9]{2})[)\]}]`)
 	yearPlain    = regexp.MustCompile(`(?:19|20)[0-9]{2}`)
@@ -150,6 +151,13 @@ func Parse(role domain.FolderRole, file string) domain.FileName {
 	stem := strings.TrimSuffix(parts[len(parts)-1], path.Ext(file))
 	dirs := parts[:len(parts)-1]
 	out := domain.FileName{Season: -1}
+	inPart := 0
+	if len(dirs) > 0 && role != domain.RoleSeries {
+		// "Example (2015)/CD1/example.avi" is half a movie.
+		if m := partDirectory.FindStringSubmatch(dirs[len(dirs)-1]); m != nil {
+			inPart, dirs = partNumber(m[1]), dirs[:len(dirs)-1]
+		}
+	}
 	for _, at := range append(slices.Clone(dirs), stem) {
 		if m := tmdbTag.FindStringSubmatch(at); m != nil {
 			out.TMDBID, _ = strconv.ParseInt(m[1], 10, 64)
@@ -185,7 +193,11 @@ func Parse(role domain.FolderRole, file string) domain.FileName {
 		}
 		return out
 	}
-	return parseMovie(out, dirs, text)
+	out = parseMovie(out, dirs, text)
+	if out.Part == 0 {
+		out.Part = inPart
+	}
+	return out
 }
 
 // sourceOf looks for the origin behind the title: "Web" can be part of one.

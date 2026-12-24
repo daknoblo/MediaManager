@@ -2693,6 +2693,13 @@ paths:
                           type: "string"
                         name:
                           type: "string"
+                        paths:
+                          description: "these files, at most 200 of them"
+                          items:
+                            type: "string"
+                          type:
+                            - "null"
+                            - "array"
                       required:
                         - "job_id"
                         - "name"
@@ -2790,6 +2797,13 @@ paths:
                           type: "string"
                         name:
                           type: "string"
+                        paths:
+                          description: "these files, at most 200 of them"
+                          items:
+                            type: "string"
+                          type:
+                            - "null"
+                            - "array"
                       required:
                         - "job_id"
                         - "name"
