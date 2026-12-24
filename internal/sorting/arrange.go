@@ -335,7 +335,7 @@ func (s *Service) clashes(ctx context.Context, item *store.IntakeItem, f *File, 
 			continue
 		}
 		c := Clash{File: h, Path: h.Folder + "/" + h.Path, Replaceable: h.Confirmed && inventory.Instead(fresh, h) && coversAll(fresh, h), Covers: h.Confirmed && !halves[h] && inventory.Instead(h, fresh) && coversAll(h, fresh)}
-		if c.OtherYear = naming.Apart([]string{source(item, *f), f.Target}, inventory.Places(h)) || foreign != inventory.Foreign(h); c.OtherYear {
+		if c.OtherYear = naming.Apart([]string{inFolder(item, *f), f.Target}, inventory.Places(h)) || foreign != inventory.Foreign(h); c.OtherYear {
 			c.Replaceable, c.Covers = false, false
 		}
 		c.SameName = fileops.Alike(c.Path, f.Target)

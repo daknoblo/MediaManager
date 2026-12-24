@@ -55,8 +55,10 @@ func (f *facts) derive(p *part, there library.Presence) Chain {
 	c.Arrived = arrived || (complete && d != nil && d.State == domain.DownloadDone && t == nil && !upgrade)
 	// Entries are only told about for some time. After that nobody knows more than what is there.
 	forgotten := d != nil && t == nil && d.State == domain.DownloadDone && f.now.Sub(d.FinishedAt) > sorting.TrackedFor
+	// Somebody has cleared the comparison, so nobody knows any more where it went.
+	unknown := t != nil && t.State == sorting.StateGone && !t.Sorted && t.Outcome == sorting.OutcomeOpen
 	// A better version is only there once it was sorted.
-	better := upgrade && !forgotten && d != nil && (d.State == domain.DownloadFailed || (d.State == domain.DownloadDone && !arrived))
+	better := upgrade && !forgotten && d != nil && (d.State == domain.DownloadFailed || (d.State == domain.DownloadDone && !arrived && !unknown))
 	undecided := p.wish != nil && p.wish.state == domain.WishOpen && !complete
 	switch {
 	case undecided && f.plain:

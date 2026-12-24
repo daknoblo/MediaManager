@@ -653,6 +653,19 @@ func (s *Store) ForgetAssignment(ctx context.Context, ids []int64) error {
 	return nil
 }
 
+// ForgetPlace has the file at a place below the root looked at again as if nobody had decided.
+func (s *Store) ForgetPlace(ctx context.Context, folder int64, at string) error {
+	var id int64
+	err := s.db.QueryRowContext(ctx, `SELECT f.id FROM files f JOIN folders d ON d.id = f.folder_id WHERE d.id = ? AND d.path || '/' || f.path = ?`, folder, at).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("store: forget assignment: %w", err)
+	}
+	return s.ForgetAssignment(ctx, []int64{id})
+}
+
 // ForgetFound has automatic assignments looked for again. Nothing else about the files
 // changes, and those of a person stay.
 func (s *Store) ForgetFound(ctx context.Context, ids []int64) error {

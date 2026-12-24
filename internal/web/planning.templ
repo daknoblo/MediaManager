@@ -80,7 +80,6 @@ templ titleCardBody(t *i18n.Translator, c TitleCard) {
 					@stateBadge(t, c.State)
 				} else if c.Owned {
 					@ownedBadge(t, c.Owned)
-				@wayBadge(t, c.Kind, c.ID)
 				}
 				if c.Files != nil {
 					if c.Files.Hidden {
@@ -205,6 +204,7 @@ templ watchlistRow(t *i18n.Translator, c TitleCard) {
 					<span class="text-amber-300">{ "★ " + c.Rating }</span>
 				}
 				@ownedBadge(t, c.Owned)
+				@wayBadge(t, c.Kind, c.ID)
 			</p>
 			if c.Note != "" {
 				<p class="text-xs text-indigo-300">{ c.Note }</p>

@@ -34,30 +34,38 @@ type (
 		size int64
 	}
 	content struct{ size, modTime int64 }
+	named   struct {
+		name string // without its directories
+		size int64
+	}
 )
 
 // Origins says where files of the library came from.
 type Origins struct {
 	places   map[placed][]string
 	contents map[content][]string
+	names    map[named][]string
 }
 
 // Of returns the earlier paths of a file, all below the root. A file nobody has seen at this
-// place is recognized by size and time, so that nothing is forgotten if a whole media folder
-// gets another path. Taking one for another by mistake only keeps files apart.
+// place is recognized by its size with its time or its name, so that nothing is forgotten if a
+// whole media folder gets another path or is copied. Taking one for another by mistake only
+// keeps files apart.
 func (o Origins) Of(at string, size, modTime int64) []string {
 	if v, ok := o.places[placed{placeKey(at), size}]; ok {
 		return v
 	}
-	if modTime == 0 {
-		return nil
+	key := placeKey(at)
+	out := slices.Clone(o.names[named{key[strings.LastIndexByte(key, '/')+1:], size}])
+	if modTime != 0 {
+		out = append(out, o.contents[content{size, modTime}]...)
 	}
-	return o.contents[content{size, modTime}]
+	return out
 }
 
 // Origins returns the earlier places of all files.
 func (s *Store) Origins(ctx context.Context) (Origins, error) {
-	out := Origins{map[placed][]string{}, map[content][]string{}}
+	out := Origins{map[placed][]string{}, map[content][]string{}, map[named][]string{}}
 	rows, err := s.db.QueryContext(ctx, `SELECT path, size, mtime_ns, places FROM file_origins ORDER BY path`)
 	if err != nil {
 		return out, fmt.Errorf("store: read origins: %w", err)
@@ -75,6 +83,8 @@ func (s *Store) Origins(ctx context.Context) (Origins, error) {
 			return out, fmt.Errorf("store: read origins: %w", err)
 		}
 		out.places[at] = places
+		n := named{at.at[strings.LastIndexByte(at.at, '/')+1:], at.size}
+		out.names[n] = append(slices.Clip(out.names[n]), places...)
 		if modTime != 0 {
 			c := content{at.size, modTime}
 			out.contents[c] = append(slices.Clip(out.contents[c]), places...)

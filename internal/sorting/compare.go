@@ -198,8 +198,17 @@ func (s *Service) arrived(ctx context.Context, d store.SortDecision, found strin
 	if err := json.Unmarshal(d.Title, &about); err != nil {
 		return nil //nolint:nilerr // the scan finds out what it is
 	}
-	if !agrees(about, d.Target, found, folders) || slices.ContainsFunc(library, func(f *domain.File) bool { return fileops.Alike(f.Folder+"/"+f.Path, found) }) {
-		about = domain.StepNote{} // what the inventory knows or the next scan finds out counts
+	switch {
+	case !agrees(about, d.Target, found, folders):
+		// The next scan reads the new name. What somebody said about the old one is over as well.
+		about = domain.StepNote{}
+		if err := s.store.ForgetPlace(ctx, d.FolderID, d.Source); err != nil {
+			return err
+		}
+	case slices.ContainsFunc(library, func(f *domain.File) bool {
+		return (f.Match == domain.FileManual || f.Match == domain.FileIgnored) && fileops.Alike(f.Folder+"/"+f.Path, found)
+	}):
+		about = domain.StepNote{} // a person has decided
 	}
 	return s.files.Changed(ctx, domain.Step{Kind: domain.StepMove, Source: d.Source, Target: found, Stamp: stamp, Note: about})
 }

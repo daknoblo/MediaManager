@@ -275,12 +275,19 @@ func disputed(folders []domain.Folder, origins store.Origins, steps []domain.Ste
 		}
 		return out
 	}
-	goes := append([]string{source}, of(source, stamp)...)
+	// What a download folder is called says nothing about what is in it.
+	below := func(at string) string {
+		if h := home(folders, at); h != nil && !h.Role.Library() {
+			return strings.TrimPrefix(at, h.Path+"/")
+		}
+		return at
+	}
+	goes := append([]string{below(source)}, of(source, stamp)...)
 	return slices.ContainsFunc(s.Survivors, func(v domain.Survivor) bool {
 		stays := append([]string{v.Path}, of(v.Path, v.Stamp)...)
 		for _, o := range steps {
 			if o.Kind == domain.StepMove && strings.EqualFold(o.Target, v.Path) {
-				stays = append(append(stays, o.Source), of(o.Source, o.Stamp)...)
+				stays = append(append(stays, below(o.Source)), of(o.Source, o.Stamp)...)
 			}
 		}
 		return naming.Apart(goes, stays) || foreign(goes) != foreign(stays)

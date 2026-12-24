@@ -113,7 +113,7 @@ func (s *Service) facts(ctx context.Context, actor domain.Actor, kind string, id
 		// not conclude that there is one.
 		f.trail.Searches = slices.DeleteFunc(f.trail.Searches, func(q acquisition.Trace) bool {
 			return q.Origin == domain.OriginWish && !slices.ContainsFunc(f.wishes, func(w wish) bool {
-				return same(w.title, q.Title) && Chain{Scope: q.Scope}.Overlaps(w.scope)
+				return w.state == domain.WishApproved && same(w.title, q.Title) && Chain{Scope: q.Scope}.Overlaps(w.scope)
 			})
 		})
 	}

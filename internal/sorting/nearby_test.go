@@ -1,6 +1,7 @@
 package sorting
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -166,6 +167,12 @@ func TestADecisionAboutAFileIsNotOverwritten(t *testing.T) {
 
 // The year a file came with is remembered even if its media folder gets another path.
 func TestAYearOutlivesAnotherPathOfTheFolder(t *testing.T) {
+	for _, copied := range []bool{false, true} {
+		t.Run(fmt.Sprint("copied: ", copied), func(t *testing.T) { yearOutlives(t, copied) })
+	}
+}
+
+func yearOutlives(t *testing.T, copied bool) {
 	f := newFixture(t)
 	f.usual()
 	entry := "Glasshouse.1998.1080p-GRP"
@@ -181,6 +188,14 @@ func TestAYearOutlivesAnotherPathOfTheFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.move("films", "movies")
+	if copied { // without the times of the files
+		for _, name := range []string{"glasshouse", "glasshouse-old"} {
+			now := time.Now()
+			if err := os.Chtimes(filepath.Join(f.root, "movies/Glasshouse (2015)", name+".mkv"), now, now); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	f.folder("movies", domain.RoleMovies, false)
 	f.scan()
 	groups, err := f.files.AllVersions(t.Context(), f.admin)
@@ -191,5 +206,51 @@ func TestAYearOutlivesAnotherPathOfTheFolder(t *testing.T) {
 		if _, _, err := f.RemoveVersions(t.Context(), f.deleter, []int64{f.known("movies/Glasshouse (2015)/" + name + ".mkv").ID}); err == nil {
 			t.Errorf("%s is offered for deletion", name)
 		}
+	}
+}
+
+// What a person said about a file in the download folder was about its old name as well.
+func TestAnAssignmentOfTheDownloadDoesNotOutliveAnotherName(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	f.safety(config.SafetySettings{WhatIf: true})
+	only, from, to := "shows/Neon Harbour/Season 1/Neon Harbour S01E05.mkv", "in/Neon.Harbour.S01E05.1080p.WEB.mkv", "shows/Neon Harbour/Season 1/Neon Harbour S01E06.mkv"
+	f.put(only, "720 100 h264", 20_000)
+	f.put(from, "1080 100 h264", 40_000)
+	f.scan()
+	v := f.known(from)
+	title := &media.Title{Kind: media.MediaSeries, TMDBID: f.known(only).TMDBID, Name: "Neon Harbour"}
+	if err := f.st.AssignFiles(t.Context(), title, []store.Assignment{{FileID: v.ID, Season: 1, Episodes: []int{5}}}); err != nil {
+		t.Fatal(err)
+	}
+	f.ready()
+	f.move(from, to)
+	f.look(time.Minute)
+	f.safety(config.SafetySettings{})
+	for _, when := range []string{"at once", "after a scan"} {
+		if v := f.known(to); v.TMDBID != 0 && len(v.Episodes) == 1 && v.Episodes[0] == 5 {
+			t.Errorf("%s: taken for S%02dE%v, %s", when, v.Season, v.Episodes, v.Match)
+		}
+		if _, _, err := f.RemoveVersions(t.Context(), f.deleter, []int64{f.known(only).ID}); err == nil {
+			t.Errorf("%s: the only copy is offered for deletion", when)
+		}
+		f.scan()
+	}
+}
+
+// Another program can put a better file where the old one was.
+func TestAReplacedFileStaysKnown(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	f.safety(config.SafetySettings{WhatIf: true})
+	at := housePlace + "Glasshouse.2015.mkv"
+	f.put(at, "720 100 h264", 20_000)
+	f.scan()
+	f.put("in/Glasshouse.2015.mkv", "1080 100 h264", 40_000)
+	f.ready()
+	f.move("in/Glasshouse.2015.mkv", at)
+	f.look(time.Minute)
+	if v := f.known(at); v.TMDBID != 2 || v.Size != 40_000 {
+		t.Errorf("title %d, %s, %d bytes", v.TMDBID, v.Match, v.Size)
 	}
 }

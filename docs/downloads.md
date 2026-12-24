@@ -115,8 +115,7 @@ the permission somebody needs for it.
 | Would be sorted | the end in [preview mode](sorting.md#start-with-a-preview). If another program sorts it, it becomes *Available* |
 | Taken by another program, sorted differently than expected, not found again | the file has left the download folder without MediaManager. The comparison shows where it is, if it was found |
 
-What is available leaves the gaps, watchlists and wishes at once. No complete scan is
-needed for that. After a restart everything goes on where it was.
+What has been sorted leaves the gaps and wishes without a complete scan. After a restart everything goes on where it was.
 
 ## Preview mode and deletion by programs
 
