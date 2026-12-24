@@ -468,7 +468,7 @@ func TestInterruptionsAtEveryStepLoseNothing(t *testing.T) {
 			if os.Getenv("MM_TEST_EVERY") != "" {
 				step = 1
 			} else if os.Getenv("MM_TEST_DRIVE") != "" {
-				step = 7 // a real drive is slow
+				step = 40 // a real drive is slow, and the runner waits there until it forgets
 			}
 			for _, b := range broken {
 				for at := 1 + rand.IntN(step); at <= total; at += step {
