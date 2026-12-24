@@ -357,6 +357,10 @@ func (s *Service) withMedia(ctx context.Context, actor domain.Actor, sel selecti
 	if s.media == nil {
 		return nil
 	}
+	hidden, err := s.Concealment(ctx)
+	if err != nil {
+		return err
+	}
 	for i := range out.Items {
 		item := &out.Items[i]
 		if !item.Finished || !item.Kept {
@@ -389,7 +393,7 @@ func (s *Service) withMedia(ctx context.Context, actor domain.Actor, sel selecti
 		if len(files) == 0 {
 			continue
 		}
-		plan, reason, err := s.media.Propose(ctx, actor, domain.PlanDownload, item.Job, steps)
+		plan, reason, err := s.media.ProposeAbout(ctx, actor, domain.PlanDownload, item.Job, hidden.Of(place, s.now()), steps)
 		if err != nil {
 			return errors.Join(ErrFiles, err)
 		}

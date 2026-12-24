@@ -1195,6 +1195,32 @@ func TestHiddenDownloadsDoNotChangeAnswers(t *testing.T) {
 	}
 }
 
+// What an administrator has asked for in person can end in a hidden folder. A token of the same
+// administrator must not learn of it.
+func TestATokenDoesNotSeeWhatItsOwnerAskedFor(t *testing.T) {
+	f := newFixture(t, &fakes.Indexer{ID: 1, Name: "One", Movie: []string{"imdbId"}, Releases: []string{"Concealed.2015.2160p.WEB.x265-GRP"}})
+	r := f.search(f.admin, SearchRequest{Kind: media.MediaMovie, TMDBID: 2})
+	if _, err := f.Confirm(t.Context(), f.admin, r.Offers[0].ID, false); err != nil {
+		t.Fatal(err)
+	}
+	program := agent(f.admin, f.admin.UserID, domain.Permissions...)
+	seen := func(who domain.Actor) int {
+		t.Helper()
+		list, err := f.SearchList(t.Context(), who, 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(list)
+	}
+	if seen(program) != 1 {
+		t.Fatal("it is no secret yet")
+	}
+	f.file("private", domain.RoleMovies, true, "Concealed (2015).mkv", media.MediaMovie, 2, 12, 1080, "en")
+	if seen(program) != 0 || seen(f.admin) != 1 {
+		t.Errorf("the token sees %d searches, the administrator %d", seen(program), seen(f.admin))
+	}
+}
+
 // Searches of others for a title that only exists in hidden folders stay unknown, and the
 // answer to the same request does not lead to them.
 func TestASearchNobodyMaySeeIsNotHandedOut(t *testing.T) {

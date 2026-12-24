@@ -311,17 +311,55 @@ const (
 
 var posterPath = regexp.MustCompile(`^/[A-Za-z0-9_-]{1,100}\.(?:jpg|png)$`)
 
+// tracked reads the collection of an export, one entry after the other: a small file can hold
+// more of them than fit into memory.
+func tracked(file io.Reader) ([]media.VirtualEntry, error) {
+	in := json.NewDecoder(file)
+	if t, err := in.Token(); err != nil || t != json.Delim('{') {
+		return nil, ErrFormat
+	}
+	var out []media.VirtualEntry
+	for in.More() {
+		key, err := in.Token()
+		if err != nil {
+			return nil, ErrFormat
+		}
+		if key != "watchCollection" {
+			var other json.RawMessage
+			if in.Decode(&other) != nil {
+				return nil, ErrFormat
+			}
+			continue
+		}
+		if t, err := in.Token(); err != nil || t != json.Delim('[') {
+			return nil, ErrFormat
+		}
+		for in.More() {
+			var v media.VirtualEntry
+			if len(out) >= mostTracked || in.Decode(&v) != nil {
+				return nil, ErrFormat
+			}
+			out = append(out, v)
+		}
+		if _, err := in.Token(); err != nil {
+			return nil, ErrFormat
+		}
+	}
+	if _, err := in.Token(); err != nil || len(out) == 0 {
+		return nil, ErrFormat
+	}
+	return out, nil
+}
+
 // TrackAll adds the virtual collection of an export, of waim or of another installation. It
 // only adds: what is there stays as it is. known are titles that were there before.
 func (s *Service) TrackAll(ctx context.Context, actor domain.Actor, file io.Reader) (added, known int, err error) {
 	if !actor.Can(domain.Download) {
 		return 0, 0, domain.ErrForbidden
 	}
-	var export struct {
-		Collection []media.VirtualEntry `json:"watchCollection"`
-	}
-	if json.NewDecoder(file).Decode(&export) != nil || len(export.Collection) == 0 || len(export.Collection) > mostTracked {
-		return 0, 0, ErrFormat
+	collection, err := tracked(file)
+	if err != nil {
+		return 0, 0, err
 	}
 	there, _, err := s.store.VirtualEntries(ctx)
 	if err != nil {
@@ -331,8 +369,8 @@ func (s *Service) TrackAll(ctx context.Context, actor domain.Actor, file io.Read
 	for _, v := range there {
 		have[media.Key(v.Type, v.TMDBID)] = true
 	}
-	for i := range export.Collection {
-		v := &export.Collection[i]
+	for i := range collection {
+		v := &collection[i]
 		if v.Title = strings.TrimSpace(v.Title); (v.Type != media.Movie && v.Type != media.Series) || v.TMDBID <= 0 || v.Title == "" || len(v.Title) > longestName {
 			return 0, 0, ErrFormat // nothing of a file that is not understood
 		}
@@ -340,7 +378,7 @@ func (s *Service) TrackAll(ctx context.Context, actor domain.Actor, file io.Read
 			v.Poster = ""
 		}
 	}
-	for _, v := range export.Collection {
+	for _, v := range collection {
 		if key := media.Key(v.Type, v.TMDBID); !have[key] {
 			if err := s.store.MutateVirtual(ctx, v, false); err != nil {
 				return added, known, err

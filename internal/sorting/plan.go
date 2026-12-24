@@ -103,7 +103,11 @@ func (s *Service) Sort(ctx context.Context, actor domain.Actor, id int64, o Orde
 	if err != nil {
 		return Outcome{}, err
 	}
-	plan, reason, err := s.ops.Propose(ctx, actor, domain.PlanSort, ref(&item), steps)
+	hidden, err := s.sight(ctx)
+	if err != nil {
+		return Outcome{}, err
+	}
+	plan, reason, err := s.ops.ProposeAbout(ctx, actor, domain.PlanSort, ref(&item), hidden.secret(&item), steps)
 	if err != nil {
 		return Outcome{}, planError(err)
 	}
@@ -429,7 +433,11 @@ func (s *Service) sortCertain(ctx context.Context, item *store.IntakeItem, p Pro
 		steps = append(steps, domain.Step{Kind: domain.StepTidy, Source: item.Folder + "/" + item.Name, Needs: -1})
 	}
 	system := domain.SystemActor()
-	plan, reason, err := s.ops.Propose(ctx, system, domain.PlanSort, ref(item), steps)
+	hidden, err := s.sight(ctx)
+	if err != nil {
+		return err
+	}
+	plan, reason, err := s.ops.ProposeAbout(ctx, system, domain.PlanSort, ref(item), hidden.secret(item), steps)
 	if err == nil && reason == "" {
 		_, reason, err = s.ops.Confirm(ctx, system, plan.ID)
 	}

@@ -383,3 +383,23 @@ func TestPlanSurvey(t *testing.T) {
 		t.Errorf("what is gone still counts for its day: %+v", p)
 	}
 }
+
+func TestThePauseDoesNotTellAboutConcealedSearches(t *testing.T) {
+	f := newFixture(t, surveyIndexer())
+	f.file("movies", domain.RoleMovies, false, "Glasshouse (2015).mkv", media.MediaMovie, 1, 12, 1080, "de")
+	f.file("private", domain.RoleMovies, true, "Concealed (2015).mkv", media.MediaMovie, 2, 30, 1080, "de")
+	f.surveyDaily(10)
+	id, err := f.StartSearch(t.Context(), f.admin, SearchRequest{Kind: media.MediaMovie, TMDBID: 2, Purpose: domain.PurposeSmaller})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, _ := f.st.Search(t.Context(), id)
+	f.tick(time.Hour)
+	mine, err := f.Improvements(t.Context(), f.loader)
+	if err != nil || !q.Concealed || mine.Pause != "" {
+		t.Errorf("somebody else reads %q, %v", mine.Pause, err)
+	}
+	if all, err := f.Improvements(t.Context(), f.admin); err != nil || all.Pause != PauseSearches {
+		t.Errorf("administrators read %q, %v", all.Pause, err)
+	}
+}

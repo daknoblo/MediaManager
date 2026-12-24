@@ -39,7 +39,8 @@ const (
 // surveying is what the survey knows without the database.
 type surveying struct {
 	pause   string
-	changes int // of what was found
+	secret  bool // the pause is because of something only administrators may know about
+	changes int  // of what was found
 	built   struct {
 		files   uint64
 		changes int
@@ -122,7 +123,7 @@ func planSurvey(units []inventory.Unit, known []store.Surveyed, perDay int, now 
 func (s *Service) setPause(code string) {
 	s.surveyMu.Lock()
 	defer s.surveyMu.Unlock()
-	s.surveying.pause = code
+	s.surveying.pause, s.surveying.secret = code, false
 }
 
 // survey looks for the titles whose turn it is. Whatever stops it is tried again with the
@@ -154,7 +155,14 @@ func (s *Service) survey(ctx context.Context) error {
 			return err
 		}
 		if len(open) > 0 {
+			anyone, err := s.sight(ctx, domain.AnyoneActor())
+			if err != nil {
+				return err
+			}
 			s.setPause(PauseSearches)
+			s.surveyMu.Lock()
+			s.surveying.secret = !slices.ContainsFunc(open, anyone.search)
+			s.surveyMu.Unlock()
 			return nil
 		}
 		if !s.cfg.Get().Downloads.Survey.Enabled {
@@ -358,7 +366,10 @@ func (s *Service) Improvements(ctx context.Context, actor domain.Actor) (Improve
 		out.List = append(out.List, v)
 	}
 	s.surveyMu.Lock()
-	out.Pause = s.surveying.pause
+	// That somebody searches for what others must not hear about stays with administrators.
+	if out.Pause = s.surveying.pause; s.surveying.secret && !actor.Administrator() {
+		out.Pause = ""
+	}
 	s.surveyMu.Unlock()
 	return out, nil
 }

@@ -337,11 +337,17 @@ func (f *Files) misplaced(ctx context.Context, steps []domain.Step, s domain.Ste
 
 // Propose looks at everything a plan concerns and stores it for confirmation. Nothing is
 // changed. The reason is set if confirming it would change nothing either.
-func (f *Files) Propose(ctx context.Context, actor domain.Actor, kind domain.PlanKind, ref string, steps []domain.Step) (p domain.Plan, reason string, err error) {
+func (f *Files) Propose(ctx context.Context, actor domain.Actor, kind domain.PlanKind, ref string, steps []domain.Step) (domain.Plan, string, error) {
+	return f.ProposeAbout(ctx, actor, kind, ref, false, steps)
+}
+
+// ProposeAbout is Propose for files that can belong to something only administrators may know
+// about although they are not in a hidden folder, such as what was loaded for one.
+func (f *Files) ProposeAbout(ctx context.Context, actor domain.Actor, kind domain.PlanKind, ref string, concealed bool, steps []domain.Step) (p domain.Plan, reason string, err error) {
 	if len(steps) == 0 || len(steps) > planMost {
 		return p, "", ErrPlan
 	}
-	p = domain.Plan{ID: strings.ToLower(rand.Text()), Kind: kind, Ref: ref, ActorType: actor.Type, UserID: actor.UserID, TokenID: actor.TokenID(), Actor: actor.Label, State: domain.PlanOpen, Steps: steps, CreatedAt: f.now()}
+	p = domain.Plan{ID: strings.ToLower(rand.Text()), Kind: kind, Concealed: concealed, Ref: ref, ActorType: actor.Type, UserID: actor.UserID, TokenID: actor.TokenID(), Actor: actor.Label, State: domain.PlanOpen, Steps: steps, CreatedAt: f.now()}
 	if reason, err = f.decide(ctx, actor, p); err != nil {
 		return p, "", err
 	}

@@ -130,7 +130,8 @@ func (s *Store) AddImport(ctx context.Context, userID int64, imp Import, titles 
 			var id int64
 			if t.TMDBID > 0 {
 				// The file itself says which title it is. What a person has decided about it stays.
-				title, err := ensureTitle(ctx, q, media.Title{Kind: t.Kind, TMDBID: t.TMDBID, Name: t.Title, Year: t.Year})
+				// Titles are shared by everybody, so the text of the file must not get there.
+				title, err := ensureTitle(ctx, q, media.Title{Kind: t.Kind, TMDBID: t.TMDBID, Name: nameless(t.TMDBID)})
 				if err != nil {
 					return err
 				}

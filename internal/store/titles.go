@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -240,11 +241,14 @@ func upsertTitle(ctx context.Context, q querier, t media.Title) (int64, error) {
 	return id, nil
 }
 
+// nameless is the name of a title of which only the number is known until TMDB is asked.
+func nameless(id int64) string { return "TMDB " + strconv.FormatInt(id, 10) }
+
 // ensureTitle returns the row of a title and creates a placeholder if needed. A
 // title that is already known keeps what is stored about it.
 func ensureTitle(ctx context.Context, q querier, t media.Title) (int64, error) {
 	var id int64
-	err := q.QueryRowContext(ctx, `SELECT id FROM titles WHERE kind = ? AND tmdb_id = ? AND name <> ''`, t.Kind, t.TMDBID).Scan(&id)
+	err := q.QueryRowContext(ctx, `SELECT id FROM titles WHERE kind = ? AND tmdb_id = ? AND name <> '' AND (name <> ? OR ? = name)`, t.Kind, t.TMDBID, nameless(t.TMDBID), t.Name).Scan(&id)
 	if err == sql.ErrNoRows {
 		return upsertTitle(ctx, q, t)
 	}

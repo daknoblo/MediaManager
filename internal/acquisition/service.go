@@ -127,6 +127,7 @@ func New(cfg *config.Manager, st *store.Store, ops *fileops.Service, model *titl
 	}
 	s := &Service{cfg: cfg, store: st, ops: ops, titles: model, library: lib, files: files, wishes: wish, queue: queue, log: log, now: time.Now,
 		indexers: func(c config.ServiceSettings) Indexers { return prowlarr.New(c.URL, c.APIKey) }, english: englishName}
+	files.Conceal(s.concealedFiles)
 	s.live.wake = make(chan struct{}, 1)
 	s.budget.wake = make(chan struct{}, 1)
 	queue.Workers(searchLane, 2)

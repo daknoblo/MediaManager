@@ -97,12 +97,21 @@ type Service struct {
 	changed func()
 	finders func(config.Settings) []finder
 	now     func() time.Time
+	// concealed is known by whoever loads files, see Conceal.
+	concealed func(ctx context.Context) (of func(at string, since time.Time) bool, mark string, err error)
 
 	publishing sync.Mutex // one snapshot after the other, so that the newest stays
 
 	mu       sync.Mutex
 	progress *Progress
 	views    map[bool]*view // by whether hidden folders are part of it
+}
+
+// Conceal has files of download folders left out for others if they belong to something only
+// administrators may know about. of tells that for a place below the root, and mark is
+// different whenever the answer can be.
+func (s *Service) Conceal(known func(ctx context.Context) (of func(at string, since time.Time) bool, mark string, err error)) {
+	s.concealed = known
 }
 
 // New builds the service and registers its tasks.

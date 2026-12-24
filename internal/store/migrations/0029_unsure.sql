@@ -6,3 +6,6 @@ ALTER TABLE files ADD COLUMN unsure INTEGER NOT NULL DEFAULT 0;
 
 UPDATE files SET unsure = 1 WHERE match = 'found' AND COALESCE(json_extract(parsed, '$.year'), 0) = 0 AND COALESCE(json_extract(parsed, '$.ownYear'), 0) = 0
     AND COALESCE(json_extract(parsed, '$.aboveYear'), 0) = 0 AND COALESCE(json_extract(parsed, '$.tmdbId'), 0) = 0;
+
+-- What was deleted of a download only administrators may know about.
+UPDATE file_plans SET concealed = 1 WHERE kind = 'download' AND ref <> '' AND ref IN (SELECT job FROM downloads WHERE concealed = 1);

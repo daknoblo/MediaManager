@@ -2,8 +2,11 @@ package acquisition
 
 import (
 	"context"
+	"fmt"
+	"hash/fnv"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -124,6 +127,24 @@ func (s *Service) Concealment(ctx context.Context) (Concealment, error) {
 		return Concealment{}, err
 	}
 	return concealment(s.files.Root(), folders, list), nil
+}
+
+// concealedFiles tells the inventory which files of the download folders others must not hear
+// about. mark is different whenever that can have changed.
+func (s *Service) concealedFiles(ctx context.Context) (of func(at string, since time.Time) bool, mark string, err error) {
+	list, err := s.store.DownloadsSinceConcealed(ctx)
+	if err != nil || len(list) == 0 {
+		return nil, "", err
+	}
+	folders, err := s.store.Folders(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	h := fnv.New64a()
+	for _, d := range list {
+		_, _ = fmt.Fprintf(h, "%d %q %q %v %d\n", d.ID, d.Release, d.Storage, d.Concealed, d.FinishedAt.UnixNano())
+	}
+	return concealment(s.files.Root(), folders, list).Of, strconv.FormatUint(h.Sum64(), 36), nil
 }
 
 // concealment goes through downloads, the oldest first. An entry stays concealed until

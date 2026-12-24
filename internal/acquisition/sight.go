@@ -36,19 +36,23 @@ func (s *Service) concealed(ctx context.Context, title string) (bool, error) {
 	return hidden.Titles[title], err
 }
 
-func (v sight) own(user int64) bool { return user > 0 && user == v.actor.UserID }
+// own reports whether the actor has asked for something. To a program that is only what it
+// asked for itself: what its owner did can lead to folders that are out of its reach.
+func (v sight) own(user int64, agent string) bool {
+	return user > 0 && user == v.actor.UserID && (v.actor.Type != domain.ActorAgent || (agent != "" && agent == v.actor.Agent()))
+}
 
 // about reports whether the actor may know that somebody deals with a title. Wishes
 // are made by people who cannot see what is hidden, so they give nothing away.
-func (v sight) about(title media.Title, concealed bool, origin string, user int64) bool {
+func (v sight) about(title media.Title, concealed bool, origin string, user int64, agent string) bool {
 	if v.all {
 		return true
 	}
-	return !concealed && (!v.hidden.Titles[title.Key()] || origin == domain.OriginWish || v.own(user))
+	return !concealed && (!v.hidden.Titles[title.Key()] || origin == domain.OriginWish || v.own(user, agent))
 }
 
 func (v sight) search(q store.Search) bool {
-	return v.about(q.Title, q.Concealed, q.Origin, q.UserID)
+	return v.about(q.Title, q.Concealed, q.Origin, q.UserID, q.Agent)
 }
 
 // shown returns a download the way the actor may know it. That other jobs come first is
@@ -72,7 +76,7 @@ func (v sight) visible(list []store.Download) []store.Download {
 }
 
 func (v sight) download(d store.Download) bool {
-	return v.about(d.Title, d.Concealed, d.Origin, d.UserID) && v.place(d.Storage)
+	return v.about(d.Title, d.Concealed, d.Origin, d.UserID, d.Agent) && v.place(d.Storage)
 }
 
 // place reports whether the actor may know what is in a directory of SABnzbd.

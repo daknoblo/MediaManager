@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -104,5 +105,28 @@ func TestWhatIsNoExportIsRefused(t *testing.T) {
 		if (Importer{}).Detect([]byte(text)) {
 			t.Errorf("taken for an export: %s", text)
 		}
+	}
+}
+
+// A small archive can hold more entries than fit into memory.
+func TestTooManyEntriesAreNotReadFirst(t *testing.T) {
+	var file bytes.Buffer
+	z := zip.NewWriter(&file)
+	w, err := z.Create("watched-history-1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte("[0" + strings.Repeat(",0", 8<<20) + "]")); err != nil {
+		t.Fatal(err)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, err = Importer{}.Parse(file.Bytes(), importers.Options{})
+	runtime.ReadMemStats(&after)
+	if used := (after.TotalAlloc - before.TotalAlloc) >> 20; !errors.Is(err, importers.ErrTooLarge) || used > 200 {
+		t.Errorf("%d MB, %v", used, err)
 	}
 }

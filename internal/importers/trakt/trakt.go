@@ -9,6 +9,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"path"
@@ -80,13 +81,18 @@ func (Importer) Parse(data []byte, _ importers.Options) (importers.Result, error
 		}
 	}
 	for _, file := range files {
-		var entries []json.RawMessage
-		if json.Unmarshal(file, &entries) != nil {
+		// One entry after the other: a small archive can hold more of them than fit into memory.
+		in := json.NewDecoder(bytes.NewReader(file))
+		if t, err := in.Token(); err != nil || t != json.Delim('[') {
 			return importers.Result{}, importers.ErrFormat
 		}
-		for _, raw := range entries {
+		for in.More() {
 			if len(res.Records)+res.Skipped+res.Invalid >= importers.MaxRows {
 				return importers.Result{}, importers.ErrTooLarge
+			}
+			var raw json.RawMessage
+			if in.Decode(&raw) != nil {
+				return importers.Result{}, importers.ErrFormat
 			}
 			var e entry
 			if json.Unmarshal(raw, &e) != nil {
@@ -102,6 +108,12 @@ func (Importer) Parse(data []byte, _ importers.Options) (importers.Result, error
 			default:
 				res.Records = append(res.Records, r)
 			}
+		}
+		if _, err := in.Token(); err != nil {
+			return importers.Result{}, importers.ErrFormat
+		}
+		if _, err := in.Token(); !errors.Is(err, io.EOF) {
+			return importers.Result{}, importers.ErrFormat
 		}
 	}
 	if len(res.Records) == 0 {

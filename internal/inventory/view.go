@@ -24,6 +24,7 @@ const viewAge = 4 * time.Second
 // left out before anything is counted or compared.
 type view struct {
 	version uint64
+	mark    string // state of the downloads others must not hear about
 	built   time.Time
 	files   []*domain.File
 	byID    map[int64]*domain.File
@@ -80,7 +81,15 @@ func (s *Service) view(ctx context.Context, actor domain.Actor) (*view, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	version := s.store.FilesVersion()
-	if v := s.views[hidden]; v != nil && (v.version == version || (s.progress != nil && s.now().Sub(v.built) < viewAge)) {
+	var secret func(string, time.Time) bool
+	mark := ""
+	if !hidden && s.concealed != nil {
+		var err error
+		if secret, mark, err = s.concealed(ctx); err != nil {
+			return nil, err
+		}
+	}
+	if v := s.views[hidden]; v != nil && v.mark == mark && (v.version == version || (s.progress != nil && s.now().Sub(v.built) < viewAge)) {
 		return v, nil
 	}
 	files, err := s.current(ctx)
@@ -92,12 +101,26 @@ func (s *Service) view(ctx context.Context, actor domain.Actor) (*view, error) {
 		return nil, err
 	}
 	if !hidden {
-		files = slices.DeleteFunc(files, func(f *domain.File) bool { return f.AdminOnly })
+		files = slices.DeleteFunc(files, func(f *domain.File) bool { return f.AdminOnly || (secret != nil && loadedInSecret(f, secret)) })
 	}
 	v := build(files, profile)
-	v.version, v.built = version, s.now()
+	v.version, v.mark, v.built = version, mark, s.now()
 	s.views[hidden] = v
 	return v, nil
+}
+
+// loadedInSecret reports whether a file lies in a download folder and belongs to a download only
+// administrators may know about.
+func loadedInSecret(f *domain.File, secret func(at string, since time.Time) bool) bool {
+	if f.Role != domain.RoleDownload {
+		return false
+	}
+	for at := f.Folder + "/" + f.Path; len(at) > len(f.Folder); at = path.Dir(at) {
+		if secret(at, f.FirstSeen) {
+			return true
+		}
+	}
+	return false
 }
 
 func build(files []*domain.File, profile quality.Profile) *view {
