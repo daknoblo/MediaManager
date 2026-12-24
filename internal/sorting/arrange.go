@@ -330,8 +330,12 @@ func (s *Service) clashes(ctx context.Context, item *store.IntakeItem, f *File, 
 	fresh := &domain.File{Size: f.Size, Name: f.Name, Tech: f.Tech, Probe: f.Probe, Runtime: f.Runtime, Confirmed: true, TitleKind: f.TitleKind, TMDBID: f.TMDBID, Season: f.Season, Episodes: f.Episodes}
 	foreign := naming.Foreign(inFolder(item, *f), f.Year, f.Title, f.Original)
 	named, halves := false, inventory.HalvesOf(have)
-	// The library would not be certain about it either once it is there.
-	other := !f.ByPerson && (f.Unsure || naming.SaysOther(f.Target, there, []string{inFolder(item, *f)}, f.Title, f.Original))
+	// Another title beside a year in the name of the download is no short name of a release. And
+	// what the library would not be certain about once it is there is uncertain now. The doubt
+	// goes with the file.
+	f.Unsure = f.Unsure || (f.Name.AltYear > 0 && naming.SaysOther(f.Path, f.Name, nil, f.Title, f.Original)) ||
+		naming.SaysOther(f.Target, there, []string{inFolder(item, *f)}, f.Title, f.Original)
+	other := !f.ByPerson && f.Unsure
 	for _, h := range have {
 		if !sameContent(fresh, h) {
 			continue

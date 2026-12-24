@@ -596,3 +596,26 @@ func TestARenameProvesNothing(t *testing.T) {
 	const at = "shows/Neon Harbour (2015)/Season 01/Neon.Harbour.S01E05.480p.mkv"
 	f.kept(at)
 }
+
+// The directory in the library has no year, so only the download says that it is another movie.
+func TestADownloadOfAnotherMovieReplacesNothing(t *testing.T) {
+	const old, name = "films/Glasshouse/Glasshouse.2015.1080p.mkv", "Glasshouse (2015)"
+	for _, order := range []string{ClashReplace, ClashDiscard} {
+		f := doubtful(t)
+		f.put(old, "1080 100 h264", 40_000)
+		f.put("in/"+name+"/Deep.Ice.2016.720p.mkv", "720 100 h264", 20_000)
+		f.scan()
+		f.ready()
+		if _, err := f.sort(f.deleter, name, Order{Clash: order}); err == nil {
+			t.Errorf("%s is offered", order)
+		}
+		f.must(f.deleter, name, Order{Clash: ClashBoth})
+		f.scan()
+		const at = "films/Glasshouse/Deep.Ice.2016.720p.mkv"
+		if v := f.known(at); v.TMDBID == 2 && !v.Unsure {
+			t.Errorf("it counts as certain now: %+v", v)
+		}
+		f.kept(at)
+		f.kept(old)
+	}
+}
