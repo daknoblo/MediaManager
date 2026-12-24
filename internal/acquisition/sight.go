@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/daknoblo/MediaManager/internal/connectors/sabnzbd"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/inventory"
 	"github.com/daknoblo/MediaManager/internal/media"
@@ -59,8 +60,23 @@ func (v sight) place(dir string) bool {
 	if v.all || dir == "" {
 		return true
 	}
-	at, ok := target(v.root, dir)
-	return !ok || !v.hidden.Inside(at)
+	if at, ok := target(v.root, dir); ok {
+		return !v.hidden.Inside(at)
+	}
+	// SABnzbd may see the same folders under another path.
+	return !v.hidden.Named(dir)
+}
+
+// category reports whether the actor may know what belongs to a category. Nobody can
+// say where jobs of an unknown one will end up.
+func (v sight) category(setup sabnzbd.Setup, name string) bool {
+	if v.all {
+		return true
+	}
+	if _, known := setup.Find(name); !known && name != "" && len(setup.Categories) > 0 {
+		return false
+	}
+	return v.place(setup.Folder(name))
 }
 
 // searchFor returns a search somebody may use. What is hidden does not exist.

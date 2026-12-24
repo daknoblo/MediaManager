@@ -70,7 +70,11 @@ func (s *Service) Calendar(ctx context.Context, actor domain.Actor, q CalendarQu
 	if err != nil {
 		return nil, err
 	}
-	statuses, err := s.store.UserStatuses(ctx, actor.UserID)
+	person := actor.UserID
+	if !actor.Member() {
+		person = 0 // the own list must not even show in what is missing
+	}
+	statuses, err := s.store.UserStatuses(ctx, person)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +83,7 @@ func (s *Service) Calendar(ctx context.Context, actor domain.Actor, q CalendarQu
 		keys = append(keys, key)
 	}
 	today := s.now()
-	rows, err := s.store.Releases(ctx, actor.UserID, keys, today.Format(time.DateOnly), today.AddDate(0, 0, q.Days).Format(time.DateOnly))
+	rows, err := s.store.Releases(ctx, person, keys, today.Format(time.DateOnly), today.AddDate(0, 0, q.Days).Format(time.DateOnly))
 	if err != nil {
 		return nil, err
 	}
@@ -98,11 +102,6 @@ func (s *Service) Calendar(ctx context.Context, actor domain.Actor, q CalendarQu
 		out = append(out, Event{Date: r.Date, Kind: r.Kind, TMDBID: r.TMDBID, Name: r.Name, Poster: r.Poster, Season: r.Season,
 			FirstNumber: r.Episode, LastNumber: r.Episode, EpisodeName: r.Episodic, Release: r.Release, Collection: r.Collection,
 			Owned: owned[key], Status: statuses[key]})
-	}
-	if !actor.Member() {
-		for i := range out {
-			out[i].Status = "" // from the personal list
-		}
 	}
 	return out, nil
 }

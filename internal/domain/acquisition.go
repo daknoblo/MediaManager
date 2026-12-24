@@ -104,6 +104,7 @@ const (
 	ProblemWhatIf     = "whatIf"     // the preview mode is on
 	ProblemRejected   = "rejected"   // SABnzbd did not accept it
 	ProblemSameName   = "sameName"   // SABnzbd has a job of this name already
+	ProblemBusy       = "busy"       // other jobs come first
 	ProblemNotFound   = "notFound"   // SABnzbd has no such job after an unclear hand-over
 	ProblemOtherPlace = "otherPlace" // it ended up in another category
 	ProblemLoad       = "load"       // SABnzbd could not complete it

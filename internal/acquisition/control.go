@@ -101,14 +101,14 @@ func (s *Service) choose(ctx context.Context, actor domain.Actor, c Command) (se
 		return out, err
 	}
 	for _, j := range queue.Jobs {
-		if (c.All || slices.Contains(wanted, j.ID)) && see.job(j.ID, setup.Folder(j.Category), mine) {
+		if (c.All || slices.Contains(wanted, j.ID)) && see.job(j.ID, j.Category, setup, mine) {
 			out.queued = append(out.queued, j)
 			wanted = slices.DeleteFunc(wanted, func(id string) bool { return id == j.ID })
 		}
 	}
 	if !c.All {
 		for _, e := range history {
-			if slices.Contains(wanted, e.ID) && see.entry(e, setup.Folder(e.Category), mine) {
+			if slices.Contains(wanted, e.ID) && see.entry(e, setup, mine) {
 				out.finished = append(out.finished, e)
 				wanted = slices.DeleteFunc(wanted, func(id string) bool { return id == e.ID })
 			}

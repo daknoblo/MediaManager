@@ -393,6 +393,9 @@ func TestAfterALostRequestAPersonDecides(t *testing.T) {
 	for range resolveTries + 3 {
 		d = f.step(d.ID)
 	}
+	if _, err := f.Retry(t.Context(), agent(f.admin, f.admin.UserID, domain.Permissions...), d.ID); !errors.Is(err, ErrPerson) {
+		t.Fatalf("a program decided: %v", err)
+	}
 	if d.State != domain.DownloadUnclear || d.Problem != domain.ProblemNotFound || f.sab.Adds != 1 {
 		t.Fatalf("%+v after %d hand-overs", d, f.sab.Adds)
 	}
@@ -1108,6 +1111,106 @@ func TestWhereDownloadsEndUp(t *testing.T) {
 		}
 		if got := place(setup, "mediamanager", "/data", folders); got.Finding != want {
 			t.Errorf("%q: %+v, want %q", dir, got, want)
+		}
+	}
+}
+
+// Somebody who may not know that an administrator loads the same gets the same answers as
+// if nobody did, and SABnzbd still never has it twice at the same time.
+func TestHiddenDownloadsDoNotChangeAnswers(t *testing.T) {
+	f := newFixture(t, &fakes.Indexer{ID: 1, Name: "One", Movie: []string{"imdbId"}, Releases: []string{"Concealed.2015.2160p.WEB.x265-GRP"}})
+	f.file("private", domain.RoleMovies, true, "Concealed (2015).mkv", media.MediaMovie, 2, 12, 1080, "en")
+	hidden := SearchRequest{Kind: media.MediaMovie, TMDBID: 2}
+	secret := f.search(f.admin, hidden)
+	first, err := f.Confirm(t.Context(), f.admin, secret.Offers[0].ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	program := agent(f.admin, f.admin.UserID, domain.Permissions...)
+	for i, who := range []domain.Actor{f.loader, program} {
+		r := f.search(who, SearchRequest{Kind: media.MediaMovie, TMDBID: 2, Again: true})
+		if r.Active != nil || r.Offers[0].Download != nil {
+			t.Fatalf("%d: the result shows the hidden download", i)
+		}
+		if i > 0 {
+			continue // sees nothing either; what follows is the same
+		}
+		got, err := f.Confirm(t.Context(), who, r.Offers[0].ID, false)
+		if err != nil || !got.Fresh || got.Download == first.Download {
+			t.Fatalf("%d: %+v, %v", i, got, err)
+		}
+		if again, err := f.Confirm(t.Context(), who, r.Offers[0].ID, false); err != nil || again.Fresh || again.Download != got.Download {
+			t.Fatalf("asking twice: %+v, %v", again, err)
+		}
+		if d := f.step(got.Download); d.State != domain.DownloadWaiting || d.Problem != domain.ProblemBusy || f.sab.Adds != 0 || f.prow.Loads != 0 {
+			t.Fatalf("%+v", d)
+		}
+		f.step(first.Download)
+		if err := f.poll(t.Context(), true); err != nil {
+			t.Fatal(err)
+		}
+		if d := f.step(got.Download); d.Problem != domain.ProblemBusy || f.sab.Adds != 1 {
+			t.Fatalf("both at the same time: %+v, %d hand-overs", d, f.sab.Adds)
+		}
+		// Speed and time must not tell that something else is going on.
+		f.sab.Set(func() {
+			f.sab.Queue = append(f.sab.Queue, &fakes.Job{ID: "other", Name: "Other", Category: "*", Status: "Queued", MB: 10, Left: 10})
+		})
+		if err := f.poll(t.Context(), true); err != nil {
+			t.Fatal(err)
+		}
+		if v, err := f.Overview(t.Context(), who, true); err != nil || len(v.Jobs) != 1 || v.Speed != 0 || v.TimeLeft != 0 || v.Jobs[0].TimeLeft != 0 {
+			t.Errorf("%+v, %v", v, err)
+		}
+		if totals, err := f.Totals(t.Context(), who); err != nil || totals.Speed != 0 {
+			t.Errorf("%+v, %v", totals, err)
+		}
+		if v, err := f.Overview(t.Context(), f.admin, true); err != nil || len(v.Jobs) != 2 || v.Speed == 0 {
+			t.Errorf("%+v, %v", v, err)
+		}
+		f.sab.Finish("Completed", "/data/private/x", "")
+		if err := f.poll(t.Context(), true); err != nil {
+			t.Fatal(err)
+		}
+		if d := f.step(got.Download); d.State != domain.DownloadQueued || f.sab.Adds != 2 {
+			t.Fatalf("does not go on: %+v", d)
+		}
+	}
+}
+
+// Searches of others for a title that only exists in hidden folders stay unknown, and the
+// answer to the same request does not lead to them.
+func TestASearchNobodyMaySeeIsNotHandedOut(t *testing.T) {
+	f := newFixture(t)
+	f.file("private", domain.RoleMovies, true, "Concealed (2015).mkv", media.MediaMovie, 2, 12, 1080, "en")
+	r := SearchRequest{Kind: media.MediaMovie, TMDBID: 2}
+	first, err := f.StartSearch(t.Context(), f.loader, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	program := agent(f.admin, f.admin.UserID, domain.LibraryView, domain.Download)
+	second, err := f.StartSearch(t.Context(), program, r)
+	if err != nil || second == first {
+		t.Fatalf("%d after %d, %v", second, first, err)
+	}
+	if _, err := f.Result(t.Context(), program, second); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestJobsOfUnknownPlacesStayWithAdministrators(t *testing.T) {
+	f := newFixture(t)
+	f.file("private", domain.RoleMovies, true, "Concealed (2015).mkv", media.MediaMovie, 2, 12, 1080, "en")
+	f.sab.Set(func() {
+		f.sab.Categories["elsewhere"] = "/mnt/disk/private/loading"
+		f.sab.Queue = []*fakes.Job{{ID: "a", Name: "New", Category: "added-later", Status: "Queued", MB: 1, Left: 1}, {ID: "b", Name: "Mounted elsewhere", Category: "elsewhere", Status: "Queued", MB: 1, Left: 1}}
+	})
+	if err := f.poll(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	for who, want := range map[*domain.Actor]int{&f.viewer: 0, &f.admin: 2} {
+		if v, err := f.Overview(t.Context(), *who, true); err != nil || len(v.Jobs) != want {
+			t.Errorf("%s sees %d jobs, %v", who.Label, len(v.Jobs), err)
 		}
 	}
 }

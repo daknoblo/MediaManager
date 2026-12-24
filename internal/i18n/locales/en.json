@@ -1506,7 +1506,7 @@
   "dl.problem.category": "SABnzbd does not have the category for MediaManager. Create it there, then it goes on.",
   "dl.problem.whatIf": "The preview mode is on. It goes on as soon as it is off.",
   "dl.problem.rejected": "SABnzbd did not accept the file.",
-  "dl.problem.sameName": "SABnzbd has a job of this name already. Look there whether it is the same. “Try again” hands it over anyway.",
+  "dl.problem.sameName": "SABnzbd has a job of this name already. Look there whether it is the same.",
   "dl.problem.notFound": "SABnzbd does not have the job although the hand-over ended unclear. Check it there. “Try again” searches first and then hands it over again.",
   "dl.problem.otherPlace": "SABnzbd put the job into another category.",
   "dl.problem.load": "SABnzbd could not complete the download.",
@@ -1706,5 +1706,6 @@
   "quality.note.several": "has several audio tracks, the name does not say which",
   "quality.note.nameDiffers": "has another name: %s. The indexer says it is this title",
   "quality.note.compressed": "compressed a lot for this resolution",
-  "rel.noGrabs": "The indexer allows no more downloads for now."
+  "rel.noGrabs": "The indexer allows no more downloads for now.",
+  "dl.problem.busy": "Other jobs come first. It goes on by itself."
 }

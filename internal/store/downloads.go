@@ -102,15 +102,20 @@ func nullID(id int64) any {
 }
 
 // AddSearch stores a search together with the task that runs it. If the same is
-// being looked for already, it returns that search and reports false.
-func (s *Store) AddSearch(ctx context.Context, v Search, task func(id int64) (domain.Task, error)) (id int64, fresh bool, err error) {
+// being looked for already, it returns that search and reports false. Searches in unseen
+// do not count: whoever asks may not know about them.
+func (s *Store) AddSearch(ctx context.Context, v Search, unseen []int64, task func(id int64) (domain.Task, error)) (id int64, fresh bool, err error) {
+	skip, err := json.Marshal(append([]int64{}, unseen...))
+	if err != nil {
+		return 0, false, err
+	}
 	err = s.tx(ctx, func(q querier) error {
 		titleID, err := ensureTitle(ctx, q, v.Title)
 		if err != nil {
 			return err
 		}
 		err = q.QueryRowContext(ctx, `SELECT id FROM searches WHERE title_id = ? AND season = ? AND episode = ? AND purpose = ? AND file_id = ? AND concealed = ?
-            AND state IN ('queued', 'running', 'waiting') ORDER BY id DESC LIMIT 1`, titleID, v.Scope.Season, v.Scope.Episode, v.Purpose, v.FileID, v.Concealed).Scan(&id)
+            AND state IN ('queued', 'running', 'waiting') AND id NOT IN (SELECT value FROM json_each(?)) ORDER BY id DESC LIMIT 1`, titleID, v.Scope.Season, v.Scope.Episode, v.Purpose, v.FileID, v.Concealed, string(skip)).Scan(&id)
 		if err == nil {
 			return nil
 		}
@@ -310,21 +315,26 @@ const overlaps = `d.title_id = ?1 AND ((d.season = 0 AND d.episode = 0) OR (?2 =
 
 // AddDownload stores a confirmed release together with the task that hands it over.
 // If exactly this release is on its way already, it returns that download and
-// reports false. ErrActive names another one for the same part of the title.
-func (s *Store) AddDownload(ctx context.Context, v Download, task func(id int64) (domain.Task, error)) (id int64, fresh bool, err error) {
+// reports false. ErrActive names another one for the same part of the title. Downloads in
+// unseen do not count: whoever asks may not know about them.
+func (s *Store) AddDownload(ctx context.Context, v Download, unseen []int64, task func(id int64) (domain.Task, error)) (id int64, fresh bool, err error) {
+	skip, err := json.Marshal(append([]int64{}, unseen...))
+	if err != nil {
+		return 0, false, err
+	}
 	err = s.tx(ctx, func(q querier) error {
 		titleID, err := ensureTitle(ctx, q, v.Title)
 		if err != nil {
 			return err
 		}
-		err = q.QueryRowContext(ctx, `SELECT id FROM downloads WHERE identity = ? AND state IN `+activeStates, v.Identity).Scan(&id)
+		err = q.QueryRowContext(ctx, `SELECT id FROM downloads WHERE identity = ? AND id NOT IN (SELECT value FROM json_each(?)) AND state IN `+activeStates, v.Identity, string(skip)).Scan(&id)
 		if err == nil {
 			return nil
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("store: find download: %w", err)
 		}
-		err = q.QueryRowContext(ctx, `SELECT d.id FROM downloads d WHERE `+overlaps+` AND d.state IN `+activeStates+` ORDER BY d.id LIMIT 1`, titleID, v.Scope.Season, v.Scope.Episode).Scan(&id)
+		err = q.QueryRowContext(ctx, `SELECT d.id FROM downloads d WHERE `+overlaps+` AND d.id NOT IN (SELECT value FROM json_each(?4)) AND d.state IN `+activeStates+` ORDER BY d.id LIMIT 1`, titleID, v.Scope.Season, v.Scope.Episode, string(skip)).Scan(&id)
 		if err == nil {
 			return ErrActive
 		}

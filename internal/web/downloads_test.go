@@ -21,7 +21,7 @@ func TestCodesAboutDownloadsHaveMessages(t *testing.T) {
 		"dl.done.": DownloadsDone,
 		"dl.problem.": {domain.ProblemSetup, domain.ProblemOffline, domain.ProblemKey, domain.ProblemHost, domain.ProblemAnswer, domain.ProblemQuota, domain.ProblemReserve, domain.ProblemGrabs,
 			domain.ProblemNoIndexer, domain.ProblemIndexer, domain.ProblemUnsure, domain.ProblemExpired, domain.ProblemFile, domain.ProblemPlace, domain.ProblemCategory, domain.ProblemWhatIf,
-			domain.ProblemRejected, domain.ProblemSameName, domain.ProblemNotFound, domain.ProblemOtherPlace, domain.ProblemLoad, domain.ProblemMetadata},
+			domain.ProblemRejected, domain.ProblemSameName, domain.ProblemBusy, domain.ProblemNotFound, domain.ProblemOtherPlace, domain.ProblemLoad, domain.ProblemMetadata},
 		"rel.problem.": {domain.ProblemSetup, domain.ProblemOffline, domain.ProblemKey, domain.ProblemAnswer, domain.ProblemQuota, domain.ProblemReserve, domain.ProblemNoIndexer, domain.ProblemUnsure, domain.ProblemMetadata},
 		"svc.problem.": {domain.ProblemSetup, domain.ProblemOffline, domain.ProblemKey, domain.ProblemHost, domain.ProblemAnswer, domain.ProblemNoIndexer},
 		"rel.skipped.": {domain.ProblemQuota, domain.ProblemReserve, domain.ProblemNoIndexer},

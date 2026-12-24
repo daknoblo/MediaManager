@@ -93,12 +93,31 @@ func (s *Service) StartSearch(ctx context.Context, actor domain.Actor, r SearchR
 	case actor.Type == domain.ActorAgent:
 		v.Origin = domain.OriginAgent
 	}
-	id, fresh, err := s.store.AddSearch(ctx, v, s.task(TaskSearch, TaskSearchHidden, concealed, 1, actor))
+	unseen, err := s.unseenSearches(ctx, actor, r.Kind, r.TMDBID)
+	if err != nil {
+		return 0, err
+	}
+	id, fresh, err := s.store.AddSearch(ctx, v, unseen, s.task(TaskSearch, TaskSearchHidden, concealed, 1, actor))
 	if err == nil && !fresh {
 		err = s.takeOver(ctx, id, actor)
 	}
 	s.queue.Wake()
 	return id, err
+}
+
+func (s *Service) unseenSearches(ctx context.Context, actor domain.Actor, kind string, id int64) ([]int64, error) {
+	see, err := s.sight(ctx, actor)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.store.SearchesOf(ctx, kind, id)
+	var out []int64
+	for _, q := range list {
+		if q.State.Open() && !see.search(q) {
+			out = append(out, q.ID)
+		}
+	}
+	return out, err
 }
 
 // takeOver turns a waiting background search into one somebody asked for, which may

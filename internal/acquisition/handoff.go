@@ -55,7 +55,14 @@ func (s *Service) Confirm(ctx context.Context, actor domain.Actor, hit int64, ag
 	if err != nil {
 		return out, err
 	}
+	see, err := s.sight(ctx, actor)
+	if err != nil {
+		return out, err
+	}
 	for _, d := range before {
+		if !see.download(d) {
+			continue // must not change the answer
+		}
 		if d.State.Active() {
 			out.Download = d.ID
 			return out, nil
@@ -84,9 +91,28 @@ func (s *Service) Confirm(ctx context.Context, actor domain.Actor, hit int64, ag
 			d.Origin = domain.OriginAgent
 		}
 	}
-	out.Download, out.Fresh, err = s.store.AddDownload(ctx, d, s.task(TaskHandoff, TaskHandoffQuiet, d.Concealed, 2, actor))
+	all, err := s.store.DownloadsOf(ctx, q.Title.Kind, q.Title.TMDBID)
+	if err != nil {
+		return out, err
+	}
+	var unseen []int64
+	for _, o := range append(all, before...) {
+		if o.State.Active() && !see.download(o) {
+			unseen = append(unseen, o.ID)
+		}
+	}
+	out.Download, out.Fresh, err = s.store.AddDownload(ctx, d, unseen, s.task(TaskHandoff, TaskHandoffQuiet, d.Concealed, 2, actor))
 	s.queue.Wake()
 	return out, err
+}
+
+// twin reports whether the same release is on its way for somebody else already. Only
+// requests that must not know about each other exist twice, and then one after the other.
+func (s *Service) twin(ctx context.Context, d store.Download) (bool, error) {
+	list, err := s.store.ActiveDownloads(ctx)
+	return slices.ContainsFunc(list, func(o store.Download) bool {
+		return o.ID != d.ID && o.Identity == d.Identity && (o.ID < d.ID || o.State != domain.DownloadWaiting)
+	}), err
 }
 
 func (s *Service) knownIndexer(id int64) (IndexerState, bool) {
@@ -105,6 +131,7 @@ const (
 	waitCategory = 2 * time.Minute
 	waitGrabs    = 30 * time.Minute
 	waitWhatIf   = 5 * time.Minute
+	waitBusy     = time.Minute
 	resolveTries = 12 // about half an hour
 )
 
@@ -180,6 +207,11 @@ func (s *Service) submit(ctx context.Context, d store.Download) error {
 	if !ok {
 		return s.hold(ctx, d, domain.ProblemCategory, waitCategory)
 	}
+	if twin, err := s.twin(ctx, d); err != nil {
+		return err
+	} else if twin {
+		return s.hold(ctx, d, domain.ProblemBusy, waitBusy)
+	}
 	data, err := s.load(ctx, d)
 	if err != nil {
 		return err
@@ -189,9 +221,18 @@ func (s *Service) submit(ctx context.Context, d store.Download) error {
 	}
 	_, secret := releases.Password(d.Release)
 	job := sabnzbd.NewJob{Name: jobName(d), File: jobFile(d.ID), Password: secret, Category: category.Name, Data: data}
-	known, active, err := s.sameName(ctx, sab, job.Name)
+	public, err := s.sight(ctx, domain.AnyoneActor())
+	if err != nil {
+		return err
+	}
+	known, active, veiled, err := s.sameName(ctx, sab, job.Name, func(category, storage string) bool {
+		return public.category(setup, category) && public.place(storage)
+	})
 	if err != nil {
 		return s.hold(ctx, d, problemOf(err), backoff(problemOf(err), d.Checks+1))
+	}
+	if veiled {
+		return s.hold(ctx, d, domain.ProblemBusy, waitBusy) // says nothing about what is hidden
 	}
 	if active {
 		return s.give(ctx, d, domain.ProblemSameName)
@@ -321,16 +362,21 @@ func plain(name string) string {
 
 // sameName returns the jobs SABnzbd has under a name, and whether one is still being
 // loaded.
-func (s *Service) sameName(ctx context.Context, sab fileops.Queue, name string) (jobs []string, active bool, err error) {
+func (s *Service) sameName(ctx context.Context, sab fileops.Queue, name string, public func(category, storage string) bool) (jobs []string, active, veiled bool, err error) {
 	jobs = []string{}
 	q, err := sab.Queue(ctx)
 	if err != nil {
-		return nil, false, err
+		return nil, false, false, err
+	}
+	going := func(category, storage string) {
+		active = true
+		veiled = veiled || (public != nil && !public(category, storage))
 	}
 	want := plain(name)
 	for _, j := range q.Jobs {
 		if plain(j.Name) == want {
-			jobs, active = append(jobs, j.ID), true
+			jobs = append(jobs, j.ID)
+			going(j.Category, "")
 		}
 	}
 	// The search of the history does not know that dots became spaces, so the longest
@@ -344,17 +390,19 @@ func (s *Service) sameName(ctx context.Context, sab fileops.Queue, name string) 
 	for _, archive := range []bool{false, true} {
 		entries, err := sab.History(ctx, sabnzbd.HistoryQuery{Search: word, Archive: archive, Limit: 500})
 		if err != nil {
-			return nil, false, err
+			return nil, false, false, err
 		}
 		for _, e := range entries {
 			if plain(e.Name) != want || slices.Contains(jobs, e.ID) {
 				continue
 			}
 			jobs = append(jobs, e.ID)
-			active = active || (!archive && e.Status != "completed" && e.Status != "failed")
+			if !archive && e.Status != "completed" && e.Status != "failed" {
+				going(e.Category, e.Storage)
+			}
 		}
 	}
-	return jobs, active, nil
+	return jobs, active, veiled, nil
 }
 
 // resolve looks for the job of a hand-over nobody knows the end of.
@@ -388,7 +436,7 @@ func (s *Service) resolve(ctx context.Context, d store.Download) error {
 // findJob returns the job of a hand-over: one of the same name that was not there
 // before and belongs to no other download.
 func (s *Service) findJob(ctx context.Context, d store.Download) (string, error) {
-	jobs, _, err := s.sameName(ctx, s.ops.Reader(), jobName(d))
+	jobs, _, _, err := s.sameName(ctx, s.ops.Reader(), jobName(d), nil)
 	if err != nil {
 		return "", err
 	}
@@ -420,8 +468,13 @@ func (s *Service) Retry(ctx context.Context, actor domain.Actor, id int64) (reas
 	s.changing.Lock()
 	defer s.changing.Unlock()
 	switch {
+	case d.State == domain.DownloadWaiting && d.Problem == domain.ProblemBusy:
+		return "", nil // goes on by itself
 	case d.State == domain.DownloadWaiting:
 	case d.State == domain.DownloadUnclear && d.Problem == domain.ProblemNotFound:
+		if actor.Type != domain.ActorUser {
+			return "", ErrPerson // it may lead to a second download
+		}
 		job, err := s.findJob(ctx, d)
 		if err != nil {
 			return "", ErrOffline

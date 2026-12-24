@@ -330,6 +330,24 @@ func TestSetStatusChecksInputAndTitle(t *testing.T) {
 	}
 }
 
+// What somebody has dropped must not even show in what is missing from the answer.
+func TestTheCalendarForProgramsKeepsTheListPrivate(t *testing.T) {
+	f := newFixture(t)
+	f.own(t, media.Item{Type: media.Series, Name: "Gamma", ProviderIDs: map[string]string{"Tmdb": "3"}})
+	if err := f.titles.Sync(t.Context(), media.MediaSeries, 3); err != nil {
+		t.Fatal(err)
+	}
+	f.set(t, f.alice, media.MediaSeries, 3, domain.StatusDropped)
+	owner := domain.User{ID: f.alice.UserID, Email: "alice@example.com", Role: &domain.Role{Permissions: []domain.Permission{domain.LibraryView}}}
+	for personal, want := range map[bool]bool{false: true, true: false} {
+		program := domain.AgentActor(owner, domain.Token{ID: 1, UserID: owner.ID, Role: *owner.Role, Personal: personal})
+		events, err := f.Calendar(t.Context(), program, CalendarQuery{Days: 30, Scope: ScopeLibrary})
+		if err != nil || (len(events) > 0) != want {
+			t.Errorf("personal %v: %d events, %v", personal, len(events), err)
+		}
+	}
+}
+
 func TestCalendarCombinesListAndInventory(t *testing.T) {
 	f := newFixture(t)
 	f.own(t, media.Item{Type: media.Series, Name: "Gamma", ProviderIDs: map[string]string{"Tmdb": "3"}})

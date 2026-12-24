@@ -1506,7 +1506,7 @@
   "dl.problem.category": "SABnzbd hat die Kategorie für MediaManager nicht. Lege sie dort an, dann geht es weiter.",
   "dl.problem.whatIf": "Der Vorschaumodus ist an. Es geht weiter, sobald er aus ist.",
   "dl.problem.rejected": "SABnzbd hat die Datei nicht angenommen.",
-  "dl.problem.sameName": "SABnzbd hat schon einen Auftrag mit diesem Namen. Prüfe dort, ob er dasselbe ist. „Noch einmal versuchen“ übergibt trotzdem.",
+  "dl.problem.sameName": "SABnzbd hat schon einen Auftrag mit diesem Namen. Prüfe dort, ob er dasselbe ist.",
   "dl.problem.notFound": "SABnzbd hat den Auftrag nicht, obwohl die Übergabe unklar endete. Prüfe es dort. „Noch einmal versuchen“ sucht erst und übergibt dann neu.",
   "dl.problem.otherPlace": "SABnzbd hat den Auftrag in eine andere Kategorie gelegt.",
   "dl.problem.load": "SABnzbd konnte den Download nicht abschließen.",
@@ -1706,5 +1706,6 @@
   "quality.note.several": "hat mehrere Tonspuren, der Name sagt nicht welche",
   "quality.note.nameDiffers": "heißt anders: %s. Der Indexer sagt, dass es dieser Titel ist",
   "quality.note.compressed": "für diese Auflösung stark komprimiert",
-  "rel.noGrabs": "Der Indexer erlaubt gerade keine weiteren Downloads."
+  "rel.noGrabs": "Der Indexer erlaubt gerade keine weiteren Downloads.",
+  "dl.problem.busy": "Andere Aufträge kommen zuerst. Es geht von selbst weiter."
 }

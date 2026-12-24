@@ -78,15 +78,15 @@ func (s *Service) jobDownloads(ctx context.Context, jobs []sabnzbd.Job, entries 
 
 // job reports whether the actor may know about a job. Jobs of others are judged by
 // where they will end up.
-func (v sight) job(id, folder string, mine map[string]*Download) bool {
+func (v sight) job(id, category string, setup sabnzbd.Setup, mine map[string]*Download) bool {
 	if d := mine[id]; d != nil && !v.download(*d) {
 		return false
 	}
-	return v.place(folder)
+	return v.category(setup, category)
 }
 
-func (v sight) entry(e sabnzbd.Entry, folder string, mine map[string]*Download) bool {
-	return v.job(e.ID, folder, mine) && v.place(e.Storage)
+func (v sight) entry(e sabnzbd.Entry, setup sabnzbd.Setup, mine map[string]*Download) bool {
+	return v.job(e.ID, e.Category, setup, mine) && v.place(e.Storage)
 }
 
 // Overview returns the state of all downloads. watching keeps it current.
@@ -106,30 +106,21 @@ func (s *Service) Overview(ctx context.Context, actor domain.Actor, watching boo
 	health, queue, history, setup, files := l.health, l.queue, l.history, l.setup, l.files
 	l.mu.Unlock()
 	health.Configured, _ = s.Configured()
-	out := Overview{Health: health, Version: queue.Version, Paused: queue.Paused, Speed: queue.Speed, Free: queue.Free, WhatIf: s.Safety().WhatIf}
+	out := Overview{Health: health, Version: queue.Version, Paused: queue.Paused, Free: queue.Free, WhatIf: s.Safety().WhatIf}
 	mine, err := s.jobDownloads(ctx, queue.Jobs, history)
 	if err != nil {
 		return out, err
 	}
+	out.Jobs, out.Speed, out.TimeLeft = see.queue(queue, setup, mine, files)
 	shown := map[int64]bool{}
-	for _, j := range queue.Jobs {
-		if !see.job(j.ID, setup.Folder(j.Category), mine) {
-			continue
+	for _, j := range out.Jobs {
+		if j.Download != nil {
+			shown[j.Download.ID] = true
 		}
-		v := JobView{Job: j, Download: mine[j.ID], FilesLeft: files[j.ID].files, Files: files[j.ID].all}
-		if v.Download != nil {
-			shown[v.Download.ID] = true
-		}
-		out.Jobs = append(out.Jobs, v)
 		out.Size, out.Left = out.Size+j.Size, out.Left+j.Left
 	}
-	if len(out.Jobs) == len(queue.Jobs) {
-		out.TimeLeft = queue.TimeLeft
-	} else if n := len(out.Jobs); n > 0 {
-		out.TimeLeft = out.Jobs[n-1].TimeLeft
-	}
 	for _, e := range history {
-		if see.entry(e, setup.Folder(e.Category), mine) {
+		if see.entry(e, setup, mine) {
 			out.History = append(out.History, EntryView{Entry: e, Download: mine[e.ID]})
 		}
 	}
@@ -145,21 +136,74 @@ func (s *Service) Overview(ctx context.Context, actor domain.Actor, watching boo
 	return out, nil
 }
 
+// queue returns the jobs somebody may know about, with speed and remaining time.
+func (v sight) queue(q sabnzbd.Queue, setup sabnzbd.Setup, mine map[string]*Download, files map[string]left) ([]JobView, int64, time.Duration) {
+	var out []JobView
+	for _, j := range q.Jobs {
+		if v.job(j.ID, j.Category, setup, mine) {
+			out = append(out, JobView{Job: j, Download: mine[j.ID], FilesLeft: files[j.ID].files, Files: files[j.ID].all})
+		}
+	}
+	if len(out) == len(q.Jobs) {
+		return out, q.Speed, q.TimeLeft
+	}
+	speed, left := alone(out, q.Speed)
+	return out, speed, left
+}
+
+// alone returns speed and remaining time as if there were no other jobs, and changes the
+// jobs accordingly: SABnzbd counts everything that comes before them.
+func alone(jobs []JobView, speed int64) (int64, time.Duration) {
+	if !slices.ContainsFunc(jobs, func(j JobView) bool { return j.Status == "downloading" }) {
+		speed = 0
+	}
+	var left int64
+	var total time.Duration
+	for i := range jobs {
+		jobs[i].TimeLeft = 0
+		if jobs[i].Status == "paused" || speed <= 0 {
+			continue
+		}
+		left += jobs[i].Left
+		total = time.Duration(float64(left)/float64(speed)) * time.Second
+		jobs[i].TimeLeft = total
+	}
+	return speed, total
+}
+
 // Download returns one download with its job, if SABnzbd has it.
 func (s *Service) Download(ctx context.Context, actor domain.Actor, id int64) (Download, *JobView, error) {
 	d, err := s.downloadFor(ctx, actor, id)
 	if err != nil || d.Job == "" {
 		return d, nil, err
 	}
-	s.live.mu.Lock()
-	defer s.live.mu.Unlock()
-	for _, j := range s.live.queue.Jobs {
-		if j.ID == d.Job {
-			f := s.live.files[j.ID]
-			return d, &JobView{Job: j, Download: &d, FilesLeft: f.files, Files: f.all}, nil
+	jobs, _, err := s.visible(ctx, actor)
+	if err != nil {
+		return d, nil, err
+	}
+	for i := range jobs {
+		if jobs[i].ID == d.Job {
+			return d, &jobs[i], nil
 		}
 	}
 	return d, nil, nil
+}
+
+// visible returns the jobs of the queue somebody may know about, and the speed.
+func (s *Service) visible(ctx context.Context, actor domain.Actor) ([]JobView, int64, error) {
+	see, err := s.sight(ctx, actor)
+	if err != nil {
+		return nil, 0, err
+	}
+	s.live.mu.Lock()
+	queue, setup, files := s.live.queue, s.live.setup, s.live.files
+	s.live.mu.Unlock()
+	mine, err := s.jobDownloads(ctx, queue.Jobs, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	jobs, speed, _ := see.queue(queue, setup, mine, files)
+	return jobs, speed, nil
 }
 
 // DownloadList returns downloads somebody may see, active ones first.
@@ -204,8 +248,12 @@ func (s *Service) Totals(ctx context.Context, actor domain.Actor) (Totals, error
 	if err != nil {
 		return Totals{}, err
 	}
+	_, speed, err := s.visible(ctx, actor)
+	if err != nil {
+		return Totals{}, err
+	}
 	s.live.mu.Lock()
-	out := Totals{Problem: s.live.health.Problem, Speed: s.live.queue.Speed}
+	out := Totals{Problem: s.live.health.Problem, Speed: speed}
 	s.live.mu.Unlock()
 	out.Configured, _ = s.Configured()
 	for _, d := range list {

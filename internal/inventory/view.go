@@ -596,6 +596,15 @@ func (h Hidden) Inside(file string) bool {
 	return slices.ContainsFunc(h.folders, func(folder string) bool { return strings.EqualFold(file, folder) || inside(file, folder) })
 }
 
+// Named reports whether a path that is not below the root contains the name of a hidden
+// folder: another program may have the same folders somewhere else.
+func (h Hidden) Named(dir string) bool {
+	in := "/" + strings.ToLower(strings.Trim(dir, "/")) + "/"
+	return slices.ContainsFunc(h.folders, func(folder string) bool {
+		return strings.Contains(in, "/"+strings.ToLower(strings.Trim(folder, "/"))+"/")
+	})
+}
+
 // Hidden returns what is hidden from everybody who is not an administrator.
 func (s *Service) Hidden(ctx context.Context) (Hidden, error) {
 	out := Hidden{Titles: map[string]bool{}}

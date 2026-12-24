@@ -69,7 +69,9 @@ includes what other programs use through the same Prowlarr.
 ## Load
 
 **Load** hands the release over to SABnzbd. MediaManager fetches the NZB file itself, so
-neither the key of Prowlarr nor that of the indexer reaches SABnzbd.
+neither the key of Prowlarr nor that of the indexer reaches SABnzbd. A download link may
+lead to a public address or to an indexer in your own network, if Prowlarr knows that one
+by IP address or by an internal name such as `my-indexer` or `indexer.lan`.
 
 A release is never loaded twice by accident: not by a double click, a lost connection
 or a restart in the middle of a hand-over. If it is unknown whether SABnzbd has received

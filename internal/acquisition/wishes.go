@@ -69,7 +69,7 @@ func (s *Service) searchWish(ctx context.Context, w wishes.Stored) error {
 			continue
 		}
 		v := store.Search{Title: w.Title, Scope: scope, Purpose: domain.PurposeMissing, Origin: domain.OriginWish}
-		if _, _, err := s.store.AddSearch(ctx, v, s.task(TaskSearch, TaskSearchHidden, false, 0, domain.SystemActor())); err != nil {
+		if _, _, err := s.store.AddSearch(ctx, v, nil, s.task(TaskSearch, TaskSearchHidden, false, 0, domain.SystemActor())); err != nil {
 			return err
 		}
 	}

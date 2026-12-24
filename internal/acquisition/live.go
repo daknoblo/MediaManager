@@ -3,6 +3,7 @@ package acquisition
 import (
 	"context"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -135,6 +136,16 @@ func (s *Service) untilNextPoll() time.Duration {
 	}
 }
 
+// unknown reports whether a job has a category that was added in the meantime.
+func (l *live) unknown(jobs []sabnzbd.Job) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.ContainsFunc(jobs, func(j sabnzbd.Job) bool {
+		_, known := l.setup.Find(j.Category)
+		return !known && j.Category != ""
+	})
+}
+
 // poll reads the queue and what depends on it, and updates the downloads. With all
 // set, nothing that is only a little old is good enough.
 func (s *Service) poll(ctx context.Context, all bool) error {
@@ -180,7 +191,7 @@ func (s *Service) poll(ctx context.Context, all bool) error {
 		return fail(err)
 	}
 	var setup *sabnzbd.Setup
-	if all || setupAge >= pollSetup {
+	if all || setupAge >= pollSetup || (setupAge >= 10*time.Second && l.unknown(queue.Jobs)) {
 		v, err := sab.Setup(ctx)
 		if err != nil {
 			return fail(err)
