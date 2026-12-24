@@ -62,11 +62,12 @@ type Client struct {
 	base *url.URL
 	key  string
 	http *http.Client
+	once *http.Client // for what Prowlarr counts
 }
 
 // New creates a client for the given address and API key.
 func New(address, key string) *Client {
-	c := &Client{key: strings.TrimSpace(key), http: httpx.NewClient(0)}
+	c := &Client{key: strings.TrimSpace(key), http: httpx.NewClient(0), once: httpx.NewOnceClient(0)}
 	if u, err := url.Parse(strings.TrimRight(strings.TrimSpace(address), "/")); err == nil && u.Host != "" && (u.Scheme == "http" || u.Scheme == "https") {
 		u.RawQuery, u.Fragment, u.User = "", "", nil
 		c.base = u
@@ -91,13 +92,17 @@ func (c *Client) request(ctx context.Context, path string, q url.Values) (*http.
 }
 
 func (c *Client) get(ctx context.Context, limit time.Duration, path string, q url.Values, out any) error {
+	return c.read(ctx, c.http, limit, path, q, out)
+}
+
+func (c *Client) read(ctx context.Context, by *http.Client, limit time.Duration, path string, q url.Values, out any) error {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	req, err := c.request(ctx, path, q)
 	if err != nil {
 		return err
 	}
-	resp, err := c.http.Do(req)
+	resp, err := by.Do(req)
 	if err != nil {
 		return ErrUnreachable
 	}
@@ -383,7 +388,7 @@ func (c *Client) Search(ctx context.Context, q Query) ([]Release, error) {
 		Published time.Time `json:"publishDate"`
 		Download  string    `json:"downloadUrl"`
 	}
-	if err := c.get(ctx, searchTimeout, "/api/v1/search", form, &answer); err != nil {
+	if err := c.read(ctx, c.once, searchTimeout, "/api/v1/search", form, &answer); err != nil {
 		return nil, err
 	}
 	var out []Release
@@ -443,7 +448,7 @@ func (c *Client) File(ctx context.Context, link, trusted string) ([]byte, error)
 		return nil, err
 	}
 	req.Header.Set("Accept", "*/*")
-	first := *c.http
+	first := *c.once
 	first.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := first.Do(req)
 	if err != nil {

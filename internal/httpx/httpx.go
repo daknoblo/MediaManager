@@ -42,6 +42,22 @@ func NewClient(timeout time.Duration) *http.Client {
 	}
 }
 
+// once opens a connection for each request. Go repeats a GET by itself if a connection it
+// has used before breaks without an answer.
+var once = func() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DisableKeepAlives = true
+	return t
+}()
+
+// NewOnceClient is NewClient for requests that count somewhere else, so that none is ever
+// sent twice without anybody knowing.
+func NewOnceClient(timeout time.Duration) *http.Client {
+	c := NewClient(timeout)
+	c.Transport = once
+	return c
+}
+
 func sameHostOnly(req *http.Request, via []*http.Request) error {
 	if len(via) >= maxRedirects {
 		return fmt.Errorf("stopped after %d redirects", maxRedirects)
