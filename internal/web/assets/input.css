@@ -114,10 +114,15 @@ html {
   }
 
   .nav-link {
-    @apply flex items-center rounded-md px-3 py-2.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100 md:py-1.5;
+    @apply flex items-center rounded-full px-3.5 py-2.5 text-slate-400 transition-colors duration-150 hover:bg-slate-400/10 hover:text-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indigo-400 motion-reduce:transition-none md:py-1.5;
   }
-  .nav-link-active {
-    @apply bg-slate-800 text-slate-100;
+  .nav-link-active,
+  .nav-link-active:hover {
+    @apply bg-indigo-400/20 text-white;
+  }
+  /* Counters are circles that grow sideways with their number. */
+  .nav-link .badge {
+    @apply inline-flex h-5 min-w-[1.25rem] items-center justify-center px-1.5 py-0 text-[0.6875rem] tabular-nums;
   }
 
   /* Pages of the open area. Scrolls sideways on phones. */
@@ -149,13 +154,13 @@ html {
     display: none;
   }
   .nav-panel {
-    @apply absolute inset-x-0 top-full grid max-h-[80vh] gap-1 overflow-y-auto border-y border-slate-800 bg-slate-950 px-4 py-3 text-sm shadow-xl shadow-black/40;
+    @apply absolute inset-x-0 top-full grid max-h-[80vh] gap-1 overflow-y-auto rounded-b-2xl border-y border-slate-800 bg-slate-950 px-4 py-3 text-sm shadow-xl shadow-black/40;
   }
   .nav-panel .nav-link {
     @apply min-h-[2.75rem] text-base;
   }
   .nav-toggle {
-    @apply inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-md border border-slate-800 text-slate-300 transition hover:bg-slate-800 hover:text-slate-100;
+    @apply inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border border-slate-800 text-slate-300 transition-colors duration-150 hover:bg-slate-400/10 hover:text-slate-100 motion-reduce:transition-none;
   }
 
   /* Choices that work as links or submit buttons. */
@@ -329,74 +334,43 @@ html {
 }
 
 /* The menu above the pages, from tablets on: areas in the first row, pages of the open one in
-   the second. Tab, funnel and second row are one surface with one outline. The funnel is
-   drawn by the tab itself, so it is always where the tab is. */
+   the second. The tab of the open area flows like a funnel into the second row. It draws that
+   shape itself, so it is always where the tab is. */
 @media (min-width: 768px) {
   .main-nav {
-    --surface: #0c1428;
-    --line: #2b3a55;
-    --funnel: 0.75rem;
-    --spread: 1.5rem;
+    --surface: #0e1730;
+    --line: #263450;
     container-type: inline-size;
+    overflow: clip;
+    border: 1px solid var(--line);
+    border-radius: 1.25rem;
   }
   .area-nav {
-    @apply flex items-start gap-1 rounded-t-xl border border-b-0 px-2 pt-1.5 text-sm;
-    border-color: var(--line);
-    padding-bottom: var(--funnel);
-  }
-  .main-nav .nav-link:focus-visible {
-    @apply outline outline-2 outline-indigo-400;
-    outline-offset: -2px;
+    @apply flex gap-1 px-4 pt-2 text-sm;
+    padding-bottom: calc(0.5rem + 1px);
   }
   .area-tab {
-    @apply relative gap-1.5 whitespace-nowrap px-4;
+    @apply relative h-8 gap-1.5 whitespace-nowrap px-4;
   }
   .area-tab-open,
   .area-tab-open:hover {
     background: none;
     isolation: isolate;
   }
-  /* First the outline as a filled shape, then the surface a little smaller on top of it. It
-     covers the upper edge of the second row, so that no line is left in between. */
-  .area-tab-open::before,
-  .area-tab-open::after {
-    --r: 0.375rem;
+  .area-tab-open::before {
     content: "";
     position: absolute;
     z-index: -1;
-    inset: 0 calc(-1 * var(--spread)) calc(-1 * var(--funnel) - 1px);
-    clip-path: polygon(
-      var(--l) calc(var(--t) + var(--r)),
-      calc(var(--l) + 0.29 * var(--r)) calc(var(--t) + 0.29 * var(--r)),
-      calc(var(--l) + var(--r)) var(--t),
-      calc(100% - var(--l) - var(--r)) var(--t),
-      calc(100% - var(--l) - 0.29 * var(--r)) calc(var(--t) + 0.29 * var(--r)),
-      calc(100% - var(--l)) calc(var(--t) + var(--r)),
-      calc(100% - var(--l)) calc(100% - var(--funnel) - 1px + var(--b)),
-      calc(100% - var(--e)) calc(100% - 1px),
-      calc(100% - var(--e)) 100%,
-      var(--e) 100%,
-      var(--e) calc(100% - 1px),
-      var(--l) calc(100% - var(--funnel) - 1px + var(--b))
-    );
-  }
-  .area-tab-open::before {
-    --l: var(--spread);
-    --t: 0px;
-    --b: 0px;
-    --e: 0px;
-    background: var(--line);
-  }
-  .area-tab-open::after {
-    --l: calc(var(--spread) + 1px);
-    --t: 1px;
-    --b: 0.62px;
-    --e: 2.24px;
+    inset: 0 0 calc(-0.5rem - 2px);
+    border: 1px solid var(--line);
+    border-bottom: 0;
+    border-radius: 1rem 1rem 0 0;
     background: var(--surface);
   }
   .sub-nav {
-    @apply mx-0 flex-wrap overflow-visible rounded-b-xl border px-2 py-1.5;
-    border-color: var(--line);
+    @apply mx-0 flex-wrap overflow-visible border-b-0 px-3 pb-2.5 pt-2;
+    margin-top: -1px;
+    border-top: 1px solid var(--line);
     background: var(--surface);
   }
   .sub-nav-account {
@@ -407,10 +381,10 @@ html {
   }
   /* A page without a second row starts where the others do. */
   .main-nav-single {
-    margin-bottom: 3.125rem;
+    margin-bottom: 3.1875rem;
   }
   .main-nav-single .area-nav {
-    @apply rounded-b-xl border-b pb-1.5;
+    @apply pb-2;
   }
   /* Little room: the pages move together instead of wrapping. */
   @container (max-width: 51rem) {
@@ -418,16 +392,72 @@ html {
       @apply gap-0;
     }
     .sub-nav .nav-link {
-      @apply px-2;
+      @apply px-2.5;
     }
   }
   /* The longest row, the planning in German, stays in one line on a small tablet. */
   @container (max-width: 46rem) {
     .sub-nav {
-      @apply px-1;
+      @apply px-2;
     }
     .sub-nav .nav-link {
-      @apply px-1.5 text-[0.8125rem];
+      @apply px-2 text-[0.8125rem];
+    }
+  }
+}
+
+/* The silhouette only has circular arcs and straight lines that touch them, so there is no
+   corner. The outline and the surface on top of it share their centres, which keeps the line
+   equally thick everywhere. Both go on to the edges of the menu, where they are cut off: the
+   line between the rows is a part of the same shape and has no seam. Browsers without shape()
+   show a plain rounded tab. */
+@supports (clip-path: shape(from 0px 0px, hline to 1px)) {
+  @media (min-width: 768px) {
+    .area-tab-open::before,
+    .area-tab-open::after {
+      --o: 0px; /* how much smaller the shape is */
+      --upper: calc(1rem - var(--o)); /* radii of the arcs */
+      --lower: calc(1.625rem + var(--o));
+      --sin: 0.92718; /* of 68 degrees, how far the arcs turn */
+      --cos: 0.37461;
+      --top: calc(200rem + 0.625rem); /* from the edge to where the upper edge starts */
+      --foot: calc(var(--top) - 2.781rem); /* and to where the curve leaves the line */
+      --x1: calc(var(--foot) + var(--lower) * var(--sin));
+      --y1: calc(0.875rem + var(--lower) * var(--cos));
+      --x2: calc(var(--top) - var(--upper) * var(--sin));
+      --y2: calc(1rem - var(--upper) * var(--cos));
+      --y: calc(2.5rem + var(--o)); /* the line between the rows */
+      content: "";
+      position: absolute;
+      z-index: -1;
+      inset: 0 -200rem -0.75rem;
+      border: 0;
+      border-radius: 0;
+      background: var(--line);
+      clip-path: shape(
+        from 0px var(--y),
+        hline to var(--foot),
+        arc to var(--x1) var(--y1) of var(--lower) ccw,
+        line to var(--x2) var(--y2),
+        arc to var(--top) var(--o) of var(--upper) cw,
+        hline to calc(100% - var(--top)),
+        arc to calc(100% - var(--x2)) var(--y2) of var(--upper) cw,
+        line to calc(100% - var(--x1)) var(--y1),
+        arc to calc(100% - var(--foot)) var(--y) of var(--lower) ccw,
+        hline to 100%,
+        vline to 100%,
+        hline to 0px,
+        close
+      );
+    }
+    .area-tab-open::after {
+      --o: 1px;
+      bottom: -1rem; /* beyond the outline, or its lower edge would shine through */
+      background: var(--surface);
+    }
+    .sub-nav:not(.sub-nav-account) {
+      margin-top: 0;
+      border-top: 0;
     }
   }
 }

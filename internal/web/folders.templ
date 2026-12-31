@@ -11,7 +11,7 @@ import (
 
 // settingsNav links the parts of the settings. Two of them are pages of their own.
 templ settingsNav(t *i18n.Translator, active string) {
-	<nav aria-label={ t.T("settings.tabs.label") } class="mb-5 flex flex-wrap gap-2 rounded-xl border border-slate-800 bg-slate-900/50 p-2">
+	<nav aria-label={ t.T("settings.tabs.label") } class="mb-5 flex flex-wrap gap-1 rounded-2xl border border-slate-800 bg-slate-900/50 p-2">
 		for _, tab := range SettingsTabs {
 			<a href={ templ.SafeURL(SettingsURL(tab)) } data-settings-tab={ tab } class={ "nav-link text-sm", templ.KV("nav-link-active", active == tab) }
 				if active == tab {
