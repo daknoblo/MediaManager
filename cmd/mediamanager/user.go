@@ -101,10 +101,10 @@ func listUsers(ctx context.Context, accounts *auth.Accounts, out io.Writer) erro
 	lines := []string{"EMAIL\tROLE\tMODULES\tSTATE\tLAST SEEN"}
 	for _, u := range users {
 		role, modules, state, seen := "-", "-", "active", "never"
-		switch {
-		case u.Role == domain.RoleAdmin:
+		switch u.Role {
+		case domain.RoleAdmin:
 			role, modules = string(u.Role), "all"
-		case u.Role == domain.RoleUser:
+		case domain.RoleUser:
 			role = string(u.Role)
 			if len(u.Modules) > 0 {
 				modules = strings.Trim(strings.ReplaceAll(fmt.Sprint(u.Modules), " ", ","), "[]")
