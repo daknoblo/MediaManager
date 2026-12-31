@@ -723,7 +723,7 @@ func TestARestartWaitsForInterruptedSearchesOfPeople(t *testing.T) {
 	f.clock = time.Now().Add(time.Second)
 	f.runSearch(id)
 	n := f.queries(ix)
-	if f.pass(time.Second); f.queries(ix) != n {
+	if f.pass(2 * time.Minute); f.queries(ix) != n {
 		t.Fatal("the first question may not be counted yet")
 	}
 	if f.pass(10 * time.Minute); f.queries(ix) != n+1 {

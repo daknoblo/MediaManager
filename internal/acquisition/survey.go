@@ -230,7 +230,7 @@ func (s *Service) unsettled(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	if slices.ContainsFunc(searches, func(q store.Search) bool {
-		return q.Origin != domain.OriginGap && q.CreatedAt.Before(begun) && !q.FinishedAt.IsZero() && q.FinishedAt.After(begun.Add(-countedLate))
+		return q.Origin != domain.OriginGap && q.CreatedAt.Before(begun) && !q.FinishedAt.IsZero() && now.Sub(q.FinishedAt) < countedLost
 	}) {
 		return true, nil
 	}
