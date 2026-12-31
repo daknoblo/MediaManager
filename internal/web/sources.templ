@@ -185,7 +185,7 @@ templ collectionBody(d CollectionData) {
 		}
 		<div class="mb-6 grid gap-3 sm:grid-cols-2">
 			for _, entry := range d.Results {
-				@collectionEntry(d.Layout.T, entry, false, d.Ownership[media.Key(entry.Type,entry.TMDBID)])
+				@collectionEntry(d.Layout.T, entry, false, d.Ownership[media.Key(entry.Type,entry.TMDBID)], d.Hidden[media.Key(entry.Type,entry.TMDBID)])
 			}
 		</div>
 	}
@@ -195,7 +195,7 @@ templ collectionBody(d CollectionData) {
 	}
 	<div id="virtual-entries" data-collection-revision={ strconv.FormatInt(d.Revision,10) } class="grid gap-3 sm:grid-cols-2">
 		for _, entry := range d.Entries {
-			@collectionEntry(d.Layout.T, entry, true, d.Ownership[media.Key(entry.Type,entry.TMDBID)])
+			@collectionEntry(d.Layout.T, entry, true, d.Ownership[media.Key(entry.Type,entry.TMDBID)], d.Hidden[media.Key(entry.Type,entry.TMDBID)])
 		}
 	</div>
 	if Can(ctx, domain.Download) {
@@ -219,7 +219,7 @@ templ collectionBody(d CollectionData) {
 	}
 }
 
-templ collectionEntry(t *i18n.Translator, v media.VirtualEntry, remove bool, ownership string) {
+templ collectionEntry(t *i18n.Translator, v media.VirtualEntry, remove bool, ownership string, hidden bool) {
 	<article class="card flex gap-3" data-collection-entry={ media.Key(v.Type,v.TMDBID) }>
 		if v.Poster != "" {
 			<img class="h-24 w-16 rounded object-cover" src={ posterURL(v.Poster) } alt="" loading="lazy"/>
@@ -251,6 +251,9 @@ templ collectionEntry(t *i18n.Translator, v media.VirtualEntry, remove bool, own
 				<p class="text-sm text-slate-400" data-collection-ownership="partial">{ t.T("sources.partiallyOwned") }</p>
 			} else if ownership == media.OwnershipUnverified {
 				<p class="text-sm text-amber-200" data-collection-ownership="unverified">{ t.T("sources.ownershipUnverified") }</p>
+			}
+			if hidden {
+				<p class="text-sm text-amber-200" data-collection-hidden><a class="hover:underline" href="/gaps/hidden">{ t.T("sources.hidden") }</a></p>
 			}
 			if v.TMDBID > 0 {
 				@collectionForm(t,v.Type,v.TMDBID,remove || Target(ctx,WatchURL(v.Type,v.TMDBID)).Watching)
@@ -297,7 +300,7 @@ templ watchForm(t *i18n.Translator,kind string,id int64,watching,suggestion bool
 }
 
 templ CollectionAddedEntry(t *i18n.Translator,v media.VirtualEntry) {
-	@collectionEntry(t,v,true,"")
+	@collectionEntry(t,v,true,"",false)
 }
 
 func watchContext(suggestion bool) string {

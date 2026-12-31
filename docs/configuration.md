@@ -159,4 +159,6 @@ faster.
   not own are listed.
 - With several servers, an episode counts as present if any of them has it. Files in
   [media folders](files.md#media-server-and-folders) count as well.
+- [Hidden gaps](planning.md#hide-gaps) do not count: a series counts as complete if nothing else
+  is missing.
 - Titles under *Wanted* are compared too, but never count as owned.

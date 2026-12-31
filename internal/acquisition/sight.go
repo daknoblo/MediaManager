@@ -43,12 +43,13 @@ func (v sight) own(user int64, agent string) bool {
 }
 
 // about reports whether the actor may know that somebody deals with a title. Wishes
-// are made by people who cannot see what is hidden, so they give nothing away.
+// are made by people who cannot see what is hidden, and gaps are those everybody sees, so
+// they give nothing away.
 func (v sight) about(title media.Title, concealed bool, origin string, user int64, agent string) bool {
 	if v.all {
 		return true
 	}
-	return !concealed && (!v.hidden.Titles[title.Key()] || origin == domain.OriginWish || v.own(user, agent))
+	return !concealed && (!v.hidden.Titles[title.Key()] || origin == domain.OriginWish || origin == domain.OriginGap || v.own(user, agent))
 }
 
 func (v sight) search(q store.Search) bool {

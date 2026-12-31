@@ -75,6 +75,7 @@ const (
 	handoffLane = "handoff"
 	hitsUsable  = 7 * 24 * time.Hour
 	searchKept  = 14 * 24 * time.Hour
+	gapUsable   = 30 * 24 * time.Hour // nobody has asked for it, so it waits longer
 )
 
 // Indexers is the part of Prowlarr this package uses.
@@ -116,6 +117,7 @@ type Service struct {
 	}
 	surveyMu  sync.Mutex
 	surveying surveying
+	gapping   pausing // of the search for gaps, guarded by surveyMu
 	// What concealedFiles has worked out, and from which state.
 	secretMu   sync.Mutex
 	secret     func(at string, since time.Time) bool
@@ -148,15 +150,15 @@ func New(cfg *config.Manager, st *store.Store, ops *fileops.Service, model *titl
 	}
 	queue.Handle(TaskWishes, tasks.Handler{Lane: "maintenance", MaxAttempts: 2, Private: true, Run: func(ctx context.Context, _ domain.Task) error { return s.searchWishes(ctx) }})
 	// Its own lane: whoever searches does not wait for it. What it does is on its own page.
-	queue.Handle(TaskSurvey, tasks.Handler{Lane: surveyLane, MaxAttempts: 1, Private: true, Run: func(ctx context.Context, _ domain.Task) error { return s.survey(ctx) }})
+	queue.Handle(TaskSurvey, tasks.Handler{Lane: surveyLane, MaxAttempts: 1, Private: true, Run: func(ctx context.Context, _ domain.Task) error { return errors.Join(s.searchGaps(ctx), s.survey(ctx)) }})
 	queue.Plan(TaskSurvey, tasks.Timetable{Type: TaskSurvey, Every: func() time.Duration {
-		if d := cfg.Get().Downloads; !d.Survey.Enabled || !d.Prowlarr.Ready() {
+		if d := cfg.Get().Downloads; (!d.Survey.Enabled && !d.Gaps.Enabled) || !d.Prowlarr.Ready() {
 			return 0
 		}
 		return surveyEvery
 	}})
 	queue.Handle(TaskCleanup, tasks.Handler{Lane: "maintenance", MaxAttempts: 2, Run: func(ctx context.Context, _ domain.Task) error {
-		return st.PurgeSearches(ctx, s.now().Add(-searchKept))
+		return st.PurgeSearches(ctx, s.now().Add(-searchKept), s.now().Add(-2*gapUsable))
 	}})
 	daily := func() time.Duration { return 24 * time.Hour }
 	queue.Plan(TaskWishes, tasks.Timetable{Type: TaskWishes, Every: func() time.Duration {
@@ -181,6 +183,15 @@ func (s *Service) Run(ctx context.Context) {
 	both.Go(func() { s.watchQueue(ctx) })
 	both.Go(func() { s.watchIndexers(ctx) })
 	both.Wait()
+}
+
+// usable reports whether somebody can still choose from what a search has found.
+func (s *Service) usable(q store.Search) bool {
+	age := hitsUsable
+	if q.Origin == domain.OriginGap {
+		age = gapUsable
+	}
+	return q.State == domain.SearchDone && s.now().Sub(q.FinishedAt) <= age
 }
 
 // Configured says which services are set up.

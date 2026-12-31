@@ -541,6 +541,9 @@ templ wishRequests(d WishesData) {
 							<p class="break-words rounded-md bg-slate-900/60 px-3 py-2 text-sm">{ w.User }: { w.Note }</p>
 						}
 					}
+					if h := d.hidden(r.First()); h != nil && d.State != domain.WishApproved {
+						<p class="text-sm text-amber-200" data-wish-hidden>{ t.T("wish.hidden", FormatTimeValue(h.At)) }</p>
+					}
 					if r.First().Answer != "" {
 						<p class="break-words text-sm text-slate-300">{ t.T("wish.answer", r.First().Answer) }</p>
 					}

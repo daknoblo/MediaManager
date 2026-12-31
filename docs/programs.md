@@ -76,6 +76,10 @@ If the container is reached under another name than `mediamanager`, add it to
 - **How far something is:** `list_progress` returns the same
   [chain](downloads.md#on-the-way) as the interface: step, state, reason, and in
   `next_operation` what leads on. `get_title`, `list_gaps` and `list_wishes` contain it as well.
+- **What is missing:** `list_gaps` leaves out what people have
+  [hidden](planning.md#hide-gaps). With `hidden` it lists that instead, with the reason. Programs
+  cannot hide anything. What the [regular search](downloads.md#regular-search-for-gaps) has found
+  shows up in `list_progress` as a choice to make.
 - **Smaller or better:** `list_improvements` returns what the
   [scheduled check](downloads.md#scheduled-check) has found. Its releases have no number:
   `search_releases` finds the current ones. `get_overview` says how much space replacing and

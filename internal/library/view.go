@@ -31,10 +31,13 @@ func (s *Service) View(ctx context.Context) *View {
 	}
 	if v.Err == nil {
 		v.Run = v.Saved
-		if v.Saved != nil && v.Saved.Metadata.Basis != "" {
+		if v.Saved != nil {
 			// Preserve the saved reference list for links to older scan results.
 			run := *v.Saved
-			overlayMembership(&run, v.Settings, v.Catalog)
+			if run.Metadata.Basis != "" {
+				overlayMembership(&run, v.Settings, v.Catalog)
+			}
+			v.Err = s.setAside(ctx, &run)
 			v.Run = &run
 		}
 	}
@@ -44,7 +47,18 @@ func (s *Service) View(ctx context.Context) *View {
 // CurrentRun overlays live membership on saved metadata without a server or
 // TMDB request. Deletions/disablement affect ownership immediately; gap and
 // release evaluations remain explicitly pending until recomputation finishes.
+//
+// What is hidden does not count in it.
 func (s *Service) CurrentRun(ctx context.Context) (*media.ScanRun, error) {
+	run, err := s.currentRun(ctx)
+	if err != nil || run == nil {
+		return run, err
+	}
+	return run, s.setAside(ctx, run)
+}
+
+// currentRun is the same with everything that is hidden.
+func (s *Service) currentRun(ctx context.Context) (*media.ScanRun, error) {
 	run, err := s.store.LatestSuccessfulRun(ctx)
 	if err != nil || run == nil || run.Metadata.Basis == "" {
 		return run, err
@@ -279,8 +293,28 @@ func currentLibrary(id, name string, refs []media.Reference) (string, string) {
 	return "", ""
 }
 
-// Findings returns the gaps of run with their current memberships.
+// Findings returns the gaps of run that count, with their current memberships. Nothing else
+// reads them, so what is hidden here is hidden everywhere.
 func (s *Service) Findings(ctx context.Context, run *media.ScanRun) ([]media.Finding, error) {
+	all, err := s.gaps(ctx, run)
+	if err != nil {
+		return nil, err
+	}
+	h, err := s.hiding(ctx)
+	if err != nil {
+		return nil, err
+	}
+	of, out := collections(run), []media.Finding{}
+	for _, f := range all {
+		if f, _, ok := h.strip(f, of); ok {
+			out = append(out, f)
+		}
+	}
+	return out, nil
+}
+
+// gaps returns the gaps of run, also the hidden ones.
+func (s *Service) gaps(ctx context.Context, run *media.ScanRun) ([]media.Finding, error) {
 	fs, err := s.store.FindingsForRun(ctx, run.ID)
 	if err != nil || run.Metadata.Basis == "" {
 		return fs, err

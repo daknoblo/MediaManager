@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"github.com/daknoblo/MediaManager/internal/library"
 	"slices"
 	"strings"
 
@@ -159,6 +160,17 @@ type WishesData struct {
 	Requests []wishes.Request
 	State    domain.WishState // of the requests
 	Chains   []chain.Chain
+	Hidden   []library.HiddenGap // gaps that do not count, for people who decide
+}
+
+// hidden returns the hidden gap a wish is about, or nil.
+func (d WishesData) hidden(w wishes.Stored) *library.HiddenGap {
+	for i, v := range d.Hidden {
+		if v.Kind == w.Title.Kind && v.TMDBID == w.Title.TMDBID && (v.Season == media.AllOf || w.Season == 0 || v.Season == w.Season) {
+			return &d.Hidden[i]
+		}
+	}
+	return nil
 }
 
 // chain returns how far a wish is, or nil.

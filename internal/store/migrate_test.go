@@ -668,3 +668,49 @@ func TestWishesSurviveANewState(t *testing.T) {
 		t.Errorf("wishes of a deleted account: %+v, %v", list, err)
 	}
 }
+
+// Searches and what they found survive that the list of their origins got longer.
+func TestSearchesSurviveANewOrigin(t *testing.T) {
+	all, err := loadMigrations(migrationsFS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "mediamanager.db")
+	openAt(t, path, all, 34)
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+        INSERT INTO titles(id, kind, tmdb_id, name) VALUES(1, 'movie', 7, 'Glasshouse');
+        INSERT INTO searches(id, title_id, purpose, origin, agent, state, problem, names, report, created_at, finished_at) VALUES
+            (3, 1, 'missing', 'wish', '', 'done', '', '["Glasshouse"]', '[{"indexer":"One","found":2}]', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:01.000Z'),
+            (8, 1, 'better', 'agent', 'gateway', 'waiting', 'reserve', '[]', '[]', '2026-01-02T00:00:00.000Z', NULL), (9, 1, 'missing', 'person', '', 'done', '', '[]', '[]', 'x', 'x');
+        INSERT INTO releases(id, search_id, identity, name, indexer_id, indexer, size, grabs, by_id, published, link) VALUES(5, 3, 'a', 'A', 1, 'One', 10, 2, 1, NULL, 'http://a'), (6, 3, 'b', 'B', 1, 'One', 20, 0, 0, NULL, 'http://b'), (7, 9, 'c', 'C', 1, 'One', 1, 0, 0, NULL, '');
+        DELETE FROM releases WHERE id = 7; DELETE FROM searches WHERE id = 9;`); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	list, err := s.Searches(t.Context(), 10)
+	if err != nil || len(list) != 2 || list[0].ID != 8 || list[0].Agent != "gateway" || list[0].Problem != "reserve" || list[1].Origin != domain.OriginWish || list[1].Found != 2 || len(list[1].Report) != 1 {
+		t.Fatalf("%+v, %v", list, err)
+	}
+	if hits, err := s.Hits(t.Context(), 3); err != nil || len(hits) != 2 || hits[0].ID != 5 || hits[0].Link != "http://a" || !hits[0].ByID {
+		t.Fatalf("%+v, %v", hits, err)
+	}
+	id, _, err := s.AddSearch(t.Context(), Search{Title: list[0].Title, Purpose: domain.PurposeMissing, Origin: domain.OriginGap}, nil, func(int64) (domain.Task, error) { return domain.Task{Type: "x", Key: "x"}, nil })
+	if err != nil || id != 10 {
+		t.Fatalf("the number of a deleted search is used again: %d, %v", id, err)
+	}
+	if _, err := s.db.ExecContext(t.Context(), `DELETE FROM searches WHERE id = 3`); err != nil {
+		t.Fatal(err)
+	}
+	if hits, _ := s.Hits(t.Context(), 3); len(hits) != 0 {
+		t.Error("releases outlive their search")
+	}
+}

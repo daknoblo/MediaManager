@@ -37,6 +37,7 @@ const (
 	OriginPerson = "person"
 	OriginAgent  = "agent"
 	OriginWish   = "wish"
+	OriginGap    = "gap" // the regular search for what is missing
 )
 
 // SearchState is the state of a search for releases.

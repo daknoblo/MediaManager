@@ -234,6 +234,16 @@ func (s *Server) handleReleases(w http.ResponseWriter, r *http.Request) {
 	list, err := s.acquire.SearchList(ctx, actor, 50)
 	d := web.ReleasesData{Searches: list, Feedback: downloadsFeedback(r.URL.Query())}
 	if err == nil {
+		var found []acquisition.Trace
+		if found, err = s.acquire.FoundForGaps(ctx, actor); err == nil {
+			q := r.URL.Query()
+			kind := mediaKind(q.Get("kind"))
+			id, _ := strconv.ParseInt(q.Get("id"), 10, 64)
+			season, _ := strconv.Atoi(q.Get("season"))
+			d.Found, d.Some = web.GroupFound(found, kind, id, season), kind != ""
+		}
+	}
+	if err == nil {
 		d.Indexers, d.Health, err = s.acquire.Indexers(ctx, actor)
 	}
 	if err != nil {

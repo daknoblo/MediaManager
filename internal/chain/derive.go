@@ -335,7 +335,10 @@ func (f *facts) searching(c *Chain, q *acquisition.Trace) {
 
 func (f *facts) found(c *Chain, p *part, q *acquisition.Trace, complete bool) {
 	if q.Usable && q.Fits > 0 {
-		c.Fits = q.Fits
+		c.Fits, c.Regular = q.Fits, q.Origin == domain.OriginGap
+		if f.actor.Can(domain.Download) {
+			c.Best = q.Best
+		}
 		c.is(StepChoose, Choose, Asks, q.FinishedAt)
 		if complete {
 			c.Mood = Idle // it is there, so nobody has to choose

@@ -437,15 +437,61 @@ func (a *Service) gaps(ctx context.Context) ([]Gap, error) {
 type gapsInput struct {
 	Query string `json:"query,omitempty" jsonschema:"part of the name"`
 	Type  string `json:"type,omitempty" jsonschema:"movie, series or empty for both"`
+	// Hidden asks for the others.
+	Hidden bool `json:"hidden,omitempty" jsonschema:"list what people have hidden instead: it counts nowhere and must not be searched for unless a person asks"`
 	Listing
 }
 
+type hiddenGap struct {
+	Kind    string `json:"kind" jsonschema:"movie, series or collection (a series of movies)"`
+	TMDBID  int64  `json:"tmdb_id"`
+	Name    string `json:"name"`
+	Season  *int   `json:"season,omitempty" jsonschema:"missing if all of the title is hidden, also what is yet to come"`
+	Episode *int   `json:"episode,omitempty" jsonschema:"missing if all of the season is hidden, also what is yet to come"`
+	Reason  string `json:"reason,omitempty"`
+	State   string `json:"state" jsonschema:"missing, none (nothing is missing at present), wished (an approved wish comes first, so it counts) or gone (TMDB does not have the episode any more)"`
+	Since   string `json:"since"`
+}
+
 type gapList struct {
-	Gaps []Gap `json:"gaps"`
+	Gaps   []Gap       `json:"gaps"`
+	Hidden []hiddenGap `json:"hidden,omitempty"`
 	Page
 }
 
+func (a *Service) hiddenGaps(ctx context.Context, actor domain.Actor, in gapsInput) (gapList, error) {
+	list, err := a.Library.Hidden(ctx, actor)
+	if err != nil {
+		return gapList{}, err
+	}
+	needle := strings.ToLower(strings.TrimSpace(in.Query))
+	all := make([]hiddenGap, 0, len(list))
+	for _, v := range list {
+		kind := v.Kind
+		if kind == media.KindCollection {
+			kind = media.MediaMovie
+		}
+		if (in.Type != "" && kind != in.Type) || !strings.Contains(strings.ToLower(v.Name), needle) {
+			continue
+		}
+		g := hiddenGap{Kind: v.Kind, TMDBID: v.TMDBID, Name: v.Name, Reason: v.Reason, State: v.State, Since: v.At.UTC().Format(time.RFC3339)}
+		if v.Season != media.AllOf {
+			g.Season = &v.Season
+		}
+		if v.Episode != media.AllOf {
+			g.Episode = &v.Episode
+		}
+		all = append(all, g)
+	}
+	out := gapList{Gaps: []Gap{}}
+	out.Hidden, out.Page, err = cut(a, all, in.Listing)
+	return out, err
+}
+
 func (a *Service) listGaps(ctx context.Context, actor domain.Actor, _ *call, in gapsInput) (gapList, error) {
+	if in.Hidden {
+		return a.hiddenGaps(ctx, actor, in)
+	}
 	all, err := a.gaps(ctx)
 	if err != nil {
 		return gapList{}, err

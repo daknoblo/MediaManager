@@ -20,7 +20,7 @@ administrator decides when that is more than a preview.
 ## What it does
 
 - **Gaps:** missing seasons and episodes that have aired, and missing entries of
-  movie collections, per library or across several Jellyfin servers.
+  movie collections, per library or across several Jellyfin servers. What nobody wants can be hidden.
 - **Files and quality:** reads media folders and shows resolution, codec, HDR, audio
   and subtitles. Finds titles that exist in several versions and suggests which one
   could stay and how much space that saves.
@@ -44,6 +44,8 @@ administrator decides when that is more than a preview.
 - **Search and downloads:** finds releases through Prowlarr for gaps, wishes and titles
   that could be smaller or better, explains which ones fit your quality profile, and hands
   the one you confirm over to SABnzbd. Shows and controls its queue.
+- **Regular search for gaps:** looks for some of the gaps every day, new episodes first and
+  within the limits of your indexers, and presents what fits. You choose and confirm.
 - **Scheduled check:** if you turn it on, looks at a few titles a day whether something smaller
   or better exists, within the limits of your indexers, and makes a list with the possible
   saving. It never loads anything by itself.

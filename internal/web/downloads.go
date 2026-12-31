@@ -16,7 +16,7 @@ import (
 )
 
 // DownloadsDone are the codes of successful changes about downloads and searches.
-var DownloadsDone = []string{"loading", "existing", "changed", "partly", "removed", "deleted", "deleting", "readOnly", "retried", "cancelled", "saved", "preview", "agentsMayNotDelete", "reading", "hidden"}
+var DownloadsDone = []string{"loading", "existing", "changed", "partly", "removed", "deleted", "deleting", "readOnly", "retried", "cancelled", "saved", "preview", "agentsMayNotDelete", "reading", "hidden", "turnedDown"}
 
 // DownloadsData is the model of the page about downloads.
 type DownloadsData struct {
@@ -29,6 +29,8 @@ type DownloadsData struct {
 type ReleasesData struct {
 	Layout   Layout
 	Searches []acquisition.Search
+	Found    []FoundGroup // by the regular search
+	Some     bool         // only those of one title are shown
 	Indexers []acquisition.IndexerState
 	Health   acquisition.Health
 	Feedback Feedback

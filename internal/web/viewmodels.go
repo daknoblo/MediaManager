@@ -1,6 +1,7 @@
 package web
 
 import (
+	"github.com/daknoblo/MediaManager/internal/acquisition"
 	"strings"
 
 	"github.com/daknoblo/MediaManager/internal/ai"
@@ -119,6 +120,9 @@ type DashboardData struct {
 	Sort      string
 	Dir       string
 	DataState string
+	Hidden    int // gaps that do not count
+	Search    *acquisition.GapState
+	Feedback  Feedback
 }
 
 // LibraryFilter is a selectable library for the dashboard findings filter.

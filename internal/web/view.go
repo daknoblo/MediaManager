@@ -34,6 +34,7 @@ type DetailItem struct {
 	FindingMetadata
 	Text     string
 	CopyText string
+	Hide     []HideChoice // the first one is what the line is about
 	sortKey  int
 }
 
@@ -88,6 +89,7 @@ type FindingRow struct {
 	PosterURL         string
 	JellyfinLink      string
 	CollectionLink    string
+	Hide              *HideChoice // all of the title, also what is yet to come
 }
 
 // path is the page of the title, empty for a series of movies.
@@ -170,7 +172,7 @@ func BuildFindingRows(t *i18n.Translator, findings []media.Finding, sources Find
 		}
 		switch f.Kind {
 		case media.KindMissingMovie:
-			rows = append(rows, FindingRow{Search: &SearchTarget{Kind: media.MediaMovie, TMDBID: f.TMDBID}, LibraryReferences: findingReferences(f), LibraryIDs: findingLibraries(f), KindLabel: t.T("finding.kind.missing_movie"), MediaIcon: mediaIcon(media.MediaMovie), Title: f.Title, Library: f.LibraryName, LibraryID: f.LibraryID, LibraryColor: LibraryColor(f.LibraryID), Detail: t.T("finding.missingMovie"), MissingCount: 1, PosterURL: posterURL(d.PosterPath), FindingMetadata: sources.metadata(tmdbLink("movie", f.TMDBID), imdbURL(d.IMDbID), d.Rating, d.IMDbRating), CollectionLink: collection, JellyfinLink: findingLink(f, "")})
+			rows = append(rows, FindingRow{Search: &SearchTarget{Kind: media.MediaMovie, TMDBID: f.TMDBID}, LibraryReferences: findingReferences(f), LibraryIDs: findingLibraries(f), KindLabel: t.T("finding.kind.missing_movie"), MediaIcon: mediaIcon(media.MediaMovie), Title: f.Title, Library: f.LibraryName, LibraryID: f.LibraryID, LibraryColor: LibraryColor(f.LibraryID), Detail: t.T("finding.missingMovie"), Hide: &HideChoice{hideRef(media.MediaMovie, f.TMDBID, media.AllOf, media.AllOf), f.Title}, MissingCount: 1, PosterURL: posterURL(d.PosterPath), FindingMetadata: sources.metadata(tmdbLink("movie", f.TMDBID), imdbURL(d.IMDbID), d.Rating, d.IMDbRating), CollectionLink: collection, JellyfinLink: findingLink(f, "")})
 		case media.KindMissingCollection:
 			row := FindingRow{
 				LibraryReferences: findingReferences(f),
@@ -185,6 +187,7 @@ func BuildFindingRows(t *i18n.Translator, findings []media.Finding, sources Find
 				Detail:            relUnit(t, len(d.MissingParts), "finding.missingCollection.one", "finding.missingCollection.other"),
 				MissingCount:      len(d.MissingParts),
 				FindingMetadata:   sources.metadata(tmdbLink("collection", f.TMDBID), "", 0, 0),
+				Hide:              &HideChoice{hideRef(media.KindCollection, f.TMDBID, media.AllOf, media.AllOf), t.T("gaps.hideCollection")},
 			}
 			sort.SliceStable(d.MissingParts, func(i, j int) bool {
 				return yearValue(d.MissingParts[i].Year) < yearValue(d.MissingParts[j].Year)
@@ -198,6 +201,7 @@ func BuildFindingRows(t *i18n.Translator, findings []media.Finding, sources Find
 				item.CopyText = p.Title
 				if p.TMDBID > 0 {
 					item.Search = &SearchTarget{Kind: media.MediaMovie, TMDBID: p.TMDBID}
+					item.Hide = []HideChoice{{hideRef(media.MediaMovie, p.TMDBID, media.AllOf, media.AllOf), text}}
 				}
 				if p.Year != "" {
 					item.CopyText += " " + p.Year
@@ -222,6 +226,9 @@ func BuildFindingRows(t *i18n.Translator, findings []media.Finding, sources Find
 					JellyfinLink:    findingLink(f, ""),
 					CollectionLink:  collection,
 				}
+				if f.TMDBID > 0 {
+					g.Hide = &HideChoice{hideRef(media.MediaSeries, f.TMDBID, media.AllOf, media.AllOf), t.T("gaps.hideSeries")}
+				}
 				groups[key] = g
 				groupOrder = append(groupOrder, key)
 			}
@@ -242,6 +249,7 @@ func BuildFindingRows(t *i18n.Translator, findings []media.Finding, sources Find
 				Text:     text,
 				sortKey:  d.SeasonNumber,
 				CopyText: fmt.Sprintf("%s S%02d", g.Title, d.SeasonNumber),
+				Hide:     hideSeason(t, f.TMDBID, d.SeasonNumber, d.MissingEpisodes),
 			}
 			if f.TMDBID > 0 && d.SeasonNumber > 0 {
 				line.Search = &SearchTarget{Kind: media.MediaSeries, TMDBID: f.TMDBID, Scope: domain.Scope{Season: d.SeasonNumber}}

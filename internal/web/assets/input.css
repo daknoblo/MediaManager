@@ -48,6 +48,13 @@ html {
 }
 
 @layer components {
+  /* It only shows once something is chosen, and stays in sight while somebody scrolls. */
+  .hide-bar {
+    @apply sticky bottom-2 z-10 hidden gap-2 rounded-lg border border-indigo-500/50 bg-slate-900 p-3 shadow-lg shadow-black/40;
+  }
+  body:has(input[name="gap"]:checked) .hide-bar {
+    @apply grid;
+  }
   .activity-card {
     @apply min-w-0 rounded-xl border border-slate-800 bg-slate-900/70 p-4 shadow-lg shadow-black/10;
   }

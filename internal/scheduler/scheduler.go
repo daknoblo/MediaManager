@@ -15,6 +15,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/gaps"
+	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/source"
 	"github.com/daknoblo/MediaManager/internal/store"
@@ -418,6 +419,11 @@ func (s *Scheduler) runSources(ctx context.Context, fullRefresh bool, refreshIDs
 	}
 	sc := gaps.New(catalog, td, settings, s.log)
 	sc.SetReporter(s.progress)
+	if hidden, err := library.HiddenCount(ctx, s.store); err != nil {
+		s.log.Warn("hidden gaps unavailable", "err", err)
+	} else {
+		sc.SetHidden(hidden)
+	}
 
 	var result gaps.Result
 	if scanErr == nil {

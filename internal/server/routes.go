@@ -90,6 +90,9 @@ func (s *Server) routes() []route {
 		{"POST /auth/logout", member, "auth.logout", s.handleLogout},
 
 		{"GET /gaps", view, "", s.withScanView(s.handleDashboard)},
+		{"GET /gaps/hidden", view, "", s.handleHiddenGaps},
+		{"POST /gaps/hide", download, "gaps.hide", s.handleHideGaps},
+		{"POST /gaps/show", download, "gaps.show", s.handleShowGaps},
 		{"GET /stats", view, "", s.withScanView(s.handleStats)},
 		{"GET /logs", view, "", s.handleLogs},
 		{"GET /partials/status", view, "", s.handlePartialStatus},
@@ -154,6 +157,7 @@ func (s *Server) routes() []route {
 		{"GET /partials/releases/{id}", download, "", s.handlePartialRelease},
 		{"POST /releases", download, "releases.search", s.handleStartSearch},
 		{"POST /releases/{id}/cancel", download, "releases.cancel", s.handleCancelSearch},
+		{"POST /releases/{id}/dismiss", download, "releases.dismiss", s.handleDismissFound},
 		{"GET /improvements", download, "", s.handleImprovements},
 		{"POST /improvements/dismiss", download, "improvements.dismiss", s.handleDismissImprovement},
 
@@ -162,6 +166,7 @@ func (s *Server) routes() []route {
 		{"POST /settings/downloads/sabnzbd", settings, "sabnzbd.save", s.handleSaveSABnzbd},
 		{"POST /settings/downloads/prowlarr", settings, "prowlarr.save", s.handleSaveProwlarr},
 		{"POST /settings/downloads/survey", settings, "survey.save", s.handleSaveSurvey},
+		{"POST /settings/downloads/gaps", settings, "gaps.save", s.handleSaveGapSearch},
 		{"GET /settings/safety", settings, "", s.handleSafety},
 		{"POST /settings/safety", settings, "safety.save", s.handleSaveSafety},
 		{"GET /settings/sorting", settings, "", s.handleSortingSettings},

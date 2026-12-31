@@ -1093,7 +1093,7 @@ paths:
     get:
       operationId: "list_gaps"
       summary: "What is missing"
-      description: "Missing seasons, episodes and movies of a series of movies. Continue with search_releases. Needs library.view."
+      description: "Missing seasons, episodes and movies of a series of movies, without what people have hidden. MediaManager looks for some of them every day by itself and loads nothing: progress says if there is something to choose. Continue with search_releases. Needs library.view."
       parameters:
         -
           name: "cursor"
@@ -1101,6 +1101,12 @@ paths:
           description: "next_cursor of the previous answer, to continue a list"
           schema:
             type: "string"
+        -
+          name: "hidden"
+          in: "query"
+          description: "list what people have hidden instead: it counts nowhere and must not be searched for unless a person asks"
+          schema:
+            type: "boolean"
         -
           name: "limit"
           in: "query"
@@ -1277,6 +1283,44 @@ paths:
                       required:
                         - "kind"
                         - "title"
+                      type: "object"
+                    type:
+                      - "null"
+                      - "array"
+                  hidden:
+                    items:
+                      additionalProperties: false
+                      properties:
+                        episode:
+                          description: "missing if all of the season is hidden, also what is yet to come"
+                          type:
+                            - "null"
+                            - "integer"
+                        kind:
+                          description: "movie, series or collection (a series of movies)"
+                          type: "string"
+                        name:
+                          type: "string"
+                        reason:
+                          type: "string"
+                        season:
+                          description: "missing if all of the title is hidden, also what is yet to come"
+                          type:
+                            - "null"
+                            - "integer"
+                        since:
+                          type: "string"
+                        state:
+                          description: "missing, none (nothing is missing at present), wished (an approved wish comes first, so it counts) or gone (TMDB does not have the episode any more)"
+                          type: "string"
+                        tmdb_id:
+                          type: "integer"
+                      required:
+                        - "kind"
+                        - "tmdb_id"
+                        - "name"
+                        - "state"
+                        - "since"
                       type: "object"
                     type:
                       - "null"

@@ -207,7 +207,7 @@ templ titleOffers(d TitleData) {
 
 templ titleLibrary(d TitleData) {
 	{{ t, s, hidden := d.Layout.T, *d.Library, d.onlyHidden() }}
-	if len(s.References) > 0 || len(s.Findings) > 0 || hidden {
+	if len(s.References) > 0 || len(s.Findings) > 0 || len(s.Hidden) > 0 || s.Series != "" || s.Tracked || hidden {
 		<section class="card grid gap-3" aria-labelledby="library-state" data-library-state>
 			<h2 id="library-state" class="font-semibold">{ t.T("nav.library") }</h2>
 			if len(s.References) > 0 {
@@ -242,7 +242,15 @@ templ titleLibrary(d TitleData) {
 							}
 							for _, item := range r.DetailItems {
 								<li class="flex flex-wrap items-center justify-between gap-2">
-									<span>{ item.Text }</span>
+									<span class="flex flex-wrap items-center gap-2">
+										if len(item.Hide) > 0 && mayHide(ctx) {
+											@gapBox(t, item.Hide[0], false)
+										}
+										{ item.Text }
+										if mayHide(ctx) {
+											@hideMore(t, item.Hide)
+										}
+									</span>
 									@titleGap(t, item.Search)
 								</li>
 							}
@@ -250,8 +258,42 @@ templ titleLibrary(d TitleData) {
 					</ul>
 				</div>
 			}
+			if s.Series != "" {
+				<p class="text-sm text-slate-300">{ t.T("gaps.partOf", s.Series) }</p>
+			}
+			@titleHiding(d)
 			@titleDifference(t, s.Difference, hidden)
 		</section>
+	}
+}
+
+// titleHiding lets gaps of the title not count, and says which do not.
+templ titleHiding(d TitleData) {
+	{{ t, s, v := d.Layout.T, *d.Library, d.Detail.Title }}
+	{{ back := media.TitlePath(v.Kind, v.TMDBID) }}
+	@gapsFeedback(t, d.Hiding)
+	if len(s.Hidden) > 0 {
+		<div class="grid gap-1 text-sm" data-hidden-gaps>
+			<h3 class="text-xs uppercase tracking-wide text-slate-500">{ t.T("gaps.hidden") }</h3>
+			<ul class="grid gap-2 text-slate-300">
+				for _, g := range s.Hidden {
+					<li class="flex items-start justify-between gap-3">
+						@hiddenLine(t, g)
+						if mayHide(ctx) {
+							@showButton(t, g.ID, back)
+						}
+					</li>
+				}
+			</ul>
+		</div>
+	}
+	if mayHide(ctx) && !d.wholeHidden() {
+		if c := d.hideWhole(); c != nil {
+			<div class="grid gap-2 text-sm text-slate-300">
+				@gapBox(t, *c, true)
+				@hideBar(t, back)
+			</div>
+		}
 	}
 }
 

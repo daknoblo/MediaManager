@@ -2,7 +2,6 @@ package library
 
 import (
 	"encoding/json"
-	"slices"
 
 	"github.com/daknoblo/MediaManager/internal/media"
 )
@@ -24,14 +23,6 @@ func (inv *inventory) closed(f media.Finding) (media.Finding, bool) {
 	default:
 		return f, true
 	}
-	var detail map[string]json.RawMessage
-	if json.Unmarshal([]byte(f.Details), &detail) != nil {
-		return f, true
-	}
-	var missing []json.RawMessage
-	if json.Unmarshal(detail[list], &missing) != nil || len(missing) == 0 {
-		return f, true
-	}
 	var there map[[2]int]bool
 	if f.Kind != media.KindMissingCollection {
 		at, ok := inv.items[media.Key(media.MediaSeries, f.TMDBID)]
@@ -45,7 +36,7 @@ func (inv *inventory) closed(f media.Finding) (media.Finding, bool) {
 			}
 		}
 	}
-	left := slices.DeleteFunc(slices.Clone(missing), func(raw json.RawMessage) bool {
+	left, removed, ok := without(f, list, func(raw json.RawMessage) bool {
 		if there == nil {
 			var part struct {
 				TMDBID int64 `json:"tmdbId"`
@@ -55,23 +46,8 @@ func (inv *inventory) closed(f media.Finding) (media.Finding, bool) {
 		var number int
 		return json.Unmarshal(raw, &number) == nil && there[[2]int{*f.SeasonNumber, number}]
 	})
-	if len(left) == len(missing) {
-		return f, true
+	if ok && removed > 0 && left.Kind == media.KindMissingSeason {
+		left.Kind = media.KindMissingEpisodes
 	}
-	if len(left) == 0 {
-		return f, false
-	}
-	raw, err := json.Marshal(left)
-	if err != nil {
-		return f, true
-	}
-	detail[list] = raw
-	if raw, err = json.Marshal(detail); err != nil {
-		return f, true
-	}
-	f.Details = string(raw)
-	if f.Kind == media.KindMissingSeason {
-		f.Kind = media.KindMissingEpisodes
-	}
-	return f, true
+	return left, ok
 }

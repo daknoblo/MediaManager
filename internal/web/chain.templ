@@ -126,7 +126,13 @@ templ chainCard(t *i18n.Translator, c chain.Chain, titled bool) {
 					<p class="text-slate-300">{ next }</p>
 				}
 				if c.State == chain.Choose && c.Fits > 0 {
-					<p class="text-xs text-slate-400">{ plural(t, "chain.fits", c.Fits) }</p>
+					<p class="text-xs text-slate-400">
+						{ plural(t, "chain.fits", c.Fits) }
+						if c.Regular {
+							· { t.T("rel.origin.gap") }
+						}
+					</p>
+					@bestPick(t, c.Best)
 				}
 				if c.Title.Kind == media.MediaSeries && c.Have > 0 && c.Have < c.Need && !c.Plain {
 					<p class="text-xs text-slate-400">{ t.T("chain.have", c.Have, c.Need) }</p>

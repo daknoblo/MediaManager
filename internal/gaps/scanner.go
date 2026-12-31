@@ -63,6 +63,8 @@ type Scanner struct {
 	log      *slog.Logger
 	now      func() time.Time
 	reporter Reporter
+	// hidden is how much of a gap does not count.
+	hidden func(media.Finding) int
 }
 
 // New creates a Scanner. The logger may be nil.
@@ -70,8 +72,11 @@ func New(catalog media.Catalog, td TMDBAPI, settings config.Settings, log *slog.
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Scanner{catalog: catalog, td: td, settings: settings, log: log, now: time.Now, reporter: nopReporter{}}
+	return &Scanner{catalog: catalog, td: td, settings: settings, log: log, now: time.Now, reporter: nopReporter{}, hidden: func(media.Finding) int { return 0 }}
 }
+
+// SetHidden leaves what is hidden out of the numbers that are reported. The result has it.
+func (s *Scanner) SetHidden(n func(media.Finding) int) { s.hidden = n }
 
 // SetReporter installs a progress reporter (nil restores the no-op reporter).
 func (s *Scanner) SetReporter(r Reporter) {
@@ -229,7 +234,7 @@ func (s *Scanner) Run(ctx context.Context) (Result, error) {
 		s.reporter.SetCurrent(m.item.Name)
 
 		run.Current(m.item.Name)
-		beforeWarnings := len(res.Warnings)
+		beforeWarnings, beforeFindings := len(res.Warnings), len(res.Findings)
 		missingCount := 0
 		if id := movieTMDB[m.item.ID]; id != 0 {
 			movie, err := s.td.Movie(ctx, id)
@@ -249,6 +254,11 @@ func (s *Scanner) Run(ctx context.Context) (Result, error) {
 				if m.item.WatchOnly {
 					s.watchMovie(movie, m.item, m.libID, libNames[m.libID], &res)
 				}
+			}
+		}
+		for _, f := range res.Findings[beforeFindings:] {
+			if f.Kind == media.KindMissingCollection {
+				missingCount -= s.hidden(f)
 			}
 		}
 		itemDone(m.item, m.libID, missingCount)
@@ -271,8 +281,11 @@ func (s *Scanner) Run(ctx context.Context) (Result, error) {
 		res.ItemsScanned++
 		s.reporter.SetCurrent(sv.item.Name)
 		run.Current(sv.item.Name)
-		beforeWarnings := len(res.Warnings)
+		beforeWarnings, beforeFindings := len(res.Warnings), len(res.Findings)
 		missing := s.scanSeries(ctx, sv.libID, libNames[sv.libID], sv.item, &res)
+		for _, f := range res.Findings[beforeFindings:] {
+			missing -= s.hidden(f)
+		}
 		itemDone(sv.item, sv.libID, missing)
 		for _, warning := range res.Warnings[beforeWarnings:] {
 			run.ReportLegacy(warning, "")

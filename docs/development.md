@@ -169,7 +169,14 @@ Every search counts somewhere else, so `budget.claim` is the only way to ask an 
 decides and books in one step. A question without an answer stays booked for some minutes,
 because Prowlarr may count it later. Requests that count use `httpx.NewOnceClient`: Go repeats
 a GET by itself when a connection it used before breaks. `TestTheSurveyNeverTouchesTheReserve`
-plays weeks with another program, outages, lost answers and restarts.
+plays weeks with another program, outages, lost answers and restarts, and
+`TestTheRegularSearchNeverTouchesTheReserve` the same with the search for gaps beside it. Both run
+one after the other in the same task and share its rules in `survey.go`.
+
+### Hidden gaps
+
+`library.Findings`, `CurrentRun` and `View` take out what is hidden, so nobody else has to know
+about it. Whoever reads gaps from the database directly gets the hidden ones as well.
 
 ### Operations for programs
 

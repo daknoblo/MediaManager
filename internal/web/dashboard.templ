@@ -14,6 +14,11 @@ templ Dashboard(d DashboardData) {
 templ dashboardBody(d DashboardData) {
 	<section id="dashboard-content" class="grid min-w-0 gap-4">
 		@StatusCard(d.Layout.T, d.Status)
+		if d.Search != nil {
+			@gapSearch(d.Layout.T, *d.Search)
+		}
+		@gapTabs(d.Layout.T, false, d.Hidden)
+		@gapsFeedback(d.Layout.T, d.Feedback)
 		<div class="card">
 			<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
 				<h2 class="text-lg font-semibold">{ d.Layout.T.T("dashboard.findings") }</h2>
@@ -34,6 +39,9 @@ templ dashboardBody(d DashboardData) {
 				class="input mb-3 w-full"
 			/>
 			@FindingsTable(d.Layout.T, d.Findings, d.Sort, d.Dir, d.DataState)
+			if mayHide(ctx) {
+				@hideBar(d.Layout.T, "/gaps")
+			}
 		</div>
 	</section>
 }
@@ -152,7 +160,7 @@ templ stat(label, value string) {
 }
 
 templ FindingsTable(t *i18n.Translator, rows []FindingRow, sortKey, dir, state string) {
-	<div id="findings" hx-get={ "/partials/findings?sort=" + sortKey + "&dir=" + dir } hx-trigger="every 5s" hx-swap="outerHTML">
+	<div id="findings" data-keep-open hx-get={ "/partials/findings?sort=" + sortKey + "&dir=" + dir } hx-trigger="every 5s" hx-swap="outerHTML">
 		if len(rows) == 0 {
 			if state == DataReady {
 				<p class="rounded-lg bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">{ t.T("dashboard.noFindings") }</p>
@@ -176,6 +184,9 @@ templ FindingsTable(t *i18n.Translator, rows []FindingRow, sortKey, dir, state s
 							<tr class="hover:bg-slate-900/40" data-library={ r.LibraryID } data-libraries={ strings.Join(r.LibraryIDs, " ") }>
 								<td class="px-3 py-2">
 									<div class="flex items-center gap-2">
+										if r.Hide != nil && mayHide(ctx) {
+											@gapBox(t, *r.Hide, false)
+										}
 										if r.PosterURL != "" {
 											<img src={ r.PosterURL } alt="" loading="lazy" class="h-12 w-8 shrink-0 rounded object-cover"/>
 										} else {
@@ -221,18 +232,28 @@ templ FindingsTable(t *i18n.Translator, rows []FindingRow, sortKey, dir, state s
 										<ul class="mt-1 space-y-0.5 text-slate-400">
 											for _, di := range r.DetailItems {
 												<li class="flex items-start justify-between gap-2">
-													<div class="flex min-w-0 flex-wrap items-center gap-2">
-														if di.CopyText != "" {
-															if di.Search != nil && di.Search.Kind == media.MediaMovie {
-																<a class="hover:underline" href={ templ.SafeURL(media.TitlePath(di.Search.Kind, di.Search.TMDBID)) }>{ di.Text }</a>
-																<button type="button" class="copy-name" data-copy={ di.CopyText } title={ t.T("finding.copyHint") } aria-label={ di.CopyText + " · " + t.T("finding.copyHint") }>⧉</button>
-															} else {
-																<button type="button" class="copy-name" data-copy={ di.CopyText } title={ t.T("finding.copyHint") }>{ di.Text }</button>
-															}
-														} else {
-															<span>{ di.Text }</span>
+													<div class="flex min-w-0 items-start gap-2">
+														if len(di.Hide) > 0 && mayHide(ctx) {
+															<span class="py-1">
+																@gapBox(t, di.Hide[0], false)
+															</span>
 														}
-														@findingRatings(di.FindingMetadata)
+														<div class="flex min-w-0 flex-wrap items-center gap-2">
+															if di.CopyText != "" {
+																if di.Search != nil && di.Search.Kind == media.MediaMovie {
+																	<a class="hover:underline" href={ templ.SafeURL(media.TitlePath(di.Search.Kind, di.Search.TMDBID)) }>{ di.Text }</a>
+																	<button type="button" class="copy-name" data-copy={ di.CopyText } title={ t.T("finding.copyHint") } aria-label={ di.CopyText + " · " + t.T("finding.copyHint") }>⧉</button>
+																} else {
+																	<button type="button" class="copy-name" data-copy={ di.CopyText } title={ t.T("finding.copyHint") }>{ di.Text }</button>
+																}
+															} else {
+																<span>{ di.Text }</span>
+															}
+															@findingRatings(di.FindingMetadata)
+															if mayHide(ctx) {
+																@hideMore(t, di.Hide)
+															}
+														</div>
 													</div>
 													<div class="flex flex-wrap justify-end gap-2">
 														@findingSearch(t, di.Search)

@@ -38,9 +38,8 @@ const (
 
 // surveying is what the survey knows without the database.
 type surveying struct {
-	pause   string
-	secret  bool // the pause is because of something only administrators may know about
-	changes int  // of what was found
+	paused  pausing
+	changes int // of what was found
 	built   struct {
 		files   uint64
 		changes int
@@ -104,26 +103,63 @@ func planSurvey(units []inventory.Unit, known []store.Surveyed, perDay int, now 
 	slices.SortStableFunc(out.next, func(a, b inventory.Unit) int {
 		return cmp.Or(by[keyOf(a)].DoneAt.Compare(by[keyOf(b)].DoneAt), cmp.Compare(b.Size, a.Size))
 	})
+	if out.today >= perDay && out.pause == "" {
+		out.pause = PauseDone
+	}
+	n := min(allowance(perDay, out.today, last, now), len(out.next))
+	if out.pause != "" {
+		n = 0
+	}
+	out.next = out.next[:n]
+	return out
+}
+
+// allowance is how much of what a day allows may be asked for in one run. It is spread over
+// the day, and what was missed is not made up for at once.
+func allowance(perDay, today int, last, now time.Time) int {
 	batch := perDay*int(surveyEvery/time.Minute)/int(surveyDay/time.Minute) + 1
 	due := batch
 	if !last.IsZero() {
 		due = int((now.Sub(last) + time.Minute) / (surveyDay / time.Duration(perDay)))
 	}
-	if out.today >= perDay && out.pause == "" {
-		out.pause = PauseDone
-	}
-	n := min(due, batch, perDay-out.today, len(out.next))
-	if out.pause != "" {
-		n = 0
-	}
-	out.next = out.next[:max(0, n)]
-	return out
+	return max(0, min(due, batch, perDay-today))
 }
 
-func (s *Service) setPause(code string) {
+// pausing is why nothing is looked for at the moment.
+type pausing struct {
+	code   string
+	secret bool // it is because of something only administrators may know about
+}
+
+func (s *Service) setPause(of *pausing, code string) {
 	s.surveyMu.Lock()
 	defer s.surveyMu.Unlock()
-	s.surveying.pause, s.surveying.secret = code, false
+	*of = pausing{code: code}
+}
+
+// told says why nothing is looked for, as far as somebody may know.
+func (p pausing) told(actor domain.Actor) string {
+	if p.secret && !actor.Administrator() {
+		return ""
+	}
+	return p.code
+}
+
+// peopleFirst reports whether somebody waits for a search, or something is looked for that
+// was wished for. Whoever looks without being asked has to wait then.
+func (s *Service) peopleFirst(ctx context.Context, of *pausing) (bool, error) {
+	open, err := s.store.OpenSearches(ctx)
+	if err != nil || len(open) == 0 {
+		return false, err
+	}
+	anyone, err := s.sight(ctx, domain.AnyoneActor())
+	if err != nil {
+		return false, err
+	}
+	s.surveyMu.Lock()
+	defer s.surveyMu.Unlock()
+	*of = pausing{PauseSearches, !slices.ContainsFunc(open, anyone.search)}
+	return true, nil
 }
 
 // survey looks for the titles whose turn it is. Whatever stops it is tried again with the
@@ -147,23 +183,10 @@ func (s *Service) survey(ctx context.Context) error {
 			return err
 		}
 	}
-	s.setPause(plan.pause)
+	s.setPause(&s.surveying.paused, plan.pause)
 	for _, u := range plan.next {
-		// People come first, and so does what they wished for.
-		open, err := s.store.OpenSearches(ctx)
-		if err != nil {
+		if first, err := s.peopleFirst(ctx, &s.surveying.paused); err != nil || first {
 			return err
-		}
-		if len(open) > 0 {
-			anyone, err := s.sight(ctx, domain.AnyoneActor())
-			if err != nil {
-				return err
-			}
-			s.setPause(PauseSearches)
-			s.surveyMu.Lock()
-			s.surveying.secret = !slices.ContainsFunc(open, anyone.search)
-			s.surveyMu.Unlock()
-			return nil
 		}
 		if !s.cfg.Get().Downloads.Survey.Enabled {
 			return nil
@@ -173,34 +196,35 @@ func (s *Service) survey(ctx context.Context) error {
 			return cmp.Or(ctx.Err(), err)
 		}
 		if pause != "" {
-			s.setPause(pause)
+			s.setPause(&s.surveying.paused, pause)
 			return nil
 		}
 	}
 	return nil
 }
 
-// surveyOne asks every indexer that allows it once. It returns why the others have to wait.
-func (s *Service) surveyOne(ctx context.Context, u inventory.Unit) (pause string, err error) {
+// askOnce puts one question to every indexer that allows it, without anybody having asked for
+// it. asked is called right before. It returns why nobody was asked or there is no answer.
+func (s *Service) askOnce(ctx context.Context, t media.Title, scope domain.Scope, asked func() error) (run *searchRun, pause string, err error) {
 	settings := s.cfg.Get()
-	scope := domain.Scope{Season: u.Season}
-	t, err := s.store.Title(ctx, u.Kind, u.TMDBID, store.UseNone)
+	stored, err := s.store.Title(ctx, t.Kind, t.TMDBID, store.UseNone)
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
-	if t == nil {
-		return domain.ProblemMetadata, nil
+	if stored != nil && stored.Name != "" {
+		t = *stored
 	}
-	search := store.Search{Title: *t, Scope: scope}
+	search := store.Search{Title: t, Scope: scope, Purpose: domain.PurposeMissing}
 	title, names, err := s.searchTitle(ctx, settings, search)
 	if err != nil {
-		return domain.ProblemMetadata, nil //nolint:nilerr // TMDB does not answer, the next run tries again
+		return nil, domain.ProblemMetadata, nil //nolint:nilerr // TMDB does not answer, the next run tries again
 	}
+	search.Title = title // with the year, which may not have been stored before
 	reserve := max(surveyReserve, settings.Downloads.ReservePercent)
 	// Nobody else may have used the last searches since the numbers were read.
 	list, err := s.budgets(ctx, 0)
 	if err != nil {
-		return problemOf(err), nil
+		return nil, problemOf(err), nil
 	}
 	first := ""
 	if !slices.ContainsFunc(list, func(ix IndexerState) bool {
@@ -208,18 +232,27 @@ func (s *Service) surveyOne(ctx context.Context, u inventory.Unit) (pause string
 		first = cmp.Or(first, why)
 		return why == ""
 	}) {
-		return cmp.Or(first, domain.ProblemNoIndexer), nil
+		return nil, cmp.Or(first, domain.ProblemNoIndexer), nil
 	}
-	if err := s.store.SurveyAsked(ctx, u.Kind, u.TMDBID, u.Season, s.now()); err != nil {
-		return "", err
+	if err := asked(); err != nil {
+		return nil, "", err
 	}
-	run := searchRun{s: s, p: s.indexers(settings.Downloads.Prowlarr), search: search, title: title, names: names, background: true, reserve: reserve, once: true, all: list}
+	run = &searchRun{s: s, p: s.indexers(settings.Downloads.Prowlarr), search: search, title: title, names: names, background: true, reserve: reserve, once: true, all: list}
 	if err := run.do(ctx); err != nil {
-		return problemOf(err), nil
+		return nil, problemOf(err), nil
 	}
-	if problem := run.problem(ctx); problem != "" {
-		return problem, nil // nobody knows whether there is really nothing
+	// Without an answer from all of them, nobody knows whether there is really nothing.
+	return run, run.problem(ctx), nil
+}
+
+// surveyOne asks every indexer that allows it once. It returns why the others have to wait.
+func (s *Service) surveyOne(ctx context.Context, u inventory.Unit) (pause string, err error) {
+	scope := domain.Scope{Season: u.Season}
+	run, pause, err := s.askOnce(ctx, media.Title{Kind: u.Kind, TMDBID: u.TMDBID}, scope, func() error { return s.store.SurveyAsked(ctx, u.Kind, u.TMDBID, u.Season, s.now()) })
+	if err != nil || pause != "" {
+		return pause, err
 	}
+	search, names := run.search, run.names
 	have, err := s.present(ctx, domain.AnyoneActor(), u.Kind, u.TMDBID, scope, 0)
 	if err != nil {
 		return "", err
@@ -367,9 +400,7 @@ func (s *Service) Improvements(ctx context.Context, actor domain.Actor) (Improve
 	}
 	s.surveyMu.Lock()
 	// That somebody searches for what others must not hear about stays with administrators.
-	if out.Pause = s.surveying.pause; s.surveying.secret && !actor.Administrator() {
-		out.Pause = ""
-	}
+	out.Pause = s.surveying.paused.told(actor)
 	s.surveyMu.Unlock()
 	return out, nil
 }
@@ -478,7 +509,7 @@ func (s *Service) SetSurvey(_ context.Context, actor domain.Actor, v config.Surv
 		return nil
 	})
 	if err == nil {
-		s.setPause("")
+		s.setPause(&s.surveying.paused, "")
 		s.queue.Wake()
 	}
 	return err
