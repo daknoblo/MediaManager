@@ -54,6 +54,11 @@ func TestAWishComesTrueWithTheLastEpisode(t *testing.T) {
 		}
 		return t
 	}
+	special := &media.Episode{Season: 0, Number: 5}
+	misnumbered := numbers(map[int]int{1: 7})
+	misnumbered.Episodes[1], misnumbered.Numbers[[2]int{1, 9}] = 8, true
+	onward := series(nil, 2, 2)
+	onward.Seasons[2].Episodes = []media.Episode{{Number: 3}, {Number: 4}}
 	twice := library.Presence{Owned: true, Episodes: map[int]int{1: 8}, Numbers: map[[2]int]bool{{1, 1}: true, {1, 2}: true}}
 	for name, tc := range map[string]struct {
 		title  media.Title
@@ -72,6 +77,14 @@ func TestAWishComesTrueWithTheLastEpisode(t *testing.T) {
 		"a season before the running one":   {series(&media.Episode{Season: 2, Number: 4}, 8, 8), numbers(map[int]int{1: 8, 2: 3}), 1, true},
 		"a series with an announced season": {series(&media.Episode{Season: 3, Number: 1}, 8, 8, 8), numbers(map[int]int{1: 8, 2: 8}), 0, false},
 		"a season that is not out":          {series(&media.Episode{Season: 1, Number: 5}, 8, 8), numbers(map[int]int{1: 4}), 2, false},
+		"an episode TMDB does not count":    {series(&media.Episode{Season: 2, Number: 4}, 8, 3), numbers(map[int]int{1: 8, 2: 3}), 2, false},
+		"a season TMDB does not count":      {series(&media.Episode{Season: 3, Number: 1}, 8, 8), numbers(map[int]int{1: 8, 2: 8}), 0, false},
+		"an announced special":              {series(special, 8, 8), numbers(map[int]int{1: 8, 2: 8}), 0, true},
+		"a season and a special":            {series(special, 8, 8), numbers(map[int]int{1: 8}), 1, true},
+		"a season nobody knows anything of": {series(nil, 8, 0), numbers(map[int]int{1: 8}), 0, false},
+		"a wrong number":                    {series(nil, 8), misnumbered, 1, false},
+		"numbers that go on":                {onward, library.Presence{Owned: true, Episodes: map[int]int{2: 2}, Numbers: map[[2]int]bool{{2, 3}: true, {2, 4}: true}}, 2, true},
+		"numbers that should go on":         {onward, numbers(map[int]int{2: 2}), 2, false},
 		"no known seasons":                  {series(nil), numbers(map[int]int{1: 8}), 0, false},
 		"the same episodes several times":   {series(nil, 8), twice, 1, false},
 	} {

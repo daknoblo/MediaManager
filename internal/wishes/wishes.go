@@ -115,7 +115,7 @@ func presence(t media.Title, p library.Presence, season int) string {
 // fulfilled reports whether nothing is left to wait for, so that nobody has to decide any
 // more. A movie has to be there. Of a season or series, every episode has to be there that
 // TMDB knows, each by its number, and no further one may be announced for it: otherwise the
-// rest would need a second wish.
+// rest would need a second wish. Specials do not count.
 func fulfilled(t media.Title, p library.Presence, season int) bool {
 	if presence(t, p, season) != Complete {
 		return false
@@ -123,19 +123,39 @@ func fulfilled(t media.Title, p library.Presence, season int) bool {
 	if t.Kind == media.MediaMovie {
 		return true
 	}
-	if next := t.NextEpisode; next != nil && (season == 0 || next.Season <= season) {
+	if next := t.NextEpisode; next != nil && next.Season > 0 && (season == 0 || next.Season <= season) {
 		return false
 	}
-	there := map[int]int{}
-	for at := range p.Numbers {
-		there[at[0]]++
-	}
 	for _, sn := range t.Seasons {
-		if sn.Number != 0 && (season == 0 || sn.Number == season) && there[sn.Number] < sn.EpisodeCount {
-			return false
+		if sn.Number == 0 || (season != 0 && sn.Number != season) {
+			continue
+		}
+		if sn.EpisodeCount == 0 {
+			return false // announced, but nobody knows yet what it will be
+		}
+		for _, n := range episodeNumbers(sn) {
+			if !p.Numbers[[2]int{sn.Number, n}] {
+				return false
+			}
 		}
 	}
 	return true
+}
+
+// episodeNumbers returns the numbers of the episodes of a season. Some seasons go on counting
+// where the one before ended, which only the episodes tell.
+func episodeNumbers(sn media.Season) []int {
+	var out []int
+	for _, e := range sn.Episodes {
+		out = append(out, e.Number)
+	}
+	if len(out) < sn.EpisodeCount {
+		out = out[:0]
+		for n := range sn.EpisodeCount {
+			out = append(out, n+1)
+		}
+	}
+	return out
 }
 
 // Settle closes open wishes for what the library has completely by now. What only
@@ -146,11 +166,21 @@ func (s *Service) Settle(ctx context.Context) error {
 		return err
 	}
 	var ids []int64
+	var failed error
 	err = s.each(ctx, list, func(w store.Wish, p library.Presence) {
+		if w.Title.Kind == media.MediaSeries && presence(w.Title, p, w.Season) == Complete {
+			for i, sn := range w.Title.Seasons {
+				known, err := s.store.Season(ctx, w.Title.TMDBID, sn.Number)
+				if failed = errors.Join(failed, err); known != nil {
+					w.Title.Seasons[i].Episodes = known.Episodes
+				}
+			}
+		}
 		if fulfilled(w.Title, p, w.Season) {
 			ids = append(ids, w.ID)
 		}
 	})
+	err = errors.Join(err, failed)
 	if err != nil || len(ids) == 0 {
 		return err
 	}
@@ -165,24 +195,22 @@ func (s *Service) Settle(ctx context.Context) error {
 // that is a single query.
 const settleEvery = time.Minute
 
-// Run closes wishes that have come true until ctx is cancelled.
+// Run closes wishes that have come true, at once and then regularly until ctx is cancelled.
 func (s *Service) Run(ctx context.Context, gate *maintenance.Gate) {
 	timer := time.NewTicker(settleEvery)
 	defer timer.Stop()
 	for {
+		if release, err := gate.Enter(); err == nil {
+			if err := s.Settle(ctx); err != nil && ctx.Err() == nil {
+				s.log.Error("open wishes could not be checked", "err", err)
+			}
+			release()
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-timer.C:
 		}
-		release, err := gate.Enter()
-		if err != nil {
-			continue
-		}
-		if err := s.Settle(ctx); err != nil && ctx.Err() == nil {
-			s.log.Error("open wishes could not be checked", "err", err)
-		}
-		release()
 	}
 }
 
@@ -260,12 +288,19 @@ func (s *Service) Mine(ctx context.Context, actor domain.Actor) ([]Wish, error) 
 	return s.complete(ctx, list)
 }
 
-// MarkSeen notes that the person has seen the decisions about the own wishes.
-func (s *Service) MarkSeen(ctx context.Context, actor domain.Actor) error {
+// MarkSeen notes that the person has seen the decisions about the own wishes, as they were
+// shown. What has ended since then stays news.
+func (s *Service) MarkSeen(ctx context.Context, actor domain.Actor, shown []Wish) error {
 	if !actor.Approved() {
 		return domain.ErrForbidden
 	}
-	return s.store.MarkWishesSeen(ctx, actor.UserID)
+	var open []int64
+	for _, w := range shown {
+		if w.State == domain.WishOpen {
+			open = append(open, w.ID)
+		}
+	}
+	return s.store.MarkWishesSeen(ctx, actor.UserID, open)
 }
 
 // Of returns the own active wishes for a title.

@@ -130,7 +130,7 @@ neither goes nor counts as the one that stays until you confirm the assignment. 
 not know the length of a title, look twice: two halves of a movie with unusual names can then
 look like two versions.
 
-Finished downloads are deleted under **Downloads** with *Delete with files*. That
+Finished downloads are deleted under **Incoming > Queue** with *Delete with files*. That
 includes everything in the directory of the download. If the directory is not named after
 the download or another download ended there as well, the files stay.
 

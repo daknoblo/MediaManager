@@ -22,7 +22,7 @@ templ watchHere(t *i18n.Translator, kind string, id int64) {
 
 // outside leads from a title of the statistics to the media server, or to TMDB.
 templ outside(link, class string) {
-	{{ href := MediaHref(ctx, link) }}
+	{{ href := outsideHref(ctx, link) }}
 	<a class={ "shrink-0 text-slate-500 hover:text-slate-200", class } href={ templ.SafeURL(href) } target="_blank" rel="noreferrer noopener" title={ outsideName(href) } aria-label={ outsideName(href) }>
 		<span aria-hidden="true">↗</span>
 	</a>

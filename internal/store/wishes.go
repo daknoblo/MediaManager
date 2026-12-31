@@ -127,9 +127,14 @@ func (s *Store) CountUnseenWishes(ctx context.Context, userID int64) (int, error
 	return n, nil
 }
 
-// MarkWishesSeen notes that one person has seen all decisions.
-func (s *Store) MarkWishesSeen(ctx context.Context, userID int64) error {
-	if _, err := s.db.ExecContext(ctx, `UPDATE wishes SET seen = 1 WHERE user_id = ? AND seen = 0`, userID); err != nil {
+// MarkWishesSeen notes that one person has seen all decisions, except about the wishes that
+// were still open when they were shown.
+func (s *Store) MarkWishesSeen(ctx context.Context, userID int64, open []int64) error {
+	raw, err := json.Marshal(append([]int64{}, open...))
+	if err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE wishes SET seen = 1 WHERE user_id = ? AND seen = 0 AND id NOT IN (SELECT value FROM json_each(?))`, userID, string(raw)); err != nil {
 		return fmt.Errorf("store: mark wishes: %w", err)
 	}
 	return nil

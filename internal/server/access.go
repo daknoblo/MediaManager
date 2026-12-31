@@ -120,7 +120,7 @@ func (s *Server) guard(rt route) http.Handler {
 			}
 		}
 		if s.sorting != nil && user.Can(domain.LibraryView) {
-			viewer.Trial = s.sorting.Trial(r.Context(), actor)
+			viewer.Trial = r.URL.Path == "/intake/compare" || s.sorting.Trial(r.Context(), actor)
 		}
 		w.Header().Set("Cache-Control", "private, no-cache")
 		note := &auditNote{}

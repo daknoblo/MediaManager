@@ -191,3 +191,19 @@ func TestIncomingCountsWishesAndDownloadsTogether(t *testing.T) {
 		}
 	}
 }
+
+// On phones a page that is the only one of its area must not look like part of the area above.
+func TestThePhoneMenuNamesEveryArea(t *testing.T) {
+	catalog, err := i18n.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := WithViewer(context.Background(), Viewer{User: domain.User{ID: 3, Email: "wisher@example.com", Role: domain.RoleUser, Modules: []domain.Permission{domain.Wish}}})
+	var b strings.Builder
+	if err := navSections(Layout{T: catalog.For("en"), Active: NavWishes}).Render(ctx, &b); err != nil {
+		t.Fatal(err)
+	}
+	if html := b.String(); !strings.Contains(html, ">Library</p>") || strings.Contains(html, ">Start</p>") {
+		t.Error("the headings do not fit the pages")
+	}
+}

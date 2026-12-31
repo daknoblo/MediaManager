@@ -53,7 +53,7 @@ templ titleCard(t *i18n.Translator, c TitleCard, actions bool) {
 		}
 		if actions && c.ID > 0 {
 			@QuickStatus(t, c.Kind, c.ID, c.Status)
-			if c.State != media.OwnershipComplete && !(c.Owned && c.Kind == media.MediaMovie) {
+			if !c.Owned {
 				@quickWish(t, c.Kind, c.ID)
 			}
 		}

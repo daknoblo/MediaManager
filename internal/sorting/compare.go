@@ -367,7 +367,10 @@ type Comparison struct {
 	Outcome string
 }
 
-const decisionsPerPage = 50
+const (
+	decisionsPerPage = 50
+	mostDecisions    = 20000
+)
 
 // Comparison compares what MediaManager would have done with what became of the files.
 // Only videos count, everything else follows them.
@@ -375,7 +378,7 @@ func (s *Service) Comparison(ctx context.Context, actor domain.Actor, outcome st
 	if !actor.Can(domain.LibraryView) {
 		return Comparison{}, domain.ErrForbidden
 	}
-	all, err := s.store.Decisions(ctx, actor.Administrator(), false, 20000)
+	all, err := s.store.Decisions(ctx, actor.Administrator(), false, mostDecisions)
 	if err != nil {
 		return Comparison{}, err
 	}

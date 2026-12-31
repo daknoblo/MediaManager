@@ -147,7 +147,7 @@ A wish nobody has decided about ends by itself as *fulfilled* once everything is
 - a movie, when the library has it
 - a season or a whole series, when the library has every regular episode TMDB lists for it, and
   none is announced. While a season is still running, its wish stays open, so that the rest
-  does not need a second one. Specials do not count.
+  does not need a second one. Every episode counts by its number, specials do not count.
 
 Files only administrators know about fulfil no wish. Approved wishes stay approved: they keep
 looking for new episodes.

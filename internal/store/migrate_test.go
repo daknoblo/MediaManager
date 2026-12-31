@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -645,6 +646,16 @@ func TestWishesSurviveANewState(t *testing.T) {
 	// The same can be wished for again.
 	if err := s.AddWish(ctx, 1, media.Title{Kind: media.MediaMovie, TMDBID: 5, Name: "Some movie"}, 0, ""); err != nil {
 		t.Fatal(err)
+	}
+	if err := s.AddWish(ctx, 1, media.Title{Kind: media.MediaMovie, TMDBID: 5, Name: "Some movie"}, 0, ""); !errors.Is(err, domain.ErrDuplicate) {
+		t.Errorf("the same wish twice: %v", err)
+	}
+	// What ends after the list was shown is still news.
+	if err := s.MarkWishesSeen(ctx, 1, []int64{3}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.CountUnseenWishes(ctx, 1); err != nil || n != 1 {
+		t.Errorf("%d news, %v", n, err)
 	}
 	var last, broken int
 	if err := s.db.QueryRowContext(ctx, `SELECT MAX(id), (SELECT COUNT(*) FROM pragma_foreign_key_check) FROM wishes`).Scan(&last, &broken); err != nil || last != 10 || broken != 0 {

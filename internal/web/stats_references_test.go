@@ -32,6 +32,21 @@ func TestStatsControlsPrecedeResults(t *testing.T) {
 	}
 }
 
+// A title that only lies in a media folder has no address on a media server.
+func TestStatsLeadOutsideOnlyToWhatIsThere(t *testing.T) {
+	item := (media.VirtualEntry{Type: media.Movie, TMDBID: 8, Title: "On the disk"}).Item()
+	item.WatchOnly = false
+	item.References = []media.Reference{{ID: media.Disk, Type: media.Disk, URL: "/title/movie/8"}}
+	ctx := WithProvenance(testContext(), media.Catalog{Items: media.Merge([]media.Item{item})}, nil)
+	var b bytes.Buffer
+	if err := outside(WatchURL(media.Movie, 8), "").Render(ctx, &b); err != nil {
+		t.Fatal(err)
+	}
+	if html := b.String(); !strings.Contains(html, `href="`+WatchURL(media.Movie, 8)+`"`) || !strings.Contains(html, `title="TMDB"`) {
+		t.Error(html)
+	}
+}
+
 func TestStatsTitlesAndUpcomingTilesDoNotRepeatSourceBadges(t *testing.T) {
 	catalog, err := i18n.Load()
 	if err != nil {

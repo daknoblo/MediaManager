@@ -365,7 +365,7 @@ func titleCard(t *i18n.Translator, c TitleCard, actions bool) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			if c.State != media.OwnershipComplete && !(c.Owned && c.Kind == media.MediaMovie) {
+			if !c.Owned {
 				templ_7745c5c3_Err = quickWish(t, c.Kind, c.ID).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err

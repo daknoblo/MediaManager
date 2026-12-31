@@ -368,10 +368,35 @@ func (s *Service) Trial(ctx context.Context, actor domain.Actor) bool {
 		return true
 	}
 	any, err := s.store.HasDecisions(ctx, actor.Administrator())
+	if any && err == nil && !actor.Administrator() {
+		any, err = s.decisionFor(ctx)
+	}
 	if err != nil && ctx.Err() == nil {
 		s.log.Error("decisions of the preview mode are unavailable", "err", err)
 	}
 	return any
+}
+
+// decisionFor reports whether there is a decision everybody may know about. Mostly that is
+// one of the newest.
+func (s *Service) decisionFor(ctx context.Context) (bool, error) {
+	hidden, err := s.sight(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, limit := range []int{50, mostDecisions} {
+		list, err := s.store.Decisions(ctx, false, false, limit)
+		if err != nil {
+			return false, err
+		}
+		if slices.ContainsFunc(list, hidden.decision) {
+			return true, nil
+		}
+		if len(list) < limit {
+			break
+		}
+	}
+	return false, nil
 }
 
 // Look goes through all download folders once.

@@ -216,7 +216,7 @@ func (s *Server) handleWishes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.render(w, r, web.Wishes(d))
-	if err := s.wishes.MarkSeen(ctx, actor); err != nil {
+	if err := s.wishes.MarkSeen(ctx, actor, d.Mine); err != nil {
 		s.log.Error("wishes could not be marked as seen", "err", err)
 	}
 }

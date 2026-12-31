@@ -126,7 +126,7 @@ templ navSections(l Layout) {
 	for _, area := range append(slices.Clone(navAreas), accountArea) {
 		if items := area.visible(ctx); len(items) > 0 {
 			<div class="grid gap-1">
-				if len(items) > 1 {
+				if len(area.items) > 1 {
 					<p class="px-3 pt-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{ l.T.T(area.label) }</p>
 				}
 				for _, item := range items {

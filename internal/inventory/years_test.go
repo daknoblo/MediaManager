@@ -87,7 +87,7 @@ func (f *fixture) sorted(when string) {
 
 func TestAMediaServerCanBeWrong(t *testing.T) {
 	f := confused(t)
-	// The number on the start page is kept, but never outdated.
+	// The number on the start page is kept, but follows files and servers at once.
 	count := func(who domain.Actor, want int) {
 		t.Helper()
 		for range 2 {

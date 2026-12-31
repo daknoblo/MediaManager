@@ -1,15 +1,20 @@
 package server
 
 import (
+	"context"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/media"
+	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 const watchURL = "https://media.example.com/web/#/details?id=1"
@@ -47,6 +52,23 @@ func TestAWisherFindsTheWay(t *testing.T) {
 	if list, err := testStore(f.Server).AllWishes(t.Context(), domain.WishOpen, 9); err != nil || len(list) != 1 {
 		t.Errorf("%d wishes, %v", len(list), err)
 	}
+	// Only what is not there can be wished for, and only by those who may.
+	settings := f.cfg.Get()
+	settings.TMDB.APIKey = "fixture"
+	if err := f.cfg.Save(settings); err != nil {
+		t.Fatal(err)
+	}
+	fakeTMDB(t, map[string]string{
+		"/search/movie": `{"results":[{"id":7,"title":"Secret favourite","release_date":"2001-02-03"}]}`,
+		"/search/multi": `{"results":[{"id":42,"media_type":"tv","name":"Owned series","first_air_date":"2020-02-03"},{"id":7,"media_type":"movie","title":"Secret favourite","release_date":"2001-02-03"}]}`,
+		"/search/tv":    `{"results":[{"id":42,"name":"Owned series","first_air_date":"2020-02-03"}]}`,
+	})
+	for account, want := range map[string]int{who: 1, "bob@example.com": 0} {
+		body := f.send("GET", "/discover?q=owned", account, nil).Body.String()
+		if !strings.Contains(body, "Owned series") || strings.Count(body, "btn-wish") != want {
+			t.Errorf("%s: %d buttons, want %d", account, strings.Count(body, "btn-wish"), want)
+		}
+	}
 	if w := f.send("POST", "/wishes", "bob@example.com", wish, asCard); w.Code != http.StatusForbidden {
 		t.Errorf("without the module: %d", w.Code)
 	}
@@ -82,6 +104,9 @@ func TestAnOpenWishComesTrue(t *testing.T) {
 	tr := f.catalog.For("en")
 	if body := f.send("GET", "/", who, nil).Body.String(); !strings.Contains(body, tr.T("start.decisions.one")) {
 		t.Error("the person is not told")
+	}
+	if body := f.send("GET", "/wishes?state=fulfilled", "erin@example.com", nil).Body.String(); strings.Count(body, "Something new") == 0 {
+		t.Error("whoever decides does not find it any more")
 	}
 	mine := f.send("GET", "/wishes", who, nil).Body.String()
 	if !strings.Contains(mine, tr.T("wish.state.fulfilled")) {
@@ -132,6 +157,9 @@ func TestVersionsOfOneTitle(t *testing.T) {
 	if body := f.send("GET", link[1], "viewer@example.com", nil).Body.String(); strings.Count(body, "data-group=") != 1 || !strings.Contains(body, "data-only-title") {
 		t.Error("not exactly this title is shown")
 	}
+	if w := f.send("POST", "/versions/ask", testAdmin, url.Values{"title": {"movie:1"}, "group": {"x"}}); !strings.Contains(w.Header().Get("Location"), "title=movie%3A1") {
+		t.Errorf("asking leaves the title: %s", w.Header().Get("Location"))
+	}
 	// A title others must not know about looks like one with a single version.
 	for _, title := range []string{"movie:4", "movie:99", "nonsense"} {
 		w := f.send("GET", "/versions?title="+title, "viewer@example.com", nil)
@@ -162,7 +190,91 @@ func TestTheTrialRunLeavesTheMenu(t *testing.T) {
 	if offered() {
 		t.Error("offered although there is nothing to compare")
 	}
-	if w := f.send("GET", "/intake/compare", "viewer@example.com", nil); w.Code != http.StatusOK {
-		t.Errorf("the address answers %d", w.Code)
+	if w := f.send("GET", "/intake/compare", "viewer@example.com", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), entry) {
+		t.Errorf("the address answers %d, or the menu does not show where one is", w.Code)
 	}
+	// What was decided about hidden files gives nothing away, also if they became hidden later.
+	st := testStore(f.Server)
+	folders, err := st.Folders(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	decide := func(source, target string, concealed bool) {
+		t.Helper()
+		if err := st.SaveDecisions(t.Context(), []store.SortDecision{{FolderID: folders[0].ID, Item: source, Source: source, Size: 1, ModTime: 1, Action: "move", Target: target, Concealed: concealed}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	decide("loading/a.mkv", "Kino/a.mkv", true)
+	decide("loading/b.mkv", "Tresor/b.mkv", false)
+	if offered() {
+		t.Error("the menu tells that there is something hidden")
+	}
+	if !strings.Contains(f.send("GET", "/logs", testAdmin, nil).Body.String(), entry) {
+		t.Error("missing for the administrator")
+	}
+	decide("loading/c.mkv", "Kino/c.mkv", false)
+	if !offered() {
+		t.Error("missing although there is something to compare")
+	}
+}
+
+// It is looked at once and only while nothing is reset.
+func TestWishesAreLookedAfter(t *testing.T) {
+	f, _ := historyFixture(t)
+	knownTitle(t, f.Server, media.Title{Kind: media.MediaMovie, TMDBID: 8, Name: "Something new", ReleaseDate: "2010-02-03"})
+	f.account(t, "carol@example.com", domain.Wish)
+	f.send("POST", "/wishes", "carol@example.com", url.Values{"kind": {"movie"}, "id": {"8"}})
+	f.arrives(t, "8")
+	run := func(patience time.Duration) int {
+		t.Helper()
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() { defer close(done); f.wishes.Run(ctx, f.cfg.Gate()) }()
+		defer func() { cancel(); <-done }()
+		for end := time.Now().Add(patience); ; time.Sleep(5 * time.Millisecond) {
+			list, err := testStore(f.Server).AllWishes(t.Context(), domain.WishFulfilled, 9)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(list) > 0 || time.Now().After(end) {
+				return len(list)
+			}
+		}
+	}
+	lease, err := f.cfg.Gate().TryReset()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := run(100 * time.Millisecond); n != 0 {
+		t.Error("a wish changed during a reset")
+	}
+	lease.Finish(0, 0, false)
+	if n := run(10 * time.Second); n != 1 {
+		t.Errorf("%d wishes have come true", n)
+	}
+}
+
+// The list for everybody is loaded again by itself, with the same buttons.
+func TestSuggestionsKeepTheirWishButtons(t *testing.T) {
+	f := newAccessFixture(t)
+	old := http.DefaultTransport
+	http.DefaultTransport = suggestionCacheTransport(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"results":[{"id":900,"title":"Cached recommendation","name":"Cached recommendation"}]}`)), Request: r}, nil
+	})
+	defer func() { http.DefaultTransport = old }()
+	f.suggest.Generate()
+	waitSuggestionRefresh(t, f.suggest)
+	f.account(t, "carol@example.com", domain.Wish)
+	asPart := func(r *http.Request) { r.Header.Set("HX-Request", "true") }
+	for _, page := range []*httptest.ResponseRecorder{
+		f.send("GET", "/suggestions", "carol@example.com", nil),
+		f.send("GET", "/partials/suggestions", "carol@example.com", nil, asPart),
+		f.send("POST", "/suggestions/generate", "carol@example.com", url.Values{}, asPart),
+	} {
+		if !strings.Contains(page.Body.String(), "btn-wish") {
+			t.Errorf("%d: no button to wish", page.Code)
+		}
+	}
+	waitSuggestionRefresh(t, f.suggest)
 }

@@ -116,6 +116,18 @@ func MediaHref(ctx context.Context, link string) string {
 	return WatchURL(target.Kind, target.ID)
 }
 
+// outsideHref is where a title can be watched, or else its page at TMDB.
+func outsideHref(ctx context.Context, link string) string {
+	target := Target(ctx, link)
+	if target.ID <= 0 {
+		return link
+	}
+	if ref, ok := onServer(ctx, target.Kind, target.ID); ok {
+		return ref.URL
+	}
+	return WatchURL(target.Kind, target.ID)
+}
+
 // onServer returns where a title can be watched. Everybody may know that, but not on how
 // many servers and in which libraries it is.
 func onServer(ctx context.Context, kind string, id int64) (media.Reference, bool) {
