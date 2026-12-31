@@ -70,16 +70,18 @@ templ navAreaLinks(l Layout) {
 					aria-current={ currentArea(items) }
 				}
 			>
-				{ l.T.T(area.label) }
-				if area.id == "admin" && Can(ctx, domain.Users) {
-					@waitingBadge(l.T)
-				}
-				if area.id == "downloads" {
-					@intakeBadge(l.T)
-				}
-				if area.id == "planning" {
-					@wishesBadge(l.T)
-				}
+				<span class="area-label">
+					{ l.T.T(area.label) }
+					if area.id == "admin" && Can(ctx, domain.Users) {
+						@waitingBadge(l.T)
+					}
+					if area.id == "downloads" {
+						@intakeBadge(l.T)
+					}
+					if area.id == "planning" {
+						@wishesBadge(l.T)
+					}
+				</span>
 			</a>
 		}
 	}

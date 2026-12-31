@@ -27,7 +27,7 @@ go run ./cmd/mediamanager                                         # setup page
 make demo                  # http://127.0.0.1:8099, everything filled
 make demo OUT=dist/demo    # the same pages as files, in English and German
 make screenshots           # docs/images; needs Node.js 22 and Chromium, Chrome or Edge
-make layout-check          # same edges on every page, nothing sticks out sideways
+make layout-check          # same edges on every page, nothing sticks out or covers the menu
 ```
 
 The demo is the real application in a temporary directory with the data of
