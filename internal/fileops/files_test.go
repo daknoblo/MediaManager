@@ -1601,3 +1601,70 @@ func TestAFileOfAnotherYearIsNoReason(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A rename of a directory, interrupted at every access, on three kinds of drives.
+func TestRenamingADirectorySurvivesInterruptions(t *testing.T) {
+	name := old[strings.LastIndex(old, "/")+1:]
+	side := bystander[strings.LastIndex(bystander, "/")+1:]
+	dir := "movies/Another Name (2015)/"
+	steps := func() []domain.Step {
+		return []domain.Step{move(old, dir+name), move(bystander, dir+side), tidy(old[:strings.LastIndex(old, "/")])}
+	}
+	for mode, drive := range map[string]func(op, at string) error{"plain": func(string, string) error { return nil }, "link": noRename, "names": noNames} {
+		run := func(at int) int {
+			l := newLibrary(t)
+			l.usual()
+			l.reserves = mode == "names"
+			p, _, err := l.Propose(t.Context(), l.person, domain.PlanSort, domain.RefTitle+"movie/1", steps())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := l.Confirm(t.Context(), l.person, p.ID); err != nil {
+				t.Fatal(err)
+			}
+			n := 0
+			when := fmt.Sprintf("%s at %d", mode, at)
+			fault := func(op, place string, after bool) error {
+				n++
+				l.watch(when, op, after)
+				if n == at {
+					panic(crash{})
+				}
+				if !after {
+					return drive(op, place)
+				}
+				return nil
+			}
+			l.drive.fault = fault
+			for tries := 0; tries < 20; tries++ {
+				err, crashed := l.attempt(p.ID)
+				l.sound(when)
+				if crashed {
+					l.start()
+					l.drive.fault = fault
+					continue
+				}
+				if err == nil {
+					break
+				}
+				if !tasks.Waits(err) {
+					t.Fatalf("%s: %v", when, err)
+				}
+			}
+			q := l.plan(p.ID)
+			got := l.content()
+			if q.State != domain.PlanDone || got[dir+name] != l.known[old] || got[dir+side] != l.known[bystander] {
+				t.Errorf("%s: %s", when, q.State)
+			}
+			l.drop()
+			return n
+		}
+		total := run(0)
+		if total < 10 {
+			t.Fatalf("%s: only %d places", mode, total)
+		}
+		for at := 1; at <= total; at++ {
+			run(at)
+		}
+	}
+}

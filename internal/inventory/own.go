@@ -47,7 +47,8 @@ func (n Named) Clean() (Named, error) {
 }
 
 // Name returns the title a person means, a new one unless there is one of this name already.
-func (s *Service) Name(ctx context.Context, actor domain.Actor, n Named) (*media.Title, error) {
+// concealed is set if it is about something only administrators may know about.
+func (s *Service) Name(ctx context.Context, actor domain.Actor, n Named, concealed bool) (*media.Title, error) {
 	if !actor.Can(domain.Sort) {
 		return nil, domain.ErrForbidden
 	}
@@ -66,11 +67,12 @@ func (s *Service) Name(ctx context.Context, actor domain.Actor, n Named) (*media
 		return nil, err
 	}
 	for _, t := range known {
-		if t.Kind == n.Kind && t.Year == n.Year && naming.Same(t.Name, n.Name) && (actor.Administrator() || !hidden.Titles[t.Key()]) {
-			return &t, nil
+		// One that was only named for something hidden stays apart from what everybody may see.
+		if t.Kind == n.Kind && t.Year == n.Year && naming.Same(t.Name, n.Name) && (concealed || (!t.Concealed && !hidden.Titles[t.Key()])) {
+			return &t.Title, nil
 		}
 	}
-	t, err := s.store.AddOwnTitle(ctx, media.Title{Kind: n.Kind, Docs: n.Docs, Name: n.Name, Year: n.Year})
+	t, err := s.store.AddOwnTitle(ctx, media.Title{Kind: n.Kind, Docs: n.Docs, Name: n.Name, Year: n.Year}, concealed)
 	return &t, err
 }
 
@@ -90,7 +92,7 @@ func (s *Service) Recall(ctx context.Context, n domain.FileName, all bool) (*med
 	}
 	var found *media.Title
 	for _, t := range known {
-		if (hidden.Titles[t.Key()] && !all) || (t.Kind == media.MediaMovie && n.Kind == domain.FileEpisode) {
+		if ((t.Concealed || hidden.Titles[t.Key()]) && !all) || (t.Kind == media.MediaMovie && n.Kind == domain.FileEpisode) {
 			continue
 		}
 		for _, v := range []struct {
@@ -103,7 +105,7 @@ func (s *Service) Recall(ctx context.Context, n domain.FileName, all bool) (*med
 			if found != nil && found.TMDBID != t.TMDBID {
 				return nil, nil // nobody knows which
 			}
-			found = &t
+			found = &t.Title
 		}
 	}
 	return found, nil
@@ -116,17 +118,23 @@ func (s *Service) recall(ctx context.Context, folder domain.Folder) error {
 	if err != nil || len(places) == 0 || !folder.Role.Library() {
 		return err
 	}
-	files, err := s.store.UnmatchedFiles(ctx, folder.ID)
-	if err != nil || len(files) == 0 {
-		return err
-	}
 	all, err := s.store.Files(ctx)
 	if err != nil {
 		return err
 	}
-	shared := func(dir string, id int64) bool {
+	if err := s.narrow(ctx, places, all); err != nil {
+		return err
+	}
+	files, err := s.store.UnmatchedFiles(ctx, folder.ID)
+	if err != nil || len(files) == 0 {
+		return err
+	}
+	if places, err = s.store.OwnPlaces(ctx); err != nil {
+		return err
+	}
+	shared := func(dir string, t media.Title) bool {
 		return slices.ContainsFunc(all, func(f *domain.File) bool {
-			return f.FolderID == folder.ID && f.Match.Assigned() && f.TMDBID != id && strings.HasPrefix(f.Path, dir+"/")
+			return f.FolderID == folder.ID && f.Match.Assigned() && (f.TMDBID != t.TMDBID || f.TitleKind != t.Kind) && strings.HasPrefix(f.Path, dir+"/")
 		})
 	}
 	// The own name of a file can be that of another title. If none of the others is called like
@@ -138,7 +146,7 @@ func (s *Service) recall(ctx context.Context, folder domain.Folder) error {
 	}
 	for _, f := range files {
 		t, dir, ok := places.Of(folder.Path, f.Path)
-		if !ok || (dir != "" && other(f, t)) || f.Name.TMDBID > 0 || !f.Name.Kind.Main() || (dir != "" && shared(dir, t.TMDBID)) {
+		if !ok || (dir != "" && other(f, t)) || f.Name.TMDBID > 0 || !f.Name.Kind.Main() || (dir != "" && shared(dir, t)) {
 			continue
 		}
 		reason := f.Name.Doubt
@@ -151,7 +159,36 @@ func (s *Service) recall(ctx context.Context, folder domain.Folder) error {
 		if t.Kind == media.MediaMovie && (f.Name.Kind == domain.FileEpisode || dir == "" && reason != "") {
 			continue
 		}
+		if !media.Own(t.TMDBID) && reason == "" {
+			reason = domain.DoubtPopular // what lies beside it proves nothing about a title of TMDB
+		}
 		if err := s.store.AssignFound(ctx, []int64{f.ID}, &t, reason); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// narrow keeps single files instead of directories that hold other titles by now.
+func (s *Service) narrow(ctx context.Context, places store.OwnPlaces, all []*domain.File) error {
+	shared, ours := map[string]bool{}, map[string][]string{}
+	for _, f := range all {
+		if !f.Match.Assigned() || !f.Role.Library() {
+			continue
+		}
+		t, dir, ok := places.In(f.Folder, f.Path)
+		if !ok {
+			continue
+		}
+		at := f.Folder + "/" + dir
+		if f.TMDBID != t.TMDBID || f.TitleKind != t.Kind {
+			shared[at] = true
+		} else {
+			ours[at] = append(ours[at], f.Folder+"/"+f.Path)
+		}
+	}
+	for at := range shared {
+		if err := s.store.NarrowOwnPlace(ctx, at, ours[at]); err != nil {
 			return err
 		}
 	}
@@ -199,6 +236,21 @@ func (s *Service) OwnTitle(ctx context.Context, actor domain.Actor, id int64) (*
 		return nil, domain.ErrNotFound
 	}
 	if !media.Own(t.TMDBID) {
+		view := actor
+		if !actor.Can(domain.LibraryView) {
+			view = domain.AnyoneActor()
+		}
+		v, err := s.view(ctx, view)
+		if err != nil {
+			return nil, err
+		}
+		owned, err := s.library.Owned(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if len(v.titles[t.Key()]) == 0 && !owned[t.Key()] {
+			return nil, domain.ErrNotFound // it only exists in a hidden folder
+		}
 		return t, nil
 	}
 	list, err := s.Own(ctx, actor)
@@ -226,11 +278,11 @@ func (s *Service) Link(ctx context.Context, actor domain.Actor, id int64, kind s
 	if !media.Own(own.TMDBID) {
 		return nil, domain.ErrNotFound // somebody was faster
 	}
-	files, err := s.store.Files(ctx)
+	v, err := s.view(ctx, actor)
 	if err != nil {
 		return nil, err
 	}
-	files = slices.DeleteFunc(files, func(f *domain.File) bool { return f.TMDBID != id })
+	files := v.titles[own.Key()] // whatever else there is must not show in the answer
 	if (kind == media.MediaMovie && len(files) > 1) || (kind == media.MediaSeries && slices.ContainsFunc(files, func(f *domain.File) bool { return len(f.Episodes) == 0 })) {
 		return nil, ErrNumbers
 	}

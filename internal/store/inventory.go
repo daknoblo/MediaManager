@@ -436,6 +436,9 @@ func (s *Store) FileMoved(ctx context.Context, m MovedFile) error {
 		if err != nil {
 			return err
 		}
+		if media.Own(m.Title.TMDBID) && own == nil {
+			m.Unsure = true // it was connected with a title of TMDB since the plan was made
+		}
 		episodes, err := json.Marshal(append([]int{}, m.Episodes...))
 		if err != nil {
 			return err

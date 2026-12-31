@@ -41,7 +41,7 @@ func (a *Service) operations() []*Op {
 			Description: "Finished downloads MediaManager is not certain about, with what it suggests and what the library has already, and files of the library whose title could not be recognized."},
 			map[string][]any{"what": words("", "files", "downloads", "certain", "waiting")}, a.listReview),
 		define(Op{Name: "resolve_review_item", Route: "POST /review", Title: "Decide about a download or file", Access: domain.Sort, Writes: true,
-			Description: "For a file of the library: says which title it belongs to, or that it is none; the file itself stays as it is. For a download: chooses the title, sorts it into the library or leaves it. If something would be deleted, nothing happens yet: the answer has a plan_id for execute_removal."},
+			Description: "For a file of the library: says which title it belongs to, or that it is none; the file itself stays as it is. For a download: chooses the title, sorts it into the library or leaves it. If something would be deleted, nothing happens yet: the answer has a plan_id for execute_removal. For a title TMDB does not know it is the same, and calling this tool again with item_id and plan_id sorts it."},
 			map[string][]any{"type": kindsAny, "action": words("", "sort", "keep"), "if_library_has_it": words("", "both", "replace", "discard")}, a.resolveReview),
 
 		define(Op{Name: "search_releases", Route: "POST /searches", Title: "Search releases", Access: domain.Download, Also: []domain.Permission{domain.LibraryView}, Writes: true,

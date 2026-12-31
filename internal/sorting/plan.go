@@ -37,6 +37,9 @@ type Order struct {
 	Files     map[string]FileChoice
 	// Clash applies to all files without a choice of their own.
 	Clash string
+	// Shown are the targets somebody has seen, by the paths of the files. Titles TMDB does not
+	// know only go where this says.
+	Shown map[string]string
 }
 
 // Outcome is what became of an order.
@@ -81,20 +84,11 @@ func (s *Service) Sort(ctx context.Context, actor domain.Actor, id int64, o Orde
 		return Outcome{}, ErrChanged
 	}
 	p, choice := proposalOf(&item), choiceOf(&item)
-	shown := map[string]string{}
-	if v := p.videos(); len(v) > 0 && v[0].Own() {
-		if err := s.arrange(ctx, actor, &item, &p, choice); err != nil {
-			return Outcome{}, err
-		}
-		for _, f := range v {
-			shown[f.Path] = f.Target
-		}
-	}
 	if o.Folder > 0 {
 		choice.Folder = o.Folder
 	}
 	if o.Dir = strings.TrimSpace(o.Dir); o.Dir != "" {
-		if !validDir(o.Dir) {
+		if !validDir(o.Dir) || (o.Dir != p.Dir && !typedDir(o.Dir)) {
 			return Outcome{}, ErrInvalid
 		}
 		choice.Dir = o.Dir
@@ -113,6 +107,9 @@ func (s *Service) Sort(ctx context.Context, actor domain.Actor, id int64, o Orde
 	if choice.Folder > 0 && p.Folder != 0 && p.Folder != choice.Folder {
 		return Outcome{}, ErrInvalid
 	}
+	if slices.ContainsFunc(p.videos(), func(f *File) bool { return f.Reason == WhyShared }) {
+		return Outcome{}, ErrMixed
+	}
 	steps, err := s.steps(ctx, actor, &item, p, o)
 	if err != nil {
 		return Outcome{}, err
@@ -129,7 +126,9 @@ func (s *Service) Sort(ctx context.Context, actor domain.Actor, id int64, o Orde
 	if reason != "" {
 		return out, s.rememberSteps(ctx, &item, p, steps, actor.Label)
 	}
-	if plan.Deletes() || slices.ContainsFunc(p.videos(), func(f *File) bool { return f.Own() && f.Target != "" && f.Target != shown[f.Path] }) {
+	if plan.Deletes() || slices.ContainsFunc(plan.Steps, func(v domain.Step) bool {
+		return media.Own(v.Note.TMDBID) && v.Kind == domain.StepMove && !shown(&item, p, o, v)
+	}) {
 		return out, nil
 	}
 	if out.Plan, out.Reason, err = s.ops.Confirm(ctx, actor, plan.ID); err != nil {
@@ -137,6 +136,11 @@ func (s *Service) Sort(ctx context.Context, actor domain.Actor, id int64, o Orde
 	}
 	out.Started = out.Reason == ""
 	return out, s.begun(ctx, &item)
+}
+
+// shown reports whether somebody has seen where a step puts a file.
+func shown(item *store.IntakeItem, p Proposal, o Order, v domain.Step) bool {
+	return slices.ContainsFunc(p.Files, func(f File) bool { return source(item, f) == v.Source && o.Shown[f.Path] == v.Target })
 }
 
 func validNumbers(c FileChoice) bool {
@@ -199,6 +203,18 @@ func (s *Service) begun(ctx context.Context, item *store.IntakeItem) error {
 	return s.store.SaveIntake(ctx, item)
 }
 
+// ConfirmSorting starts the plan for an entry that was shown, unless it deletes something.
+func (s *Service) ConfirmSorting(ctx context.Context, actor domain.Actor, id int64, plan string) (domain.Plan, string, error) {
+	p, err := s.store.Plan(ctx, plan)
+	if err != nil {
+		return domain.Plan{}, "", err
+	}
+	if p.Kind != domain.PlanSort || p.Ref != strconv.FormatInt(id, 10) || p.Deletes() {
+		return domain.Plan{}, "", ErrInvalid
+	}
+	return s.Confirm(ctx, actor, plan)
+}
+
 // Confirm starts a plan somebody was shown.
 func (s *Service) Confirm(ctx context.Context, actor domain.Actor, id string) (domain.Plan, string, error) {
 	s.looking.Lock()
@@ -217,7 +233,7 @@ func (s *Service) Confirm(ctx context.Context, actor domain.Actor, id string) (d
 
 // note says what a file is, for the inventory.
 func note(f File) domain.StepNote {
-	n := domain.StepNote{TitleKind: f.TitleKind, TMDBID: f.TMDBID, Title: f.Title, Original: f.Original, Year: f.Year, Season: f.Season, Episodes: f.Episodes, ByPerson: f.ByPerson, Guessed: f.Guessed, Unsure: f.Unsure}
+	n := domain.StepNote{TitleKind: f.TitleKind, TMDBID: f.TMDBID, Title: f.Title, Original: f.Original, Year: f.Year, Season: f.Season, Episodes: f.Episodes, ByPerson: f.ByPerson, Guessed: f.Guessed, Unsure: f.Unsure && !f.ByPerson}
 	if f.Probe == domain.ProbeOK {
 		n.Tech = &f.Tech
 	}

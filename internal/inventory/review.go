@@ -244,7 +244,12 @@ func (s *Service) Assign(ctx context.Context, actor domain.Actor, d Decision) (i
 	if d.Beside {
 		files = beside(v.files, f)
 	}
-	before := f.TMDBID
+	var before []*domain.File
+	for _, f := range files {
+		if media.Own(f.TMDBID) {
+			before = append(before, f)
+		}
+	}
 	if d.Reset {
 		if err := s.store.ForgetAssignment(ctx, fileIDs(files)); err != nil {
 			return 0, err
@@ -307,7 +312,7 @@ func (s *Service) assignNamed(ctx context.Context, actor domain.Actor, files []*
 	if d.Number && !validNumbers(d) {
 		return 0, ErrInvalid
 	}
-	t, err := s.Name(ctx, actor, *d.Named)
+	t, err := s.Name(ctx, actor, *d.Named, slices.ContainsFunc(files, func(f *domain.File) bool { return f.AdminOnly }))
 	if err != nil {
 		return 0, err
 	}
@@ -331,12 +336,13 @@ func validNumbers(d Decision) bool {
 	return d.Season >= 0 && d.Season <= maxEpisode && len(d.Episodes) > 0 && !slices.ContainsFunc(d.Episodes, func(n int) bool { return n < 1 || n > maxEpisode })
 }
 
-// left forgets where a title TMDB does not know was if its last file was given another one.
-func (s *Service) left(ctx context.Context, before int64) error {
-	if !media.Own(before) {
-		return nil
+// left notes that files do not belong any more to the titles TMDB does not know they had.
+func (s *Service) left(ctx context.Context, before []*domain.File) error {
+	var err error
+	for _, f := range before {
+		err = errors.Join(err, s.store.LeaveOwn(ctx, f.TMDBID, []int64{f.ID}))
 	}
-	return s.store.DropOwnPlaces(ctx, before)
+	return err
 }
 
 // after passes a decision on to the rest of the application.

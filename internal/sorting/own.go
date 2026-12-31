@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/daknoblo/MediaManager/internal/disk"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/fileops"
 	"github.com/daknoblo/MediaManager/internal/inventory"
@@ -69,7 +70,7 @@ func (s *Service) Name(ctx context.Context, actor domain.Actor, id int64, n Nami
 			}
 		}
 	}
-	if dir == "" && !validDir(Directory(n.Name, n.Year)) {
+	if dir == "" && !typedDir(Directory(n.Name, n.Year)) {
 		return ErrInvalid
 	}
 	ids := append([]int64{id}, slices.DeleteFunc(slices.Clone(n.Also), func(v int64) bool { return v == id })...)
@@ -81,11 +82,17 @@ func (s *Service) Name(ctx context.Context, actor domain.Actor, id int64, n Nami
 		file  File
 	}
 	var videos []video
+	hidden, err := s.sight(ctx)
+	if err != nil {
+		return err
+	}
+	concealed := folders[at].AdminOnly
 	for _, id := range ids {
 		item, err := s.visible(ctx, actor, id)
 		if err != nil {
 			return err
 		}
+		concealed = concealed || item.AdminOnly || hidden.secret(&item)
 		if item.State == StateWorking || item.State == StateGone {
 			return ErrBusy
 		}
@@ -112,9 +119,16 @@ func (s *Service) Name(ctx context.Context, actor domain.Actor, id int64, n Nami
 	if n.Kind == media.MediaMovie && len(ids) > 1 {
 		return ErrInvalid
 	}
-	t, err := s.files.Name(ctx, actor, n.Named)
+	t, err := s.files.Name(ctx, actor, n.Named, concealed)
 	if err != nil {
 		return err
+	}
+	if dir != "" {
+		if other, err := s.store.Occupied(ctx, n.Folder, dir, t.Kind, t.TMDBID); err != nil {
+			return err
+		} else if other {
+			return ErrMixed
+		}
 	}
 	choices := map[int64]*Choice{}
 	for _, id := range ids {
@@ -294,7 +308,7 @@ func (s *Service) Misnamed(ctx context.Context, actor domain.Actor, kind string,
 }
 
 type placedFiles struct {
-	folder, dir string // the directory below the folder, empty for a single file beside others
+	folder, dir string // the directory below the folder, empty for a single file that lies with others
 	files       []*domain.File
 }
 
@@ -328,12 +342,15 @@ func (s *Service) misnamed(ctx context.Context, actor domain.Actor, kind string,
 		if dir != "" && fileops.Alike(path.Base(dir), out.To) {
 			continue
 		}
-		at := r.Folder + "/" + dir
-		if !slices.ContainsFunc(places, func(p string) bool { return fileops.Alike(p, at) || fileops.Alike(p, r.Folder+"/"+r.Path) }) {
-			continue
+		is := func(at string) bool {
+			return slices.ContainsFunc(places, func(p string) bool { return fileops.Alike(p, at) })
 		}
-		if dir == "" {
-			at = r.Folder + "/" + r.Path
+		at := r.Folder + "/" + dir
+		if dir == "" || !is(at) {
+			// Only the file belongs to the title and not everything around it.
+			if at, dir = r.Folder+"/"+r.Path, ""; !is(at) {
+				continue
+			}
 		}
 		i, ok := index[at]
 		if !ok {
@@ -377,8 +394,9 @@ func (s *Service) Rehome(ctx context.Context, actor domain.Actor, kind string, i
 		}
 		v := domain.Step{Kind: domain.StepMove, Source: from, Target: to, Stamp: stampOf(l), Needs: -1}
 		if i := slices.IndexFunc(all, func(f *domain.File) bool { return f.Folder+"/"+f.Path == from }); i >= 0 && all[i].Match.Assigned() {
+			// Another directory makes nothing more certain than it was.
 			v.Note = noteOfFile(all[i])
-			v.Note.ByPerson = true
+			v.Note.ByPerson, v.Note.Unsure = all[i].Match == domain.FileManual, all[i].Unsure
 		}
 		steps = append(steps, v)
 		return nil
@@ -393,6 +411,30 @@ func (s *Service) Rehome(ctx context.Context, actor domain.Actor, kind string, i
 			name = names[i]
 		}
 		to := path.Join(p.folder, path.Dir(p.dir), name)
+		// Videos of other titles neither come along nor get a neighbour. Those on the drive count
+		// as well, not only those a scan has found.
+		foreign := func(dir string) (bool, error) {
+			files, err := s.contents(ctx, dir)
+			if errors.Is(err, disk.ErrMissing) {
+				return false, nil
+			}
+			if err != nil {
+				return false, errors.Join(ErrChanged, err)
+			}
+			return slices.ContainsFunc(files, func(l Listed) bool {
+				at := dir + "/" + l.Path
+				if !naming.Video(path.Base(at)) || !naming.Parse(domain.RoleMovies, strings.TrimPrefix(at, p.folder+"/")).Kind.Main() {
+					return false
+				}
+				i := slices.IndexFunc(all, func(f *domain.File) bool { return fileops.Alike(f.Folder+"/"+f.Path, at) })
+				return i < 0 || !all[i].Match.Assigned() || all[i].TitleKind != kind || all[i].TMDBID != id
+			}), nil
+		}
+		if other, err := foreign(to); err != nil {
+			return domain.Plan{}, "", err
+		} else if other {
+			return domain.Plan{}, "", ErrMixed
+		}
 		if p.dir == "" {
 			// A file that lies with others only takes what belongs to it.
 			for _, f := range p.files {
@@ -416,9 +458,9 @@ func (s *Service) Rehome(ctx context.Context, actor domain.Actor, kind string, i
 			continue
 		}
 		from := p.folder + "/" + p.dir
-		if slices.ContainsFunc(all, func(f *domain.File) bool {
-			return strings.HasPrefix(f.Folder+"/"+f.Path, from+"/") && f.Name.Kind.Main() && (!f.Match.Assigned() || f.TitleKind != kind || f.TMDBID != id)
-		}) {
+		if other, err := foreign(from); err != nil {
+			return domain.Plan{}, "", err
+		} else if other {
 			return domain.Plan{}, "", ErrMixed
 		}
 		files, err := s.contents(ctx, from)
@@ -461,4 +503,15 @@ func pad(season int) string {
 		return "0" + strconv.Itoa(season)
 	}
 	return strconv.Itoa(season)
+}
+
+// Targets says where the videos of an entry would go, in a form that can be sent back.
+func (e Entry) Targets() map[string]string {
+	out := map[string]string{}
+	for _, f := range e.Files {
+		if f.Target != "" {
+			out[f.Path] = f.Target
+		}
+	}
+	return out
 }

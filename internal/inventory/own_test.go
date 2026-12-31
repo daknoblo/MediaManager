@@ -128,11 +128,94 @@ func TestAnOwnTitleDoesNotSpread(t *testing.T) {
 	if _, err := f.Assign(t.Context(), f.sorter, Decision{File: r.ID, Ignore: true}); err != nil {
 		t.Fatal(err)
 	}
-	if places, err := f.store.OwnPlaces(t.Context()); err != nil || len(places) != 0 {
-		t.Errorf("%v, %v", places, err)
+	places, err := f.store.OwnPlaces(t.Context())
+	for at, title := range places {
+		if err != nil || title.TMDBID != 0 {
+			t.Errorf("%s: %v, %v", at, title, err)
+		}
 	}
 	if list := f.titles(f.viewer); len(list) != 0 {
 		t.Errorf("%+v", list)
+	}
+}
+
+func (f *fixture) called(who domain.Actor, file, kind, name string, year int) {
+	f.t.Helper()
+	if _, err := f.Assign(f.t.Context(), who, Decision{File: f.find(file).ID, Named: &Named{Kind: kind, Name: name, Year: year}}); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// Even if everything about the files is forgotten, a title of TMDB does not become an own one
+// because of a file beside it.
+func TestReadingAgainKeepsBothTitles(t *testing.T) {
+	for _, first := range []bool{true, false} {
+		f := newFixture(t)
+		const real, own = "Filme/The Cartographer (2011)/The.Cartographer.2011.mkv", "Filme/The Cartographer (2011)/band.mkv"
+		if first {
+			f.put(real, 900, "1080 100 h264 de")
+		}
+		f.put(own, 300, "1080 30 h264 de")
+		id := f.folder("Filme", domain.RoleMovies, false)
+		f.read(id)
+		f.called(f.sorter, "band.mkv", media.MediaMovie, "The Cartographer", 2011)
+		if !first {
+			// It arrives later and does not count as the own one that has the directory.
+			f.put(real, 900, "1080 100 h264 de")
+			f.read(id)
+			if _, err := f.Assign(t.Context(), f.sorter, Decision{File: f.find("The.Cartographer.2011.mkv").ID, Kind: media.MediaMovie, TMDBID: 1}); err != nil {
+				t.Fatal(err)
+			}
+			f.read(id)
+		}
+		f.sql(`DELETE FROM files`)
+		f.forget()
+		f.read(id)
+		if r := f.find("The.Cartographer.2011.mkv"); r.TMDBID != 1 {
+			t.Errorf("first %v: the movie TMDB knows became %d", first, r.TMDBID)
+		}
+		if r := f.find("band.mkv"); !media.Own(r.TMDBID) {
+			t.Errorf("first %v: the own one became %d", first, r.TMDBID)
+		}
+	}
+}
+
+func TestOneFileCanBeTakenBack(t *testing.T) {
+	for _, kind := range []string{media.MediaMovie, media.MediaSeries} {
+		f := newFixture(t)
+		f.put("Dokus/Fluss/Quelle.mkv", 100, "1080 50 h264 de")
+		f.put("Dokus/Fluss/Irrtum.mkv", 110, "1080 50 h264 de")
+		id := f.folder("Dokus", domain.RoleDocs, false)
+		f.read(id)
+		f.called(f.sorter, "Quelle.mkv", kind, "Fluss", 0)
+		f.called(f.sorter, "Irrtum.mkv", kind, "Fluss", 0)
+		if _, err := f.Assign(t.Context(), f.sorter, Decision{File: f.find("Irrtum.mkv").ID, Reset: true}); err != nil {
+			t.Fatal(err)
+		}
+		f.read(id)
+		if r := f.find("Irrtum.mkv"); media.Own(r.TMDBID) {
+			t.Errorf("%s: it has the wrong title again", kind)
+		}
+		if r := f.find("Quelle.mkv"); !media.Own(r.TMDBID) {
+			t.Errorf("%s: the other one lost its title", kind)
+		}
+	}
+}
+
+// How many files there are in a hidden folder does not show in an answer.
+func TestConnectingOnlyCountsWhatSomebodySees(t *testing.T) {
+	f := newFixture(t)
+	f.put("Filme/Abend/a.mkv", 100, "1080 50 h264 de")
+	f.put("Tresor/Abend/b.mkv", 110, "1080 50 h264 de")
+	f.read(f.folder("Filme", domain.RoleMovies, false))
+	f.read(f.folder("Tresor", domain.RoleMovies, true))
+	f.called(f.sorter, "a.mkv", media.MediaMovie, "Abend", 0)
+	f.called(f.admin, "b.mkv", media.MediaMovie, "Abend", 0)
+	if a, b := f.find("a.mkv"), f.find("b.mkv"); a.TMDBID != b.TMDBID {
+		t.Fatalf("two titles: %d, %d", a.TMDBID, b.TMDBID)
+	}
+	if _, err := f.Link(t.Context(), f.sorter, f.find("a.mkv").TMDBID, media.MediaMovie, 1); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -140,7 +223,7 @@ func TestTheSameNameIsTheSameTitle(t *testing.T) {
 	f := newFixture(t)
 	name := func(who domain.Actor, n Named) int64 {
 		t.Helper()
-		v, err := f.Name(t.Context(), who, n)
+		v, err := f.Name(t.Context(), who, n, false)
 		if err != nil {
 			t.Fatal(err)
 		}

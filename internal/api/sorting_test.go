@@ -181,6 +181,20 @@ func TestProgramsNameWhatTMDBDoesNotKnow(t *testing.T) {
 		t.Fatalf("%v", out)
 	}
 	target := "films/Quarry Evenings (1961)/Quarry.Evenings.mkv"
+	// Nobody has seen yet where it goes.
+	for name, args := range map[string]map[string]any{"another entry": {"item_id": 9999}, "something else as well": {"item_id": item, "directory": "Elsewhere"}} {
+		args["plan_id"] = out["download"].(map[string]any)["plan_id"]
+		if out, isError := call(t, session, "resolve_review_item", args); !isError {
+			t.Errorf("%s: %v", name, out)
+		}
+	}
+	d := out["download"].(map[string]any)
+	if d["executed"] != false || d["plan_id"] == nil || d["preview"].([]any)[0].(map[string]any)["to"] != target || !f.exists("in/Quarry.Evenings.mkv") {
+		t.Fatalf("%v", d)
+	}
+	if out, isError := call(t, session, "resolve_review_item", map[string]any{"item_id": item, "plan_id": d["plan_id"]}); isError || out["download"].(map[string]any)["executed"] != true {
+		t.Fatalf("%v", out)
+	}
 	wait(t, "sorted", func() bool { return f.exists(target) && !f.exists("in/Quarry.Evenings.mkv") })
 	wait(t, "a title", func() bool {
 		out, _ := call(t, session, "search_titles", map[string]any{"source": "library", "query": "Quarry"})

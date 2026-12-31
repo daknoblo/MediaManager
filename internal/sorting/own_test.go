@@ -1,11 +1,16 @@
 package sorting
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -245,6 +250,34 @@ func TestAnotherTargetIsShownFirst(t *testing.T) {
 	f.put("in/unknown.thing.mkv", "1080 50 h264", 400)
 	f.ready()
 	f.name(f.sorter, "unknown.thing.mkv", Naming{Named: film("Something", 0), Folder: films})
+	if out := f.must(f.sorter, "unknown.thing.mkv", Order{Shown: map[string]string{}}); out.Started || out.Plan.State != domain.PlanOpen {
+		t.Fatalf("nobody has seen the target: %+v", out)
+	}
+	// Between looking and confirming the directory for the season gets another name.
+	f.put("in/Port.Lights.E01.mkv", "1080 50 h264", 400)
+	f.ready()
+	f.name(f.sorter, "Port.Lights.E01.mkv", Naming{Named: inventory.Named{Kind: media.MediaSeries, Name: "Port Lights"}, Folder: f.entryFolder("shows")})
+	shown := f.entry("Port.Lights.E01.mkv").Targets()
+	if err := os.MkdirAll(filepath.Join(f.root, "shows/Port Lights/Staffel 1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out := f.must(f.sorter, "Port.Lights.E01.mkv", Order{Shown: shown}); out.Started || out.Plan.Steps[0].Target != "shows/Port Lights/Staffel 1/Port.Lights.E01.mkv" {
+		t.Errorf("the target has changed: %+v", out)
+	}
+	// Keeping both gives the file a name nobody has seen yet.
+	f.put("films/Second/tape.mkv", "1080 50 h264", 900)
+	f.scan()
+	f.put("in/tape.mkv", "1080 50 h264", 410)
+	f.ready()
+	f.name(f.sorter, "tape.mkv", Naming{Named: film("Second", 0), Folder: films})
+	if out := f.must(f.sorter, "tape.mkv", Order{Clash: ClashBoth}); out.Started || out.Plan.Steps[0].Target != "films/Second/tape (2).mkv" {
+		t.Errorf("both: %+v", out)
+	}
+	for _, dir := range []string{"con.txt", "NUL.x", "ab\u202egnp", "ab\u200b", "a\u2028b", "\u3164"} {
+		if _, err := f.sort(f.sorter, "unknown.thing.mkv", Order{Dir: dir}); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%q: %v", dir, err)
+		}
+	}
 	out := f.must(f.sorter, "unknown.thing.mkv", Order{Dir: "Something else"})
 	if out.Started || out.Reason != "" || !f.has("in/unknown.thing.mkv") {
 		t.Fatalf("%+v", out)
@@ -283,7 +316,7 @@ func TestSeveralDownloadsAreOneSeries(t *testing.T) {
 	}
 	f.must(f.sorter, e.Name, Order{})
 	for _, o := range e.Together {
-		if _, err := f.Sort(t.Context(), f.sorter, o.ID, Order{Signature: o.Signature}); err != nil {
+		if _, err := f.Sort(t.Context(), f.sorter, o.ID, Order{Signature: o.Signature, Shown: o.Targets()}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -370,12 +403,10 @@ func TestAnOwnTitleBecomesOneOfTMDB(t *testing.T) {
 	}
 	_ = os.RemoveAll(filepath.Join(f.root, "shows/Neon Harbour (2015)"))
 	f.put("shows/Port Lights/Eiswelten.S01E01.mkv", "1080 50 h264", 900)
-	f.scan()
 	if _, _, err := f.Rehome(t.Context(), f.sorter, media.MediaSeries, 11); !errors.Is(err, ErrMixed) {
 		t.Errorf("with a file of another title: %v", err)
 	}
 	_ = os.Remove(filepath.Join(f.root, "shows/Port Lights/Eiswelten.S01E01.mkv"))
-	f.scan()
 	if m := must(f.Misnamed(t.Context(), f.sorter, media.MediaSeries, 11)); m == nil || !slices.Equal(m.From, []string{"shows/Port Lights"}) || m.To != "Neon Harbour (2015)" {
 		t.Fatalf("%+v", m)
 	}
@@ -435,6 +466,273 @@ func TestAHiddenOwnTitleStaysHidden(t *testing.T) {
 	f.ready()
 	if e := f.entry("Private Evening 1080p.mkv"); e.Main().Known() {
 		t.Errorf("recognized: %+v", e.Main())
+	}
+}
+
+// A title that is only in a hidden folder stays unknown to everybody else, before it is sorted
+// and after it was connected as well.
+func TestNobodyLearnsWhatWasNamedForAHiddenFolder(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	safe := f.folder("safe", domain.RoleMovies, true)
+	f.folder("gate", domain.RoleDownload, true)
+	f.put("gate/Private.Evening.mkv", "1080 50 h264", 400)
+	f.ready()
+	f.name(f.admin, "Private.Evening.mkv", Naming{Named: film("Private Evening", 1987), Folder: safe})
+	hidden := f.entry("Private.Evening.mkv").Main().TMDBID
+	f.put("in/Private Evening 1080p.mkv", "1080 50 h264", 420)
+	f.ready()
+	if m := f.entry("Private Evening 1080p.mkv").Main(); m.Known() {
+		t.Errorf("recognized for everybody: %+v", m)
+	}
+	f.name(f.sorter, "Private Evening 1080p.mkv", Naming{Named: film("Private Evening", 1987), Folder: f.entryFolder("films")})
+	if m := f.entry("Private Evening 1080p.mkv").Main(); !m.Known() || m.TMDBID == hidden {
+		t.Errorf("both are one title: %+v", m)
+	}
+	f.must(f.admin, "Private.Evening.mkv", Order{})
+	if _, err := f.files.Link(t.Context(), f.admin, hidden, media.MediaMovie, 5); err != nil {
+		t.Fatal(err)
+	}
+	for _, who := range []domain.Actor{f.sorter, f.account("plain@example.com", domain.RoleUser)} {
+		if v, err := f.files.OwnTitle(t.Context(), who, hidden); !errors.Is(err, domain.ErrNotFound) {
+			t.Errorf("%s learns %+v, %v", who.Label, v, err)
+		}
+	}
+	if v, err := f.files.OwnTitle(t.Context(), f.admin, hidden); err != nil || v.TMDBID != 5 {
+		t.Errorf("%+v, %v", v, err)
+	}
+}
+
+func (f *fixture) link(file, kind string, id int64) {
+	f.t.Helper()
+	if _, err := f.files.Link(f.t.Context(), f.sorter, f.known(file).TMDBID, kind, id); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// deletable lists the files a person could delete because another version is there.
+func (f *fixture) deletable() []string {
+	f.t.Helper()
+	var out []string
+	for _, g := range must(f.files.AllVersions(f.t.Context(), f.deleter)) {
+		for _, v := range g.Files {
+			if _, _, err := f.RemoveVersions(f.t.Context(), f.deleter, []int64{v.File.ID}); err == nil {
+				out = append(out, v.File.Path)
+			}
+		}
+	}
+	return out
+}
+
+// Numbers nobody has checked with TMDB are no reason to delete a real episode.
+func TestConnectingMakesNothingDeletable(t *testing.T) {
+	f := newFixture(t)
+	const real = "shows/Neon Harbour (2015)/Season 01/Neon.Harbour.S01E01.mkv"
+	f.put(real, "1080 50 h264", 900)
+	f.usual()
+	f.put("in/Quelle.mkv", "2160 50 hevc", 400)
+	f.put("in/Later.mkv", "2160 50 hevc", 410)
+	f.put("in/Planned.mkv", "2160 50 hevc", 420)
+	f.ready()
+	n := Naming{Named: inventory.Named{Kind: media.MediaSeries, Name: "Port Lights"}, Folder: f.entryFolder("shows")}
+	f.name(f.sorter, "Quelle.mkv", n)
+	f.must(f.sorter, "Quelle.mkv", Order{})
+	f.name(f.sorter, "Later.mkv", n)
+	f.name(f.sorter, "Planned.mkv", n)
+	planned := f.must(f.sorter, "Planned.mkv", Order{Shown: map[string]string{}}).Plan
+	at := "shows/Port Lights/Season 01/Quelle.mkv"
+	f.link(at, media.MediaSeries, 11)
+	if got := f.deletable(); len(got) != 0 {
+		t.Fatalf("deletable: %q", got)
+	}
+	// What was named before and is sorted only now is no more certain.
+	if _, err := f.sort(f.sorter, "Later.mkv", Order{}); !errors.Is(err, ErrChanged) {
+		t.Fatalf("nobody has seen the new title: %v", err)
+	}
+	if m := f.entry("Later.mkv").Main(); m.TMDBID != 11 || !m.Unsure || f.entry("Later.mkv").State != StateReview {
+		t.Fatalf("%+v", m)
+	}
+	if out := f.must(f.sorter, "Later.mkv", Order{}); !out.Started || !f.known(out.Plan.Steps[0].Target).Unsure {
+		t.Errorf("%+v", out)
+	}
+	if p := f.confirm(f.sorter, planned.ID); p.State != domain.PlanDone || !f.known(p.Steps[0].Target).Unsure {
+		t.Errorf("%+v", p)
+	}
+	if got := f.deletable(); len(got) != 0 {
+		t.Fatalf("deletable: %q", got)
+	}
+	// Another directory does not make it certain either, only a person does.
+	p, _, err := f.Rehome(t.Context(), f.sorter, media.MediaSeries, 11)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.confirm(f.sorter, p.ID)
+	f.scan()
+	at = "shows/Neon Harbour (2015)/Season 01/Quelle.mkv"
+	if v := f.known(at); !v.Unsure || v.Match != domain.FileManual || len(f.deletable()) != 0 {
+		t.Fatalf("certain after moving: %+v", v)
+	}
+	if _, err := f.files.Assign(t.Context(), f.sorter, inventory.Decision{File: f.known(at).ID, Kind: media.MediaSeries, TMDBID: 11, Number: true, Season: 1, Episodes: []int{1}}); err != nil {
+		t.Fatal(err)
+	}
+	if v := f.known(at); v.Unsure || len(f.deletable()) == 0 {
+		t.Errorf("confirmed: %+v, deletable %q", v, f.deletable())
+	}
+}
+
+// Where a file lies proves nothing about a title of TMDB, only that it can be meant.
+func TestTheDirectoryOfAConnectedTitleProvesNothing(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	f.put("in/Harbour.Evening.mkv", "1080 100 h264", 800)
+	f.ready()
+	f.name(f.sorter, "Harbour.Evening.mkv", Naming{Named: film("Harbour Evening", 0), Folder: f.entryFolder("films")})
+	f.must(f.sorter, "Harbour.Evening.mkv", Order{})
+	f.scan()
+	f.link("films/Harbour Evening/Harbour.Evening.mkv", media.MediaMovie, 2)
+	f.put("films/Harbour Evening/Glasshouse.mkv", "2160 100 h264", 900)
+	f.put("films/Harbour Evening/tape.mkv", "2160 100 h264", 910)
+	f.scan()
+	for _, at := range []string{"films/Harbour Evening/Glasshouse.mkv", "films/Harbour Evening/tape.mkv"} {
+		if v := f.known(at); v.Match.Assigned() && !inventory.Misplaced(v) && v.Reason == "" {
+			t.Errorf("certain: %+v", v)
+		}
+	}
+	if got := f.deletable(); len(got) != 0 {
+		t.Errorf("deletable: %q", got)
+	}
+}
+
+// Every title has a directory of its own.
+func TestTwoTitlesNeverShareADirectory(t *testing.T) {
+	f := newFixture(t)
+	f.put("films/Glasshouse (2015)/Glasshouse.2015.mkv", "1080 100 h264", 800)
+	f.usual()
+	films := f.entryFolder("films")
+	for i, n := range []string{"tape", "one", "two"} {
+		f.put("in/"+n+".mkv", "1080 50 h264", 400+i)
+	}
+	f.ready()
+	if err := f.Name(t.Context(), f.sorter, f.entry("tape.mkv").ID, Naming{Named: film("Glasshouse", 2015), Folder: films}); !errors.Is(err, ErrMixed) {
+		t.Errorf("the directory of a movie TMDB knows: %v", err)
+	}
+	f.name(f.sorter, "tape.mkv", Naming{Named: film("Harbour Evening", 0), Folder: films})
+	if _, err := f.sort(f.sorter, "tape.mkv", Order{Dir: "Glasshouse (2015)"}); !errors.Is(err, ErrMixed) {
+		t.Errorf("as another target: %v", err)
+	}
+	// The directory a connected title should get belongs to another one by now.
+	f.must(f.sorter, "tape.mkv", Order{})
+	_ = os.RemoveAll(filepath.Join(f.root, "films/Glasshouse (2015)"))
+	f.scan()
+	f.link("films/Harbour Evening/tape.mkv", media.MediaMovie, 2)
+	f.name(f.sorter, "two.mkv", Naming{Named: film("Glasshouse", 2015), Folder: films})
+	f.must(f.sorter, "two.mkv", Order{})
+	if _, _, err := f.Rehome(t.Context(), f.sorter, media.MediaMovie, 2); !errors.Is(err, ErrMixed) {
+		t.Errorf("two titles are merged: %v", err)
+	}
+}
+
+// Renaming the directory takes nothing along that is not known to belong to the title.
+func TestOnlyWhatBelongsToTheTitleGoesAlong(t *testing.T) {
+	f := newFixture(t)
+	f.put("films/Diverse/Seltsamer Abend.mkv", "1080 100 h264", 800)
+	f.put("films/Diverse/Seltsamer Abend.de.srt", "", 80)
+	f.put("films/Diverse/Steuer.pdf", "", 80)
+	f.usual()
+	at := "films/Diverse/Seltsamer Abend.mkv"
+	if _, err := f.files.Assign(t.Context(), f.sorter, inventory.Decision{File: f.known(at).ID, Named: &inventory.Named{Kind: media.MediaMovie, Name: "Seltsamer Abend"}}); err != nil {
+		t.Fatal(err)
+	}
+	f.link(at, media.MediaMovie, 2)
+	p, _, err := f.Rehome(t.Context(), f.sorter, media.MediaMovie, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.confirm(f.sorter, p.ID)
+	if want := []string{"films/Diverse/Steuer.pdf", "films/Glasshouse (2015)/Seltsamer Abend.de.srt", "films/Glasshouse (2015)/Seltsamer Abend.mkv"}; !slices.Equal(f.tree(), want) {
+		t.Errorf("%q", f.tree())
+	}
+	// A video no scan has seen yet can be anything.
+	f.put("in/Port.Lights.E01.mkv", "1080 50 h264", 400)
+	f.ready()
+	f.name(f.sorter, "Port.Lights.E01.mkv", Naming{Named: inventory.Named{Kind: media.MediaSeries, Name: "Port Lights"}, Folder: f.entryFolder("shows")})
+	f.must(f.sorter, "Port.Lights.E01.mkv", Order{})
+	f.link("shows/Port Lights/Season 01/Port.Lights.E01.mkv", media.MediaSeries, 11)
+	f.put("shows/Port Lights/Eiswelten.S01E01.mkv", "1080 50 h264", 900)
+	if _, _, err := f.Rehome(t.Context(), f.sorter, media.MediaSeries, 11); !errors.Is(err, ErrMixed) {
+		t.Errorf("%v", err)
+	}
+}
+
+// Nobody knows what a complete one is like, so no file of such a title replaces another.
+func TestFilesOfAnOwnTitleAreNeverVersions(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	films := f.entryFolder("films")
+	f.put("films/Something/Something.1080p.mkv", "1080 50 h264", 900)
+	f.put("films/Something/Something.720p.mkv", "720 50 h264", 500)
+	f.scan()
+	for _, at := range []string{"films/Something/Something.1080p.mkv", "films/Something/Something.720p.mkv"} {
+		if _, err := f.files.Assign(t.Context(), f.sorter, inventory.Decision{File: f.known(at).ID, Named: &inventory.Named{Kind: media.MediaMovie, Name: "Something"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.put("in/Something.2160p.mkv", "2160 50 hevc", 700)
+	f.ready()
+	f.name(f.deleter, "Something.2160p.mkv", Naming{Named: film("Something", 0), Folder: films})
+	m := f.entry("Something.2160p.mkv").Main()
+	if len(m.Clashes) != 2 {
+		t.Fatalf("%+v", m)
+	}
+	for _, c := range m.Clashes {
+		if c.Replaceable || c.Covers {
+			t.Errorf("%+v", c)
+		}
+	}
+	for _, how := range []string{ClashReplace, ClashDiscard} {
+		if out, err := f.sort(f.deleter, "Something.2160p.mkv", Order{Clash: how}); err == nil {
+			t.Errorf("%s: %+v", how, out)
+		}
+	}
+	if _, _, err := f.RemoveVersions(t.Context(), f.deleter, []int64{f.known("films/Something/Something.720p.mkv").ID}); err == nil {
+		t.Error("one is deleted because of the other")
+	}
+}
+
+// The language model learns nothing about hidden folders and only fills in the form.
+func TestTheLanguageModelOnlySuggestsATitle(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	docs := f.folder("docs", domain.RoleDocs, false)
+	f.folder("safe", domain.RoleMovies, true)
+	var asked atomic.Value
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		asked.Store(string(raw))
+		said := `{"type":"movie","title":"Silent Peat","year":null,"confidence":1,"reason":"a recording","documentary":true,"library":"docs"}`
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": said}, "finish_reason": "stop"}}})
+	}))
+	t.Cleanup(model.Close)
+	if _, err := f.cfg.UpdateGlobals(func(c *config.Settings) error {
+		c.AI.Enabled, c.AI.Endpoint, c.AI.Model = true, model.URL, "small"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.settings(func(v *Settings) { v.Auto, v.Threshold, v.UseAI = true, 50, true })
+	f.put("in/sp_tape_final.mkv", "1080 50 h264", 400)
+	f.ready()
+	f.ready()
+	question, _ := asked.Load().(string)
+	if !strings.Contains(question, "docs") || strings.Contains(question, "safe") {
+		t.Fatalf("%q", question)
+	}
+	e := f.entry("sp_tape_final.mkv")
+	if e.State != StateReview || e.Main().Known() || !f.has("in/sp_tape_final.mkv") || len(must(f.files.Own(t.Context(), f.admin))) != 0 {
+		t.Fatalf("it decided: %s, %+v", e.State, e.Main())
+	}
+	if e.AI == nil || e.AI.Title != "Silent Peat" || !e.AI.Docs || e.AI.Folder != docs {
+		t.Errorf("%+v", e.AI)
 	}
 }
 

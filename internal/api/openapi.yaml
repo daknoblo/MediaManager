@@ -1885,7 +1885,7 @@ paths:
     post:
       operationId: "resolve_review_item"
       summary: "Decide about a download or file"
-      description: "For a file of the library: says which title it belongs to, or that it is none; the file itself stays as it is. For a download: chooses the title, sorts it into the library or leaves it. If something would be deleted, nothing happens yet: the answer has a plan_id for execute_removal. Needs sort."
+      description: "For a file of the library: says which title it belongs to, or that it is none; the file itself stays as it is. For a download: chooses the title, sorts it into the library or leaves it. If something would be deleted, nothing happens yet: the answer has a plan_id for execute_removal. For a title TMDB does not know it is the same, and calling this tool again with item_id and plan_id sorts it. Needs sort."
       requestBody:
         required: false
         content:
@@ -1934,6 +1934,9 @@ paths:
                   type: "integer"
                 own_title:
                   description: "only if TMDB does not know it: the name of the title, with type, instead of tmdb_id"
+                  type: "string"
+                plan_id:
+                  description: "with item_id and nothing else: carries out what this tool has shown, unless it deletes something"
                   type: "string"
                 same_title:
                   description: "only for a file: apply it to all unclear files of the same entry"
@@ -2061,7 +2064,7 @@ paths:
                           - "null"
                           - "array"
                       plan_id:
-                        description: "set if files would be deleted, or a title TMDB does not know goes to another place than was shown: nothing has happened yet, execute_removal carries it out"
+                        description: "set if files would be deleted, or TMDB does not know the title: nothing has happened yet. Show the preview to a person. For a deletion execute_removal carries it out, otherwise this tool with item_id and plan_id"
                         type: "string"
                       preview:
                         description: "what happens or would happen, in this order"

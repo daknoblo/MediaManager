@@ -1276,7 +1276,7 @@
   "file.title": "Titel",
   "file.manual": "von Hand zugeordnet",
   "file.misplaced": "Titel unsicher",
-  "file.misplacedHint": "Es ist nicht sicher, dass diese Datei dieser Titel ist: Sie wurde von Hand zugeordnet und seitdem in einen anderen Ordner verschoben, ihr eigener Name sagt etwas anderes, oder mehrere Titel heißen so. Bis jemand die Zuordnung bestätigt, wird deswegen nichts gelöscht: weder diese Datei noch eine andere Version zu ihren Gunsten.",
+  "file.misplacedHint": "Es ist nicht sicher, dass diese Datei dieser Titel ist: Sie wurde von Hand zugeordnet und seitdem in einen anderen Ordner verschoben, sie wurde erst nachträglich mit TMDB verbunden, ihr eigener Name sagt etwas anderes, oder mehrere Titel heißen so. Bis jemand die Zuordnung bestätigt, wird deswegen nichts gelöscht: weder diese Datei noch eine andere Version zu ihren Gunsten.",
   "file.assignmentRight": "Zuordnung stimmt",
   "file.automatic": "automatisch zugeordnet",
   "file.ignored": "Kein Titel, so entschieden",
@@ -2316,9 +2316,9 @@
   "own.save": "Titel speichern",
   "own.about": "TMDB kennt diesen Titel nicht. Deshalb gibt es hier keine Lücken, keine Suche nach Releases und keine Vorschläge.",
   "own.link": "Doch bei TMDB gefunden?",
-  "own.linkHint": "Verbinde den Titel mit seinem Eintrag. Die Dateien bleiben, wo sie sind.",
+  "own.linkHint": "Verbinde den Titel mit seinem Eintrag. Die Dateien bleiben, wo sie sind. Prüfe bei Serien vorher die Folgen oben: Sie gelten danach als Folgen bei TMDB.",
   "own.connect": "Verbinden",
-  "own.linked": "Verbunden. Die Dateien liegen noch, wo sie waren.",
+  "own.linked": "Verbunden. Die Dateien liegen noch, wo sie waren. Solange du eine Zuordnung nicht auf der Seite der Datei bestätigst, wird ihretwegen nichts gelöscht.",
   "own.renameTitle": "Ordner umbenennen?",
   "own.renameText": "Die Dateien liegen noch in %s. Der neue Ordner hieße „%s“.",
   "own.renameShow": "Änderung anzeigen",
@@ -2326,8 +2326,10 @@
   "intake.why.own": "TMDB kennt den Titel nicht. Er wird nur einsortiert, wenn du es bestätigst.",
   "intake.done.named": "Titel gespeichert. Prüfe das Ziel und sortiere dann ein.",
   "intake.error.taken": "Im neuen Ordner liegt schon etwas mit diesem Namen. Es ist nichts passiert.",
-  "intake.error.mixed": "In diesem Ordner liegen auch Dateien anderer Titel. Er wird nicht umbenannt.",
+  "intake.error.mixed": "In diesem Ordner liegen Dateien anderer Titel. Es ist nichts passiert.",
   "files.done.named": "Titel gespeichert.",
   "files.error.numbers": "Das passt nicht zu den Dateien: Ein Film ist eine einzelne Datei, und bei einer Serie braucht jede Datei eine Folge.",
-  "own.backTitle": "Zum Titel"
+  "own.backTitle": "Zum Titel",
+  "intake.why.shared": "In diesem Ordner liegen Dateien eines anderen Titels. Wähle einen anderen Ordner.",
+  "intake.error.again": "Mindestens ein weiterer Eintrag ginge jetzt woandershin als angezeigt. Er liegt noch da: Öffne ihn und prüfe das Ziel."
 }

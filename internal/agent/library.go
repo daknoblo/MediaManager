@@ -597,6 +597,7 @@ type resolveInput struct {
 	Action    string `json:"action,omitempty" jsonschema:"only for a download: sort moves it into the library, keep leaves it where it is and asks no more"`
 	OnClash   string `json:"if_library_has_it,omitempty" jsonschema:"only with sort: both keeps both, replace deletes the old file once the new one is safe, discard deletes the new file"`
 	FolderID  int64  `json:"folder_id,omitempty" jsonschema:"only with sort or own_title: another media folder than suggested"`
+	PlanID    string `json:"plan_id,omitempty" jsonschema:"with item_id and nothing else: carries out what this tool has shown, unless it deletes something"`
 	Directory string `json:"directory,omitempty" jsonschema:"only with sort: another name for the directory of the title"`
 }
 

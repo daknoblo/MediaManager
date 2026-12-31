@@ -1276,7 +1276,7 @@
   "file.title": "Title",
   "file.manual": "assigned by hand",
   "file.misplaced": "title uncertain",
-  "file.misplacedHint": "It is not certain that this file is this title: it was assigned by hand and moved to another folder since, its own name says something else, or several titles have this name. Until somebody confirms the assignment, nothing is deleted because of it: neither this file nor another version in its favor.",
+  "file.misplacedHint": "It is not certain that this file is this title: it was assigned by hand and moved to another folder since, it was connected with TMDB only afterwards, its own name says something else, or several titles have this name. Until somebody confirms the assignment, nothing is deleted because of it: neither this file nor another version in its favor.",
   "file.assignmentRight": "The assignment is right",
   "file.automatic": "assigned automatically",
   "file.ignored": "No title, decided by hand",
@@ -2316,9 +2316,9 @@
   "own.save": "Save title",
   "own.about": "TMDB does not know this title. That is why there are no gaps, no search for releases and no suggestions here.",
   "own.link": "Found on TMDB after all?",
-  "own.linkHint": "Connect the title with its entry. The files stay where they are.",
+  "own.linkHint": "Connect the title with its entry. The files stay where they are. For a series, check the episodes above first: they then count as the episodes at TMDB.",
   "own.connect": "Connect",
-  "own.linked": "Connected. The files are still where they were.",
+  "own.linked": "Connected. The files are still where they were. Until you confirm an assignment on the page of the file, nothing is deleted because of it.",
   "own.renameTitle": "Rename the directory?",
   "own.renameText": "The files are still in %s. The new directory would be called “%s”.",
   "own.renameShow": "Show the change",
@@ -2326,8 +2326,10 @@
   "intake.why.own": "TMDB does not know the title. It is only sorted if you confirm it.",
   "intake.done.named": "Title saved. Check the target, then sort.",
   "intake.error.taken": "There is something of this name in the new directory already. Nothing has happened.",
-  "intake.error.mixed": "This directory also holds files of other titles. It is not renamed.",
+  "intake.error.mixed": "Files of other titles are in this directory. Nothing has happened.",
   "files.done.named": "Title saved.",
   "files.error.numbers": "That does not fit the files: a movie is a single file, and every file of a series needs an episode.",
-  "own.backTitle": "To the title"
+  "own.backTitle": "To the title",
+  "intake.why.shared": "Files of another title are in this directory. Choose another one.",
+  "intake.error.again": "At least one further entry would now go to another place than was shown. It is still there: open it and check the target."
 }

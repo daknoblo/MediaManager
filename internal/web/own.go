@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"slices"
 	"strconv"
 	"strings"
@@ -202,4 +203,17 @@ func confirmValue(f *domain.File) string {
 		return f.TitleName
 	}
 	return kindParam(f.TitleKind) + ":" + strconv.FormatInt(f.TMDBID, 10)
+}
+
+// alsoValue names a further entry with its state and the targets that are shown.
+func alsoValue(e sorting.Entry) string {
+	raw, _ := json.Marshal(Also{e.ID, e.Signature, e.Targets()})
+	return string(raw)
+}
+
+// Also is a further entry of the same title that is sorted together with another one.
+type Also struct {
+	ID        int64             `json:"id"`
+	Signature string            `json:"signature"`
+	Shown     map[string]string `json:"shown"`
 }

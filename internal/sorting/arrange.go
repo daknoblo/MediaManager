@@ -101,6 +101,15 @@ func validDir(name string) bool {
 		strings.TrimRight(name, " .") == name && !strings.ContainsFunc(name, unicode.IsControl) && !reserved[strings.ToLower(name)]
 }
 
+// typedDir reports whether a name somebody typed can be used for a new directory: nothing in it
+// is invisible, and no drive keeps it for itself.
+func typedDir(name string) bool {
+	first, _, _ := strings.Cut(name, ".")
+	return validDir(name) && !reserved[strings.ToLower(strings.TrimSpace(first))] && strings.TrimSpace(name) == name && !strings.ContainsFunc(name, func(r rune) bool {
+		return unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r) || r == unicode.ReplacementChar || r == '\u3164' || (unicode.IsSpace(r) && r != ' ')
+	})
+}
+
 // targets returns the media folders somebody may sort into.
 func (s *Service) targets(ctx context.Context, actor domain.Actor) ([]domain.Folder, error) {
 	folders, err := s.store.Folders(ctx)
@@ -231,6 +240,21 @@ func (s *Service) arrange(ctx context.Context, actor domain.Actor, item *store.I
 		if dir == "" {
 			f.Reason, f.Confidence = WhyFolder, 0
 			continue
+		}
+		if f.Own() {
+			// Each title has a directory of its own, and nobody but a person knows this one.
+			at, _ := firstDir(dir + "/")
+			other, err := s.store.Occupied(ctx, folder.ID, at, f.TitleKind, f.TMDBID)
+			if err != nil {
+				return err
+			}
+			if other {
+				if p.Folder == 0 {
+					p.Folder, p.Dir = folder.ID, at
+				}
+				f.Reason, f.Confidence = WhyShared, 0
+				continue
+			}
 		}
 		if p.Folder == 0 {
 			p.Folder, p.Fresh = folder.ID, fresh

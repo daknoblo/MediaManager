@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/source"
 )
@@ -17,7 +19,7 @@ func (s *Service) OwnReferences(ctx context.Context, files []string) ([]media.Re
 		return nil, err
 	}
 	clean := func(at string) string {
-		return "/" + strings.ToLower(strings.TrimLeft(strings.ReplaceAll(at, `\\`, "/"), "/"))
+		return "/" + strings.ToLower(strings.TrimLeft(strings.ReplaceAll(norm.NFC.String(at), `\`, "/"), "/"))
 	}
 	ours := func(at string) bool {
 		return at != "" && slices.ContainsFunc(files, func(f string) bool { return strings.HasSuffix(clean(at), clean(f)) })

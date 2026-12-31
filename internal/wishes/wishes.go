@@ -291,7 +291,8 @@ func (s *Service) Mine(ctx context.Context, actor domain.Actor) ([]Wish, error) 
 	}
 	// It has just arrived. Nobody should read that it is there and still open.
 	if err := s.Settle(ctx); err != nil {
-		return nil, err
+		s.log.Error("open wishes could not be checked", "err", err)
+		return all, nil
 	}
 	if list, err = s.store.WishesOf(ctx, actor.UserID, listLimit); err != nil {
 		return nil, err

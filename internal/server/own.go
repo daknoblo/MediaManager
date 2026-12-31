@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -190,18 +191,23 @@ func (s *Server) handleTitleFolder(w http.ResponseWriter, r *http.Request) {
 	s.finishIntake(w, r, "/plans/"+plan.ID, "", nil)
 }
 
+// errShowAgain reports that a further entry would go to another place than was shown.
+var errShowAgain = errors.New("the target is another one now")
+
 // sortTogether sorts the further entries of a title a person has named. Each has its own plan,
 // so one that is not possible does not keep the others.
 func (s *Server) sortTogether(r *http.Request, also []string) error {
 	var failed error
 	for _, v := range also {
-		number, signature, _ := strings.Cut(v, ":")
-		id, err := strconv.ParseInt(number, 10, 64)
-		if err != nil {
+		var e web.Also
+		if err := json.Unmarshal([]byte(v), &e); err != nil {
 			failed = errors.Join(failed, sorting.ErrInvalid)
 			continue
 		}
-		_, err = s.sorting.Sort(r.Context(), auth.ActorFrom(r.Context()), id, sorting.Order{Signature: signature})
+		out, err := s.sorting.Sort(r.Context(), auth.ActorFrom(r.Context()), e.ID, sorting.Order{Signature: e.Signature, Shown: e.Shown})
+		if err == nil && !out.Started && out.Reason == "" {
+			err = errShowAgain
+		}
 		failed = errors.Join(failed, err)
 	}
 	return failed

@@ -435,6 +435,7 @@ templ intakeForm(d IntakeItemData) {
 					{{ n := strconv.Itoa(i) }}
 					<li class="grid gap-2 py-3 text-sm" data-kind={ f.Kind }>
 						<input type="hidden" name="path" value={ f.Path }/>
+						<input type="hidden" name={ "target." + n } value={ f.Target }/>
 						<div class="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-start">
 							<div class="grid min-w-0 gap-1">
 								@intakeFile(t, e.Name, f)

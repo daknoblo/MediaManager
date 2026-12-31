@@ -1,9 +1,13 @@
 package server
 
 import (
+	"github.com/daknoblo/MediaManager/internal/config"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -92,5 +96,60 @@ func TestTitlesTMDBDoesNotKnow(t *testing.T) {
 	}
 	if w := f.send("POST", "/title/movie/5/folder", "sorter@example.com", nil); !strings.HasPrefix(w.Header().Get("Location"), "/plans/") {
 		t.Errorf("%d %s", w.Code, w.Header().Get("Location"))
+	}
+}
+
+// The form sends back what it has shown, for the entry and for the others of the same title.
+func TestSeveralEntriesAreSortedByHand(t *testing.T) {
+	f := newIntakeFixture(t)
+	if _, err := f.cfg.UpdateGlobals(func(c *config.Settings) error { c.Safety = config.SafetySettings{}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"1", "2", "3"} {
+		f.put(t, "Eingang/Stille \"Fluesse\" "+n+".mkv", 40)
+	}
+	f.look(t)
+	first := f.itemOf(t, `Stille "Fluesse" 1`)
+	folders, err := testStore(f.Server).Folders(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{"kind": {"docs"}, "title": {"Stille Fluesse"}}
+	for _, v := range folders {
+		if v.Path == "Kino" {
+			form.Set("folder", strconv.FormatInt(v.ID, 10))
+		}
+	}
+	for _, n := range []string{"2", "3"} {
+		form.Add("also", strings.TrimPrefix(f.itemOf(t, `Stille "Fluesse" `+n), "/intake/"))
+	}
+	if w := f.send("POST", first+"/name", "sorter@example.com", form); !strings.HasSuffix(w.Header().Get("Location"), "done=named") {
+		t.Fatalf("%d %s", w.Code, w.Header().Get("Location"))
+	}
+	order := choices(t, f.send("GET", first, "sorter@example.com", nil).Body.String())
+	if len(order["also"]) != 2 {
+		t.Fatalf("%v", order)
+	}
+	// One of them would go elsewhere by now: it stays, and somebody is told.
+	for i, v := range order["also"] {
+		if strings.Contains(v, "3.mkv") {
+			order["also"][i] = strings.Replace(v, "Kino/", "Elsewhere/", 1)
+		}
+	}
+	w := f.send("POST", first+"/sort", "sorter@example.com", order)
+	if !strings.Contains(w.Header().Get("Location"), "error=again") {
+		t.Errorf("%d %s", w.Code, w.Header().Get("Location"))
+	}
+	f.work(t)
+	for n, moved := range map[string]bool{"1": true, "2": true, "3": false} {
+		name := `Stille "Fluesse" ` + n + ".mkv"
+		_, err := os.Stat(filepath.Join(f.files.Root(), "Kino/Stille Fluesse/Season 01", name))
+		_, stays := os.Stat(filepath.Join(f.files.Root(), "Eingang", name))
+		if (err == nil) != moved || (stays == nil) == moved {
+			t.Errorf("%s: %v, %v", name, err, stays)
+		}
+	}
+	if w := f.send("GET", w.Header().Get("Location"), "sorter@example.com", nil); !strings.Contains(w.Body.String(), "At least one further entry") && !strings.Contains(w.Body.String(), "Mindestens ein weiterer Eintrag") {
+		t.Error("the message is missing")
 	}
 }

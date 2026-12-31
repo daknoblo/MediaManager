@@ -371,6 +371,9 @@ func (f *fixture) sort(actor domain.Actor, name string, o Order) (Outcome, error
 	if o.Signature == "" {
 		o.Signature = d.Signature
 	}
+	if o.Shown == nil {
+		o.Shown = d.Targets()
+	}
 	out, err := f.Sort(f.t.Context(), actor, d.ID, o)
 	f.idle()
 	return out, err

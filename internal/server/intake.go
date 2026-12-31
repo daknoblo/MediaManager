@@ -38,6 +38,7 @@ var intakeErrors = []struct {
 	{sorting.ErrBusy, "busy"},
 	{sorting.ErrForeign, "foreign"},
 	{sorting.ErrNoAI, "noAI"},
+	{errShowAgain, "again"},
 	{sorting.ErrTaken, "taken"},
 	{sorting.ErrMixed, "mixed"},
 	{sorting.ErrInvalid, "invalid"},
@@ -211,7 +212,7 @@ func (s *Server) handleItemTitle(w http.ResponseWriter, r *http.Request) {
 // orderOf reads what a person chose for each file. The files are numbered in the form,
 // their paths come along.
 func orderOf(f url.Values) (sorting.Order, error) {
-	o := sorting.Order{Signature: f.Get("signature"), Dir: f.Get("dir"), Files: map[string]sorting.FileChoice{}}
+	o := sorting.Order{Signature: f.Get("signature"), Dir: f.Get("dir"), Files: map[string]sorting.FileChoice{}, Shown: map[string]string{}}
 	var err error
 	if o.Folder, err = strconv.ParseInt(f.Get("folder"), 10, 64); err != nil && f.Get("folder") != "" {
 		return o, sorting.ErrInvalid
@@ -230,7 +231,7 @@ func orderOf(f url.Values) (sorting.Order, error) {
 				c.Number, c.Season, c.Episodes = true, season, episodes
 			}
 		}
-		o.Files[path] = c
+		o.Files[path], o.Shown[path] = c, f.Get("target"+at)
 	}
 	return o, nil
 }

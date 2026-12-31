@@ -134,7 +134,7 @@ templ intakeTogether(t *i18n.Translator, list []sorting.Entry) {
 				for _, e := range list {
 					<li class="py-2 text-sm">
 						<label class="flex items-start gap-2">
-							<input type="checkbox" class="checkbox mt-0.5" name="also" value={ strconv.FormatInt(e.ID, 10) + ":" + e.Signature } checked/>
+							<input type="checkbox" class="checkbox mt-0.5" name="also" value={ alsoValue(e) } checked/>
 							<span class="grid min-w-0 gap-0.5 [overflow-wrap:anywhere]">
 								<span>{ e.Name }</span>
 								for _, f := range e.Files {

@@ -53,6 +53,7 @@ const (
 	WhyProblem  = "problem"  // sorting did not work, see the plan
 	WhySeveral  = "several"  // several titles, perhaps the folder of a whole category
 	WhyOwn      = "own"      // TMDB does not know the title, so a person always decides
+	WhyShared   = "shared"   // files of another title lie in the directory
 	WhyHidden   = "hidden"   // only administrators know about it, and everybody could see the target
 	WhyLeftover = "leftover" // sorted, but something stayed
 )
@@ -304,9 +305,17 @@ func (s *Service) said(ctx context.Context, item *store.IntakeItem, f File) (*do
 	return nil, nil
 }
 
-// outdated reports whether somebody has decided something else about a file since an entry was
-// looked at.
+// outdated reports whether somebody has decided something else about a file or its title since
+// an entry was looked at.
 func (s *Service) outdated(ctx context.Context, item *store.IntakeItem, p Proposal) (bool, error) {
+	for _, f := range p.videos() {
+		if !f.Own() {
+			continue
+		}
+		if t, err := s.titles.Lookup(ctx, f.TitleKind, f.TMDBID); err != nil || t == nil || t.TMDBID != f.TMDBID {
+			return err == nil, err // it was connected with a title of TMDB since
+		}
+	}
 	if choiceOf(item).TMDBID != 0 {
 		return false, nil
 	}
@@ -347,6 +356,10 @@ func (s *Service) identify(ctx context.Context, item *store.IntakeItem, f *File,
 			f.Season, f.Episodes = n.Season, n.Episodes
 		} else if t.Kind == media.MediaSeries && (f.Name.Season < 0 || len(f.Name.Episodes) == 0) {
 			f.Reason, f.Confidence = domain.DoubtEpisode, 0
+		}
+		if media.Own(choice.TMDBID) && !f.Own() {
+			// The title was connected with one of TMDB since. Nobody has said so about this file.
+			f.ByPerson, f.Unsure, f.Reason, f.Confidence = false, true, WhyOwn, 0
 		}
 		return nil
 	}

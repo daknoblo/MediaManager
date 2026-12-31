@@ -292,3 +292,32 @@ func TestSuggestionsKeepTheirWishButtons(t *testing.T) {
 	}
 	waitSuggestionRefresh(t, f.suggest)
 }
+
+// Nobody reads that a title is there and the wish for it still open.
+func TestAWishIsNeverOpenOnceItsTitleIsThere(t *testing.T) {
+	f := newFilesFixture(t)
+	f.account(t, "wisher@example.com", domain.Wish)
+	if w := f.send("POST", "/wishes", "wisher@example.com", url.Values{"kind": {"movie"}, "id": {"5"}}); w.Header().Get("Location") != "/title/movie/5?wish=created" {
+		t.Fatalf("%d %s", w.Code, w.Header().Get("Location"))
+	}
+	st := testStore(f.Server)
+	open := func() int {
+		n, err := st.CountOpenWishes(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	f.put(t, "Kino/Glass Lantern (2003)/Glass.Lantern.2003.mkv", 70)
+	if err := f.files.Scan(t.Context(), domain.SystemActor(), 0); err != nil {
+		t.Fatal(err)
+	}
+	f.work(t)
+	if open() != 1 {
+		t.Fatal("it was settled before anybody looked")
+	}
+	f.send("GET", "/wishes", "wisher@example.com", nil)
+	if open() != 0 {
+		t.Error("the wish is still open")
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"reflect"
 	"strings"
 	"time"
 
@@ -120,7 +121,7 @@ type resolvedDownload struct {
 	effect
 	State     string       `json:"state,omitempty"`
 	TaskID    string       `json:"task_id,omitempty" jsonschema:"ask get_task how it went"`
-	Confirm   string       `json:"plan_id,omitempty" jsonschema:"set if files would be deleted, or a title TMDB does not know goes to another place than was shown: nothing has happened yet, execute_removal carries it out"`
+	Confirm   string       `json:"plan_id,omitempty" jsonschema:"set if files would be deleted, or TMDB does not know the title: nothing has happened yet. Show the preview to a person. For a deletion execute_removal carries it out, otherwise this tool with item_id and plan_id"`
 	Preview   []stepInfo   `json:"preview,omitempty" jsonschema:"what happens or would happen, in this order"`
 	Suggested []intakeFile `json:"files,omitempty"`
 }
@@ -129,6 +130,9 @@ type resolvedDownload struct {
 func (a *Service) resolveDownload(ctx context.Context, actor domain.Actor, c *call, in resolveInput) (*resolvedDownload, error) {
 	c.about("item", in.ItemID)
 	out := &resolvedDownload{}
+	if in.PlanID != "" {
+		return a.sortAsShown(ctx, actor, c, in)
+	}
 	own, err := in.own()
 	if err != nil {
 		return nil, err
@@ -196,6 +200,29 @@ func (a *Service) resolveDownload(ctx context.Context, actor domain.Actor, c *ca
 			out.Suggested = append(out.Suggested, intakeFileOf(d.Name, f))
 		}
 	}
+	return out, nil
+}
+
+// sortAsShown carries out the plan an earlier call has returned.
+func (a *Service) sortAsShown(ctx context.Context, actor domain.Actor, c *call, in resolveInput) (*resolvedDownload, error) {
+	id, ok := filePlan(in.PlanID)
+	if rest := (resolveInput{ItemID: in.ItemID, PlanID: in.PlanID}); !ok || !reflect.DeepEqual(in, rest) {
+		return nil, invalid("plan_id only goes with item_id")
+	}
+	p, reason, err := a.Sorting.ConfirmSorting(ctx, actor, in.ItemID, id)
+	if err != nil {
+		return nil, err
+	}
+	out := &resolvedDownload{Preview: stepsOf(p)}
+	out.shown(c, reason)
+	if reason == "" {
+		out.TaskID = changeTask(id)
+	}
+	d, err := a.Sorting.Detail(ctx, actor, in.ItemID)
+	if err != nil {
+		return nil, err
+	}
+	out.State = d.State
 	return out, nil
 }
 
