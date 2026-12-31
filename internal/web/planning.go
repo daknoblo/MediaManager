@@ -92,7 +92,7 @@ func kindLabel(t *i18n.Translator, kind string) string {
 
 // kindParam is the kind of a title in addresses.
 func kindParam(kind string) string {
-	if kind == media.MediaSeries {
+	if strings.EqualFold(kind, media.MediaSeries) { // or media.Series
 		return "tv"
 	}
 	return "movie"

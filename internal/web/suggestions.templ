@@ -2,7 +2,9 @@ package web
 
 import "github.com/daknoblo/MediaManager/internal/domain"
 import "github.com/daknoblo/MediaManager/internal/i18n"
+import "github.com/daknoblo/MediaManager/internal/media"
 import "github.com/daknoblo/MediaManager/internal/planning/suggest"
+import "slices"
 
 templ Suggestions(d SuggestionsData) {
 	@Page(d.Layout, suggestionsBody(d))
@@ -139,7 +141,9 @@ templ SuggestionActions(t *i18n.Translator, link string) {
 	if target := Target(ctx,link); target.ID > 0 {
 		<div class="suggestion-actions mt-2 grid gap-1">
 			@QuickStatus(t, target.Kind, target.ID, statusOf(ctx, target.Kind, target.ID))
-			@quickWish(t, target.Kind, target.ID)
+			if !slices.ContainsFunc(target.References, func(r media.Reference) bool { return r.Type != media.Virtual }) {
+				@quickWish(t, target.Kind, target.ID)
+			}
 			@watchControl(t,target.Kind,target.ID,target.Watching,true)
 		</div>
 	}

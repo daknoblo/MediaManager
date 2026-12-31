@@ -272,8 +272,22 @@ func TestSuggestionsKeepTheirWishButtons(t *testing.T) {
 		f.send("GET", "/partials/suggestions", "carol@example.com", nil, asPart),
 		f.send("POST", "/suggestions/generate", "carol@example.com", url.Values{}, asPart),
 	} {
-		if !strings.Contains(page.Body.String(), "btn-wish") {
+		body := page.Body.String()
+		if !strings.Contains(body, "btn-wish") {
 			t.Errorf("%d: no button to wish", page.Code)
+		}
+		// A movie and a series can have the same number.
+		card := func(path string) string {
+			_, rest, _ := strings.Cut(body, `href="`+path+`"`)
+			_, rest, _ = strings.Cut(rest, `class="suggestion-actions`)
+			part, _, _ := strings.Cut(rest, `class="suggestion-actions`)
+			return part
+		}
+		if c := card("/title/tv/900"); !strings.Contains(c, `href="/title/tv/900#wish"`) || !strings.Contains(c, `name="kind" value="tv"`) || strings.Contains(c, `action="/wishes"`) {
+			t.Errorf("series: %s", c)
+		}
+		if c := card("/title/movie/900"); !strings.Contains(c, `action="/wishes"`) || !strings.Contains(c, `name="kind" value="movie"`) {
+			t.Errorf("movie: %s", c)
 		}
 	}
 	waitSuggestionRefresh(t, f.suggest)
