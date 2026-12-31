@@ -133,7 +133,7 @@ func assertResolvedSuggestion(t *testing.T, s *Server) {
 		if data.Severity != "" || len(data.Items) != 0 {
 			t.Fatalf("resolved suggestion warning still affects header: %+v", data)
 		}
-		if html := diagRequest(s, "/partials/health-indicator", locale, "").Body.String(); html != "" {
+		if html := diagRequest(s, "/partials/health-indicator", locale, "").Body.String(); strings.Contains(html, "data-health") {
 			t.Fatal("resolved warning kept the header indicator visible")
 		}
 		for _, view := range s.activityViews(context.Background()) {

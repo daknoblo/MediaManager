@@ -132,7 +132,7 @@ func TestDashboardIncompleteInventoryUsesHeaderInsteadOfRepeatedBanners(t *testi
 		tr := cat.For(locale)
 		for _, populated := range []bool{true, false} {
 			d := DashboardData{
-				Layout:    Layout{T: tr, Active: NavDashboard, HealthSeverity: activity.Warning},
+				Layout:    Layout{T: tr, Active: NavDashboard, Ring: Ring{Severity: activity.Warning}},
 				DataState: DataIncomplete,
 			}
 			wantMessages := 1

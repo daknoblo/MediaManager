@@ -176,14 +176,14 @@ func (s *Server) layout(r *http.Request, active string) web.Layout {
 		count = -1
 	}
 	notices := setupNotices(settings, count, s.library.HasFolders(r.Context()))
-	var severity activity.Severity
+	var ring web.Ring
 	if web.Can(r.Context(), domain.LibraryView) {
-		severity = s.diagnostics(r.Context()).Severity
+		ring = s.ring(r.Context())
 	}
 	return web.Layout{
 		SetupNotices:   notices,
 		Region:         regionHint(settings, t.Locale()),
-		HealthSeverity: severity,
+		Ring:           ring,
 		T:              t,
 		Active:         active,
 		Version:        s.info.Version,

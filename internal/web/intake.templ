@@ -296,7 +296,7 @@ templ intakeTitle(d IntakeItemData) {
 					<form method="post" action={ templ.SafeURL(d.address("/title")) } class="grid gap-3">
 						@MutationEpoch()
 						if len(d.Results) > 0 {
-							<div class="grid grid-cols-2 gap-3 sm:grid-cols-4 md:grid-cols-6">
+							<div class="poster-grid-small">
 								for _, r := range d.Results {
 									<div class="grid min-w-0 content-between gap-2 rounded-xl bg-slate-900/60 p-2">
 										<div>

@@ -121,7 +121,7 @@ templ titleBody(d TitleData) {
 		if len(d.Detail.Parts) > 1 {
 			<section class="card grid gap-3">
 				<h2 class="font-semibold">{ v.CollectionName }</h2>
-				<div class="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6">
+				<div class="poster-grid-small">
 					for _, p := range d.Detail.Parts {
 						<a href={ templ.SafeURL(media.TitlePath(p.Title.Kind, p.Title.TMDBID)) } class={ "group grid min-w-0 content-start gap-1", templ.KV("opacity-60", !p.Owned) }>
 							@poster(p.Title.Poster, p.Title.Kind, "")

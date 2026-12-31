@@ -62,6 +62,8 @@ jobs:
         run: go test -race -timeout 15m ./...
       - name: Browser script tests
         run: node --test scripts/*.cjs
+      - name: Edges of all pages in a browser
+        run: make layout-check
       - name: Known vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 

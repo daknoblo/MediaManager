@@ -297,8 +297,7 @@ func diagnosticReadFailure(err error) web.DiagnosticsData {
 }
 
 func (s *Server) handleHealthIndicator(w http.ResponseWriter, r *http.Request) {
-	data := s.diagnostics(r.Context())
-	s.renderPartialPlain(w, r, web.HealthIndicator(s.translator(r), data.Severity))
+	s.renderPartialPlain(w, r, web.ActivityRing(s.translator(r), s.ring(r.Context())))
 }
 
 func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {

@@ -27,6 +27,7 @@ go run ./cmd/mediamanager                                    # setup page
 make demo                  # http://127.0.0.1:8099, everything filled
 make demo OUT=dist/demo    # the same pages as files, in English and German
 make screenshots           # docs/images; needs Node.js 22 and Chromium, Chrome or Edge
+make layout-check          # same edges on every page, nothing sticks out sideways
 ```
 
 The demo is the real application in a temporary directory with the data of
@@ -46,7 +47,9 @@ make css        # after using new Tailwind classes
 
 Commit the generated files; CI compares them. Texts live in
 `internal/i18n/locales/en.json` and `de.json`, and every key belongs in both. The
-content security policy forbids inline scripts and styles.
+content security policy forbids inline scripts and styles. The width of all pages is set once,
+in `.page-shell` of `input.css`; pages have no width or outer margin of their own, which
+`make layout-check` verifies.
 
 ## Check a change
 

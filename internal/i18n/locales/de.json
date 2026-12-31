@@ -2260,5 +2260,21 @@
   "chain.stepOf": "Schritt %d von %d: %s",
   "dashboard.libraries": "Stand je Bibliothek",
   "start.openWishes": "%d Wünsche warten auf eine Entscheidung.",
-  "start.openWishes.one": "1 Wunsch wartet auf eine Entscheidung."
+  "start.openWishes.one": "1 Wunsch wartet auf eine Entscheidung.",
+  "ring.idle": "Gerade läuft nichts",
+  "ring.work.sort": "Dateien werden einsortiert",
+  "ring.work.delete": "Dateien werden gelöscht",
+  "ring.work.folders": "Medienordner werden eingelesen",
+  "ring.work.downloads": "Downloads laufen",
+  "ring.work.search": "Releases werden gesucht",
+  "ring.work.mine": "Dein Verlauf oder deine Vorschläge werden bearbeitet",
+  "ring.work.scan": "Lücken werden geprüft",
+  "ring.work.sources": "Medienserver werden gelesen",
+  "ring.work.survey": "Verbesserungen werden gesucht",
+  "ring.work.suggestions": "Vorschläge werden aktualisiert",
+  "ring.work.cache": "Titeldaten werden aktualisiert",
+  "ring.work.providers": "Anbieter werden aktualisiert",
+  "ring.work.servers": "Medienserver werden benachrichtigt",
+  "ring.work.ai": "Die KI wird gefragt",
+  "ring.work.cleanup": "Es wird aufgeräumt"
 }

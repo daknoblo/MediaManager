@@ -828,6 +828,15 @@ func (f *Files) conclude(ctx context.Context, p domain.Plan) error {
 	return nil
 }
 
+// Underway returns the plan a running task works on, if somebody may know about it.
+func (f *Files) Underway(ctx context.Context, actor domain.Actor, t domain.Task) (domain.Plan, error) {
+	id, err := planOf(t)
+	if err != nil {
+		return domain.Plan{}, err
+	}
+	return f.Plan(ctx, actor, id)
+}
+
 // Plan returns a plan for whoever made it, and once it was confirmed for everybody who
 // may know about it.
 func (f *Files) Plan(ctx context.Context, actor domain.Actor, id string) (domain.Plan, error) {
