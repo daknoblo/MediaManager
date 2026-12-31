@@ -285,6 +285,18 @@ func (s *Service) Mine(ctx context.Context, actor domain.Actor) ([]Wish, error) 
 	if err != nil {
 		return nil, err
 	}
+	all, err := s.complete(ctx, list)
+	if err != nil || !slices.ContainsFunc(all, func(w Wish) bool { return w.State == domain.WishOpen && w.Presence == Complete }) {
+		return all, err
+	}
+	// It has just arrived. Nobody should read that it is there and still open.
+	if err := s.Settle(ctx); err != nil {
+		s.log.Error("open wishes could not be checked", "err", err)
+		return all, nil
+	}
+	if list, err = s.store.WishesOf(ctx, actor.UserID, listLimit); err != nil {
+		return nil, err
+	}
 	return s.complete(ctx, list)
 }
 

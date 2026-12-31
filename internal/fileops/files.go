@@ -171,7 +171,7 @@ func within(folders []domain.Folder, at string) bool {
 }
 
 // where checks that a step stays where it is allowed to, whoever asks for it.
-func where(folders []domain.Folder, actor domain.Actor, s domain.Step) (target *domain.Folder, err error) {
+func where(folders []domain.Folder, actor domain.Actor, p domain.Plan, s domain.Step) (target *domain.Folder, err error) {
 	places := []string{s.Source}
 	if s.Kind == domain.StepMove {
 		places = append(places, s.Target)
@@ -201,9 +201,15 @@ func where(folders []domain.Folder, actor domain.Actor, s domain.Step) (target *
 	switch s.Kind {
 	case domain.StepMove:
 		// Into the library, or another name in the same directory of it.
-		from, _ := split(s.Source)
-		to, _ := split(s.Target)
-		if !homes[1].Role.Library() || (homes[0].Role != domain.RoleDownload && from != to) || s.Source == s.Target {
+		from, name := split(s.Source)
+		to, fresh := split(s.Target)
+		if !homes[1].Role.Library() || s.Source == s.Target {
+			return nil, ErrPlan
+		}
+		// Or, if a person gives the directory of a title another name, under the same name into
+		// another directory of the same media folder.
+		renamed := p.Renames() && actor.Type != domain.ActorSystem && homes[0].ID == homes[1].ID && name == fresh
+		if homes[0].Role != domain.RoleDownload && from != to && !renamed {
 			return nil, ErrPlan
 		}
 		return homes[1], nil
@@ -392,7 +398,7 @@ func (f *Files) ProposeAbout(ctx context.Context, actor domain.Actor, kind domai
 	for i := range p.Steps {
 		s := &p.Steps[i]
 		s.Seq, s.State = i, domain.StepPlanned
-		h, err := where(folders, actor, *s)
+		h, err := where(folders, actor, p, *s)
 		if err != nil {
 			return p, "", err
 		}
@@ -695,7 +701,7 @@ func (f *Files) step(ctx context.Context, p domain.Plan, s *domain.Step, who dom
 	}) {
 		return stop(domain.StopNeeds)
 	}
-	h, err := where(folders, who, *s)
+	h, err := where(folders, who, p, *s)
 	if err != nil || (!begun && !automatic(who, *s, h)) {
 		switch {
 		case !begun:

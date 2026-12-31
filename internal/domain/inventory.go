@@ -109,6 +109,9 @@ const (
 	// DoubtPopular goes with a title: it is the best known one of several. The file counts as
 	// that title, but nothing is deleted because of it.
 	DoubtPopular = "popular"
+	// DoubtConnected goes with a title of TMDB that a person has named before TMDB was asked.
+	// Only a person can say that the file really is that, and no scan finds a proof.
+	DoubtConnected = "connected"
 )
 
 // FileMatch is the state of the assignment to a title.

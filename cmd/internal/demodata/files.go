@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/daknoblo/MediaManager/internal/ai"
@@ -99,6 +100,10 @@ func seedFolders() []seedFolder {
 	return []seedFolder{
 		{domain.Folder{Path: "movies", Role: domain.RoleMovies}, movies},
 		{domain.Folder{Path: "series", Role: domain.RoleSeries}, series},
+		{domain.Folder{Path: "documentaries", Role: domain.RoleDocs}, []seedFile{
+			{path: "Harbour Lights/Season 01/Harbour Lights - Arrival.mkv", size: 1.4, reason: domain.DoubtUnknown, tech: hd(44, german)},
+			{path: "Tidal Marshes/Season 01/Tidal Marshes 1 - Spring.mkv", size: 1.5, reason: domain.DoubtUnknown, tech: hd(52, german)},
+			{path: "Tidal Marshes/Season 01/Tidal Marshes 2 - Storm.mkv", size: 1.6, reason: domain.DoubtUnknown, tech: hd(51, german)}}},
 		{domain.Folder{Path: "downloads", Role: domain.RoleDownload}, []seedFile{
 			{path: "Anvil.2008.1080p.WEB.x264-GROUP/anvil.mkv", size: 5.5, kind: media.MediaMovie, id: 310, tech: hd(102, surround)}}},
 		{domain.Folder{Path: "archive", Role: domain.RoleMovies, AdminOnly: true}, []seedFile{
@@ -200,6 +205,15 @@ func publishFiles(ctx context.Context, st *store.Store, path string) error {
 	files, err := st.Files(ctx)
 	if err != nil {
 		return err
+	}
+	// A title TMDB does not know, which somebody has named.
+	for _, f := range files {
+		if strings.HasPrefix(f.Path, "Tidal Marshes/") {
+			if _, err := service.Assign(ctx, domain.SystemActor(), inventory.Decision{File: f.ID, Beside: true, Named: &inventory.Named{Kind: media.MediaSeries, Docs: true, Name: "Tidal Marshes", Year: 1987}}); err != nil {
+				return err
+			}
+			break
+		}
 	}
 	for _, f := range files {
 		if f.TMDBID == 306 {

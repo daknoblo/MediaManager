@@ -311,3 +311,17 @@ func TestMoreEpisodesMakeASeasonOutdated(t *testing.T) {
 		t.Fatalf("removed season: %v", err)
 	}
 }
+
+// Titles TMDB does not know have negative numbers, which never leave MediaManager.
+func TestTMDBIsNeverAskedForOwnTitles(t *testing.T) {
+	api := library()
+	s, _, _ := service(t, api)
+	for _, kind := range []string{media.MediaMovie, media.MediaSeries} {
+		_, _ = s.Details(t.Context(), kind, -11)
+	}
+	_, _ = s.Season(t.Context(), -11, 1)
+	_ = s.fetchSeason(t.Context(), s.cfg.Get(), -11, 1)
+	if len(api.calls) != 0 {
+		t.Errorf("%v", api.calls)
+	}
+}

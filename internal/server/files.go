@@ -25,6 +25,7 @@ var filesErrors = []struct {
 }{
 	{inventory.ErrOverlap, "overlap"},
 	{inventory.ErrInvalid, "invalid"},
+	{inventory.ErrNumbers, "numbers"},
 	{inventory.ErrBusy, "busy"},
 	{library.ErrBusy, "busy"},
 	{library.ErrLookup, "lookup"},

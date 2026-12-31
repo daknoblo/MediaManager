@@ -112,7 +112,7 @@ func (s *Store) UpdateFolder(ctx context.Context, id int64, role domain.FolderRo
 		}
 		query := `UPDATE files SET parser = 0 WHERE folder_id = ?`
 		if role == domain.RoleOther {
-			query = `UPDATE files SET parser = 0, parsed = '{}', match = 'none', reason = '', title_id = NULL, season = 0, episodes = '[]' WHERE folder_id = ?`
+			query = `UPDATE files SET parser = 0, parsed = '{}', match = 'none', reason = '', title_id = NULL, own_id = NULL, season = 0, episodes = '[]' WHERE folder_id = ?`
 		}
 		if _, err := q.ExecContext(ctx, query, id); err != nil {
 			return fmt.Errorf("store: change files of folder: %w", err)
@@ -271,7 +271,7 @@ func saveName(ctx context.Context, q querier, id int64, name domain.FileName, pa
 	}
 	if _, err := q.ExecContext(ctx, `UPDATE files SET parsed = ?1, parser = ?2,
             season = CASE WHEN match = 'manual' THEN season ELSE ?3 END, episodes = CASE WHEN match = 'manual' THEN episodes ELSE ?4 END,
-            title_id = CASE WHEN match = 'manual' THEN title_id ELSE NULL END, reason = CASE WHEN match IN ('manual', 'ignored') OR (match = 'review' AND reason = 'moved') THEN reason ELSE '' END,
+            title_id = CASE WHEN match = 'manual' THEN title_id ELSE NULL END, own_id = CASE WHEN match = 'manual' THEN own_id ELSE NULL END, reason = CASE WHEN match IN ('manual', 'ignored') OR (match = 'review' AND reason = 'moved') THEN reason ELSE '' END,
             match = CASE WHEN match IN ('manual', 'ignored') OR (match = 'review' AND reason = 'moved') THEN match ELSE ?5 END WHERE id = ?6`,
 		string(parsed), parser, max(name.Season, 0), string(episodes), match, id); err != nil {
 		return fmt.Errorf("store: save name of file: %w", err)
@@ -340,7 +340,7 @@ func adopt(ctx context.Context, q querier, folder domain.Folder, f SeenFile) err
 		}
 	}
 	if folder.Role != domain.RoleOther && keep {
-		if _, err := q.ExecContext(ctx, `UPDATE files SET (match, reason, title_id, season, episodes, settled) = (SELECT match, reason, title_id, season, episodes, settled FROM files WHERE id = ?) WHERE id = ? AND match <> 'manual'`, twin, f.ID); err != nil {
+		if _, err := q.ExecContext(ctx, `UPDATE files SET (match, reason, title_id, own_id, season, episodes, settled) = (SELECT match, reason, title_id, own_id, season, episodes, settled FROM files WHERE id = ?) WHERE id = ? AND match <> 'manual'`, twin, f.ID); err != nil {
 			return fmt.Errorf("store: adopt assignment: %w", err)
 		}
 	}
@@ -432,9 +432,12 @@ func (s *Store) FileMoved(ctx context.Context, m MovedFile) error {
 		if m.Title == nil {
 			return nil
 		}
-		title, err := ensureTitle(ctx, q, *m.Title)
+		title, own, err := titleRef(ctx, q, *m.Title)
 		if err != nil {
 			return err
+		}
+		if media.Own(m.Title.TMDBID) && own == nil {
+			m.Unsure = true // it was connected with a title of TMDB since the plan was made
 		}
 		episodes, err := json.Marshal(append([]int{}, m.Episodes...))
 		if err != nil {
@@ -444,10 +447,13 @@ func (s *Store) FileMoved(ctx context.Context, m MovedFile) error {
 		if m.Match == domain.FileManual {
 			settled = m.Target // whoever chose the title has seen where it goes
 		}
-		if _, err := q.ExecContext(ctx, `UPDATE files SET match = ?, reason = '', title_id = ?, season = ?, episodes = ?, settled = ?, unsure = ? WHERE id = ?`, m.Match, title, m.Season, string(episodes), settled, m.Unsure, id); err != nil {
+		if _, err := q.ExecContext(ctx, `UPDATE files SET match = ?, reason = '', title_id = ?, own_id = ?, season = ?, episodes = ?, settled = ?, unsure = ? WHERE id = ?`, m.Match, title, own, m.Season, string(episodes), settled, m.Unsure, id); err != nil {
 			return fmt.Errorf("store: move file: %w", err)
 		}
-		return nil
+		if err := keepDoubt(ctx, q, id); err != nil {
+			return err
+		}
+		return settleOwn(ctx, q, id)
 	})
 }
 
@@ -513,7 +519,7 @@ func (s *Store) PurgeGone(ctx context.Context, cutoff time.Time) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM quality_advice WHERE created_at < ?`, stamp(cutoff.AddDate(-1, 0, 0))); err != nil {
 		return fmt.Errorf("store: delete old answers: %w", err)
 	}
-	return nil
+	return purgeOwn(ctx, s.db, cutoff)
 }
 
 // Unexamined is a file whose technical data is missing or outdated.
@@ -558,9 +564,9 @@ func (s *Store) SaveTechnical(ctx context.Context, u Unexamined, state domain.Pr
 }
 
 const fileColumns = `f.id, f.folder_id, d.path, d.role, d.admin_only, f.path, f.size, f.mtime_ns, f.first_seen, f.last_seen, f.state = 'present', f.parser, f.parsed, f.match, f.reason,
-    COALESCE(t.kind, ''), COALESCE(t.tmdb_id, 0), COALESCE(t.name, ''), COALESCE(t.year, 0), COALESCE(t.name_original, ''), COALESCE(t.poster, ''), COALESCE(t.runtime, 0), f.season, f.episodes, f.probe, f.probe_error, f.technical, f.settled, f.unsure`
+    COALESCE(t.kind, o.kind, ''), COALESCE(t.tmdb_id, -o.id, 0), COALESCE(t.name, o.name, ''), COALESCE(t.year, o.year, 0), COALESCE(t.name_original, ''), COALESCE(t.poster, ''), COALESCE(t.runtime, 0), f.season, f.episodes, f.probe, f.probe_error, f.technical, f.settled, f.unsure`
 
-const fileFrom = ` FROM files f JOIN folders d ON d.id = f.folder_id LEFT JOIN titles t ON t.id = f.title_id WHERE f.state <> 'gone' `
+const fileFrom = ` FROM files f JOIN folders d ON d.id = f.folder_id LEFT JOIN titles t ON t.id = f.title_id LEFT JOIN own_titles o ON o.id = f.own_id WHERE f.state <> 'gone' `
 
 func scanFile(row rowScanner) (*domain.File, error) {
 	var f domain.File
@@ -686,23 +692,25 @@ func (s *Store) AssignFound(ctx context.Context, ids []int64, title *media.Title
 		return err
 	}
 	return s.tx(ctx, func(q querier) error {
-		var target any
+		var target, own any
 		state, unsure := domain.FileReview, title != nil && reason == domain.DoubtPopular
 		if unsure {
 			reason = ""
 		}
 		if title != nil {
-			id, err := ensureTitle(ctx, q, *title)
-			if err != nil {
+			var err error
+			if target, own, err = titleRef(ctx, q, *title); err != nil {
 				return err
 			}
-			target = id
-			if reason == "" {
+			switch reason {
+			case "":
 				state = domain.FileFound
+			case domain.DoubtConnected:
+				state, unsure, reason = domain.FileManual, true, ""
 			}
 		}
-		if _, err := q.ExecContext(ctx, `UPDATE files SET match = ?, reason = ?, title_id = ?, unsure = MAX(unsure, ?) WHERE `+waiting+` AND id IN (SELECT value FROM json_each(?))
-            AND folder_id IN (SELECT id FROM folders WHERE role <> 'other')`, state, reason, target, unsure, string(list)); err != nil {
+		if _, err := q.ExecContext(ctx, `UPDATE files SET match = ?1, settled = CASE ?1 WHEN 'manual' THEN path ELSE settled END, reason = ?, title_id = ?, own_id = ?, unsure = MAX(unsure, ?) WHERE `+waiting+` AND id IN (SELECT value FROM json_each(?))
+            AND folder_id IN (SELECT id FROM folders WHERE role <> 'other')`, state, reason, target, own, unsure, string(list)); err != nil {
 			return fmt.Errorf("store: assign files: %w", err)
 		}
 		return nil
@@ -720,23 +728,26 @@ type Assignment struct {
 func (s *Store) AssignFiles(ctx context.Context, title *media.Title, files []Assignment) error {
 	defer s.files.Add(1)
 	return s.tx(ctx, func(q querier) error {
-		var target any
+		var target, own any
 		state := domain.FileIgnored
 		if title != nil {
-			id, err := ensureTitle(ctx, q, *title)
-			if err != nil {
+			var err error
+			if target, own, err = titleRef(ctx, q, *title); err != nil {
 				return err
 			}
-			target, state = id, domain.FileManual
+			state = domain.FileManual
 		}
 		for _, a := range files {
 			episodes, err := json.Marshal(append([]int{}, a.Episodes...))
 			if err != nil {
 				return err
 			}
-			if _, err := q.ExecContext(ctx, `UPDATE files SET match = ?, reason = '', title_id = ?, season = ?, episodes = ?, settled = path, unsure = 0 WHERE id = ? AND folder_id IN (SELECT id FROM folders WHERE role <> 'other')`,
-				state, target, a.Season, string(episodes), a.FileID); err != nil {
+			if _, err := q.ExecContext(ctx, `UPDATE files SET match = ?, reason = '', title_id = ?, own_id = ?, season = ?, episodes = ?, settled = path, unsure = 0 WHERE id = ? AND folder_id IN (SELECT id FROM folders WHERE role <> 'other')`,
+				state, target, own, a.Season, string(episodes), a.FileID); err != nil {
 				return fmt.Errorf("store: assign file: %w", err)
+			}
+			if err := settleOwn(ctx, q, a.FileID); err != nil {
+				return err
 			}
 		}
 		return nil
@@ -751,7 +762,7 @@ func (s *Store) ForgetAssignment(ctx context.Context, ids []int64) error {
 		return err
 	}
 	// The next scan reads the name again.
-	if _, err := s.db.ExecContext(ctx, `UPDATE files SET match = 'new', reason = '', title_id = NULL, parser = 0, settled = '', unsure = 0 WHERE id IN (SELECT value FROM json_each(?))
+	if _, err := s.db.ExecContext(ctx, `UPDATE files SET match = 'new', reason = '', title_id = NULL, own_id = NULL, parser = 0, settled = '', unsure = 0 WHERE id IN (SELECT value FROM json_each(?))
         AND folder_id IN (SELECT id FROM folders WHERE role <> 'other')`, string(list)); err != nil {
 		return fmt.Errorf("store: forget assignment: %w", err)
 	}
@@ -782,7 +793,7 @@ func (s *Store) ForgetFound(ctx context.Context, ids []int64) error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE files SET match = 'new', reason = '', title_id = NULL WHERE match IN ('found', 'review') AND id IN (SELECT value FROM json_each(?))`, string(list)); err != nil {
+	if _, err := s.db.ExecContext(ctx, `UPDATE files SET match = 'new', reason = '', title_id = NULL, own_id = NULL WHERE match IN ('found', 'review') AND id IN (SELECT value FROM json_each(?))`, string(list)); err != nil {
 		return fmt.Errorf("store: forget assignment: %w", err)
 	}
 	return nil

@@ -459,7 +459,7 @@ const personal = `(EXISTS (SELECT 1 FROM user_titles u WHERE u.title_id = t.id) 
 
 // onDisk selects titles with files in the media folders. Which titles these are can
 // be confidential, so they do not count as shared.
-const onDisk = `EXISTS (SELECT 1 FROM files f WHERE f.title_id = t.id)`
+const onDisk = `(EXISTS (SELECT 1 FROM files f WHERE f.title_id = t.id) OR EXISTS (SELECT 1 FROM own_titles o WHERE o.title_id = t.id))`
 
 // maintained selects titles kept current in the background: the inventory, the
 // shared virtual collection, titles with files and personal titles. inUse adds recently opened

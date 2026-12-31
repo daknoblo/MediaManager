@@ -44,6 +44,8 @@ type Service struct {
 // Files answers what the media folders have, as far as the asking person may know.
 type Files interface {
 	Summaries(ctx context.Context, actor domain.Actor) (map[string]FileSummary, error)
+	// Own lists the titles TMDB does not know that somebody may know about.
+	Own(ctx context.Context, actor domain.Actor) ([]FileSummary, error)
 }
 
 // FileSummary says what the media folders have of a title.

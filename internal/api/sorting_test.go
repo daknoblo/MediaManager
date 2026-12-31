@@ -146,6 +146,71 @@ func TestProgramsDecideAboutDownloads(t *testing.T) {
 	}
 }
 
+// A program can name what TMDB does not know, by the same rules as a person.
+func TestProgramsNameWhatTMDBDoesNotKnow(t *testing.T) {
+	f := newFixture(t, 0)
+	f.put("in/Quarry.Evenings.mkv", 40)
+	f.intake()
+	f.safety(config.SafetySettings{})
+	session := f.connect(f.agentToken())
+	var item any
+	list, _ := call(t, session, "list_review_items", map[string]any{"what": "downloads"})
+	for _, x := range list["downloads"].([]any) {
+		if x := x.(map[string]any); x["name"] == "Quarry.Evenings.mkv" {
+			item = x["item_id"]
+		}
+	}
+	if item == nil {
+		t.Fatalf("%v", list)
+	}
+	for name, args := range map[string]map[string]any{
+		"both":        {"own_title": "Quarry Evenings", "type": "movie", "tmdb_id": 1},
+		"no kind":     {"own_title": "Quarry Evenings"},
+		"no title":    {"documentary": true, "type": "movie"},
+		"no folder":   {"own_title": "Quarry Evenings", "type": "series"},
+		"a strange":   {"own_title": "..", "type": "movie"},
+		"a directory": {"own_title": "Quarry Evenings", "type": "movie", "action": "sort", "directory": "../elsewhere"},
+	} {
+		args["item_id"] = item
+		if out, isError := call(t, session, "resolve_review_item", args); !isError || errorCode(out) != agent.CodeInvalid {
+			t.Errorf("%s: %v", name, out)
+		}
+	}
+	out, isError := call(t, session, "resolve_review_item", map[string]any{"item_id": item, "own_title": "Quarry Evenings", "type": "movie", "year": 1961, "action": "sort"})
+	if isError {
+		t.Fatalf("%v", out)
+	}
+	target := "films/Quarry Evenings (1961)/Quarry.Evenings.mkv"
+	// Nobody has seen yet where it goes.
+	for name, args := range map[string]map[string]any{"another entry": {"item_id": 9999}, "something else as well": {"item_id": item, "directory": "Elsewhere"}} {
+		args["plan_id"] = out["download"].(map[string]any)["plan_id"]
+		if out, isError := call(t, session, "resolve_review_item", args); !isError {
+			t.Errorf("%s: %v", name, out)
+		}
+	}
+	d := out["download"].(map[string]any)
+	if d["executed"] != false || d["plan_id"] == nil || d["preview"].([]any)[0].(map[string]any)["to"] != target || !f.exists("in/Quarry.Evenings.mkv") {
+		t.Fatalf("%v", d)
+	}
+	if out, isError := call(t, session, "resolve_review_item", map[string]any{"item_id": item, "plan_id": d["plan_id"]}); isError || out["download"].(map[string]any)["executed"] != true {
+		t.Fatalf("%v", out)
+	}
+	wait(t, "sorted", func() bool { return f.exists(target) && !f.exists("in/Quarry.Evenings.mkv") })
+	wait(t, "a title", func() bool {
+		out, _ := call(t, session, "search_titles", map[string]any{"source": "library", "query": "Quarry"})
+		titles, _ := out["titles"].([]any)
+		if len(titles) != 1 {
+			return false
+		}
+		v := titles[0].(map[string]any)
+		title, _ := v["title"].(map[string]any)
+		if title == nil {
+			title = v
+		}
+		return title["tmdb_id"] == 0.0 && title["own_id"].(float64) > 0
+	})
+}
+
 func TestProgramsDeleteVersionsOnlyIfAllowedAndNeverTheLast(t *testing.T) {
 	f := newFixture(t, 0)
 	f.intake()

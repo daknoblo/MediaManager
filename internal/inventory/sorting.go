@@ -204,13 +204,14 @@ func (s *Service) Changed(ctx context.Context, step domain.Step) error {
 		}
 		name := naming.Parse(to.Role, target)
 		m := store.MovedFile{From: from.ID, Source: source, To: to.ID, Target: target, Size: step.Stamp.Size, ModTime: step.Stamp.ModTime, Name: name, Parser: naming.Version}
-		if n := step.Note; n.TMDBID > 0 && name.Kind.Main() {
+		// A title a person has named counts for whatever the name of the file sounds like.
+		if n := step.Note; (n.TMDBID > 0 && name.Kind.Main()) || media.Own(n.TMDBID) {
 			m.Tech, m.Probe = n.Tech, probe.Version
 			m.Title = &media.Title{Kind: n.TitleKind, TMDBID: n.TMDBID, Name: n.Title, Year: n.Year}
 			m.Season, m.Episodes, m.Match = n.Season, n.Episodes, domain.FileFound
 			m.Unsure = n.Unsure
 			if n.ByPerson {
-				m.Match, m.Unsure = domain.FileManual, false
+				m.Match = domain.FileManual // only a new directory for a title leaves it as uncertain as it was
 			}
 		}
 		if err := s.store.FileMoved(ctx, m); err != nil {

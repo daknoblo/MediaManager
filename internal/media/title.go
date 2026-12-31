@@ -37,6 +37,7 @@ type Title struct {
 	CollectionName   string
 	NextEpisode      *Episode
 	Monitored        bool
+	Docs             bool   // a documentary; only known of own titles
 	Language         string // language and region the metadata was requested for
 	Region           string
 	FetchedAt        time.Time // zero for placeholders
@@ -46,6 +47,11 @@ type Title struct {
 	Releases []Release
 	Offers   []Offer
 }
+
+// Own reports whether a number stands for a title TMDB does not know, which a person has named.
+// These are negative: nothing that asks for a number of TMDB takes them for one, and two of
+// them are never the same title.
+func Own(id int64) bool { return id < 0 }
 
 // Key identifies the title across services.
 func (t Title) Key() string { return Key(t.Kind, t.TMDBID) }
@@ -128,6 +134,9 @@ type Watched struct {
 
 // TitlePath is the address of a title's page.
 func TitlePath(kind string, id int64) string {
+	if Own(id) {
+		return fmt.Sprintf("/title/own/%d", -id)
+	}
 	path := "movie"
 	if kind == MediaSeries || kind == Series || kind == "tv" {
 		path = "tv"

@@ -82,7 +82,10 @@ If the container is reached under another name than `mediamanager`, add it to
   deleting has gained.
 - **Deciding:** `list_review_items` shows downloads that need a decision and files whose
   title is unclear. `resolve_review_item` chooses the title, sorts the download or leaves
-  it. The rules are those of the [interface](sorting.md).
+  it. The rules are those of the [interface](sorting.md). `own_title` names what TMDB does not
+  know; such titles have an `own_id` instead of a `tmdb_id`. Sorting one takes two steps: the
+  first call shows where it goes and returns a `plan_id`, the second one with `item_id` and
+  `plan_id` does it.
 - **Deleting** takes two steps: `preview_removal`, or `resolve_review_item` when it would
   replace or discard something, returns a `plan_id`. `execute_removal` carries out exactly
   this plan within 15 minutes, once. The last version of a movie or episode never goes.

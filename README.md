@@ -48,7 +48,8 @@ administrator decides when that is more than a preview.
   or better exists, within the limits of your indexers, and makes a list with the possible
   saving. It never loads anything by itself.
 - **Sorting:** recognizes finished downloads, shows where they belong and what the library
-  has already, and moves them there. Unclear ones wait for a decision. Runs beside another
+  has already, and moves them there. Unclear ones wait for a decision,
+  and you name what TMDB does not know. Runs beside another
   program first and compares the results. Every change can be continued after an
   interruption, and nothing is overwritten.
 - **Wishes:** people ask for a movie, series or season; others approve and choose what

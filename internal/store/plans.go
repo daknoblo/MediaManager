@@ -329,7 +329,8 @@ func (s *Store) changes(ctx context.Context, where, tail string, args ...any) ([
 // ChangesOf returns what was done with files of one title, the newest first. Without
 // concealed ones if all is not set.
 func (s *Store) ChangesOf(ctx context.Context, all bool, kind string, tmdbID int64, limit int) ([]Change, error) {
-	return s.changes(ctx, `json_extract(s.note, '$.tmdbId') = ?2 AND json_valid(s.note) AND json_extract(s.note, '$.titleKind') = ?3 AND s.state IN ('done', 'failed', 'unclear')`,
+	return s.changes(ctx, `json_valid(s.note) AND ((json_extract(s.note, '$.tmdbId') = ?2 AND json_extract(s.note, '$.titleKind') = ?3)
+            OR json_extract(s.note, '$.tmdbId') IN (SELECT -o.id FROM own_titles o JOIN titles t ON t.id = o.title_id WHERE t.kind = ?3 AND t.tmdb_id = ?2)) AND s.state IN ('done', 'failed', 'unclear')`,
 		` ORDER BY s.finished_at DESC, s.id DESC LIMIT ?4`, all, tmdbID, kind, limit)
 }
 

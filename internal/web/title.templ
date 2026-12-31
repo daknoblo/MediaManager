@@ -85,7 +85,11 @@ templ titleBody(d TitleData) {
 				</div>
 			</div>
 		</section>
+		if d.Linked {
+			<div role="status" class="alert-ok rounded-lg px-4 py-3 text-sm">{ t.T("own.linked") }</div>
+		}
 		@downloadsFeedback(t, d.Feedback)
+		@titleFolder(t, v.Kind, v.TMDBID, d.Move)
 		@TitleProgress(d.Progress)
 		if d.Library != nil {
 			@titleLibrary(d)

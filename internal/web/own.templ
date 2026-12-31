@@ -1,0 +1,272 @@
+package web
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/i18n"
+	"github.com/daknoblo/MediaManager/internal/media"
+	"github.com/daknoblo/MediaManager/internal/sorting"
+)
+
+// ownBadge marks a title TMDB does not know.
+templ ownBadge(t *i18n.Translator) {
+	<span class="badge bg-violet-500/20 text-violet-200" title={ t.T("own.badgeHint") } data-own>{ t.T("own.badge") }</span>
+}
+
+// ownFields are the questions about a title TMDB does not know.
+templ ownFields(t *i18n.Translator, f ownForm) {
+	<div class="grid gap-3 sm:grid-cols-2">
+		<label class="grid gap-1 text-sm">
+			<span class="text-slate-300">{ t.T("own.kind") }</span>
+			<select class="input" name="kind">
+				for _, k := range ownKinds {
+					<option value={ k } selected?={ k == f.kind }>{ t.T("own.kind." + k) }</option>
+				}
+			</select>
+		</label>
+		if len(f.folders) > 0 {
+			<label class="grid gap-1 text-sm">
+				<span class="text-slate-300">{ t.T("own.folder") }</span>
+				<select class="input" name="folder">
+					for _, v := range f.folders {
+						<option value={ strconv.FormatInt(v.ID, 10) } selected?={ v.ID == f.folder }>{ v.Path } ({ t.T("folder.role." + string(v.Role)) })</option>
+					}
+				</select>
+			</label>
+		}
+		<label class="grid gap-1 text-sm">
+			<span class="text-slate-300">{ t.T("own.title") }</span>
+			<input
+				class="input"
+				type="text"
+				name="title"
+				maxlength="200"
+				required
+				autocomplete="off"
+				value={ f.title }
+				if len(f.folders) > 0 {
+					list="own-folders" hx-get="/intake/folders" hx-trigger="input changed delay:250ms, focus once" hx-include="closest form" hx-target="#own-folders" hx-swap="innerHTML"
+				}
+			/>
+			if len(f.folders) > 0 {
+				<datalist id="own-folders"></datalist>
+			}
+		</label>
+		<label class="grid gap-1 text-sm">
+			<span class="text-slate-300">{ t.T("own.year") }</span>
+			<input class="input w-28" type="number" name="year" min="1870" max="2200" value={ ownYear(f.year) }/>
+		</label>
+		if f.single {
+			<fieldset class="flex flex-wrap items-end gap-3 text-sm sm:col-span-2">
+				<legend class="mb-1 text-slate-400">{ t.T("own.numbers") }</legend>
+				<label class="grid gap-1">
+					<span class="text-xs text-slate-400">{ t.T("file.season") }</span>
+					<input class="input w-20" type="number" name="season" min="0" max="5000" value={ strconv.Itoa(f.season) }/>
+				</label>
+				<label class="grid gap-1">
+					<span class="text-xs text-slate-400">{ t.T("file.episodes") }</span>
+					<input class="input w-28" type="text" name="episodes" pattern="[0-9,\- ]*" value={ numbersText(f.episodes) } placeholder="3-4"/>
+				</label>
+			</fieldset>
+		}
+	</div>
+}
+
+// OwnFolders answers with directories while somebody types.
+templ OwnFolders(names []string) {
+	for _, n := range names {
+		<option value={ n }></option>
+	}
+}
+
+// intakeOwn lets a person name what TMDB does not know.
+templ intakeOwn(d IntakeItemData) {
+	{{ t, e := d.Layout.T, d.Detail }}
+	{{ f := d.ownForm() }}
+	if len(f.folders) > 0 {
+		<details id="own" class="scroll-mt-24 border-t border-slate-800 pt-3" open?={ (d.Searching && len(d.Results) == 0) || (!e.Main().Known() && !d.Searching) || (d.Feedback.Error != "" && media.Own(e.Choice.TMDBID)) }>
+
+			<summary class="cursor-pointer text-sm text-indigo-300 hover:underline">{ t.T("own.sortByHand") }</summary>
+			<form method="post" action={ templ.SafeURL(f.action) } class="mt-3 grid gap-3" data-own-form>
+				@MutationEpoch()
+				<p class="text-sm text-slate-400">{ t.T("own.hint") }</p>
+				if e.AI != nil && e.AI.Title != "" && e.AI.TMDBID == 0 {
+					<p class="text-sm text-indigo-200">{ t.T("own.aiFilled") }</p>
+				}
+				@ownFields(t, f)
+				if e.Videos() > 1 {
+					<p class="text-xs text-slate-500">{ t.T("own.numbered", e.Videos()) }</p>
+				}
+				if len(e.Neighbours) > 0 {
+					<details open?={ e.Neighbours[0].Alike }>
+						<summary class="cursor-pointer text-sm text-slate-300">{ t.T("own.also") }</summary>
+						<p class="mt-1 text-xs text-slate-500">{ t.T("own.alsoHint") }</p>
+						<ul class="mt-2 grid max-h-64 gap-1 overflow-y-auto">
+							for _, n := range e.Neighbours {
+								<li>
+									<label class="flex items-start gap-2 text-sm">
+										<input type="checkbox" class="checkbox mt-0.5" name="also" value={ strconv.FormatInt(n.ID, 10) }/>
+										<span class="min-w-0 [overflow-wrap:anywhere]">{ n.Name }</span>
+									</label>
+								</li>
+							}
+						</ul>
+					</details>
+				}
+				<div>
+					<button class="btn-primary" type="submit">{ t.T("own.show") }</button>
+					<p class="mt-1 text-xs text-slate-500">{ t.T("own.showHint") }</p>
+				</div>
+			</form>
+		</details>
+	}
+}
+
+// intakeTogether lists further entries of the same title, to sort them in one go.
+templ intakeTogether(t *i18n.Translator, list []sorting.Entry) {
+	if len(list) > 0 {
+		<section class="card grid gap-2" aria-labelledby="together">
+			<h2 id="together" class="font-semibold">{ t.T("own.together") }</h2>
+			<p class="text-xs text-slate-500">{ t.T("own.togetherHint") }</p>
+			<ul class="divide-y divide-slate-800">
+				for _, e := range list {
+					<li class="py-2 text-sm">
+						<label class="flex items-start gap-2">
+							<input type="checkbox" class="checkbox mt-0.5" name="also" value={ alsoValue(e) } checked/>
+							<span class="grid min-w-0 gap-0.5 [overflow-wrap:anywhere]">
+								<span>{ e.Name }</span>
+								for _, f := range e.Files {
+									if f.Kind == sorting.KindVideo && f.Target != "" {
+										<span class="text-xs text-slate-500">→ { f.Target }</span>
+									}
+								}
+							</span>
+						</label>
+					</li>
+				}
+			</ul>
+		</section>
+	}
+}
+
+// chooseOwn names a file of the library that TMDB does not know. It stays where it is.
+templ chooseOwn(d ChooseTitleData) {
+	{{ t, c := d.Layout.T, d.Choice }}
+	{{ f := d.ownForm() }}
+	<details class="card" open?={ len(c.Results) == 0 || media.Own(c.File.TMDBID) }>
+		<summary class="cursor-pointer font-semibold">{ t.T("own.nameIt") }</summary>
+		<form method="post" action={ templ.SafeURL(f.action) } class="mt-3 grid gap-3" data-own-form>
+			@MutationEpoch()
+			<p class="text-sm text-slate-400">{ t.T("own.hintFile") }</p>
+			@ownFields(t, f)
+			if c.Same > 1 || c.Beside > 1 {
+				<fieldset class="grid gap-1 text-sm">
+					<legend class="text-slate-400">{ t.T("own.scope") }</legend>
+					<label class="flex items-start gap-2"><input type="radio" class="mt-1" name="scope" value="" checked?={ c.Beside <= 1 }/><span>{ t.T("own.scope.one") }</span></label>
+					if c.Same > 1 {
+						<label class="flex items-start gap-2"><input type="radio" class="mt-1" name="scope" value="same"/><span>{ t.T("file.same", c.Same) }</span></label>
+					}
+					if c.Beside > 1 {
+						<label class="flex items-start gap-2"><input type="radio" class="mt-1" name="scope" value="beside" checked/><span>{ t.T("own.scope.beside", c.Beside, c.Dir) }</span></label>
+					}
+					<p class="text-xs text-slate-500">{ t.T("own.scopeHint") }</p>
+				</fieldset>
+			}
+			<button class="btn-primary justify-self-start" type="submit">{ t.T("own.save") }</button>
+		</form>
+	</details>
+}
+
+templ OwnTitle(d OwnTitleData) {
+	@Page(d.Layout, ownTitleBody(d))
+}
+
+templ ownTitleBody(d OwnTitleData) {
+	{{ t, v := d.Layout.T, d.Title }}
+	<article class="grid gap-4">
+		<a class="justify-self-start text-sm text-slate-400 hover:text-slate-200" href="/library">← { t.T("nav.titles") }</a>
+		<section class="card grid gap-5 sm:grid-cols-[11rem_1fr]">
+			<div class="mx-auto w-36 sm:mx-0 sm:w-full">
+				@poster("", v.Kind, "")
+			</div>
+			<div class="grid min-w-0 content-start gap-3">
+				<h1 class="text-2xl font-semibold [overflow-wrap:anywhere]">{ v.Name }</h1>
+				<p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-400">
+					if v.Docs {
+						<span>{ t.T("own.kind.docs") }</span>
+					} else {
+						<span>{ kindLabel(t, v.Kind) }</span>
+					}
+					if v.Year > 0 {
+						<span>{ strconv.Itoa(v.Year) }</span>
+					}
+				</p>
+				<p class="flex flex-wrap items-center gap-2 text-sm" data-owned="true">
+					<span class="text-slate-400">{ t.T("title.inLibrary") }:</span>
+					<span class="badge bg-emerald-500/20 text-emerald-200">{ t.T("title.yes") }</span>
+					@ownBadge(t)
+				</p>
+				<p class="text-sm text-slate-300">{ t.T("own.about") }</p>
+				if ref := d.watch(); ref != nil {
+					<div><a class="link-jellyfin" href={ templ.SafeURL(ref.URL) } target="_blank" rel="noreferrer noopener" data-watch-here>{ t.T("title.openIn", SourceProviderName(ref.Type)) }</a></div>
+				}
+			</div>
+		</section>
+		@feedbackBox(t, d.Feedback)
+		@titleFiles(t, d.Files)
+		if Can(ctx, domain.Sort) {
+			<section class="card grid gap-3" id="link" aria-labelledby="link-title">
+				<h2 id="link-title" class="font-semibold">{ t.T("own.link") }</h2>
+				<p class="text-sm text-slate-400">{ t.T("own.linkHint") }</p>
+				<form method="get" action={ templ.SafeURL(d.path() + "#link") } role="search" class="flex flex-wrap gap-2">
+					<select class="select-filter" name="kind" aria-label={ t.T("filter.kind") }>
+						<option value="movie" selected?={ d.Kind == media.MediaMovie }>{ t.T("filter.movies") }</option>
+						<option value="tv" selected?={ d.Kind == media.MediaSeries }>{ t.T("filter.series") }</option>
+					</select>
+					<input class="input min-w-0 flex-1" type="search" name="q" maxlength="200" value={ d.Query } placeholder={ t.T("discover.search") } aria-label={ t.T("discover.search") }/>
+					<button class="btn-ghost" type="submit">{ t.T("discover.searchAction") }</button>
+				</form>
+				if d.Searched && len(d.Results) == 0 && d.Feedback.Error == "" {
+					<p class="text-sm text-slate-300">{ t.T("file.nothingFound") }</p>
+				}
+				if len(d.Results) > 0 {
+					<form method="post" action={ templ.SafeURL(d.path() + "/link") } class="poster-grid-small">
+						@MutationEpoch()
+						for _, r := range d.Results {
+							<div class="grid min-w-0 content-between gap-2 rounded-xl bg-slate-900/60 p-2">
+								<div>
+									@poster(r.Poster, r.Kind, "")
+									<p class="mt-1 text-sm">{ r.Name }</p>
+									if r.Year > 0 {
+										<p class="text-xs text-slate-500">{ strconv.Itoa(r.Year) }</p>
+									}
+								</div>
+								<button class="btn-ghost w-full text-xs" type="submit" name="title" value={ TitleChoice(r.Kind, r.TMDBID) }>{ t.T("own.connect") }</button>
+							</div>
+						}
+					</form>
+				}
+			</section>
+		}
+		if Can(ctx, domain.LibraryView) {
+			@titleHistory(t, d.History)
+		}
+	</article>
+}
+
+// titleFolder offers to give the directory of a title its new name after it was connected.
+templ titleFolder(t *i18n.Translator, kind string, id int64, m *sorting.Move) {
+	if from := renamed(m); from != "" {
+		<section class="card grid gap-2" aria-labelledby="title-folder" data-rename>
+			<h2 id="title-folder" class="font-semibold">{ t.T("own.renameTitle") }</h2>
+			<p class="text-sm text-slate-300 [overflow-wrap:anywhere]">{ t.T("own.renameText", strings.Join(m.From, ", "), m.To) }</p>
+			<form method="post" action={ templ.SafeURL(media.TitlePath(kind, id) + "/folder") }>
+				@MutationEpoch()
+				<button class="btn-ghost" type="submit">{ t.T("own.renameShow") }</button>
+			</form>
+			<p class="text-xs text-slate-500">{ t.T("own.renameHint") }</p>
+		</section>
+	}
+}

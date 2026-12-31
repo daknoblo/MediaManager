@@ -84,15 +84,21 @@ func (s *Service) publish(ctx context.Context) error {
 			return cmp.Or(cmp.Compare(*a.ParentIndexNumber, *b.ParentIndexNumber), cmp.Compare(*a.IndexNumber, *b.IndexNumber))
 		})
 	}
+	// Titles TMDB does not know are not published. But what media servers take them for does
+	// not count any more, and that changes gaps as well.
+	renamed, err := s.store.NoteOwnFiles(ctx)
+	if err != nil {
+		return err
+	}
 	saved, err := s.store.SourceSnapshot(ctx, media.Disk, media.Disk)
 	if err != nil {
 		return err
 	}
-	if saved.Snapshot == nil && len(snapshot.Libraries) == 0 {
-		return nil
-	}
 	// Without a change nothing has to be compared again.
-	if saved.Snapshot != nil && reflect.DeepEqual(*saved.Snapshot, snapshot) {
+	if (saved.Snapshot == nil && len(snapshot.Libraries) == 0) || (saved.Snapshot != nil && reflect.DeepEqual(*saved.Snapshot, snapshot)) {
+		if renamed && s.changed != nil {
+			s.changed()
+		}
 		return nil
 	}
 	if err := s.store.SaveSourceAttempt(ctx, media.Disk, media.Disk, &snapshot, ""); err != nil {

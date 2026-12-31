@@ -145,7 +145,7 @@ func build(files []*domain.File, profile quality.Profile) *view {
 		if f.Probe == domain.ProbeNone || f.Probe == domain.ProbeRetry {
 			v.totals.Pending++
 		}
-		if f.Match.Assigned() && f.TMDBID > 0 {
+		if f.Match.Assigned() && f.TMDBID != 0 {
 			key := media.Key(f.TitleKind, f.TMDBID)
 			v.titles[key] = append(v.titles[key], f)
 		}
@@ -224,7 +224,8 @@ func part(f *domain.File) bool {
 }
 
 // versions finds files with the same content: the same movie or the same episodes in
-// the same cut.
+// the same cut. Titles TMDB does not know never take part: nobody knows how long they are or
+// how many episodes there are, so nothing may be deleted because of them.
 func versions(files []*domain.File, profile quality.Profile) []*Group {
 	index := map[string][]*domain.File{}
 	var order []string

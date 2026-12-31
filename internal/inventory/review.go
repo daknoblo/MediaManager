@@ -108,10 +108,13 @@ type Candidate struct {
 
 // Choice is what a person needs to assign files.
 type Choice struct {
-	File    *domain.File
-	Same    int // files with the same title that are unclear as well
-	Kind    string
-	Query   string
+	File  *domain.File
+	Same  int // files with the same title that are unclear as well
+	Kind  string
+	Query string
+	// Beside is how many unclear files lie in the same directory, and Dir what it is called.
+	Beside  int
+	Dir     string
 	Results []Candidate
 	// Failed says that TMDB could not be asked.
 	Failed string
@@ -139,6 +142,7 @@ func (s *Service) Choose(ctx context.Context, actor domain.Actor, id int64, kind
 			out.Same = len(g.Files)
 		}
 	}
+	out.Beside, out.Dir = len(beside(v.files, f)), dirName(f)
 	if out.Query == "" {
 		out.Query = f.Name.Title
 	}
@@ -199,7 +203,11 @@ func candidates(kind string, results []tmdb.MediaResult, year int) []Candidate {
 type Decision struct {
 	File int64
 	// Same applies it to all unclear files with the same title.
-	Same   bool
+	Same bool
+	// Beside applies it to all unclear files in the same directory.
+	Beside bool
+	// Named is a title TMDB does not know, instead of a number.
+	Named  *Named
 	Ignore bool // it is no title
 	Reset  bool // decide automatically again
 	Kind   string
@@ -233,11 +241,27 @@ func (s *Service) Assign(ctx context.Context, actor domain.Actor, d Decision) (i
 			}
 		}
 	}
+	if d.Beside {
+		files = beside(v.files, f)
+	}
+	var before []*domain.File
+	for _, f := range files {
+		if media.Own(f.TMDBID) {
+			before = append(before, f)
+		}
+	}
 	if d.Reset {
 		if err := s.store.ForgetAssignment(ctx, fileIDs(files)); err != nil {
 			return 0, err
 		}
-		return len(files), s.after(ctx, f, true)
+		return len(files), errors.Join(s.left(ctx, before), s.after(ctx, f, true))
+	}
+	if d.Named != nil {
+		n, err := s.assignNamed(ctx, actor, files, d)
+		if err != nil {
+			return 0, err
+		}
+		return n, errors.Join(s.left(ctx, before), s.after(ctx, f, false))
 	}
 	var title *media.Title
 	if !d.Ignore {
@@ -258,7 +282,7 @@ func (s *Service) Assign(ctx context.Context, actor domain.Actor, d Decision) (i
 		case d.Ignore || d.Kind == media.MediaMovie:
 			a.Season, a.Episodes = 0, nil
 		case d.Number && len(files) == 1:
-			if d.Season < 0 || d.Season > maxEpisode || len(d.Episodes) == 0 || slices.ContainsFunc(d.Episodes, func(n int) bool { return n < 1 || n > maxEpisode }) {
+			if !validNumbers(d) {
 				return 0, ErrInvalid
 			}
 			a.Season, a.Episodes = d.Season, d.Episodes
@@ -276,7 +300,49 @@ func (s *Service) Assign(ctx context.Context, actor domain.Actor, d Decision) (i
 	if err := s.store.AssignFiles(ctx, title, list); err != nil {
 		return 0, err
 	}
-	return len(list), s.after(ctx, f, false)
+	return len(list), errors.Join(s.left(ctx, before), s.after(ctx, f, false))
+}
+
+// assignNamed gives files a title TMDB does not know. Those of a series without a number get
+// the next ones in the order of their names.
+func (s *Service) assignNamed(ctx context.Context, actor domain.Actor, files []*domain.File, d Decision) (int, error) {
+	if d.Named.Kind == media.MediaMovie && len(files) > 1 {
+		return 0, ErrNumbers
+	}
+	if d.Number && !validNumbers(d) {
+		return 0, ErrInvalid
+	}
+	t, err := s.Name(ctx, actor, *d.Named, slices.ContainsFunc(files, func(f *domain.File) bool { return f.AdminOnly }))
+	if err != nil {
+		return 0, err
+	}
+	var list []store.Assignment
+	switch {
+	case t.Kind == media.MediaMovie:
+		list = []store.Assignment{{FileID: files[0].ID}}
+	case d.Number && len(files) == 1:
+		list = []store.Assignment{{FileID: files[0].ID, Season: d.Season, Episodes: d.Episodes}}
+	default:
+		taken, err := s.Numbers(ctx, actor, *t)
+		if err != nil {
+			return 0, err
+		}
+		list = numbered(files, taken)
+	}
+	return len(list), s.store.AssignFiles(ctx, t, list)
+}
+
+func validNumbers(d Decision) bool {
+	return d.Season >= 0 && d.Season <= maxEpisode && len(d.Episodes) > 0 && !slices.ContainsFunc(d.Episodes, func(n int) bool { return n < 1 || n > maxEpisode })
+}
+
+// left notes that files do not belong any more to the titles TMDB does not know they had.
+func (s *Service) left(ctx context.Context, before []*domain.File) error {
+	var err error
+	for _, f := range before {
+		err = errors.Join(err, s.store.LeaveOwn(ctx, f.TMDBID, []int64{f.ID}))
+	}
+	return err
 }
 
 // after passes a decision on to the rest of the application.

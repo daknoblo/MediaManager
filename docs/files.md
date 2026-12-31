@@ -77,7 +77,9 @@ year more or less does not matter, and a number at the start of a name or in the
 no year. If the name is not enough, the file is listed under
 **Library > Files > Unclear files**, where you choose the title, or say that it is none.
 Your choice stays after the next scan, even if the years differ, and it counts when a file that
-is still in the download folder is sorted. This needs the module *Sort*.
+is still in the download folder is sorted. This needs the module *Sort*. For what TMDB does
+not know you can [enter a title of your own](sorting.md#titles-tmdb-does-not-know), also for
+all unclear files of a directory at once.
 
 ### Assigned, but not certain
 

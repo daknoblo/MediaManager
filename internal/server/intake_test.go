@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"database/sql"
 	"fmt"
+	"html"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -86,11 +87,11 @@ func (f *accessFixture) itemOf(t *testing.T, name string) string {
 }
 
 // choices reads the form of an entry as a browser would send it.
-func choices(t *testing.T, html string) url.Values {
+func choices(t *testing.T, page string) url.Values {
 	t.Helper()
-	_, form, ok := strings.Cut(html, `/sort"`)
+	_, form, ok := strings.Cut(page, `/sort"`)
 	if !ok {
-		t.Fatalf("there is nothing to decide: %s", regexp.MustCompile(`(?s)<main.*`).FindString(html))
+		t.Fatalf("there is nothing to decide: %s", regexp.MustCompile(`(?s)<main.*`).FindString(page))
 	}
 	form, _, _ = strings.Cut(form, "</form>")
 	out := url.Values{}
@@ -100,7 +101,7 @@ func choices(t *testing.T, html string) url.Values {
 			if m == nil {
 				return ""
 			}
-			return m[1]
+			return html.UnescapeString(m[1])
 		}
 		if kind := part("type"); (kind == "radio" || kind == "checkbox") && !strings.Contains(input, " checked") {
 			continue

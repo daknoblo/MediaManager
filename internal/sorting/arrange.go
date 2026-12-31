@@ -1,7 +1,6 @@
 package sorting
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -33,6 +32,7 @@ type Choice struct {
 	Folder int64  `json:"folder,omitempty"`
 	Dir    string `json:"dir,omitempty"` // of the title, inside the folder
 	By     string `json:"by,omitempty"`
+	At     int64  `json:"at,omitempty"` // when, in milliseconds
 
 	Files map[string]FileChoice `json:"files,omitempty"`
 }
@@ -99,6 +99,15 @@ func Directory(title string, year int) string {
 func validDir(name string) bool {
 	return name != "" && len(name) <= 240 && !strings.ContainsAny(name, `/\:"?*<>|`) && !disk.Hidden(name) && !fileops.Own(name) && disk.Valid(name) &&
 		strings.TrimRight(name, " .") == name && !strings.ContainsFunc(name, unicode.IsControl) && !reserved[strings.ToLower(name)]
+}
+
+// typedDir reports whether a name somebody typed can be used for a new directory: nothing in it
+// is invisible, and no drive keeps it for itself.
+func typedDir(name string) bool {
+	first, _, _ := strings.Cut(name, ".")
+	return validDir(name) && !reserved[strings.ToLower(strings.TrimSpace(first))] && strings.TrimSpace(name) == name && !strings.ContainsFunc(name, func(r rune) bool {
+		return unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r) || r == unicode.ReplacementChar || r == '\u3164' || (unicode.IsSpace(r) && r != ' ')
+	})
 }
 
 // targets returns the media folders somebody may sort into.
@@ -177,6 +186,14 @@ func (s *Service) arrange(ctx context.Context, actor domain.Actor, item *store.I
 	}
 	p.Folder, p.Dir, p.Fresh = 0, "", false
 	p.Concealed = item.AdminOnly
+	if choice.Folder > 0 {
+		// The entry is looked at with the eyes of everybody, who do not see such a folder.
+		chosen, err := s.store.Folder(ctx, choice.Folder)
+		if err != nil {
+			return err
+		}
+		p.Concealed = p.Concealed || (chosen != nil && chosen.AdminOnly)
+	}
 	seen := map[string]*File{}
 	places := map[string]string{} // of titles and seasons that were found before
 	for _, f := range p.videos() {
@@ -199,7 +216,9 @@ func (s *Service) arrange(ctx context.Context, actor domain.Actor, item *store.I
 		if t, err := s.titles.Lookup(ctx, f.TitleKind, f.TMDBID); err != nil {
 			return err
 		} else if t != nil {
-			genres = t.Genres
+			if genres = t.Genres; t.Docs {
+				genres = []media.Genre{{ID: documentary}}
+			}
 		}
 		folder, sure := folderFor(folders, item, f, genres, have)
 		if choice.Folder > 0 {
@@ -229,6 +248,21 @@ func (s *Service) arrange(ctx context.Context, actor domain.Actor, item *store.I
 		if dir == "" {
 			f.Reason, f.Confidence = WhyFolder, 0
 			continue
+		}
+		if f.Own() {
+			// Each title has a directory of its own, and nobody but a person knows this one.
+			at, _ := firstDir(dir + "/")
+			other, err := s.store.Occupied(ctx, folder.ID, at, f.TitleKind, f.TMDBID)
+			if err != nil {
+				return err
+			}
+			if other {
+				if p.Folder == 0 {
+					p.Folder, p.Dir = folder.ID, at
+				}
+				f.Reason, f.Confidence = WhyShared, 0
+				continue
+			}
 		}
 		if p.Folder == 0 {
 			p.Folder, p.Fresh = folder.ID, fresh
@@ -267,6 +301,16 @@ func (s *Service) arrange(ctx context.Context, actor domain.Actor, item *store.I
 func (s *Service) directory(ctx context.Context, folder domain.Folder, f *File, have []*domain.File, choice Choice, places map[string]string) (dir string, fresh bool, err error) {
 	have = slices.DeleteFunc(slices.Clone(have), func(h *domain.File) bool { return h.FolderID != folder.ID })
 	title := choice.Dir
+	if title != "" {
+		// A directory that only differs in the case or form of its letters is the same.
+		names, _, err := s.disk.Folders(ctx, folder.Path, mostFolders)
+		if err != nil {
+			return "", false, &diskError{codeOf(err)}
+		}
+		if i := slices.IndexFunc(names, func(n string) bool { return fileops.Alike(n, title) }); i >= 0 {
+			title = names[i]
+		}
+	}
 	if title == "" {
 		for _, h := range have {
 			at, nested := firstDir(h.Path)
@@ -315,13 +359,18 @@ func (s *Service) directory(ctx context.Context, folder domain.Folder, f *File, 
 	if f.TitleKind != media.MediaSeries {
 		return title, fresh, nil
 	}
-	season := ""
+	return title + "/" + seasonDir(inside, f.Season), fresh, nil
+}
+
+// seasonDir returns the directory of a season among those of a series, or how a new one is
+// called.
+func seasonDir(inside []string, season int) string {
 	for _, n := range inside {
-		if number, ok := naming.Season(n); ok && number == f.Season {
-			season = cmp.Or(season, n)
+		if number, ok := naming.Season(n); ok && number == season {
+			return n
 		}
 	}
-	return title + "/" + cmp.Or(season, fmt.Sprintf("Season %02d", f.Season)), fresh, nil
+	return fmt.Sprintf("Season %02d", season)
 }
 
 // clashes finds what the library has of the same content. A file of the same name counts
@@ -346,6 +395,9 @@ func (s *Service) clashes(ctx context.Context, item *store.IntakeItem, f *File, 
 		}
 		if c.Misplaced = other || naming.Misplaced(h); c.Misplaced {
 			c.Replaceable, c.Covers = false, false
+		}
+		if media.Own(f.TMDBID) {
+			c.Replaceable, c.Covers = false, false // nobody knows what a complete one is like
 		}
 		c.SameName = fileops.Alike(c.Path, f.Target)
 		named = named || c.SameName
