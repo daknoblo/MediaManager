@@ -77,6 +77,9 @@ func TestAHiddenEpisodeKeepsItsIdentity(t *testing.T) {
 		"it is entered anew": {func(t *testing.T, st *Store) {
 			st.season(t, 1, 11, a, media.Episode{TMDBID: 999, Name: "Storm (1)", AirDate: b.AirDate})
 		}, 1, 2, false},
+		"the next one moves up, same day": {func(t *testing.T, st *Store) {
+			st.season(t, 1, 11, a, media.Episode{TMDBID: 103, Name: "Harbour lights", AirDate: b.AirDate}, media.Episode{TMDBID: 104, Name: "Tide", AirDate: b.AirDate})
+		}, 1, 2, true},
 		"something else is there": {func(t *testing.T, st *Store) { st.season(t, 1, 11, a, n) }, 1, 2, true},
 		"TMDB takes it away":      {func(t *testing.T, st *Store) { st.season(t, 1, 11, a) }, 1, 2, true},
 		"nothing is stored any more": {func(t *testing.T, st *Store) {
@@ -118,7 +121,7 @@ func TestWhatIsFoundForGapsIsReplacedAndTurnedDown(t *testing.T) {
 	}
 	done := func(episodes []int, whole bool, list ...FoundGap) {
 		t.Helper()
-		if err := st.GapAsked(ctx, title.Kind, 7, 1, time.Now()); err != nil {
+		if err := st.GapAsked(ctx, title.Kind, 7, 1, 0, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 		if err := st.GapDone(ctx, GapSearch{Kind: title.Kind, TMDBID: 7, Season: 1, DoneAt: time.Now()}, episodes, whole, list); err != nil {
@@ -178,5 +181,49 @@ func TestWhatIsFoundForGapsIsReplacedAndTurnedDown(t *testing.T) {
 	}
 	if rest, err := st.Searches(ctx, 10); err != nil || len(rest) != 1 || rest[0].Origin != domain.OriginPerson {
 		t.Fatalf("%+v, %v", rest, err)
+	}
+}
+
+// All episodes of a season can come out on one day, so that says nothing about which one it is.
+func TestEpisodesOfOneDayAreNotTheSame(t *testing.T) {
+	st := open(t)
+	day := func(id int64, name string) media.Episode {
+		return media.Episode{TMDBID: id, Name: name, AirDate: "2020-01-01"}
+	}
+	st.season(t, 1, 11, day(1, "Arrival"), day(2, "Storm"), day(3, "Harbour lights"))
+	if err := st.HideGaps(t.Context(), []HiddenGap{{Kind: media.MediaSeries, TMDBID: 7, Season: 1, Episode: 2, Name: "Harbour"}}); err != nil {
+		t.Fatal(err)
+	}
+	st.season(t, 1, 11, media.Episode{TMDBID: 1, Name: "Arrival", AirDate: "2019-12-31"}, day(3, "Harbour lights"))
+	if v := st.onlyHidden(t); !v.Gone {
+		t.Errorf("another episode is hidden: %+v", v)
+	}
+}
+
+func TestShownGapsAreSearchedForSoon(t *testing.T) {
+	st := open(t)
+	ctx, long := t.Context(), time.Now().AddDate(0, 0, -20)
+	if err := st.HideGaps(ctx, []HiddenGap{{Kind: media.MediaSeries, TMDBID: 7, Season: 1, Episode: 2, Name: "Harbour"}}); err != nil {
+		t.Fatal(err)
+	}
+	for season := range 3 {
+		if err := st.GapAsked(ctx, media.MediaSeries, 7, season, 0, long); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.GapDone(ctx, GapSearch{Kind: media.MediaSeries, TMDBID: 7, Season: season, DoneAt: long, Tries: 5}, nil, true, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := st.ShowGaps(ctx, []int64{st.onlyHidden(t).ID}); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	list, err := st.GapSearches(ctx)
+	if err != nil || len(list) != 3 {
+		t.Fatal(list, err)
+	}
+	for _, v := range list {
+		if shown := v.Season == 1; v.Open() != shown || (v.Tries == 0) != shown || v.AskedAt.IsZero() {
+			t.Errorf("%+v", v)
+		}
 	}
 }

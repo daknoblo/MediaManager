@@ -90,8 +90,14 @@ func (s *Service) hiding(ctx context.Context) (hiding, error) {
 	return h, err
 }
 
+// Wishes reports whether a wish for a season, or for everything if that is 0, asks for the gaps
+// of a season. Nobody can wish for specials.
+func Wishes(kind string, wished, season int) bool {
+	return kind == media.MediaMovie || (season > 0 && (wished == 0 || wished == season))
+}
+
 func (h hiding) wants(kind string, id int64, season int) bool {
-	return slices.ContainsFunc(h.wished[media.Key(kind, id)], func(n int) bool { return n == season || (n == 0 && season != 0) || kind == media.MediaMovie })
+	return slices.ContainsFunc(h.wished[media.Key(kind, id)], func(n int) bool { return Wishes(kind, n, season) })
 }
 
 func (h hiding) matches(v store.HiddenGap, kind string, id int64, season, episode int) bool {
@@ -457,9 +463,6 @@ func (s *Service) Hidden(ctx context.Context, actor domain.Actor) ([]HiddenGap, 
 	}
 	out := make([]HiddenGap, 0, len(h.list))
 	for _, v := range h.list {
-		if secret[media.Key(v.Kind, v.TMDBID)] && !actor.Administrator() {
-			continue
-		}
 		g := HiddenGap{HiddenGap: v, State: HiddenNone}
 		one := hiding{list: []store.HiddenGap{v}}
 		for _, f := range all {
@@ -468,18 +471,43 @@ func (s *Service) Hidden(ctx context.Context, actor domain.Actor) ([]HiddenGap, 
 		}
 		if g.Count > 0 {
 			g.State = HiddenMissing
+		} else if secret[media.Key(v.Kind, v.TMDBID)] && !actor.Administrator() {
+			continue // as long as it is missing for everybody, it says nothing about hidden files
 		}
 		if v.Gone {
 			g.State = HiddenGone
 		} else if h.overruled(v, all) {
 			if !actor.Can(domain.Download) && !actor.Can(domain.WishApprove) {
-				continue // it counts, and nobody has to wonder why
+				out = append(out, h.rest(v, all)...) // the others count, and nobody has to wonder why
+				continue
 			}
 			g.State = HiddenWished
 		}
 		out = append(out, g)
 	}
 	return out, nil
+}
+
+// rest returns the parts of something hidden that no wish is about, each on its own.
+func (h hiding) rest(v store.HiddenGap, all []media.Finding) []HiddenGap {
+	var out []HiddenGap
+	for _, f := range all {
+		g := HiddenGap{HiddenGap: v, State: HiddenMissing}
+		switch {
+		case v.Kind == media.MediaSeries && v.Season == media.AllOf && f.MediaType == v.Kind && f.TMDBID == v.TMDBID && f.SeasonNumber != nil && !h.wants(v.Kind, v.TMDBID, *f.SeasonNumber):
+			g.Season = *f.SeasonNumber
+			_, g.Count, _ = hiding{list: []store.HiddenGap{g.HiddenGap}}.strip(f, nil)
+			out = append(out, g)
+		case v.Kind == media.KindCollection && f.Kind == media.KindMissingCollection && f.TMDBID == v.TMDBID:
+			for _, p := range partsOf(f) {
+				if !h.wants(media.MediaMovie, p.TMDBID, 0) {
+					g.Kind, g.TMDBID, g.Name, g.Count = media.MediaMovie, p.TMDBID, p.Title, 1
+					out = append(out, g)
+				}
+			}
+		}
+	}
+	return out
 }
 
 // overruled reports whether an approved wish is about a part of something hidden.
@@ -489,7 +517,7 @@ func (h hiding) overruled(v store.HiddenGap, all []media.Finding) bool {
 		return h.wants(v.Kind, v.TMDBID, 0)
 	case media.MediaSeries:
 		seasons := h.wished[media.Key(v.Kind, v.TMDBID)]
-		return slices.ContainsFunc(seasons, func(n int) bool { return n == 0 && v.Season != 0 || n == v.Season || v.Season == media.AllOf })
+		return slices.ContainsFunc(seasons, func(n int) bool { return v.Season == media.AllOf || Wishes(v.Kind, n, v.Season) })
 	}
 	return slices.ContainsFunc(all, func(f media.Finding) bool {
 		return f.Kind == media.KindMissingCollection && f.TMDBID == v.TMDBID && slices.ContainsFunc(partsOf(f), func(p part) bool { return h.wants(media.MediaMovie, p.TMDBID, 0) })

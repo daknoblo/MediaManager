@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -137,8 +138,19 @@ func (n numbering) follow(v *HiddenGap) {
 	}
 	// TMDB sometimes replaces an episode by one that is the same.
 	other, ok := n.at[place{v.TMDBID, v.Season, v.Episode}]
-	same := ok && ((v.PartDate != "" && v.PartDate == other.date) || (v.PartName != "" && strings.EqualFold(v.PartName, other.name)))
+	same := ok && ((v.PartDate != "" && v.PartDate == other.date && n.alone(v)) || (v.PartName != "" && strings.EqualFold(v.PartName, other.name)))
 	v.Gone = !same
+}
+
+// alone reports whether no other episode of the season came out on the day the hidden one did.
+func (n numbering) alone(v *HiddenGap) bool {
+	same := 0
+	for at, ep := range n.at {
+		if at.series == v.TMDBID && at.season == v.Season && at.episode != media.AllOf && ep.date == v.PartDate {
+			same++
+		}
+	}
+	return same == 1
 }
 
 // HideGaps stores what nobody wants to hear about any more, and drops what was found for it
@@ -147,7 +159,9 @@ func (s *Store) HideGaps(ctx context.Context, list []HiddenGap) error {
 	return s.tx(ctx, func(q querier) error {
 		for _, v := range list {
 			if v.Kind == media.MediaSeries && v.Season != media.AllOf {
-				err := q.QueryRowContext(ctx, `SELECT CASE WHEN ?3 = -1 THEN s.tmdb_id ELSE COALESCE(e.tmdb_id, 0) END, COALESCE(e.name, ''), COALESCE(e.air_date, '')
+				// A day on which several episodes came out says nothing about which one it is.
+				err := q.QueryRowContext(ctx, `SELECT CASE WHEN ?3 = -1 THEN s.tmdb_id ELSE COALESCE(e.tmdb_id, 0) END, COALESCE(e.name, ''),
+                        CASE WHEN (SELECT COUNT(*) FROM episodes o WHERE o.season_id = s.id AND o.air_date = e.air_date) = 1 THEN e.air_date ELSE '' END
                     FROM titles t JOIN seasons s ON s.title_id = t.id AND s.number = ?2 LEFT JOIN episodes e ON e.season_id = s.id AND e.number = ?3 WHERE t.kind = 'series' AND t.tmdb_id = ?1`,
 					v.TMDBID, v.Season, v.Episode).Scan(&v.PartID, &v.PartName, &v.PartDate)
 				if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -177,11 +191,30 @@ func (s *Store) ShowGaps(ctx context.Context, ids []int64) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	res, err := s.db.ExecContext(ctx, `DELETE FROM hidden_gaps WHERE id IN (SELECT value FROM json_each(?))`, string(list))
+	hidden, err := s.HiddenGaps(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("store: show gaps: %w", err)
+		return 0, err
 	}
-	return res.RowsAffected()
+	var n int64
+	err = s.tx(ctx, func(q querier) error {
+		// It is looked for soon again, however long the pause was. The question counts for its day.
+		for _, v := range hidden {
+			if !slices.Contains(ids, v.ID) {
+				continue
+			}
+			if _, err := q.ExecContext(ctx, `UPDATE gap_searches SET tries = 0, done_at = NULL WHERE (kind = ?1 AND tmdb_id = ?2 AND (?3 = -1 OR season = ?3))
+                OR (?1 = 'collection' AND kind = 'movie' AND tmdb_id IN (SELECT t.tmdb_id FROM titles t JOIN collection_parts p ON p.title_id = t.id WHERE p.collection_id = ?2))`, v.Kind, v.TMDBID, v.Season); err != nil {
+				return fmt.Errorf("store: show gaps: %w", err)
+			}
+		}
+		res, err := q.ExecContext(ctx, `DELETE FROM hidden_gaps WHERE id IN (SELECT value FROM json_each(?))`, string(list))
+		if err != nil {
+			return fmt.Errorf("store: show gaps: %w", err)
+		}
+		n, err = res.RowsAffected()
+		return err
+	})
+	return n, err
 }
 
 // ApprovedScopes returns what approved wishes ask for: title keys with a season, or 0 for all.
@@ -213,6 +246,8 @@ type GapSearch struct {
 	AskedAt   time.Time
 	DoneAt    time.Time // of the last answer
 	Tries     int       // without anything new since
+	Asks      int       // all questions so far
+	Ahead     int       // how many in a row, up to the last one, were not for older gaps
 	Dismissed []string  // names of releases, see ReleaseKey
 }
 
@@ -224,7 +259,7 @@ func ReleaseKey(name string) string { return strings.ToLower(strings.TrimSpace(n
 
 // GapSearches returns everything that was looked for.
 func (s *Store) GapSearches(ctx context.Context) ([]GapSearch, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT kind, tmdb_id, season, asked_at, done_at, tries, dismissed FROM gap_searches ORDER BY kind, tmdb_id, season`)
+	rows, err := s.db.QueryContext(ctx, `SELECT kind, tmdb_id, season, asked_at, done_at, tries, asks, ahead, dismissed FROM gap_searches ORDER BY kind, tmdb_id, season`)
 	if err != nil {
 		return nil, fmt.Errorf("store: read searches for gaps: %w", err)
 	}
@@ -234,7 +269,7 @@ func (s *Store) GapSearches(ctx context.Context) ([]GapSearch, error) {
 		var v GapSearch
 		var asked, done sql.NullString
 		var dismissed []byte
-		if err := rows.Scan(&v.Kind, &v.TMDBID, &v.Season, &asked, &done, &v.Tries, &dismissed); err != nil {
+		if err := rows.Scan(&v.Kind, &v.TMDBID, &v.Season, &asked, &done, &v.Tries, &v.Asks, &v.Ahead, &dismissed); err != nil {
 			return nil, fmt.Errorf("store: read searches for gaps: %w", err)
 		}
 		if err := json.Unmarshal(dismissed, &v.Dismissed); err != nil {
@@ -247,9 +282,9 @@ func (s *Store) GapSearches(ctx context.Context) ([]GapSearch, error) {
 }
 
 // GapAsked notes that indexers are asked now. It counts even if the answer gets lost.
-func (s *Store) GapAsked(ctx context.Context, kind string, id int64, season int, at time.Time) error {
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO gap_searches(kind, tmdb_id, season, asked_at) VALUES(?, ?, ?, ?)
-        ON CONFLICT(kind, tmdb_id, season) DO UPDATE SET asked_at = excluded.asked_at`, kind, id, season, stamp(at)); err != nil {
+func (s *Store) GapAsked(ctx context.Context, kind string, id int64, season, ahead int, at time.Time) error {
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO gap_searches(kind, tmdb_id, season, asked_at, asks, ahead) VALUES(?, ?, ?, ?, 1, ?)
+        ON CONFLICT(kind, tmdb_id, season) DO UPDATE SET asked_at = excluded.asked_at, asks = asks + 1, ahead = excluded.ahead`, kind, id, season, stamp(at), ahead); err != nil {
 		return fmt.Errorf("store: save search for a gap: %w", err)
 	}
 	return nil

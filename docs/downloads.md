@@ -83,15 +83,19 @@ seasons per day to begin with, 200 at most).
   one it is longest ago for first. However much is new, every fourth question is for an older one.
 - What is not out yet is not searched for. From the day after the release on it is asked for every
   day for two weeks, then after 7, 14 and 30 days and from then on every 60 days.
+- If only a few episodes of a season are missing, it asks for the season and for each episode in
+  turn, because indexers without IDs only find single episodes by their number. The pauses get
+  longer once every episode had its turn.
 - Every movie and every season costs one request at each indexer. The
   [limits](#limits-of-the-indexers) are kept together with the scheduled check, wishes and
   searches by hand: the last 10 % always stay free, or your reserve if it is larger, and wishes and
   people come first. A restart or a lost answer gives nothing back.
-- It leaves out what is [hidden](planning.md#hide-gaps), titles without TMDB, what an approved
-  wish searches for already, what is being loaded, and what the last comparison could not check.
+- It leaves out what is [hidden](planning.md#hide-gaps), titles without TMDB, what the
+  search for an approved wish or a download takes care of, and what the last comparison could not check.
 
-With 160 gaps and 20 a day the first round takes about 8 days, a little longer while new episodes
-come out. **Incoming > Gaps** shows how far it is and when it goes on.
+With 160 gaps and 20 a day the first round takes about 9 days, or 12 if there are always five new
+episodes as well. **Incoming > Gaps** shows how far it is and when it goes on, for people who
+manage downloads or approve wishes.
 
 What was found is under **Incoming > On the way**, under *Up to you*, and under **Incoming > Search
 results** with the reasons for each release. If much of a season is missing, a release of the

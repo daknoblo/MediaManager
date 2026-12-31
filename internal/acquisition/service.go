@@ -117,7 +117,8 @@ type Service struct {
 	}
 	surveyMu  sync.Mutex
 	surveying surveying
-	gapping   pausing // of the search for gaps, guarded by surveyMu
+	gapping   pausing   // of the search for gaps, guarded by surveyMu
+	begun     time.Time // when this process first asked by itself, guarded by surveyMu
 	// What concealedFiles has worked out, and from which state.
 	secretMu   sync.Mutex
 	secret     func(at string, since time.Time) bool

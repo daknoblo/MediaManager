@@ -24,6 +24,8 @@ CREATE TABLE gap_searches (
     asked_at  TEXT,                       -- stored before anybody is asked, so nothing is forgotten
     done_at   TEXT,                       -- when there was an answer
     tries     INTEGER NOT NULL DEFAULT 0, -- without anything new, one after the other
+    asks      INTEGER NOT NULL DEFAULT 0, -- all questions so far, to go through the episodes
+    ahead     INTEGER NOT NULL DEFAULT 0, -- how many questions up to this one were not for older gaps
     dismissed TEXT NOT NULL DEFAULT '[]', -- releases somebody does not want
     PRIMARY KEY(kind, tmdb_id, season)
 );

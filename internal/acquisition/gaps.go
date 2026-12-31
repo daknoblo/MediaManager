@@ -12,6 +12,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/releases"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/wishes"
 )
 
 // The regular search for gaps works like the survey and shares its run: a few movies and
@@ -36,6 +37,7 @@ type gapTurn struct {
 	episodes []int // the answer is about
 	fresh    bool
 	first    bool // it was never looked for
+	ahead    int  // see store.GapSearch
 	settled  bool // somebody has to choose already, or it is being loaded
 	asked    time.Time
 	due      time.Time
@@ -59,8 +61,8 @@ func turnOf(g library.OpenGap, v store.GapSearch, done decided, now time.Time) g
 	if g.Kind == media.MediaMovie {
 		parts = []int{0}
 	}
-	var early, open []int
-	var newest, soonest, settled time.Time
+	var early, open, fresh []int
+	var soonest, settled time.Time
 	for _, n := range parts {
 		release, dated := g.Released(n)
 		look := release.Add(gapFirst)
@@ -76,47 +78,69 @@ func turnOf(g library.OpenGap, v store.GapSearch, done decided, now time.Time) g
 				soonest = look
 			}
 		default:
-			open = append(open, n)
-			if dated {
-				newest = later(newest, release)
+			if open = append(open, n); dated && now.Sub(release) < gapFresh {
+				fresh = append(fresh, n)
 			}
 		}
 	}
-	out.fresh = !newest.IsZero() && now.Sub(newest) < gapFresh
+	out.fresh = len(fresh) > 0
+	waits := len(open) == 0
 	switch {
-	case len(open) > 0 && out.first:
-	case len(open) > 0 && (out.fresh || v.Open()):
-		out.due = v.AskedAt.Add(surveyDay)
-	case len(open) > 0:
-		out.due = v.DoneAt.Add(gapPauses[min(max(v.Tries, 1), len(gapPauses))-1])
+	case !waits:
 	case len(early) > 0:
 		open, out.due = early, soonest
 	default:
 		// Somebody has to choose. After some time it is looked whether it is still offered.
 		open, out.settled, out.due = parts, true, settled.Add(gapUsable)
 	}
+	out.episodes = open
+	round := 1 // questions until every part had its turn
+	if g.Kind == media.MediaSeries {
+		out.scope.Season = g.Season
+		one := 0
+		if one, round = episodeOf(g, open, fresh, v.Asks); one > 0 {
+			out.scope.Episode, out.episodes = one, []int{one}
+		}
+	}
+	if !waits && !out.first {
+		switch {
+		case out.fresh || v.Open() || (g.Season == 0 && g.Kind == media.MediaSeries && v.Tries < round):
+			out.due = v.AskedAt.Add(surveyDay)
+		default:
+			// The pauses only get longer once every part had its turn.
+			out.due = v.DoneAt.Add(gapPauses[min((max(v.Tries, 1)-1)/round, len(gapPauses)-1)])
+		}
+	}
 	if !out.first {
 		out.due = later(out.due, v.AskedAt.Add(surveyDay)) // so that every question of a day counts
 	}
-	out.episodes = open
-	if g.Kind == media.MediaMovie {
-		return out
-	}
-	out.scope.Season = g.Season
-	one := 0
-	switch {
-	case g.Season == 0:
-		one = 1 + v.Tries%len(open) // nobody offers all specials together
-	case len(open) == 1:
-		one = 1
-	case !mostOf(len(open), g.Total):
-		one = v.Tries % (len(open) + 1) // indexers without IDs only find episodes by their number
-	}
-	if one > 0 {
-		out.scope.Episode = open[one-1]
-		out.episodes = []int{out.scope.Episode}
-	}
 	return out
+}
+
+// episodeOf says which episode to ask for, or 0 for the whole season, and how many questions
+// it takes until every part had its turn. What has just come out is asked for alone.
+func episodeOf(g library.OpenGap, open, fresh []int, asks int) (episode, round int) {
+	most := mostOf(len(open), g.Total)
+	switch {
+	case g.Season > 0 && len(open) > 1 && most && len(fresh) == 0:
+		return 0, 1
+	case g.Season > 0 && len(open) == 1:
+		return open[0], 1
+	}
+	list := open
+	if len(fresh) > 0 {
+		list = fresh
+	}
+	if g.Season == 0 {
+		return list[asks%len(list)], len(list) // nobody offers all specials together
+	}
+	// Indexers without IDs only find episodes by their number, all others find them with the
+	// season. A single new episode comes first, everything else begins with the season.
+	order := append([]int{0}, list...)
+	if len(fresh) > 0 && !most {
+		order = append(slices.Clone(list), 0)
+	}
+	return order[asks%len(order)], len(order)
 }
 
 // mostOf reports whether so much of a season is missing that a release of all of it is better
@@ -154,6 +178,7 @@ func planGaps(gaps []library.OpenGap, known []store.GapSearch, done map[surveyKe
 	var out gapPlan
 	by := map[surveyKey]store.GapSearch{}
 	var oldest time.Time // of the questions that count for today
+	ahead := 0           // questions since the last one for an older gap
 	for _, v := range known {
 		by[surveyKey{v.Kind, v.TMDBID, v.Season}] = v
 		if v.AskedAt.IsZero() {
@@ -164,7 +189,9 @@ func planGaps(gaps []library.OpenGap, known []store.GapSearch, done map[surveyKe
 				oldest = v.AskedAt
 			}
 		}
-		out.last = later(out.last, v.AskedAt)
+		if !v.AskedAt.Before(out.last) {
+			out.last, ahead = v.AskedAt, v.Ahead
+		}
 		if v.Open() && now.Sub(v.AskedAt) < countedLost {
 			out.pause = PauseLost
 		}
@@ -199,12 +226,14 @@ func planGaps(gaps []library.OpenGap, known []store.GapSearch, done map[surveyKe
 			return b.newest().Compare(a.newest())
 		})
 	}
-	for n := out.today; len(front)+len(back) > 0; n++ {
+	for len(front)+len(back) > 0 {
 		from := &front
-		if len(front) == 0 || (len(back) > 0 && n%gapOlder == gapOlder-1) {
-			from = &back
+		if ahead++; len(front) == 0 || (len(back) > 0 && ahead >= gapOlder) {
+			from, ahead = &back, 0
 		}
-		out.next, *from = append(out.next, (*from)[0]), (*from)[1:]
+		t := (*from)[0]
+		t.ahead = ahead
+		out.next, *from = append(out.next, t), (*from)[1:]
 	}
 	if out.today >= perDay && out.pause == "" {
 		out.pause = PauseDone
@@ -237,6 +266,38 @@ func (t gapTurn) newest() time.Time {
 	return out
 }
 
+// withWishes reports whether the search for an approved wish takes care of a gap. It ends once
+// something was found or loaded, also if that was only a part of a series.
+func (s *Service) withWishes(ctx context.Context, g library.OpenGap, wished []wishes.Wish, stages map[int64]stage) (bool, error) {
+	for _, w := range wished {
+		if w.Wish.Title.Kind != g.Kind || w.Wish.Title.TMDBID != g.TMDBID || !library.Wishes(g.Kind, w.Wish.Season, g.Season) {
+			continue
+		}
+		if code := stages[w.Wish.ID].Code; code == "" || code == StageNotFound {
+			return true, nil
+		}
+		one := w.Wish
+		one.Season = g.Season
+		part, err := s.stages(ctx, []wishes.Stored{one})
+		if err != nil {
+			return false, err
+		}
+		switch at := part[one.ID]; at.Code {
+		case StageSearching, StageLoading, StageProcessing:
+			return true, nil
+		case StageFound:
+			q, err := s.store.Search(ctx, at.Search)
+			if err != nil {
+				return false, err
+			}
+			if s.usable(q) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
 // openGaps returns what has to be looked for and what does not, because somebody has to choose
 // already, it is on its way or an approved wish takes care of it.
 func (s *Service) openGaps(ctx context.Context) (gaps []library.OpenGap, done map[surveyKey]decided, unsure int, err error) {
@@ -244,14 +305,18 @@ func (s *Service) openGaps(ctx context.Context) (gaps []library.OpenGap, done ma
 	if err != nil {
 		return nil, nil, 0, err
 	}
-	wished, err := s.store.ApprovedScopes(ctx)
+	wished, err := s.wishes.Approved(ctx)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	stages, err := s.stages(ctx, stored(wished))
 	if err != nil {
 		return nil, nil, 0, err
 	}
 	for _, g := range all {
-		if slices.ContainsFunc(wished[media.Key(g.Kind, g.TMDBID)], func(season int) bool {
-			return g.Kind == media.MediaMovie || season == g.Season || (season == 0 && g.Season > 0)
-		}) {
+		if with, err := s.withWishes(ctx, g, wished, stages); err != nil {
+			return nil, nil, 0, err
+		} else if with {
 			continue
 		}
 		if g.Unconfirmed {
@@ -307,6 +372,9 @@ func (s *Service) searchGaps(ctx context.Context) error {
 	settings := s.cfg.Get().Downloads
 	if !settings.Gaps.Enabled || !settings.Prowlarr.Ready() {
 		return nil
+	}
+	if run, err := s.library.CurrentRun(ctx); err != nil || run == nil {
+		return err // nobody knows what is missing
 	}
 	if err := s.dropArrived(ctx); err != nil {
 		return err
@@ -397,7 +465,7 @@ func (s *Service) searchGap(ctx context.Context, t gapTurn) (pause string, err e
 	if at, ok := g.Released(0); ok && g.Kind == media.MediaMovie {
 		title.Year = at.Year()
 	}
-	run, pause, err := s.askOnce(ctx, title, t.scope, func() error { return s.store.GapAsked(ctx, g.Kind, g.TMDBID, g.Season, s.now()) })
+	run, pause, err := s.askOnce(ctx, title, t.scope, func() error { return s.store.GapAsked(ctx, g.Kind, g.TMDBID, g.Season, t.ahead, s.now()) })
 	if err != nil || pause != "" {
 		return pause, err
 	}
@@ -479,6 +547,9 @@ func (s *Service) choices(ctx context.Context, run *searchRun, t gapTurn, dismis
 
 // GapState is how far the regular search is.
 type GapState struct {
+	// Detailed is set for people who deal with downloads or wishes. From the numbers, others
+	// could work out which gaps somebody has wished for.
+	Detailed   bool
 	Enabled    bool
 	Configured bool
 	PerDay     int
@@ -515,6 +586,9 @@ func (s *Service) GapState(ctx context.Context, actor domain.Actor) (GapState, e
 	out.Today, out.Total, out.Asked, out.Found, out.Unsure = plan.today, len(gaps), plan.asked, plan.waiting, unsure
 	out.Last, out.Next = plan.last, plan.at
 	out.Days = (out.Total - out.Asked + out.PerDay - 1) / out.PerDay
+	if out.Detailed = actor.Can(domain.Download) || actor.Can(domain.WishApprove); !out.Detailed {
+		out = GapState{Enabled: true, Configured: true, PerDay: out.PerDay, Today: out.Today, Last: out.Last}
+	}
 	s.surveyMu.Lock()
 	out.Pause = s.gapping.told(actor)
 	s.surveyMu.Unlock()

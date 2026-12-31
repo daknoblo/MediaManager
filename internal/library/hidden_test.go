@@ -266,9 +266,14 @@ func TestAnApprovedWishComesFirst(t *testing.T) {
 			t.Errorf("%+v", v)
 		}
 	}
-	// Whoever does not deal with wishes does not learn that there is one.
-	if list := f.hidden(f.viewer); len(list) != 0 {
-		t.Errorf("%+v", list)
+	// Whoever does not deal with wishes only sees what is still hidden, as if the rest had been
+	// shown again.
+	rest := map[string]int{}
+	for _, v := range f.hidden(f.viewer) {
+		rest[GapRef{v.Kind, v.TMDBID, v.Season, v.Episode}.String()+" "+v.State] = v.Count
+	}
+	if len(rest) != 2 || rest["series:7:1 missing"] != 1 || rest["movie:11 missing"] != 1 {
+		t.Errorf("%v", rest)
 	}
 	for _, w := range own {
 		if err := f.st.DecideWish(t.Context(), w.ID, f.loader.UserID, domain.WishRejected, ""); err != nil {
@@ -302,6 +307,18 @@ func TestOnlyWhatEverybodyKnowsCanBeHidden(t *testing.T) {
 	for _, good := range []string{"series:7", "series:7:0", "series:7:0:1", "series:7:2:0", "movie:7", "collection:7"} {
 		if r, err := ParseGapRef(good); err != nil || r.String() != good {
 			t.Errorf("%q is %+v, %v", good, r, err)
+		}
+	}
+}
+
+func TestNobodyCanWishForSpecials(t *testing.T) {
+	for _, c := range []struct {
+		kind           string
+		wished, season int
+		want           bool
+	}{{media.MediaMovie, 0, 0, true}, {media.MediaSeries, 0, 0, false}, {media.MediaSeries, 0, 3, true}, {media.MediaSeries, 3, 3, true}, {media.MediaSeries, 3, 2, false}, {media.MediaSeries, 3, 0, false}} {
+		if got := Wishes(c.kind, c.wished, c.season); got != c.want {
+			t.Errorf("%+v", c)
 		}
 	}
 }

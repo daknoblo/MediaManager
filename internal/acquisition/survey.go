@@ -203,6 +203,34 @@ func (s *Service) survey(ctx context.Context) error {
 	return nil
 }
 
+// unsettled reports whether a question from before a restart may not show in the numbers of
+// Prowlarr yet. This process remembers its own ones.
+func (s *Service) unsettled(ctx context.Context) (bool, error) {
+	now := s.now()
+	s.surveyMu.Lock()
+	if s.begun.IsZero() {
+		s.begun = now
+	}
+	begun := s.begun
+	s.surveyMu.Unlock()
+	if now.Sub(begun) > countedLost {
+		return false, nil
+	}
+	surveys, err := s.store.Surveys(ctx)
+	if err != nil {
+		return false, err
+	}
+	gaps, err := s.store.GapSearches(ctx)
+	if err != nil {
+		return false, err
+	}
+	fresh := func(asked, done time.Time, open bool) bool {
+		return asked.Before(begun) && ((open && now.Sub(asked) < countedLost) || (!open && now.Sub(done) < countedLate))
+	}
+	return slices.ContainsFunc(surveys, func(v store.Surveyed) bool { return fresh(v.AskedAt, v.DoneAt, v.Open()) }) ||
+		slices.ContainsFunc(gaps, func(v store.GapSearch) bool { return fresh(v.AskedAt, v.DoneAt, v.Open()) }), nil
+}
+
 // askOnce puts one question to every indexer that allows it, without anybody having asked for
 // it. asked is called right before. It returns why nobody was asked or there is no answer.
 func (s *Service) askOnce(ctx context.Context, t media.Title, scope domain.Scope, asked func() error) (run *searchRun, pause string, err error) {
@@ -220,6 +248,9 @@ func (s *Service) askOnce(ctx context.Context, t media.Title, scope domain.Scope
 		return nil, domain.ProblemMetadata, nil //nolint:nilerr // TMDB does not answer, the next run tries again
 	}
 	search.Title = title // with the year, which may not have been stored before
+	if wait, err := s.unsettled(ctx); err != nil || wait {
+		return nil, PauseLost, err
+	}
 	reserve := max(surveyReserve, settings.Downloads.ReservePercent)
 	// Nobody else may have used the last searches since the numbers were read.
 	list, err := s.budgets(ctx, 0)

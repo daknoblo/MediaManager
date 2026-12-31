@@ -303,7 +303,7 @@ func gaps(ctx context.Context, st *store.Store) error {
 		{media.Title{Kind: media.MediaSeries, TMDBID: 400, Name: "Chronicles of the Deep"}, 2, nil},
 	} {
 		at := now.Add(-time.Duration(i*2+1) * time.Hour)
-		if err := st.GapAsked(ctx, v.title.Kind, v.title.TMDBID, v.season, at); err != nil {
+		if err := st.GapAsked(ctx, v.title.Kind, v.title.TMDBID, v.season, 0, at); err != nil {
 			return err
 		}
 		var list []store.FoundGap
