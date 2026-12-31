@@ -108,17 +108,9 @@ func newFixture(t *testing.T) *fixture {
 		return tmdbIn{short, &requests}
 	}
 	f.Service.server = func(config.Source) (source.Adapter, error) { return f.server, nil }
-	roles, err := st.Roles(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	person := func(email, builtin string) domain.Actor {
-		for _, r := range roles {
-			if r.Builtin == builtin {
-				if _, err := st.CreateUser(t.Context(), email, "", &r.ID); err != nil {
-					t.Fatal(err)
-				}
-			}
+	person := func(email string, role domain.Role) domain.Actor {
+		if _, err := st.CreateUser(t.Context(), email, domain.UserChange{Role: role}); err != nil {
+			t.Fatal(err)
 		}
 		u, err := st.UserByEmail(t.Context(), email)
 		if err != nil {
@@ -126,7 +118,7 @@ func newFixture(t *testing.T) *fixture {
 		}
 		return domain.UserActor(u)
 	}
-	f.alice, f.bob, f.admin = person("alice@example.com", domain.BuiltinUser), person("bob@example.com", domain.BuiltinUser), person("admin@example.com", domain.BuiltinAdmin)
+	f.alice, f.bob, f.admin = person("alice@example.com", domain.RoleUser), person("bob@example.com", domain.RoleUser), person("admin@example.com", domain.RoleAdmin)
 	return f
 }
 

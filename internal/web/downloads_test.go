@@ -32,7 +32,8 @@ func TestCodesAboutDownloadsHaveMessages(t *testing.T) {
 		"quality.note.": {releases.OtherTitle, releases.OtherYear, releases.OtherSeason, releases.OtherEpisode, releases.NoEpisode, releases.WholeSeason, releases.OnlyPart, releases.OtherCut, releases.Recorded,
 			releases.NoSize, releases.NotSmaller, releases.HardlySmall, releases.NotBetter, releases.TooSmall, releases.ExtraFile, releases.Smaller, releases.Larger, releases.FitsProfile, releases.SeveralParts, releases.NameDiffers, releases.Compressed, releases.OnlyWritten},
 		"settings.tab.": {"downloads", "safety"},
-		"role.":         {domain.BuiltinAgent},
+		"role.":         {string(domain.RoleAdmin), string(domain.RoleUser)},
+		"role.hint.":    {string(domain.RoleAdmin), string(domain.RoleUser)},
 	}
 	for _, s := range append([]domain.DownloadState{domain.DownloadDone, domain.DownloadFailed, domain.DownloadGone, domain.DownloadCancelled}, domain.DownloadsActive...) {
 		keys["dl.state."] = append(keys["dl.state."], string(s))
@@ -42,6 +43,10 @@ func TestCodesAboutDownloadsHaveMessages(t *testing.T) {
 	}
 	for _, s := range []domain.SearchState{domain.SearchQueued, domain.SearchRunning, domain.SearchWaiting, domain.SearchDone, domain.SearchFailed, domain.SearchCancelled} {
 		keys["rel.state."] = append(keys["rel.state."], string(s))
+	}
+	for _, p := range domain.Modules {
+		keys["module."] = append(keys["module."], string(p))
+		keys["module.hint."] = append(keys["module.hint."], string(p))
 	}
 	for _, p := range domain.Purposes {
 		keys["rel.purpose."] = append(keys["rel.purpose."], string(p))

@@ -82,6 +82,7 @@ func (s *Server) routes() []route {
 		{"GET /profile", member, "", s.handleProfile},
 		{"POST /profile", member, "profile.update", s.handleSaveProfile},
 		{"POST /tokens", member, "token.create", s.handleCreateToken},
+		{"POST /tokens/{id}", member, "token.update", s.handleChangeToken},
 		{"POST /tokens/{id}/revoke", member, "token.revoke", s.handleRevokeToken},
 		{"POST /auth/logout", member, "auth.logout", s.handleLogout},
 
@@ -195,9 +196,6 @@ func (s *Server) routes() []route {
 		{"POST /users/{id}/delete", users, "user.delete", s.handleDeleteUser},
 		{"GET /users/{id}/media-server", users, "", s.handleMediaServerUser},
 		{"POST /users/{id}/media-server", users, "user.media_server", s.handleLinkMediaServer},
-		{"POST /roles", users, "role.create", s.handleCreateRole},
-		{"POST /roles/{id}", users, "role.update", s.handleUpdateRole},
-		{"POST /roles/{id}/delete", users, "role.delete", s.handleDeleteRole},
 	}
 }
 

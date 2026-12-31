@@ -129,21 +129,20 @@ func (f *fixture) start() {
 	f.english = func(context.Context, config.Settings, string, int64) (string, error) { return "", nil }
 
 	actor := func(email string, permissions ...domain.Permission) domain.Actor {
-		role := domain.Role{Name: email, Permissions: permissions}
-		if email == "admin@example.com" {
-			role.Builtin = domain.BuiltinAdmin
-		}
 		u, err := st.UserByEmail(t.Context(), email)
 		if errors.Is(err, domain.ErrNotFound) {
 			var id int64
-			if id, err = st.CreateUser(t.Context(), email, "", nil); err == nil {
+			if id, err = st.CreateUser(t.Context(), email, domain.UserChange{}); err == nil {
 				u, err = st.UserByID(t.Context(), id)
 			}
 		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		u.Role = &role
+		u.Role, u.Modules = domain.RoleUser, permissions
+		if email == "admin@example.com" {
+			u.Role = domain.RoleAdmin
+		}
 		return domain.UserActor(u)
 	}
 	f.admin = actor("admin@example.com")
@@ -153,8 +152,7 @@ func (f *fixture) start() {
 }
 
 func agent(owner domain.Actor, u int64, permissions ...domain.Permission) domain.Actor {
-	role := domain.Role{Builtin: domain.BuiltinAdmin}
-	return domain.AgentActor(domain.User{ID: u, Email: owner.Label, Role: &role}, domain.Token{ID: 1, Name: "program", UserID: u, Role: domain.Role{Permissions: permissions}})
+	return domain.AgentActor(domain.User{ID: u, Email: owner.Label, Role: domain.RoleAdmin}, domain.Token{ID: 1, Name: "program", UserID: u, Modules: permissions})
 }
 
 // file stores a file as a scan would.

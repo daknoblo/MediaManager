@@ -137,12 +137,12 @@ for path in mcp api/v1/overview settings healthz; do
 done
 
 echo "== emergency sign-in as the operator"
-grep -q 'admin@example.com .*Admin' <<<"$(docker exec "$name" /app/mediamanager user list)" || fail "the administrator is missing"
-docker exec "$name" /app/mediamanager user set-role second@example.com User
+grep -q 'admin@example.com .*admin' <<<"$(docker exec "$name" /app/mediamanager user list)" || fail "the administrator is missing"
+docker exec "$name" /app/mediamanager user set-role second@example.com user wish
 sign_in
 expect 200 "users page with the session" -H "Cookie: $cookie" "$url/users"
 expect 403 "second use of the link" "$url$used"
-token=$(curl -fsS -H "Cookie: $cookie" -d "name=smoke&role=1" "$url/tokens" | sed -n 's/.*data-new-token>\(mm_[^<]*\)<.*/\1/p')
+token=$(curl -fsS -H "Cookie: $cookie" -d "name=smoke&module=library.view" "$url/tokens" | sed -n 's/.*data-new-token>\(mm_[^<]*\)<.*/\1/p')
 [ -n "$token" ] || fail "no token was created"
 [ "$(internal --header "Authorization: Bearer $token" http://127.0.0.1:8081/api/v1/overview)" = 200 ] || fail "the token does not work"
 [ "$(internal --header "Authorization: Bearer $token" http://127.0.0.1:8081/settings)" = 404 ] || fail "the port for programs shows pages"
@@ -154,7 +154,7 @@ docker stop "$name" >/dev/null
 in_volume "chown -R 0:0 /appdata"
 start "${config[@]}"
 all_owned "restart" 65532 65532
-grep -q second@example.com <<<"$(docker exec "$name" /app/mediamanager user list)" || fail "accounts were lost"
+grep -q 'second@example.com .*user .*wish' <<<"$(docker exec "$name" /app/mediamanager user list)" || fail "accounts or modules were lost"
 
 echo "== media of another user, read only, with the data directory of before"
 docker volume create "$media" >/dev/null

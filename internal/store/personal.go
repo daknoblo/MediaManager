@@ -411,7 +411,7 @@ func (s *Store) OffersOf(ctx context.Context, keys []string) (map[string][]media
 
 // ActiveUsers returns the IDs of accounts with a role that were seen since then.
 func (s *Store) ActiveUsers(ctx context.Context, since time.Time) ([]int64, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM users WHERE disabled = 0 AND role_id IS NOT NULL AND last_seen >= ? ORDER BY id`, since.UTC().Format(timeLayout))
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM users WHERE disabled = 0 AND role IS NOT NULL AND last_seen >= ? ORDER BY id`, since.UTC().Format(timeLayout))
 	if err != nil {
 		return nil, fmt.Errorf("store: read active accounts: %w", err)
 	}

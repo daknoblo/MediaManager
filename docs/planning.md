@@ -13,7 +13,7 @@ It collects what matters to you and stays current while it is open:
 - titles, gaps and the space that could be saved
 - your next releases, what you are watching and a few suggestions
 
-You only see what your role allows. Somebody who may only wish finds the own wishes there
+You only see what your account allows. Somebody who may only wish finds the own wishes there
 with how far they are, but no names of releases, programs or people.
 
 ## Watchlist

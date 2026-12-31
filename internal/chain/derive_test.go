@@ -13,11 +13,11 @@ import (
 )
 
 func person(permissions ...domain.Permission) domain.Actor {
-	role := &domain.Role{Permissions: permissions}
+	role := domain.RoleUser
 	if len(permissions) == len(domain.Permissions) {
-		role.Builtin = domain.BuiltinAdmin
+		role = domain.RoleAdmin
 	}
-	return domain.UserActor(domain.User{ID: 1, Role: role})
+	return domain.UserActor(domain.User{ID: 1, Role: role, Modules: permissions})
 }
 
 // Every situation has one state, a reason if it is stuck, and something to do for whoever

@@ -26,7 +26,6 @@ import (
 	"github.com/daknoblo/MediaManager/internal/audit"
 	"github.com/daknoblo/MediaManager/internal/auth"
 	"github.com/daknoblo/MediaManager/internal/config"
-	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/foundry"
 	"github.com/daknoblo/MediaManager/internal/logbuf"
 	"github.com/daknoblo/MediaManager/internal/server"
@@ -192,7 +191,7 @@ func setupAccess(ctx context.Context, st *store.Store, logger *slog.Logger) (*se
 		}
 		hasAdmin := false
 		for _, u := range users {
-			hasAdmin = hasAdmin || u.Can(domain.Users) && u.Role.Builtin == domain.BuiltinAdmin
+			hasAdmin = hasAdmin || u.Administrator()
 		}
 		if !hasAdmin && !slices.Contains(cfg.Problems, "MM_ADMIN_EMAIL") {
 			cfg.Problems = append(cfg.Problems, "MM_ADMIN_EMAIL")
@@ -206,7 +205,7 @@ func setupAccess(ctx context.Context, st *store.Store, logger *slog.Logger) (*se
 	}
 	switch {
 	case cfg.Mode == auth.ModeDev:
-		if err := accounts.EnsureDevUser(ctx, cfg.DevEmail, cfg.DevRole); err != nil {
+		if err := accounts.EnsureDevUser(ctx, cfg.DevEmail, cfg.DevRole, cfg.DevModules); err != nil {
 			return nil, cfg, err
 		}
 		gate.Authenticator = auth.NewDev(cfg.DevEmail)

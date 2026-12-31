@@ -19,10 +19,10 @@ func TestOnlyWhatIsAllowedReachesSABnzbd(t *testing.T) {
 	s := &Service{settings: func() config.Settings { return settings }}
 
 	role := func(p ...domain.Permission) domain.User {
-		return domain.User{ID: 1, Email: "a@example.com", Role: &domain.Role{Permissions: p}}
+		return domain.User{ID: 1, Email: "a@example.com", Role: domain.RoleUser, Modules: p}
 	}
 	both := role(domain.Download, domain.Delete)
-	program := domain.AgentActor(both, domain.Token{ID: 1, Role: *both.Role})
+	program := domain.AgentActor(both, domain.Token{ID: 1, Modules: both.Modules})
 	const changed = "changed"
 	for _, c := range []struct {
 		name                      string

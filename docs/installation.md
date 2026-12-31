@@ -75,7 +75,7 @@ the port to them.
 6. Optional: let finished downloads be [sorted](sorting.md). Until an administrator
    switches the preview mode off, you only see what would happen.
 7. Optional: set up [AI](configuration.md#ai) for suggestions.
-8. **Administration > Users:** give a role to everyone else, see [accounts](accounts.md).
+8. **Administration > Users:** approve everyone else, see [accounts](accounts.md).
 
 ### Coming from other tools
 
@@ -144,7 +144,7 @@ Stop the container and copy `appdata`:
 
 | File | Content |
 | --- | --- |
-| `mediamanager.db` | settings, accounts, roles, audit log, list of files, scan results |
+| `mediamanager.db` | settings, accounts, audit log, list of files, scan results |
 | `master.key` | key for the stored API keys |
 | `backup/` | database copies made before updates |
 
@@ -158,5 +158,5 @@ Without `master.key` the API keys have to be entered again.
 | *Set up MediaManager* | a variable is missing or has an unusable value |
 | *Sign-in required* | the request did not come through Cloudflare Access |
 | *Sign-in not confirmed* | the token is expired, or team domain or AUD do not match; the log names the reason |
-| *Waiting for approval* | an administrator has to assign a role |
+| *Waiting for approval* | an administrator has to approve the account |
 | *Unexpected host name* | the direct port was opened under an unknown name, see `MM_ALLOWED_HOSTS` |

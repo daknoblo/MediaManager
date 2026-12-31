@@ -16,20 +16,20 @@ that shows no pages, and the port of the pages does not offer them.
 
 ## Create a token
 
-Open **Profile > Access for programs**, enter a name and choose a role. The token is
+Open **Profile > Access for programs**, enter a name and choose [modules](accounts.md#administrators-users-and-modules). The token is
 shown once; MediaManager only stores a hash of it.
 
-- A token acts for its owner. Only permissions that **both** the role of the token and
-  the owner have are effective, so it can never do more than you.
-- The built-in role **Agent** may view the library, start scans, sort downloads, search
-  and load releases and wish for titles. It may not delete. Account managers can change it.
+- A token acts for its owner. Only modules that **both** the token and the owner have are
+  effective, so it can never do more than you. What you lose, it loses at once.
+- You can choose from your own modules. Deleting files and approving wishes are off until you
+  switch them on. **Change modules** changes them later; the program keeps its token.
 - Your history, watchlist and suggestions stay closed unless you tick the box.
-- Settings, accounts, roles, tokens and the switches for
+- Settings, accounts, tokens and the switches for
   [preview mode and deletion](downloads.md#preview-mode-and-deletion-by-programs) are
   out of reach for every token. Folders that only administrators see stay hidden, even
   if the token belongs to an administrator.
 - A token ends when you revoke it. It stops working while its owner is disabled or
-  waiting. Account managers see and revoke all tokens under **Administration > Users**.
+  waiting. Administrators see and revoke all tokens under **Administration > Users**.
 
 Everything a program changes, and everything it is refused, is in the
 [audit log](accounts.md#audit-log) with the name of the token.
@@ -53,7 +53,7 @@ With a client that speaks MCP over HTTP:
 Behind an MCP gateway, enter the same address and token as a backend there. The tools
 have no prefix of their own, so the gateway can add the one it uses. If several people
 use the gateway with one token, all of them act as its owner: create the token with an
-account and role made for that, and leave personal data off.
+account made for that, and leave personal data off.
 
 With `curl`, from a container in the same network:
 

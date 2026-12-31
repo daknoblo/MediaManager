@@ -185,7 +185,7 @@ func TestFailuresAreExplainedAndDoNotBlockOthers(t *testing.T) {
 func TestPersonalTitlesAreNeverNamed(t *testing.T) {
 	f := newFixture(t)
 	f.movie(t, 4711, "Private taste", 5)
-	user, err := f.store.CreateUser(t.Context(), "user@example.com", "", nil)
+	user, err := f.store.CreateUser(t.Context(), "user@example.com", domain.UserChange{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +266,7 @@ func TestCleanupKeepsWhatSomebodyNeeds(t *testing.T) {
 	if err := f.store.MutateVirtual(ctx, media.VirtualEntry{Type: media.Movie, TMDBID: 3, Title: "Shared collection"}, false); err != nil {
 		t.Fatal(err)
 	}
-	user, err := f.store.CreateUser(ctx, "user@example.com", "", nil)
+	user, err := f.store.CreateUser(ctx, "user@example.com", domain.UserChange{})
 	if err != nil {
 		t.Fatal(err)
 	}

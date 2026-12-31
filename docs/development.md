@@ -15,10 +15,10 @@ and the server refuses to listen on anything but a loopback address. To see the
 interface as someone else:
 
 ```bash
-MM_DEV_USER=user@example.com MM_DEV_ROLE=User make run       # role User
-MM_DEV_USER=wisher@example.com MM_DEV_ROLE=Wisher make run   # may wish for titles
-MM_DEV_USER=waiting@example.com MM_DEV_ROLE=none make run    # waiting account
-go run ./cmd/mediamanager                                    # setup page
+MM_DEV_USER=user@example.com MM_DEV_ROLE=user make run            # user without modules
+MM_DEV_USER=wisher@example.com MM_DEV_ROLE=user MM_DEV_MODULES=wish make run
+MM_DEV_USER=waiting@example.com MM_DEV_ROLE=none make run         # waiting account
+go run ./cmd/mediamanager                                         # setup page
 ```
 
 ### Demo and pictures
@@ -72,7 +72,7 @@ bash scripts/network-drive-test.sh   # Samba and the Linux client; needs the ker
 | `cmd/fakes` | answers like SABnzbd and Prowlarr for development; loads nothing |
 | `cmd/internal/app` | puts all parts together, for the server and the demo |
 | `cmd/internal/demodata` | invented people, titles and files |
-| `internal/domain` | users, roles, permissions, actors; no dependencies |
+| `internal/domain` | users, modules, permissions, actors; no dependencies |
 | `internal/store` | SQLite, numbered migrations |
 | `internal/config`, `crypto` | settings and encrypted API keys |
 | `internal/auth`, `audit` | sign-in, accounts, emergency access; audit log |
@@ -176,7 +176,7 @@ plays weeks with another program, outages, lost answers and restarts.
 `internal/agent/operations.go` is the complete list. A new operation appears in both
 interfaces; run `make openapi` afterwards. `TestRightsMatrix` in `internal/api` calls
 every operation through both with each permission alone. Nothing there may change
-settings, accounts, roles or tokens, and every list must come from a service that filters
+settings, accounts, modules or tokens, and every list must come from a service that filters
 by the acting person.
 
 ### Another source for histories

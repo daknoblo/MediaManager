@@ -186,10 +186,10 @@ func newFixture(t *testing.T) *fixture {
 	done := make(chan struct{})
 	go func() { defer close(done); queue.Run(ctx) }()
 	t.Cleanup(func() { stop(); <-done; _ = st.Close() })
-	f.admin = f.account("admin@example.com", domain.BuiltinAdmin)
-	f.sorter = f.account("sorter@example.com", "", domain.LibraryView, domain.Sort)
-	f.deleter = f.account("deleter@example.com", "", domain.LibraryView, domain.Sort, domain.Delete)
-	f.watcher = f.account("watcher@example.com", "", domain.LibraryView)
+	f.admin = f.account("admin@example.com", domain.RoleAdmin)
+	f.sorter = f.account("sorter@example.com", domain.RoleUser, domain.LibraryView, domain.Sort)
+	f.deleter = f.account("deleter@example.com", domain.RoleUser, domain.LibraryView, domain.Sort, domain.Delete)
+	f.watcher = f.account("watcher@example.com", domain.RoleUser, domain.LibraryView)
 	return f
 }
 
@@ -206,25 +206,10 @@ func (r *through) RoundTrip(q *http.Request) (*http.Response, error) {
 	return r.next.RoundTrip(q)
 }
 
-func (f *fixture) account(email, builtin string, permissions ...domain.Permission) domain.Actor {
+func (f *fixture) account(email string, role domain.Role, modules ...domain.Permission) domain.Actor {
 	f.t.Helper()
 	ctx := f.t.Context()
-	var role int64
-	roles, err := f.st.Roles(ctx)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	for _, r := range roles {
-		if builtin != "" && r.Builtin == builtin {
-			role = r.ID
-		}
-	}
-	if role == 0 {
-		if role, err = f.st.CreateRole(ctx, email, permissions); err != nil {
-			f.t.Fatal(err)
-		}
-	}
-	id, err := f.st.CreateUser(ctx, email, "", &role)
+	id, err := f.st.CreateUser(ctx, email, domain.UserChange{Role: role, Modules: modules})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -935,7 +920,7 @@ func TestHiddenFoldersStayHidden(t *testing.T) {
 	if got := all(f.admin); len(got) != 3 {
 		t.Fatal(got)
 	}
-	program := domain.AgentActor(must(f.st.UserByID(t.Context(), f.admin.UserID)), domain.Token{ID: 1, Name: "p", Role: domain.Role{Builtin: domain.BuiltinAdmin}})
+	program := domain.AgentActor(must(f.st.UserByID(t.Context(), f.admin.UserID)), domain.Token{ID: 1, Name: "p", Modules: domain.Modules})
 	for _, who := range []domain.Actor{f.sorter, f.deleter, f.watcher, program} {
 		if got := all(who); !slices.Equal(got, []string{"Deep.Ice.2016.mkv", house}) {
 			t.Fatalf("%s sees %v", who.Label, got)

@@ -89,11 +89,7 @@ var blank = sync.OnceValues(func() (map[string][]byte, error) {
 			return nil, err
 		}
 	}
-	role, err := st.CreateRole(ctx, "sorter", []domain.Permission{domain.LibraryView, domain.Sort, domain.Delete})
-	if err != nil {
-		return nil, err
-	}
-	if _, err := st.CreateUser(ctx, "sorter@example.com", "", &role); err != nil {
+	if _, err := st.CreateUser(ctx, "sorter@example.com", domain.UserChange{Role: domain.RoleUser, Modules: []domain.Permission{domain.LibraryView, domain.Sort, domain.Delete}}); err != nil {
 		return nil, err
 	}
 	if err := st.Close(); err != nil {

@@ -59,24 +59,9 @@ func newAccessFixture(t *testing.T) *accessFixture {
 	return &accessFixture{Server: s, handler: s.Handler(), admin: domain.UserActor(u)}
 }
 
-func (f *accessFixture) roleID(t *testing.T, name string) *int64 {
+func (f *accessFixture) account(t *testing.T, email string, modules ...domain.Permission) domain.User {
 	t.Helper()
-	roles, err := testStore(f.Server).Roles(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, r := range roles {
-		if r.Name == name {
-			return &r.ID
-		}
-	}
-	t.Fatalf("role %s is missing", name)
-	return nil
-}
-
-func (f *accessFixture) account(t *testing.T, email string, role *int64) domain.User {
-	t.Helper()
-	if err := f.access.Gate.Accounts.AddUser(t.Context(), f.admin, email, "", role); err != nil {
+	if err := f.access.Gate.Accounts.AddUser(t.Context(), f.admin, email, domain.UserChange{Role: domain.RoleUser, Modules: modules}); err != nil {
 		t.Fatal(err)
 	}
 	u, err := testStore(f.Server).UserByEmail(t.Context(), email)
@@ -177,24 +162,26 @@ func TestRightsMatrix(t *testing.T) {
 		{testAdmin, func(domain.Permission) bool { return true }},
 		{"unknown@example.com", func(domain.Permission) bool { return false }},
 	}
-	disabled := f.account(t, "disabled@example.com", f.roleID(t, "User"))
-	if err := accounts.UpdateUser(t.Context(), f.admin, disabled.ID, domain.UserChange{RoleID: f.roleID(t, "Admin"), Disabled: true}); err != nil {
+	disabled := f.account(t, "disabled@example.com")
+	if err := accounts.UpdateUser(t.Context(), f.admin, disabled.ID, domain.UserChange{Role: domain.RoleAdmin, Disabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	subjects = append(subjects, subject{disabled.Email, func(domain.Permission) bool { return false }})
-	f.account(t, "user@example.com", f.roleID(t, "User"))
+	f.account(t, "user@example.com")
 	subjects = append(subjects, subject{"user@example.com", func(p domain.Permission) bool { return p == accessMember }})
-	for _, held := range domain.Permissions {
-		name := "only " + string(held)
-		if err := accounts.CreateRole(t.Context(), f.admin, name, []domain.Permission{held}); err != nil {
-			t.Fatal(err)
-		}
+	for _, off := range domain.Modules {
+		rest := slices.DeleteFunc(slices.Clone(domain.Modules), func(p domain.Permission) bool {
+			return p == off || off == domain.LibraryView && domain.NeedsLibrary(p)
+		})
+		email := "not-" + string(off) + "@example.com"
+		f.account(t, email, rest...)
+		subjects = append(subjects, subject{email, func(p domain.Permission) bool {
+			return p == accessMember || slices.Contains(rest, p)
+		}})
+	}
+	for _, held := range domain.Modules {
 		email := string(held) + "@example.com"
-		f.account(t, email, f.roleID(t, name))
-		implied, err := domain.NormalizePermissions([]domain.Permission{held})
-		if err != nil {
-			t.Fatal(err)
-		}
+		implied := f.account(t, email, held).Modules
 		subjects = append(subjects, subject{email, func(p domain.Permission) bool {
 			return p == accessMember || slices.Contains(implied, p)
 		}})
@@ -234,9 +221,47 @@ func TestRightsMatrix(t *testing.T) {
 	}
 }
 
+// A module works from the next request on, and ends as fast.
+func TestModulesApplyAtOnce(t *testing.T) {
+	f := newAccessFixture(t)
+	const who = "user@example.com"
+	path := "/users/" + strconv.FormatInt(f.account(t, who).ID, 10)
+	for _, step := range []struct {
+		module, page, link string
+	}{{"sort", "/intake", "/files"}, {"download", "/releases", "/improvements"}, {"wish", "/wishes", "/wishes"}} {
+		for _, on := range []bool{true, false} {
+			form := url.Values{"role": {"user"}}
+			if on {
+				form.Set("module", step.module) // the server adds the library
+			}
+			if w := f.send("POST", path, testAdmin, form); w.Header().Get("Location") != "/users?done=1" {
+				t.Fatalf("%s: %d %s", step.module, w.Code, w.Header().Get("Location"))
+			}
+			if step.page != "/wishes" { // whose page also tells about own old wishes
+				if w := f.send("GET", step.page, who, nil); (w.Code == http.StatusOK) != on {
+					t.Errorf("%s %v: %s is %d", step.module, on, step.page, w.Code)
+				}
+			}
+			if menu := f.send("GET", "/profile", who, nil).Body.String(); strings.Contains(menu, `href="`+step.link+`"`) != on {
+				t.Errorf("%s %v: the menu is wrong", step.module, on)
+			}
+		}
+	}
+	for _, form := range []url.Values{{"role": {"user"}, "module": {"settings"}}, {"role": {"user"}, "module": {"users"}}, {"role": {"owner"}}, {}} {
+		if w := f.send("POST", path, testAdmin, form); w.Header().Get("Location") != "/users?error=invalid" {
+			t.Errorf("%v: %d %s", form, w.Code, w.Header().Get("Location"))
+		}
+	}
+	for _, old := range []string{"/roles", "/roles/1", "/roles/1/delete"} {
+		if w := f.send("POST", old, testAdmin, url.Values{"name": {"x"}}); w.Code != http.StatusNotFound && w.Code != http.StatusMethodNotAllowed {
+			t.Errorf("%s: %d", old, w.Code)
+		}
+	}
+}
+
 func TestUserRoleOpensPlanningOnly(t *testing.T) {
 	f := newAccessFixture(t)
-	f.account(t, "user@example.com", f.roleID(t, "User"))
+	f.account(t, "user@example.com")
 	for _, path := range []string{"/", "/watchlist", "/calendar", "/discover", "/providers", "/library", "/suggestions", "/collection", "/about", "/profile"} {
 		w := f.send("GET", path, "user@example.com", nil)
 		if w.Code != http.StatusOK {
@@ -299,7 +324,7 @@ func TestLastAdminIsProtectedInTheInterface(t *testing.T) {
 	f := newAccessFixture(t)
 	path := "/users/" + strconv.FormatInt(f.admin.UserID, 10)
 	for target, form := range map[string]url.Values{
-		path:             {"role": {strconv.FormatInt(*f.roleID(t, "User"), 10)}},
+		path:             {"role": {"user"}},
 		path + "/delete": {"confirm": {"yes"}},
 	} {
 		w := f.send("POST", target, testAdmin, form)
@@ -366,9 +391,9 @@ func TestCrossSiteFormsAreRefused(t *testing.T) {
 
 func TestAuditRecordsWhoDidWhat(t *testing.T) {
 	f := newAccessFixture(t)
-	f.account(t, "user@example.com", f.roleID(t, "User"))
+	f.account(t, "user@example.com")
 	const secret = "test-key-that-must-not-be-logged"
-	f.send("POST", "/users", testAdmin, url.Values{"email": {"new@example.com"}, "role": {""}})
+	f.send("POST", "/users", testAdmin, url.Values{"email": {"new@example.com"}, "role": {"user"}})
 	f.send("POST", "/settings", testAdmin, url.Values{"tab": {"metadata"}, "tmdb_api_key": {secret}, "scan_rate": {"1"}},
 		func(r *http.Request) { r.Header.Set("HX-Request", "true") })
 	f.send("POST", "/settings", testAdmin, url.Values{"tab": {"metadata"}, "scan_rate": {"fast"}})
@@ -407,10 +432,7 @@ func TestStartingScansDoesNotRevealConnections(t *testing.T) {
 		Jellyfin: config.JellyfinSettings{URL: "https://jellyfin.example.com", APIKey: "fake"}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.access.Gate.Accounts.CreateRole(t.Context(), f.admin, "Scanner", []domain.Permission{domain.Sort}); err != nil {
-		t.Fatal(err)
-	}
-	f.account(t, "scanner@example.com", f.roleID(t, "Scanner"))
+	f.account(t, "scanner@example.com", domain.Sort)
 	for source, want := range map[string]int{"living-room": http.StatusSeeOther, "unknown": http.StatusConflict} {
 		w := f.send("POST", "/sources/"+source+"/scan", "scanner@example.com", url.Values{})
 		if w.Code != want || strings.Contains(w.Body.String(), "jellyfin.example.com") {
@@ -449,7 +471,7 @@ func TestStrangersCannotFloodTheLog(t *testing.T) {
 
 func TestAuditLogCannotBeFlushedByMembers(t *testing.T) {
 	f := newAccessFixture(t)
-	f.account(t, "user@example.com", f.roleID(t, "User"))
+	f.account(t, "user@example.com")
 	before := len(f.audited(t))
 	for i := range 60 {
 		f.send("POST", "/profile", "user@example.com", url.Values{"locale": {[]string{"de", "en", "de"}[i%3]}})
@@ -479,7 +501,7 @@ func TestAuditLogCannotBeFlushedByMembers(t *testing.T) {
 
 func TestMembersCannotSpendSharedRequestBudgets(t *testing.T) {
 	f := newAccessFixture(t)
-	f.account(t, "user@example.com", f.roleID(t, "User"))
+	f.account(t, "user@example.com")
 	settings := f.cfg.Get()
 	settings.Scan.TMDBRateLimitRPS = 50
 	if err := f.cfg.Save(settings); err != nil {

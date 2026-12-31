@@ -107,7 +107,7 @@ keys. A reset asks for confirmation and only runs while nothing else does:
 | --- | --- | --- |
 | Metadata | title details, cached lists, scan results | sources, media folders, files and their titles, virtual collection, personal data |
 | Imported media | inventories, list of files and their titles, scan results, what the scheduled check has found | sources, media folders, virtual collection, personal data, title details, log of file changes |
-| Factory | sources, media folders, API keys, settings, virtual collection, title details, searches, results, log of file changes | accounts with their watchlists, histories and wishes, roles, tokens for programs, audit log, `master.key` |
+| Factory | sources, media folders, API keys, settings, virtual collection, title details, searches, results, log of file changes | accounts with their watchlists, histories and wishes, modules, tokens for programs, audit log, `master.key` |
 
 Files on your media servers and in your media folders are never touched.
 

@@ -54,15 +54,15 @@ administrator decides when that is more than a preview.
 - **Wishes:** people ask for a movie, series or season; others approve and choose what
   to load. The person who asked sees how far it is.
 - **Agents and scripts:** the same functions as MCP tools and HTTP interface on an
-  internal port, with tokens, roles, a preview mode and an audit log.
+  internal port, with tokens, modules, a preview mode and an audit log.
 - **Statistics:** completeness, ratings, genres, growth, announced and recent
   releases.
 - **Virtual collection:** a list shared by all accounts with titles the library
   should get. They count as gaps until they are there. Works with TMDB alone,
   without a media server.
-- **Accounts and roles:** people sign in through Cloudflare Access. Roles decide
-  who may see the library, start scans or change settings. Everyone else only
-  sees whether a title is there. Changes are written to an audit log.
+- **Accounts and modules:** people sign in through Cloudflare Access.
+  Administrators may do everything and switch on for each user what else is open to them,
+  such as wishes or downloads. Everyone else only sees whether a title is there. Changes are written to an audit log.
 - English and German interface, usable on phones.
 
 ## A look at it
@@ -106,7 +106,7 @@ set, MediaManager shows only a setup page.
 | [Sorting and deleting](docs/sorting.md) | Preview, switching over, automation, replacing, deleting versions |
 | [Access for programs](docs/programs.md) | Tokens, MCP, HTTP interface |
 | [Planning](docs/planning.md) | Watchlist, history, suggestions, cancellation check, wishes, calendar, providers, Discover |
-| [Accounts and roles](docs/accounts.md) | Approval, permissions, emergency access, audit log |
+| [Accounts and modules](docs/accounts.md) | Approval, modules, emergency access, audit log |
 | [Configuration](docs/configuration.md) | Environment variables, settings, AI, how titles are matched |
 | [Development](docs/development.md) | Building, testing, package structure, releases |
 | [Security policy](.github/SECURITY.md) | Reporting vulnerabilities, known limits |

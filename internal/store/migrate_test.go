@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/media"
@@ -100,7 +101,7 @@ func TestUpgradeFromTheFirstStageKeepsData(t *testing.T) {
 		second.Type != media.Movie || second.Year != 2010 || second.Poster != "/m.jpg" {
 		t.Fatalf("collection changed: %+v", entries)
 	}
-	if users, err := s.Users(ctx); err != nil || len(users) != 1 || users[0].Role == nil {
+	if users, err := s.Users(ctx); err != nil || len(users) != 1 || users[0].Role != domain.RoleAdmin {
 		t.Fatalf("accounts %+v, %v", users, err)
 	}
 	if snapshot, err := s.SourceSnapshot(ctx, "home", "print"); err != nil || snapshot.Snapshot == nil {
@@ -191,8 +192,8 @@ func TestUpgradeFromTheThirdStageKeepsPersonalData(t *testing.T) {
 	}
 }
 
-// Media folders with their files and a role that happens to be called like the new one
-// of the fifth stage survive.
+// Media folders with their files survive, and so does the account with a role that happens
+// to be called like the one that came later.
 func TestUpgradeFromTheFourthStageKeepsFiles(t *testing.T) {
 	all, err := loadMigrations(migrationsFS)
 	if err != nil {
@@ -221,11 +222,10 @@ func TestUpgradeFromTheFourthStageKeepsFiles(t *testing.T) {
 	defer func() { _ = s.Close() }()
 	for query, want := range map[string]int{
 		`SELECT COUNT(*) FROM files f JOIN folders d ON d.id = f.folder_id AND d.admin_only = 1 JOIN titles t ON t.id = f.title_id WHERE f.match = 'manual'`: 1,
-		`SELECT COUNT(*) FROM wishes WHERE state = 'approved'`:                                                                                                   1,
-		`SELECT COUNT(*) FROM users u JOIN roles r ON r.id = u.role_id WHERE r.name = 'Agent' AND r.builtin IS NOT 'agent'`:                                      1,
-		`SELECT COUNT(*) FROM roles WHERE builtin = 'agent'`:                                                                                                     1,
-		`SELECT COUNT(*) FROM role_permissions p JOIN roles r ON r.id = p.role_id WHERE r.builtin = 'agent' AND p.permission IN ('delete', 'settings', 'users')`: 0,
-		`SELECT COUNT(*) FROM downloads`: 0,
+		`SELECT COUNT(*) FROM wishes WHERE state = 'approved'`: 1,
+		`SELECT COUNT(*) FROM users WHERE role = 'user'`:       1,
+		`SELECT COUNT(*) FROM user_modules`:                    0,
+		`SELECT COUNT(*) FROM downloads`:                       0,
 	} {
 		var got int
 		if err := s.db.QueryRowContext(t.Context(), query).Scan(&got); err != nil || got != want {
@@ -464,5 +464,123 @@ func TestOldPlansOfConcealedDownloadsAreConcealed(t *testing.T) {
 	var concealed string
 	if err := s.db.QueryRowContext(t.Context(), `SELECT group_concat(id, ' ') FROM (SELECT id FROM file_plans WHERE concealed = 1 ORDER BY id)`).Scan(&concealed); err != nil || concealed != "deep load sort" {
 		t.Errorf("concealed: %q, %v", concealed, err)
+	}
+}
+
+// Roles become modules. Nobody gains or loses anything, except that settings and accounts
+// belong to administrators only.
+func TestRolesBecomeModules(t *testing.T) {
+	all, err := loadMigrations(migrationsFS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "mediamanager.db")
+	openAt(t, path, all, 31)
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+        PRAGMA foreign_keys = ON;
+        INSERT INTO roles(id, name) VALUES(11, 'Wishes'), (12, 'Manager'), (13, 'Everything'), (14, 'Admin 2'), (15, 'Unused');
+        INSERT INTO role_permissions VALUES(11, 'wish'),
+            (12, 'users'), (12, 'settings'), (12, 'library.view'), (12, 'sort'),
+            (13, 'library.view'), (13, 'sort'), (13, 'download'), (13, 'delete'), (13, 'wish'), (13, 'wish.approve'), (13, 'settings'), (13, 'users'),
+            (14, 'settings'), (14, 'users'), (15, 'delete');
+        INSERT INTO role_permissions SELECT id, 'wish.approve' FROM roles WHERE builtin = 'user';
+        INSERT INTO users(id, email, name, role_id, disabled, locale, created_at, last_seen)
+            SELECT v.value ->> 0, v.value ->> 1, 'Name', COALESCE(v.value ->> 2, (SELECT id FROM roles WHERE builtin = v.value ->> 3)), v.value ->> 4, 'de', '2026-01-01T00:00:00Z', '2026-02-01T00:00:00Z'
+            FROM json_each('[[1,"admin@example.com",null,"admin",0],[2,"plain@example.com",null,"user",0],[3,"wisher@example.com",11,"",0],
+                [4,"manager@example.com",12,"",0],[5,"everything@example.com",13,"",0],[6,"titled@example.com",14,"",0],
+                [7,"waiting@example.com",null,"",0],[8,"locked@example.com",13,"",1],[9,"lockedadmin@example.com",null,"admin",1],
+                [10,"program@example.com",null,"agent",0],[11,"lockedwaiting@example.com",null,"",1]]') v;
+        INSERT INTO sessions(token_hash, user_id, expires_at) VALUES('session', 3, '2099-01-01T00:00:00.000Z');
+        INSERT INTO api_tokens(id, token_hash, name, user_id, role_id, personal, created_at, last_used_at)
+            SELECT v.value ->> 0, v.value ->> 1, v.value ->> 1, v.value ->> 2, COALESCE(v.value ->> 3, (SELECT id FROM roles WHERE builtin = v.value ->> 4)), v.value ->> 5, '2026-01-01T00:00:00.000Z', NULL
+            FROM json_each('[[1,"gateway",1,null,"agent",0],[2,"all",1,null,"admin",1],[3,"managed",5,12,"",0],[4,"plain",3,null,"user",0]]') v;`); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	ctx := t.Context()
+	users, err := s.Users(ctx)
+	if err != nil || len(users) != 11 {
+		t.Fatalf("%d accounts, %v", len(users), err)
+	}
+	type account struct {
+		role     domain.Role
+		disabled bool
+		modules  []domain.Permission
+	}
+	want := map[string]account{
+		"admin@example.com":         {role: domain.RoleAdmin},
+		"plain@example.com":         {domain.RoleUser, false, []domain.Permission{domain.WishApprove}},
+		"wisher@example.com":        {domain.RoleUser, false, []domain.Permission{domain.Wish}},
+		"manager@example.com":       {domain.RoleUser, false, []domain.Permission{domain.LibraryView, domain.Sort}},
+		"everything@example.com":    {domain.RoleUser, false, domain.Modules},
+		"titled@example.com":        {role: domain.RoleUser},
+		"waiting@example.com":       {},
+		"locked@example.com":        {domain.RoleUser, true, domain.Modules},
+		"lockedadmin@example.com":   {role: domain.RoleAdmin, disabled: true},
+		"program@example.com":       {domain.RoleUser, false, []domain.Permission{domain.LibraryView, domain.Sort, domain.Download, domain.Wish}},
+		"lockedwaiting@example.com": {disabled: true},
+	}
+	for _, u := range users {
+		w := want[u.Email]
+		if u.Role != w.role || u.Disabled != w.disabled || !slices.Equal(u.Modules, w.modules) || u.Name != "Name" || u.Locale != "de" || u.LastSeen == nil {
+			t.Errorf("%+v, want %+v", u, w)
+		}
+		if u.Can(domain.Settings) != (u.Email == "admin@example.com") || u.Can(domain.Users) != (u.Email == "admin@example.com") {
+			t.Errorf("%s may change settings or accounts: %v", u.Email, u.Can(domain.Settings))
+		}
+	}
+	tokens, err := s.Tokens(ctx, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	modules := map[string][]domain.Permission{
+		"gateway": {domain.LibraryView, domain.Sort, domain.Download, domain.Wish}, "all": domain.Modules, "managed": {domain.LibraryView, domain.Sort}, "plain": {domain.WishApprove},
+	}
+	for _, v := range tokens {
+		if !slices.Equal(v.Modules, modules[v.Name]) || v.Personal != (v.Name == "all") {
+			t.Errorf("token %s: %v, personal %v", v.Name, v.Modules, v.Personal)
+		}
+		if same, err := s.TokenByHash(ctx, v.Name); err != nil || same.ID != v.ID {
+			t.Errorf("token %s does not work any more: %v", v.Name, err)
+		}
+	}
+	if len(tokens) != len(modules) {
+		t.Errorf("%d tokens", len(tokens))
+	}
+	if u, err := s.SessionUser(ctx, "session", "", time.Now()); err != nil || u.ID != 3 {
+		t.Errorf("a session ended: %v", err)
+	}
+	entries, err := s.AuditEntries(ctx, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	details := map[string]string{}
+	for _, e := range entries {
+		if e.Action == "user.migrate" {
+			details[e.ObjectID] = e.Detail
+			if e.At.IsZero() {
+				t.Errorf("no time: %+v", e)
+			}
+		}
+	}
+	if len(details) != 7 || !strings.Contains(details["4"], "Manager → user [library.view sort], dropped: settings users") || !strings.HasSuffix(details["3"], "Wishes → user [wish]") {
+		t.Errorf("audit log: %v", details)
+	}
+	// Deleting an account still takes everything that belongs to it along.
+	if err := s.DeleteUser(ctx, 5); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := s.db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM user_modules WHERE user_id = 5) + (SELECT COUNT(*) FROM api_tokens WHERE user_id = 5) + (SELECT COUNT(*) FROM token_modules WHERE token_id = 3) + (SELECT COUNT(*) FROM pragma_foreign_key_check)`).Scan(&left); err != nil || left != 0 {
+		t.Errorf("%d rows left, %v", left, err)
 	}
 }

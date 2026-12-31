@@ -35,7 +35,7 @@ func newChainFixture(t *testing.T) *downloadsFixture {
 	for name, permissions := range map[string][]domain.Permission{
 		"viewer": {domain.LibraryView}, "wisher": {domain.Wish}, "other": {domain.Wish}, "approver": {domain.WishApprove}, "loader": {domain.LibraryView, domain.Download},
 	} {
-		f.account(t, name+"@example.com", f.role(t, name, permissions...))
+		f.account(t, name+"@example.com", permissions...)
 	}
 	return f
 }

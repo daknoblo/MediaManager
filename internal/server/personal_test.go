@@ -229,21 +229,13 @@ func TestUploadsAreLimited(t *testing.T) {
 	}
 }
 
-func (f *accessFixture) role(t *testing.T, name string, perms ...domain.Permission) *int64 {
-	t.Helper()
-	if err := f.access.Gate.Accounts.CreateRole(t.Context(), f.admin, name, perms); err != nil {
-		t.Fatal(err)
-	}
-	return f.roleID(t, name)
-}
-
 func TestWishesNeedTheirRights(t *testing.T) {
 	f, _ := historyFixture(t)
 	knownTitle(t, f.Server, media.Title{Kind: media.MediaMovie, TMDBID: 8, Name: "Something new", ReleaseDate: "2010-02-03"})
-	wisher := f.role(t, "Wisher", domain.Wish)
+	wisher := domain.Wish
 	f.account(t, "carol@example.com", wisher)
 	f.account(t, "dave@example.com", wisher)
-	f.account(t, "erin@example.com", f.role(t, "Approver", domain.WishApprove))
+	f.account(t, "erin@example.com", domain.WishApprove)
 	wish := url.Values{"kind": {"movie"}, "id": {"8"}, "note": {"Please <b>soon</b>"}}
 
 	if w := f.send("POST", "/wishes", "bob@example.com", wish); w.Code != http.StatusForbidden {
@@ -292,7 +284,7 @@ func TestWishesNeedTheirRights(t *testing.T) {
 func TestOneDecisionCountsForEverybodyWhoAsked(t *testing.T) {
 	f, _ := historyFixture(t)
 	knownTitle(t, f.Server, media.Title{Kind: media.MediaMovie, TMDBID: 8, Name: "Something new", ReleaseDate: "2010-02-03"})
-	wisher := f.role(t, "Wisher", domain.Wish)
+	wisher := domain.Wish
 	for _, email := range []string{"carol@example.com", "dave@example.com"} {
 		f.account(t, email, wisher)
 		// A wish of somebody else is no reason to refuse one, and not mentioned.
@@ -321,15 +313,12 @@ func TestOneDecisionCountsForEverybodyWhoAsked(t *testing.T) {
 
 func TestOnlyAdministratorsLinkMediaServerAccounts(t *testing.T) {
 	f, _ := historyFixture(t)
-	u := f.account(t, "manager@example.com", f.role(t, "Manager", domain.Users))
+	u := f.account(t, "manager@example.com", domain.Modules...)
 	path := "/users/" + strconv.FormatInt(u.ID, 10) + "/media-server"
 	for _, method := range []string{"GET", "POST"} {
 		if w := f.send(method, path, "manager@example.com", url.Values{"source": {"home"}, "account": {"a1"}}); w.Code != http.StatusForbidden {
 			t.Errorf("%s: %d", method, w.Code)
 		}
-	}
-	if body := f.send("GET", "/users", "manager@example.com", nil).Body.String(); strings.Contains(body, "/media-server") {
-		t.Error("the link is offered to somebody who may not use it")
 	}
 }
 

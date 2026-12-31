@@ -37,7 +37,7 @@ func TestChainsHaveWords(t *testing.T) {
 		draw := func(name string, c chain.Chain) {
 			t.Helper()
 			var b bytes.Buffer
-			ctx := WithViewer(t.Context(), Viewer{User: domain.User{Role: &domain.Role{Builtin: domain.BuiltinAdmin}}})
+			ctx := WithViewer(t.Context(), Viewer{User: domain.User{Role: domain.RoleAdmin}})
 			if err := chainCard(tr, c, true).Render(ctx, &b); err != nil {
 				t.Fatal(err)
 			}

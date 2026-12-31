@@ -150,7 +150,7 @@ programs can neither get around nor change them. Only administrators can allow m
 | --- | --- | --- |
 | Preview mode | on, also after an update | No file is moved or deleted, and no media server is asked to scan. Pages and answers show what would have happened, see [sorting](sorting.md). |
 | Load in preview mode as well | on; after an update as it was | Downloads are handed over and SABnzbd is controlled even in preview mode. Loading only adds files. Deleting stays a preview. |
-| Agents may delete | off | Without it, a program that asks for deletion only gets a preview, even if its role may delete. |
+| Agents may delete | off | Without it, a program that asks for deletion only gets a preview, even if it has the module for deleting. |
 
 ## Wishes
 
