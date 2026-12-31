@@ -95,8 +95,8 @@ decides which streaming providers and release dates are shown. Everyone can
 choose their own interface language in the profile.
 
 Installations from before the planning pages keep the region `US` and one request per
-second. If the interface is German and the region does not fit, everyone with the
-*Settings* permission sees a notice that changes both with one click.
+second. If the interface is German and the region does not fit, administrators
+see a notice that changes both with one click.
 
 ### Other
 
@@ -107,7 +107,7 @@ keys. A reset asks for confirmation and only runs while nothing else does:
 | --- | --- | --- |
 | Metadata | title details, cached lists, scan results | sources, media folders, files and their titles, virtual collection, personal data |
 | Imported media | inventories, list of files and their titles, scan results, what the scheduled check has found | sources, media folders, virtual collection, personal data, title details, log of file changes |
-| Factory | sources, media folders, API keys, settings, virtual collection, title details, searches, results, log of file changes | accounts with their watchlists, histories and wishes, roles, tokens for programs, audit log, `master.key` |
+| Factory | sources, media folders, API keys, settings, virtual collection, title details, searches, results, log of file changes | accounts with their watchlists, histories and wishes, modules, tokens for programs, audit log, `master.key` |
 
 Files on your media servers and in your media folders are never touched.
 

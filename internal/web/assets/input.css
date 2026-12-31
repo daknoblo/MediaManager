@@ -206,6 +206,59 @@ html {
   .select-filter {
     @apply min-h-[2.75rem] rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-1.5 text-base text-slate-300 outline-none transition hover:border-slate-500 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 sm:min-h-0 sm:text-sm;
   }
+  .switch {
+    @apply relative mt-0.5 h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full bg-slate-600 transition-colors checked:bg-indigo-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400;
+  }
+  .switch::before {
+    content: "";
+    @apply absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform;
+  }
+  .switch:checked::before {
+    @apply translate-x-4;
+  }
+  /* A switch or radio button with a name and a sentence. */
+  .choice {
+    @apply flex min-w-0 cursor-pointer items-start gap-3 rounded-lg border border-slate-800 bg-slate-950/40 p-3 hover:border-slate-600;
+  }
+  .choice-final:has(:checked) {
+    @apply border-rose-500/60 bg-rose-500/10;
+  }
+  .choice-final .switch:checked {
+    @apply bg-rose-500;
+  }
+  form:has(input[name="role"][value="admin"]:checked) .user-modules {
+    display: none;
+  }
+  .account-row {
+    @apply grid cursor-pointer list-none items-center gap-x-4 gap-y-1.5 rounded-md px-1 py-1 text-sm hover:bg-slate-800/40;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .account-row::-webkit-details-marker {
+    display: none;
+  }
+  .account-rights {
+    @apply order-3 col-span-2 flex flex-wrap gap-1 empty:hidden;
+  }
+  .account-seen {
+    @apply order-4 col-span-2;
+  }
+  .account-arrow {
+    @apply hidden;
+  }
+  @media (min-width: 1024px) {
+    .account-row {
+      grid-template-columns: minmax(0, 1.2fr) 11rem minmax(0, 2fr) 12rem 1rem;
+    }
+    .account-rights, .account-seen {
+      @apply order-none col-span-1;
+    }
+    .account-rights {
+      @apply empty:flex;
+    }
+    .account-arrow {
+      @apply inline;
+    }
+  }
   .checkbox {
     @apply h-4 w-4 rounded border-slate-600 bg-slate-900 text-indigo-500 focus:ring-indigo-500;
   }

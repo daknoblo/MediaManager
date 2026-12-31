@@ -9,22 +9,35 @@ import (
 
 // TokensData is what somebody sees about own tokens for programs.
 type TokensData struct {
-	List  []domain.Token
-	Roles []domain.Role // to choose from
-	New   string        // shown once
-	Error string
+	List    []domain.Token
+	Modules []domain.Permission // those of the account, to choose from
+	New     string              // shown once
+	Error   string
+	Changed bool
 }
 
-// preferred is the role that is offered first.
-func (d TokensData) preferred(r domain.Role) bool { return r.Builtin == domain.BuiltinAgent }
+// tokenPreset is what a new token starts with. Deleting and deciding about the wishes of
+// others have to be switched on.
+var tokenPreset = []domain.Permission{domain.LibraryView, domain.Sort, domain.Download, domain.Wish}
 
-func tokenOwner(users []domain.User, v domain.Token) string {
+func tokenOwner(users []domain.User, v domain.Token) domain.User {
 	for _, u := range users {
 		if u.ID == v.UserID {
-			return userName(u)
+			return u
 		}
 	}
-	return ""
+	return domain.User{}
+}
+
+func owned(u domain.User, modules []domain.Permission) (effective, off []domain.Permission) {
+	for _, p := range modules {
+		if u.Can(p) {
+			effective = append(effective, p)
+		} else {
+			off = append(off, p)
+		}
+	}
+	return effective, off
 }
 
 templ profileTokens(t *i18n.Translator, d TokensData) {
@@ -36,6 +49,9 @@ templ profileTokens(t *i18n.Translator, d TokensData) {
 		if d.Error != "" {
 			<div role="alert" class="alert-error rounded-lg px-4 py-3 text-sm">{ t.T("token.error." + d.Error) }</div>
 		}
+		if d.Changed {
+			<div role="status" class="alert-ok rounded-lg px-4 py-3 text-sm">{ t.T("users.done") }</div>
+		}
 		if d.New != "" {
 			<div role="status" class="grid gap-2 rounded-lg border border-emerald-500/50 bg-emerald-500/10 p-3 text-sm">
 				<p>{ t.T("token.created") }</p>
@@ -46,7 +62,7 @@ templ profileTokens(t *i18n.Translator, d TokensData) {
 		if len(d.List) > 0 {
 			<ul class="divide-y divide-slate-800">
 				for _, v := range d.List {
-					@tokenRow(t, v, "", "profile")
+					@tokenRow(t, v, viewer(ctx).User, "profile", d.Modules)
 				}
 			</ul>
 		}
@@ -54,21 +70,11 @@ templ profileTokens(t *i18n.Translator, d TokensData) {
 			<summary class="cursor-pointer text-sm font-medium text-indigo-300">+ { t.T("token.add") }</summary>
 			<form method="post" action="/tokens" class="mt-3 grid gap-3">
 				@MutationEpoch()
-				<div class="grid gap-3 sm:grid-cols-2">
-					<label class="grid gap-1 text-sm">
-						<span class="text-slate-300">{ t.T("token.name") }</span>
-						<input class="input" type="text" name="name" required maxlength="50" autocomplete="off"/>
-					</label>
-					<label class="grid gap-1 text-sm">
-						<span class="text-slate-300">{ t.T("users.role") }</span>
-						<select class="input" name="role">
-							for _, r := range d.Roles {
-								<option value={ strconv.FormatInt(r.ID, 10) } selected?={ d.preferred(r) }>{ RoleName(t, &r) }</option>
-							}
-						</select>
-					</label>
-				</div>
-				<p class="text-xs text-slate-500">{ t.T("token.roleHint") }</p>
+				<label class="grid gap-1 text-sm">
+					<span class="text-slate-300">{ t.T("token.name") }</span>
+					<input class="input" type="text" name="name" required maxlength="50" autocomplete="off"/>
+				</label>
+				@tokenModules(t, d.Modules, tokenPreset)
 				<label class="flex items-start gap-2 text-sm">
 					<input type="checkbox" class="checkbox mt-0.5" name="personal" value="1"/>
 					<span>{ t.T("token.personal") }<span class="block text-xs text-slate-500">{ t.T("token.personalHint") }</span></span>
@@ -79,19 +85,32 @@ templ profileTokens(t *i18n.Translator, d TokensData) {
 	</section>
 }
 
-templ tokenRow(t *i18n.Translator, v domain.Token, owner, back string) {
+templ tokenModules(t *i18n.Translator, offered, granted []domain.Permission) {
+	if len(offered) > 0 {
+		@moduleSwitches(t, offered, granted)
+	}
+	<p class="text-xs text-slate-500">{ t.T("token.moduleHint") }</p>
+}
+
+// tokenRow shows one token. Only the owner changes its modules, and only to those of the
+// account.
+templ tokenRow(t *i18n.Translator, v domain.Token, owner domain.User, back string, offered []domain.Permission) {
 	<li class="flex flex-wrap items-center justify-between gap-2 py-2 text-sm" data-token={ strconv.FormatInt(v.ID, 10) }>
 		<div class="min-w-0">
 			<p class="flex flex-wrap items-center gap-2">
 				<span class="break-words font-medium">{ v.Name }</span>
-				<span class="badge">{ RoleName(t, &v.Role) }</span>
+				{{ effective, off := owned(owner, v.Modules) }}
+				@moduleBadges(t, effective)
+				for _, p := range off {
+					<span class="badge text-slate-500 line-through" data-module-off={ string(p) } title={ t.T("token.moduleOff") }>{ t.T("module." + string(p)) }<span class="sr-only"> ({ t.T("token.moduleOff") })</span></span>
+				}
 				if v.Personal {
 					<span class="badge bg-amber-500/20 text-amber-200">{ t.T("token.withPersonal") }</span>
 				}
 			</p>
 			<p class="text-xs text-slate-500">
-				if owner != "" {
-					{ owner } ·
+				if back == "users" {
+					{ userName(owner) } ·
 				}
 				{ t.T("token.since", FormatTimeValue(v.CreatedAt)) } ·
 				if v.LastUsed.IsZero() {
@@ -106,6 +125,16 @@ templ tokenRow(t *i18n.Translator, v domain.Token, owner, back string) {
 			<input type="hidden" name="back" value={ back }/>
 			<button class="btn-ghost" type="submit">{ t.T("token.revoke") }</button>
 		</form>
+		if back == "profile" {
+			<details class="w-full">
+				<summary class="cursor-pointer text-sm text-indigo-300">{ t.T("token.change") }</summary>
+				<form method="post" action={ templ.SafeURL("/tokens/" + strconv.FormatInt(v.ID, 10)) } class="mt-2 grid gap-3 rounded-lg bg-slate-900/60 p-3">
+					@MutationEpoch()
+					@tokenModules(t, offered, v.Modules)
+					<button class="btn-primary justify-self-start" type="submit">{ t.T("users.save") }</button>
+				</form>
+			</details>
+		}
 	</li>
 }
 
@@ -119,7 +148,7 @@ templ allTokens(t *i18n.Translator, list []domain.Token, users []domain.User) {
 			</div>
 			<ul class="divide-y divide-slate-800">
 				for _, v := range list {
-					@tokenRow(t, v, tokenOwner(users, v), "users")
+					@tokenRow(t, v, tokenOwner(users, v), "users", nil)
 				}
 			</ul>
 		</section>

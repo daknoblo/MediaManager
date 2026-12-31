@@ -74,7 +74,7 @@ includes what other programs use through the same Prowlarr.
 ## Scheduled check
 
 MediaManager can look regularly whether the indexers have something smaller or better than
-what is in your library. **It is off** until somebody with the permission *Settings* turns it
+what is in your library. **It is off** until an administrator turns it
 on under **Administration > Settings > Downloads** and says how many movies and seasons it may
 check per day (20 to begin with, 500 at most).
 
@@ -88,7 +88,7 @@ check per day (20 to begin with, 500 at most).
   answer got lost, because Prowlarr may still count the question. A restart gives nothing back.
 - Folders only administrators see are never asked about.
 
-The result is under **Library > Improvements**, for people with the permission *Load*: what is
+The result is under **Library > Improvements**, for people with the module *Manage downloads*: what is
 there, what was found, why it would be smaller or better by your
 [quality profile](files.md#quality-profile), and how much space it would save. The list only
 holds as long as the files and the profile are the same. **Nothing is ever loaded by itself**,
@@ -109,11 +109,11 @@ history, and only a person can decide to hand it over again. For the same movie,
 or episode there is only one download at a time.
 
 **Downloads > Queue** shows the queue with speed, remaining size and files, and the history.
-With the permission *Load* you can pause, resume, prioritize and remove one job or all.
+With the module *Manage downloads* you can pause, resume, prioritize and remove one job or all.
 After every change SABnzbd is read again, and the page shows what it really did.
 
-*Remove* leaves the files that were loaded. *Delete with files* needs the permission
-*Delete* as well and first shows what would be deleted. SABnzbd never deletes complete
+*Remove* leaves the files that were loaded. *Delete with files* needs the module
+*Delete files* as well and first shows what would be deleted. SABnzbd never deletes complete
 downloads this way; MediaManager deletes their files itself if they are in a folder with
 the role *Downloads*, and leaves them otherwise.
 
@@ -150,12 +150,12 @@ programs can neither get around nor change them. Only administrators can allow m
 | --- | --- | --- |
 | Preview mode | on, also after an update | No file is moved or deleted, and no media server is asked to scan. Pages and answers show what would have happened, see [sorting](sorting.md). |
 | Load in preview mode as well | on; after an update as it was | Downloads are handed over and SABnzbd is controlled even in preview mode. Loading only adds files. Deleting stays a preview. |
-| Agents may delete | off | Without it, a program that asks for deletion only gets a preview, even if its role may delete. |
+| Agents may delete | off | Without it, a program that asks for deletion only gets a preview, even if it has the module for deleting. |
 
 ## Wishes
 
 An approved [wish](planning.md#wishes) starts a search, and repeats it every day until
-something suitable is found. Somebody with the permission *Load* then chooses a release
+something suitable is found. Somebody with the module *Manage downloads* then chooses a release
 under **Planning > Wishes**. The person who asked sees how far it is, but no names of
-releases, programs or people. Somebody with *Load* sees what was found for a wish and has
+releases, programs or people. Somebody with that module sees what was found for a wish and has
 to: without that nobody could choose. Who wished for it stays with those who decide.

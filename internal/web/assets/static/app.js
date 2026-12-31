@@ -797,7 +797,24 @@
     });
   }
 
+  // Some modules only work together with the library, so its switch moves along. The server
+  // sees to it as well.
+  function onModuleChange(e) {
+    var box = e.target;
+    var group = box.closest && box.closest("[data-modules]");
+    if (!group || box.name !== "module") return;
+    var library = group.querySelector('input[value="library.view"]');
+    if (!library) return;
+    if (box.checked && box.hasAttribute("data-needs-library")) library.checked = true;
+    if (box === library && !library.checked) {
+      group.querySelectorAll("[data-needs-library]").forEach(function (other) {
+        other.checked = false;
+      });
+    }
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
+    document.body.addEventListener("change", onModuleChange);
     collectionActions();
     document.body.addEventListener("htmx:afterRequest", function (e) {
       var el = e.detail.elt;

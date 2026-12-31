@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -112,12 +113,9 @@ func (f *downloadsFixture) search(t *testing.T) (path, release string) {
 
 func TestLoadingInTheInterface(t *testing.T) {
 	f := newDownloadsFixture(t)
-	f.account(t, "user@example.com", f.roleID(t, "User"))
+	f.account(t, "user@example.com")
 	for name, permissions := range map[string][]domain.Permission{"viewer": {domain.LibraryView}, "wisher": {domain.Wish}} {
-		if err := f.access.Gate.Accounts.CreateRole(t.Context(), f.admin, name, permissions); err != nil {
-			t.Fatal(err)
-		}
-		f.account(t, name+"@example.com", f.roleID(t, name))
+		f.account(t, name+"@example.com", permissions...)
 	}
 	if w := f.send("POST", "/wishes", "wisher@example.com", url.Values{"kind": {"movie"}, "id": {"7"}}); w.Header().Get("Location") != "/title/movie/7?wish=created" {
 		t.Fatalf("%d %s", w.Code, w.Header().Get("Location"))
@@ -243,13 +241,73 @@ func TestOutagesAndTheCategoryAreExplained(t *testing.T) {
 	}
 }
 
+// Whoever loses the module before SABnzbd has the release does not load it any more.
+func TestLosingTheModuleStopsWaitingDownloads(t *testing.T) {
+	const who = "loader@example.com"
+	for how, lose := range map[string]func(*downloadsFixture, int64, int64) error{
+		"nothing": func(*downloadsFixture, int64, int64) error { return nil },
+		"module off": func(f *downloadsFixture, user, _ int64) error {
+			return f.access.Gate.Accounts.UpdateUser(t.Context(), f.admin, user, domain.UserChange{Role: domain.RoleUser})
+		},
+		"disabled": func(f *downloadsFixture, user, _ int64) error {
+			return f.access.Gate.Accounts.UpdateUser(t.Context(), f.admin, user, domain.UserChange{Role: domain.RoleAdmin, Disabled: true})
+		},
+		"deleted": func(f *downloadsFixture, user, _ int64) error {
+			return f.access.Gate.Accounts.DeleteUser(t.Context(), f.admin, user)
+		},
+		"token: nothing": func(*downloadsFixture, int64, int64) error { return nil },
+		"token: revoked": func(f *downloadsFixture, _, token int64) error {
+			return f.access.Gate.Accounts.RevokeToken(t.Context(), f.admin, token)
+		},
+		"token: owner": func(f *downloadsFixture, user, _ int64) error {
+			return f.access.Gate.Accounts.UpdateUser(t.Context(), f.admin, user, domain.UserChange{Role: domain.RoleUser})
+		},
+	} {
+		t.Run(how, func(t *testing.T) {
+			f := newDownloadsFixture(t)
+			u := f.account(t, who, domain.Download)
+			_, release := f.search(t)
+			actor := domain.UserActor(u)
+			if strings.HasPrefix(how, "token") {
+				secret, err := f.access.Gate.Accounts.CreateToken(t.Context(), actor, "program", []domain.Permission{domain.Download}, false)
+				if err == nil {
+					actor, err = f.access.Gate.Accounts.Program(t.Context(), secret)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			id, err := strconv.ParseInt(release, 10, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := f.acquire.Confirm(t.Context(), actor, id, false)
+			if err != nil || !got.Fresh {
+				t.Fatalf("%+v %v", got, err)
+			}
+			if err := lose(f, u.ID, actor.TokenID()); err != nil {
+				t.Fatal(err)
+			}
+			if stops := !strings.HasSuffix(how, "nothing"); stops {
+				f.runTasks(t, testAdmin, "/downloads", f.catalog.For("en").T("dl.problem.rights"))
+			} else {
+				f.becomes(t, "inLine")
+			}
+			jobs := 0
+			f.sab.Set(func() { jobs = len(f.sab.Queue) })
+			if want := map[bool]int{true: 1}[strings.HasSuffix(how, "nothing")]; jobs != want {
+				t.Errorf("%d jobs in SABnzbd, want %d", jobs, want)
+			}
+		})
+	}
+}
+
 func TestTokensInTheInterface(t *testing.T) {
 	f := newAccessFixture(t)
-	alice := f.account(t, "alice@example.com", f.roleID(t, "User"))
-	f.account(t, "bob@example.com", f.roleID(t, "User"))
-	id := func(name string) string { return strconv.FormatInt(*f.roleID(t, name), 10) }
-	create := func(who, role string) string {
-		w := f.send("POST", "/tokens", who, url.Values{"name": {"My agent"}, "role": {role}})
+	alice := f.account(t, "alice@example.com", domain.Sort, domain.Wish)
+	f.account(t, "bob@example.com", domain.Modules...)
+	create := func(who string, modules ...string) string {
+		w := f.send("POST", "/tokens", who, url.Values{"name": {"My agent"}, "module": modules})
 		if w.Header().Get("Cache-Control") != "no-store" {
 			t.Error("the answer with the token may be stored")
 		}
@@ -258,12 +316,41 @@ func TestTokensInTheInterface(t *testing.T) {
 		}
 		return ""
 	}
-	if create("alice@example.com", id("Admin")) != "" {
-		t.Error("a token got a role its owner may not see")
+	for _, foreign := range []string{"delete", "download", "settings", "users", "invented"} {
+		if create("alice@example.com", "library.view", foreign) != "" {
+			t.Errorf("a token got the module %s its owner does not have", foreign)
+		}
 	}
-	secret := create("alice@example.com", id("Agent"))
+	secret := create("alice@example.com", "sort") // brings the library along
 	if secret == "" {
 		t.Fatal("no token")
+	}
+	can := func(want ...domain.Permission) {
+		t.Helper()
+		actor, err := f.access.Gate.Accounts.Program(t.Context(), secret)
+		if err != nil || actor.UserID != alice.ID {
+			t.Fatalf("%+v %v", actor, err)
+		}
+		for _, p := range domain.Permissions {
+			if actor.Can(p) != slices.Contains(want, p) {
+				t.Errorf("the token may %s: %v", p, actor.Can(p))
+			}
+		}
+	}
+	can(domain.LibraryView, domain.Sort)
+	f.send("POST", "/tokens/1", "alice@example.com", url.Values{"module": {"library.view", "wish"}})
+	can(domain.LibraryView, domain.Wish)
+	f.send("POST", "/tokens/1", "alice@example.com", url.Values{"module": {"wish", "delete"}})
+	f.send("POST", "/tokens/1", "bob@example.com", url.Values{"module": {"delete"}})
+	f.send("POST", "/tokens/1", testAdmin, url.Values{"module": {"delete"}})
+	can(domain.LibraryView, domain.Wish)
+	// What the owner loses, the token loses at once.
+	f.send("POST", "/users/"+strconv.FormatInt(alice.ID, 10), testAdmin, url.Values{"role": {"user"}, "module": {"wish"}})
+	can(domain.Wish)
+	for page, who := range map[string]string{"/profile": "alice@example.com", "/users": testAdmin} {
+		if html := f.send("GET", page, who, nil).Body.String(); !strings.Contains(html, `data-module-off="library.view"`) || strings.Contains(html, `data-module-off="wish"`) {
+			t.Errorf("%s does not say which modules of the token have no effect", page)
+		}
 	}
 	if strings.Contains(f.send("GET", "/profile", "alice@example.com", nil).Body.String(), secret) {
 		t.Error("the token is shown twice")

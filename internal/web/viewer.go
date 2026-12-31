@@ -43,16 +43,10 @@ func Can(ctx context.Context, p domain.Permission) bool {
 	return viewer(ctx).User.Can(p)
 }
 
-// PermissionKey is the translation key of a permission.
-func PermissionKey(p domain.Permission) string { return "perm." + string(p) }
-
-// RoleName translates the built-in role names.
-func RoleName(t interface{ T(string, ...any) string }, r *domain.Role) string {
-	if r == nil {
-		return t.T("users.noRole")
+// RoleName translates a role.
+func RoleName(t interface{ T(string, ...any) string }, r domain.Role) string {
+	if r != domain.RoleAdmin && r != domain.RoleUser {
+		return t.T("users.waiting")
 	}
-	if r.Builtin != "" {
-		return t.T("role." + r.Builtin)
-	}
-	return r.Name
+	return t.T("role." + string(r))
 }

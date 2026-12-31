@@ -97,14 +97,11 @@ func newFilesFixture(t *testing.T) *accessFixture {
 	}
 	f.work(t)
 	role := func(name string, permissions ...domain.Permission) {
-		if err := f.access.Gate.Accounts.CreateRole(t.Context(), f.admin, name, permissions); err != nil {
-			t.Fatal(err)
-		}
-		f.account(t, name+"@example.com", f.roleID(t, name))
+		f.account(t, name+"@example.com", permissions...)
 	}
 	role("viewer", domain.LibraryView)
-	role("manager", domain.LibraryView, domain.Sort, domain.Settings, domain.Users)
-	f.account(t, "user@example.com", f.roleID(t, "User"))
+	role("manager", domain.LibraryView, domain.Sort)
+	f.account(t, "user@example.com")
 	return f
 }
 
@@ -187,9 +184,6 @@ func TestOnlyAdministratorsManageFolders(t *testing.T) {
 				t.Errorf("%s %s as %s: %d", r.method, r.path, who, w.Code)
 			}
 		}
-	}
-	if body := f.send("GET", "/settings", "manager@example.com", nil).Body.String(); strings.Contains(body, `href="/folders"`) || !strings.Contains(body, `href="/quality"`) {
-		t.Error("the settings offer the folders to somebody who may not manage them")
 	}
 	body := f.send("GET", "/folders", testAdmin, nil).Body.String()
 	for _, want := range []string{"Tresor", "Kino", "Allerlei", `name="hidden" value="1" checked`} {
@@ -299,7 +293,7 @@ func TestEpisodeNumbers(t *testing.T) {
 func TestQualityProfileIsValidated(t *testing.T) {
 	f := newFilesFixture(t)
 	good := url.Values{"height": {"1080"}, "percent": {"10"}, "language": {"de"}, "codec": {"hevc"}, "range": {"1"}}
-	if w := f.send("POST", "/quality", "manager@example.com", good); w.Header().Get("Location") != "/quality?done=saved" {
+	if w := f.send("POST", "/quality", testAdmin, good); w.Header().Get("Location") != "/quality?done=saved" {
 		t.Fatalf("%s", w.Header().Get("Location"))
 	}
 	for key, value := range map[string]string{"height": "17", "percent": "-1", "codec": "<b>", "language": "klingon"} {
@@ -308,7 +302,7 @@ func TestQualityProfileIsValidated(t *testing.T) {
 			form[k] = v
 		}
 		form.Set(key, value)
-		if w := f.send("POST", "/quality", "manager@example.com", form); w.Header().Get("Location") != "/quality?error=invalid" {
+		if w := f.send("POST", "/quality", testAdmin, form); w.Header().Get("Location") != "/quality?error=invalid" {
 			t.Errorf("%s=%s: %s", key, value, w.Header().Get("Location"))
 		}
 	}

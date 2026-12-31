@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// Permission is one entry of the fixed list roles are composed from.
+// Permission is one entry of the fixed list of what accounts may do.
 type Permission string
 
 const (
@@ -25,21 +25,25 @@ const (
 // Permissions is the complete list in display order.
 var Permissions = []Permission{LibraryView, Sort, Download, Delete, Wish, WishApprove, Settings, Users}
 
-// NormalizePermissions drops duplicates, rejects unknown entries and adds the
-// permissions others build on. The result follows the order of Permissions.
-func NormalizePermissions(in []Permission) ([]Permission, error) {
+// Modules are the permissions that can be switched on for users and tokens. The others
+// belong to administrators.
+var Modules = []Permission{LibraryView, Sort, Download, Delete, Wish, WishApprove}
+
+// NormalizeModules drops duplicates, rejects everything that is no module and adds the
+// modules others build on. The result follows the order of Modules.
+func NormalizeModules(in []Permission) ([]Permission, error) {
 	set := map[Permission]bool{}
 	for _, p := range in {
-		if !slices.Contains(Permissions, p) {
-			return nil, fmt.Errorf("unknown permission %q", p)
+		if !slices.Contains(Modules, p) {
+			return nil, fmt.Errorf("unknown module %q", p)
 		}
 		set[p] = true
 	}
-	if set[Download] || set[Sort] || set[Delete] {
+	if slices.ContainsFunc(in, NeedsLibrary) {
 		set[LibraryView] = true
 	}
 	out := []Permission{}
-	for _, p := range Permissions {
+	for _, p := range Modules {
 		if set[p] {
 			out = append(out, p)
 		}
@@ -47,30 +51,17 @@ func NormalizePermissions(in []Permission) ([]Permission, error) {
 	return out, nil
 }
 
-// Built-in role identifiers. Built-in roles cannot be deleted or renamed, and
-// the administrator role always holds every permission.
+// NeedsLibrary reports whether a module only works together with LibraryView.
+func NeedsLibrary(p Permission) bool { return p == Sort || p == Download || p == Delete }
+
+// Role is what an account is. Without one it waits for approval.
+type Role string
+
 const (
-	BuiltinAdmin = "admin"
-	BuiltinUser  = "user"
-	BuiltinAgent = "agent" // for tokens of programs
+	RoleNone  Role = ""
+	RoleAdmin Role = "admin" // may do everything
+	RoleUser  Role = "user"  // planning, and what its modules open
 )
-
-// Role is a named set of permissions.
-type Role struct {
-	ID          int64
-	Name        string
-	Builtin     string
-	Permissions []Permission
-	Users       int
-	Tokens      int
-}
-
-// Has reports whether the role grants p. Unknown permissions are never granted,
-// not even to administrators, so that a missing declaration stays locked.
-func (r Role) Has(p Permission) bool {
-	return slices.Contains(Permissions, p) &&
-		(r.Builtin == BuiltinAdmin || slices.Contains(r.Permissions, p))
-}
 
 // User is an account. An account without a role is waiting for approval and
 // may do nothing at all.
@@ -78,21 +69,32 @@ type User struct {
 	ID        int64
 	Email     string
 	Name      string
-	Role      *Role
+	Role      Role
+	Modules   []Permission // of users; administrators need none
 	Locale    string
 	Disabled  bool
 	CreatedAt time.Time
 	LastSeen  *time.Time
 }
 
-// Waiting reports whether an administrator has not assigned a role yet.
-func (u User) Waiting() bool { return u.Role == nil }
+// Waiting reports whether an administrator has not approved the account yet.
+func (u User) Waiting() bool { return u.Role != RoleAdmin && u.Role != RoleUser }
 
 // Active reports whether the account may use the application at all.
-func (u User) Active() bool { return !u.Disabled && u.Role != nil }
+func (u User) Active() bool { return !u.Disabled && !u.Waiting() }
 
-// Can reports whether the account holds p.
-func (u User) Can(p Permission) bool { return u.Active() && u.Role.Has(p) }
+// Administrator reports whether the account may do everything.
+func (u User) Administrator() bool { return u.Active() && u.Role == RoleAdmin }
+
+// Can reports whether the account holds p. Unknown permissions are never granted, not even
+// to administrators, so that a missing declaration stays locked.
+func (u User) Can(p Permission) bool {
+	return u.Administrator() && slices.Contains(Permissions, p) || u.Active() && has(u.Modules, p)
+}
+
+func has(modules []Permission, p Permission) bool {
+	return slices.Contains(Modules, p) && slices.Contains(modules, p)
+}
 
 // Actor types recorded in the audit log.
 const (
@@ -104,13 +106,13 @@ const (
 	ActorAnyone  = "anyone"
 )
 
-// Token gives a program access. It acts for its owner, but only with permissions
-// that both the owner and Role have.
+// Token gives a program access. It acts for its owner, but only with modules that both the
+// owner and the token have.
 type Token struct {
-	ID     int64
-	Name   string
-	UserID int64
-	Role   Role
+	ID      int64
+	Name    string
+	UserID  int64
+	Modules []Permission
 	// Personal also opens history, lists and suggestions of the owner.
 	Personal  bool
 	CreatedAt time.Time
@@ -177,7 +179,7 @@ func (a Actor) Administrator() bool {
 	case ActorCLI, ActorSystem:
 		return true
 	case ActorUser:
-		return a.user != nil && a.user.Active() && a.user.Role.Builtin == BuiltinAdmin
+		return a.user != nil && a.user.Administrator()
 	default:
 		return false
 	}
@@ -194,8 +196,8 @@ func (a Actor) Can(p Permission) bool {
 		return a.user != nil && a.user.Can(p)
 	case ActorAgent:
 		// Whoever could change settings or accounts could also lift the limits of
-		// programs, so that stays with people.
-		return p != Settings && p != Users && a.user != nil && a.token != nil && a.user.Can(p) && a.token.Role.Has(p)
+		// programs, so that stays with people: these are no modules.
+		return a.user != nil && a.token != nil && a.user.Can(p) && has(a.token.Modules, p)
 	default:
 		return false
 	}

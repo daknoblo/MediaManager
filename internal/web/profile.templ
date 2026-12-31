@@ -24,17 +24,7 @@ type AuditData struct {
 	More    bool
 }
 
-func grantedPermissions(r *domain.Role) []domain.Permission {
-	var out []domain.Permission
-	for _, p := range domain.Permissions {
-		if r != nil && r.Has(p) {
-			out = append(out, p)
-		}
-	}
-	return out
-}
-
-// auditObject describes what an entry is about. Account and role entries carry
+// auditObject describes what an entry is about. Account entries carry
 // readable details, so their numeric ID adds nothing.
 func auditObject(e domain.AuditEntry) string {
 	object := strings.TrimSpace(e.ObjectType + " " + e.ObjectID)
@@ -64,10 +54,12 @@ templ profileBody(d ProfileData) {
 		<section class="card grid gap-2 text-sm">
 			<p class="break-all">{ d.Layout.T.T("notice.signedInAs", v.User.Email) }</p>
 			<p>{ d.Layout.T.T("users.role") }: <span class="badge">{ RoleName(d.Layout.T, v.User.Role) }</span></p>
-			if len(grantedPermissions(v.User.Role)) > 0 {
+			if v.User.Role == domain.RoleAdmin {
+				<p class="text-slate-400">{ d.Layout.T.T("role.hint.admin") }</p>
+			} else if len(v.User.Modules) > 0 {
 				<ul class="list-inside list-disc text-slate-400">
-					for _, p := range grantedPermissions(v.User.Role) {
-						<li>{ d.Layout.T.T(PermissionKey(p)) }</li>
+					for _, p := range v.User.Modules {
+						<li>{ d.Layout.T.T("module." + string(p)) }: { d.Layout.T.T("module.hint." + string(p)) }</li>
 					}
 				</ul>
 			}

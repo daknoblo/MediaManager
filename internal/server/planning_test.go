@@ -38,8 +38,8 @@ func planningFixture(t *testing.T) *accessFixture {
 	auditPublish(t, f.Server, c, result)
 	knownTitle(t, f.Server, media.Title{Kind: media.MediaSeries, TMDBID: 42, Name: "Owned series", Seasons: []media.Season{{Number: 1, EpisodeCount: 2}}})
 	knownTitle(t, f.Server, media.Title{Kind: media.MediaMovie, TMDBID: 7, Name: "Secret favourite", ReleaseDate: "2001-02-03"})
-	f.account(t, "alice@example.com", f.roleID(t, "User"))
-	f.account(t, "bob@example.com", f.roleID(t, "User"))
+	f.account(t, "alice@example.com")
+	f.account(t, "bob@example.com")
 	return f
 }
 

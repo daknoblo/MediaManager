@@ -60,8 +60,8 @@ func TestRingKeepsSecrets(t *testing.T) {
 		return id
 	}
 
-	viewer := domain.UserActor(domain.User{ID: 50, Role: &domain.Role{Permissions: []domain.Permission{domain.LibraryView}}})
-	loader := domain.UserActor(domain.User{ID: 51, Role: &domain.Role{Permissions: []domain.Permission{domain.LibraryView, domain.Download}}})
+	viewer := domain.UserActor(domain.User{ID: 50, Role: domain.RoleUser, Modules: []domain.Permission{domain.LibraryView}})
+	loader := domain.UserActor(domain.User{ID: 51, Role: domain.RoleUser, Modules: []domain.Permission{domain.LibraryView, domain.Download}})
 	for name, tc := range map[string]struct {
 		typ     string
 		payload any

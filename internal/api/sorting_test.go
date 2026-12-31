@@ -162,7 +162,7 @@ func TestProgramsDeleteVersionsOnlyIfAllowedAndNeverTheLast(t *testing.T) {
 	if out, isError := call(t, normal, "preview_removal", map[string]any{"file_ids": []any{small}}); !isError || errorCode(out) != agent.CodeForbidden {
 		t.Fatalf("the role for programs may not delete: %v", out)
 	}
-	session := f.connect(f.token(f.account("second@example.com", domain.BuiltinAdmin), f.role("", domain.BuiltinAdmin), false))
+	session := f.connect(f.token(f.account("second@example.com", domain.RoleAdmin), false, domain.Modules...))
 	path := "films/Glasshouse (2015)/Glasshouse.2015.720p.mkv"
 	remove := func() map[string]any {
 		t.Helper()
@@ -219,7 +219,7 @@ func TestProgramsCannotTakeARemakeForAVersion(t *testing.T) {
 		}
 	}
 	f.safety(config.SafetySettings{AgentsMayDelete: true})
-	session := f.connect(f.token(f.account("second@example.com", domain.BuiltinAdmin), f.role("", domain.BuiltinAdmin), false))
+	session := f.connect(f.token(f.account("second@example.com", domain.RoleAdmin), false, domain.Modules...))
 	out, _ := call(t, session, "list_review_items", map[string]any{"what": "files"})
 	if raw, _ := json.Marshal(out["items"]); !strings.Contains(string(raw), `"reason":"otherYear"`) || !strings.Contains(string(raw), "Glasshouse.1998") {
 		t.Errorf("unclear files: %s", raw)

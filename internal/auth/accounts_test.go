@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,27 +51,15 @@ func (f *fixture) user(t *testing.T, email string) domain.User {
 	return u
 }
 
-func (f *fixture) role(t *testing.T, name string) *int64 {
+// member adds a user with modules and returns it as an actor.
+func (f *fixture) member(t *testing.T, email string, modules ...domain.Permission) domain.Actor {
 	t.Helper()
-	r, err := f.roleByName(t.Context(), name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &r.ID
+	return f.add(t, email, domain.UserChange{Role: domain.RoleUser, Modules: modules})
 }
 
-func (f *fixture) addRole(t *testing.T, name string, perms ...domain.Permission) *int64 {
+func (f *fixture) add(t *testing.T, email string, v domain.UserChange) domain.Actor {
 	t.Helper()
-	if err := f.CreateRole(t.Context(), f.admin, name, perms); err != nil {
-		t.Fatal(err)
-	}
-	return f.role(t, name)
-}
-
-// member adds an account with a role and returns it as an actor.
-func (f *fixture) member(t *testing.T, email string, role *int64) domain.Actor {
-	t.Helper()
-	if err := f.AddUser(t.Context(), f.admin, email, "", role); err != nil {
+	if err := f.AddUser(t.Context(), f.admin, email, v); err != nil {
 		t.Fatal(err)
 	}
 	return domain.UserActor(f.user(t, email))
@@ -100,16 +90,16 @@ func TestLastAdministratorCannotBeRemoved(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
 	first := f.user(t, "admin@example.com")
-	userRole, adminRole := f.role(t, "User"), f.role(t, "Admin")
 	attempts := map[string]func(id int64) error{
-		"demote":      func(id int64) error { return f.UpdateUser(ctx, f.admin, id, domain.UserChange{RoleID: userRole}) },
-		"remove role": func(id int64) error { return f.UpdateUser(ctx, f.admin, id, domain.UserChange{}) },
+		"demote": func(id int64) error {
+			return f.UpdateUser(ctx, f.admin, id, domain.UserChange{Role: domain.RoleUser, Modules: domain.Modules})
+		},
 		"disable": func(id int64) error {
-			return f.UpdateUser(ctx, f.admin, id, domain.UserChange{RoleID: adminRole, Disabled: true})
+			return f.UpdateUser(ctx, f.admin, id, domain.UserChange{Role: domain.RoleAdmin, Disabled: true})
 		},
 		"delete":          func(id int64) error { return f.DeleteUser(ctx, f.admin, id) },
-		"command line":    func(int64) error { return f.SetRole(ctx, "admin@example.com", "User") },
-		"command line -r": func(int64) error { return f.SetRole(ctx, "admin@example.com", "none") },
+		"command line":    func(int64) error { return f.SetRole(ctx, "admin@example.com", domain.RoleUser, nil) },
+		"command line -r": func(int64) error { return f.SetRole(ctx, "admin@example.com", domain.RoleNone, nil) },
 	}
 	for name, try := range attempts {
 		if err := try(first.ID); !errors.Is(err, domain.ErrLastAdmin) {
@@ -117,7 +107,7 @@ func TestLastAdministratorCannotBeRemoved(t *testing.T) {
 		}
 	}
 	// A disabled administrator does not count as a second one.
-	f.member(t, "second@example.com", adminRole)
+	f.add(t, "second@example.com", domain.UserChange{Role: domain.RoleAdmin})
 	second := f.user(t, "second@example.com")
 	if err := attempts["disable"](second.ID); err != nil {
 		t.Fatal(err)
@@ -125,7 +115,7 @@ func TestLastAdministratorCannotBeRemoved(t *testing.T) {
 	if err := attempts["demote"](first.ID); !errors.Is(err, domain.ErrLastAdmin) {
 		t.Fatalf("demoted while the other administrator is disabled: %v", err)
 	}
-	if err := f.SetRole(ctx, "second@example.com", "admin"); err != nil {
+	if err := f.SetRole(ctx, "second@example.com", domain.RoleAdmin, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := attempts["demote"](first.ID); err != nil {
@@ -134,91 +124,135 @@ func TestLastAdministratorCannotBeRemoved(t *testing.T) {
 	if err := f.EnsureAdmin(ctx, "Admin@example.com"); err != nil {
 		t.Fatal(err)
 	}
-	if u := f.user(t, "admin@example.com"); u.Role == nil || u.Role.Builtin != domain.BuiltinAdmin {
+	if u := f.user(t, "admin@example.com"); !u.Administrator() {
 		t.Fatal("the start did not restore the configured administrator")
 	}
 }
 
-func TestRoleRules(t *testing.T) {
+func TestModuleRules(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
-	id := f.addRole(t, "Sorter", domain.Sort)
-	roles, err := f.Roles(ctx, f.admin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, r := range roles {
-		if r.Name == "Sorter" && !r.Has(domain.LibraryView) {
-			t.Error("sorting does not include viewing the library")
+	can := func(email string) (out []domain.Permission) {
+		t.Helper()
+		u := f.user(t, email)
+		for _, p := range append(slices.Clone(domain.Permissions), "", "invented") {
+			if u.Can(p) {
+				out = append(out, p)
+			}
 		}
-		if r.Has("") || r.Has("invented") {
-			t.Errorf("role %s grants an undeclared permission", r.Name)
-		}
+		return out
 	}
-	worker := f.member(t, "worker@example.com", id)
-	for name, tc := range map[string]struct {
-		got  error
-		want error
-	}{
-		"change administrator role": {f.UpdateRole(ctx, f.admin, *f.role(t, "Admin"), "Admin", nil), domain.ErrBuiltinRole},
-		"rename built-in role":      {f.UpdateRole(ctx, f.admin, *f.role(t, "User"), "Guest", nil), domain.ErrBuiltinRole},
-		"delete built-in role":      {f.DeleteRole(ctx, f.admin, *f.role(t, "User")), domain.ErrBuiltinRole},
-		"delete assigned role":      {f.DeleteRole(ctx, f.admin, *id), domain.ErrRoleInUse},
-		"duplicate name":            {f.CreateRole(ctx, f.admin, "sorter", nil), domain.ErrDuplicate},
-		"reserved name":             {f.CreateRole(ctx, f.admin, "None", nil), ErrInvalidInput},
-		"unknown permission":        {f.CreateRole(ctx, f.admin, "Odd", []domain.Permission{"root"}), ErrInvalidInput},
-		"change built-in rights":    {f.UpdateRole(ctx, f.admin, *f.role(t, "User"), "User", []domain.Permission{domain.Wish}), nil},
-		"without permission":        {f.CreateRole(ctx, worker, "Mine", nil), ErrForbidden},
+	for name, tc := range map[string]struct{ in, want []domain.Permission }{
+		"none":          {},
+		"wish":          {[]domain.Permission{domain.Wish}, []domain.Permission{domain.Wish}},
+		"sort":          {[]domain.Permission{domain.Sort}, []domain.Permission{domain.LibraryView, domain.Sort}},
+		"delete, twice": {[]domain.Permission{domain.Delete, domain.Delete}, []domain.Permission{domain.LibraryView, domain.Delete}},
+		"everything":    {domain.Modules, domain.Modules},
 	} {
-		if !errors.Is(tc.got, tc.want) {
-			t.Errorf("%s: %v, want %v", name, tc.got, tc.want)
+		email := strings.ReplaceAll(name, ", ", "-") + "@example.com"
+		f.member(t, email, tc.in...)
+		if got := can(email); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
 		}
 	}
-	if err := f.DeleteUser(ctx, f.admin, worker.UserID); err != nil {
-		t.Fatal(err)
+	id := f.user(t, "wish@example.com").ID
+	for name, v := range map[string]domain.UserChange{
+		"settings":     {Role: domain.RoleUser, Modules: []domain.Permission{domain.Settings}},
+		"accounts":     {Role: domain.RoleUser, Modules: []domain.Permission{domain.Wish, domain.Users}},
+		"invented":     {Role: domain.RoleUser, Modules: []domain.Permission{"root"}},
+		"unknown role": {Role: "owner"},
+		"no role":      {},
+	} {
+		if err := f.UpdateUser(ctx, f.admin, id, v); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
-	if err := f.DeleteRole(ctx, f.admin, *id); err != nil {
-		t.Fatalf("delete unused role: %v", err)
+	if got := can("wish@example.com"); !slices.Equal(got, []domain.Permission{domain.Wish}) {
+		t.Errorf("a refused change left %v", got)
+	}
+	// Modules do not come back when an administrator becomes a user.
+	for _, v := range []domain.UserChange{{Role: domain.RoleAdmin, Modules: domain.Modules}, {Role: domain.RoleUser}} {
+		if err := f.UpdateUser(ctx, f.admin, id, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := can("wish@example.com"); len(got) != 0 {
+		t.Errorf("after being an administrator: %v", got)
 	}
 }
 
-func TestAccountManagersCannotExceedTheirOwnRights(t *testing.T) {
+func TestOnlyAdministratorsManageAccounts(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
-	managerRole := f.addRole(t, "Manager", domain.Users, domain.LibraryView)
-	settingsRole := f.addRole(t, "Operator", domain.Settings)
-	viewerRole := f.addRole(t, "Viewer", domain.LibraryView)
-	manager := f.member(t, "manager@example.com", managerRole)
-	guest := f.member(t, "guest@example.com", nil)
-	operator := f.member(t, "operator@example.com", settingsRole)
+	user := f.member(t, "user@example.com", domain.Modules...)
+	waiting := f.add(t, "waiting@example.com", domain.UserChange{})
+	token, err := f.CreateToken(ctx, f.admin, "program", domain.Modules, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	program, err := f.Program(ctx, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := domain.UserChange{Role: domain.RoleAdmin}
+	for name, who := range map[string]domain.Actor{"user": user, "waiting": waiting, "program of an administrator": program, "nobody": {}} {
+		_, list := f.Users(ctx, who)
+		_, tokens := f.AllTokens(ctx, who)
+		_, create := f.CreateToken(ctx, who, "another", nil, false)
+		for what, err := range map[string]error{
+			"list": list, "tokens": tokens, "add": f.AddUser(ctx, who, "x@example.com", admin), "delete": f.DeleteUser(ctx, who, user.UserID),
+			"promote": f.UpdateUser(ctx, who, user.UserID, admin), "demote": f.UpdateUser(ctx, who, f.admin.UserID, domain.UserChange{Role: domain.RoleUser}),
+		} {
+			if !errors.Is(err, ErrForbidden) {
+				t.Errorf("%s, %s: %v", name, what, err)
+			}
+		}
+		if (create == nil) != (name == "user") {
+			t.Errorf("%s creates a token: %v", name, create)
+		}
+		if err := f.ChangeToken(ctx, who, program.TokenID(), domain.Modules); err == nil {
+			t.Errorf("%s changes a token", name)
+		}
+	}
+}
 
-	for name, err := range map[string]error{
-		"make self administrator":  f.UpdateUser(ctx, manager, manager.UserID, domain.UserChange{RoleID: f.role(t, "Admin")}),
-		"create administrator":     f.AddUser(ctx, manager, "x@example.com", "", f.role(t, "Admin")),
-		"extend own role":          f.UpdateRole(ctx, manager, *managerRole, "Manager", []domain.Permission{domain.Users, domain.Settings}),
-		"create stronger role":     f.CreateRole(ctx, manager, "Strong", []domain.Permission{domain.Settings}),
-		"weaken stronger role":     f.UpdateRole(ctx, manager, *settingsRole, "Operator", nil),
-		"disable stronger account": f.UpdateUser(ctx, manager, operator.UserID, domain.UserChange{RoleID: settingsRole, Disabled: true}),
-		"delete administrator":     f.DeleteUser(ctx, manager, f.admin.UserID),
-		"delete stronger role":     f.DeleteRole(ctx, manager, *f.addRole(t, "Unused", domain.Settings)),
+func TestOperatorsSetModules(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	const email = "user@example.com"
+	for _, step := range []struct {
+		role, list string
+		want       []domain.Permission
+	}{
+		{"User", "", nil},
+		{"user", "sort, wish", []domain.Permission{domain.LibraryView, domain.Sort, domain.Wish}},
+		{"user", "", []domain.Permission{domain.LibraryView, domain.Sort, domain.Wish}}, // unchanged
+		{"user", "none", nil},
+		{"admin", "", nil},
+		{"none", "", nil},
 	} {
-		if !errors.Is(err, ErrEscalation) {
-			t.Errorf("%s: %v", name, err)
+		role, err := ParseRole(step.role)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var modules []domain.Permission
+		if step.list != "" {
+			if modules, err = ParseModules(step.list); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := f.SetRole(ctx, email, role, modules); err != nil {
+			t.Fatal(err)
+		}
+		if u := f.user(t, email); u.Role != role || !slices.Equal(u.Modules, step.want) {
+			t.Errorf("%+v: %s %v", step, u.Role, u.Modules)
 		}
 	}
-	// Even a role with every permission is not the administrator role.
-	deputy := f.member(t, "deputy@example.com", f.addRole(t, "Deputy", domain.Permissions...))
-	for name, err := range map[string]error{
-		"deputy becomes administrator":  f.UpdateUser(ctx, deputy, deputy.UserID, domain.UserChange{RoleID: f.role(t, "Admin")}),
-		"deputy deletes administrator":  f.DeleteUser(ctx, deputy, f.admin.UserID),
-		"deputy disables administrator": f.UpdateUser(ctx, deputy, f.admin.UserID, domain.UserChange{RoleID: f.role(t, "Admin"), Disabled: true}),
-	} {
-		if !errors.Is(err, ErrEscalation) {
-			t.Errorf("%s: %v", name, err)
-		}
+	if _, err := ParseRole("Curator"); !errors.Is(err, ErrInvalidInput) {
+		t.Errorf("an old role: %v", err)
 	}
-	if err := f.UpdateUser(ctx, manager, guest.UserID, domain.UserChange{RoleID: viewerRole}); err != nil {
-		t.Fatalf("approve with an own permission: %v", err)
+	if _, err := ParseModules("wish,users"); !errors.Is(err, ErrInvalidInput) {
+		t.Errorf("accounts as a module: %v", err)
 	}
 }
 
@@ -273,7 +307,7 @@ func TestLoginLinkWorksOnceAndExpires(t *testing.T) {
 	if _, err := f.CreateLoginLink(ctx, "nobody@example.com"); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("link for an unknown account: %v", err)
 	}
-	f.member(t, "guest@example.com", nil)
+	f.add(t, "guest@example.com", domain.UserChange{})
 	if _, err := f.CreateLoginLink(ctx, "guest@example.com"); !errors.Is(err, ErrForbidden) {
 		t.Errorf("link for a waiting account: %v", err)
 	}
@@ -282,8 +316,8 @@ func TestLoginLinkWorksOnceAndExpires(t *testing.T) {
 func TestLosingAccessEndsSessionsAndLinks(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
-	role := f.role(t, "User")
-	guest := f.member(t, "guest@example.com", role)
+	guest := f.member(t, "guest@example.com")
+	user := domain.UserChange{Role: domain.RoleUser}
 	open := func() (session, link string) {
 		t.Helper()
 		token, err := f.CreateLoginLink(ctx, "guest@example.com")
@@ -298,13 +332,18 @@ func TestLosingAccessEndsSessionsAndLinks(t *testing.T) {
 		}
 		return session, link
 	}
-	for name, change := range map[string]domain.UserChange{"disabled": {RoleID: role, Disabled: true}, "without role": {}} {
+	for name, lock := range map[string]func() error{
+		"disabled": func() error {
+			return f.UpdateUser(ctx, f.admin, guest.UserID, domain.UserChange{Role: domain.RoleUser, Disabled: true})
+		},
+		"waiting": func() error { return f.SetRole(ctx, "guest@example.com", domain.RoleNone, nil) },
+	} {
 		session, link := open()
-		if err := f.UpdateUser(ctx, f.admin, guest.UserID, change); err != nil {
+		if err := lock(); err != nil {
 			t.Fatal(err)
 		}
 		// Restoring the account must not revive what was issued before.
-		if err := f.UpdateUser(ctx, f.admin, guest.UserID, domain.UserChange{RoleID: role}); err != nil {
+		if err := f.UpdateUser(ctx, f.admin, guest.UserID, user); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := f.SessionUser(ctx, session, client); !errors.Is(err, domain.ErrNotFound) {

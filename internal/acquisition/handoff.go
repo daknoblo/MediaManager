@@ -96,7 +96,7 @@ func (s *Service) Confirm(ctx context.Context, actor domain.Actor, hit int64, ag
 		return out, ErrGrabs
 	}
 	d := store.Download{Title: q.Title, Scope: q.Scope, Purpose: q.Purpose, FileID: q.FileID, Identity: h.Identity, Release: h.Name, IndexerID: h.IndexerID, Indexer: h.Indexer, Size: h.Size,
-		Link: h.Link, Origin: q.Origin, UserID: actor.UserID, Agent: actor.Agent(), Concealed: q.Concealed}
+		Link: h.Link, Origin: q.Origin, UserID: actor.UserID, Agent: actor.Agent(), Confirmed: store.ConfirmedBy(actor), Concealed: q.Concealed}
 	if d.Origin != domain.OriginWish {
 		d.Origin = domain.OriginPerson
 		if actor.Type == domain.ActorAgent {
@@ -199,12 +199,19 @@ func (s *Service) give(ctx context.Context, d store.Download, problem string) er
 }
 
 func (s *Service) submit(ctx context.Context, d store.Download) error {
+	// Whoever confirmed the release may have lost the permission while it waited.
+	who, err := s.store.Confirmer(ctx, d.Confirmed)
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return err
+	}
+	if err != nil || !who.Can(domain.Download) {
+		return s.give(ctx, d, domain.ProblemRights)
+	}
 	settings := s.cfg.Get().Downloads
 	if !settings.SABnzbd.Ready() || (!d.Loaded && !settings.Prowlarr.Ready()) {
 		return s.hold(ctx, d, domain.ProblemSetup, backoff(domain.ProblemSetup, 1))
 	}
-	// The permission was checked when somebody confirmed the release.
-	if reason, err := s.ops.Decide(domain.SystemActor(), fileops.Submit); err != nil {
+	if reason, err := s.ops.Decide(who, fileops.Submit); err != nil {
 		return err
 	} else if reason != "" {
 		return s.hold(ctx, d, domain.ProblemWhatIf, waitWhatIf)
@@ -258,7 +265,7 @@ func (s *Service) submit(ctx context.Context, d store.Download) error {
 	if err != nil || !moved {
 		return err
 	}
-	id, reason, err := s.ops.SubmitJob(ctx, domain.SystemActor(), job)
+	id, reason, err := s.ops.SubmitJob(ctx, who, job)
 	// The answer has to be stored even while the process is shutting down.
 	keep, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
@@ -492,10 +499,14 @@ func (s *Service) Retry(ctx context.Context, actor domain.Actor, id int64) (reas
 	}
 	s.changing.Lock()
 	defer s.changing.Unlock()
+	confirm := func() error { return s.store.ConfirmDownload(ctx, d.ID, store.ConfirmedBy(actor)) }
 	switch {
 	case d.State == domain.DownloadWaiting && d.Problem == domain.ProblemBusy:
 		return "", nil // goes on by itself
 	case d.State == domain.DownloadWaiting:
+		if err := confirm(); err != nil {
+			return "", err
+		}
 	case d.State == domain.DownloadUnclear && d.Problem == domain.ProblemNotFound:
 		if actor.Type != domain.ActorUser {
 			return "", ErrPerson // it may lead to a second download
@@ -503,6 +514,9 @@ func (s *Service) Retry(ctx context.Context, actor domain.Actor, id int64) (reas
 		job, err := s.findJob(ctx, d)
 		if err != nil {
 			return "", ErrOffline
+		}
+		if err := confirm(); err != nil {
+			return "", err
 		}
 		change := store.DownloadChange{State: domain.DownloadWaiting, Percent: -1, Checks: 0}
 		if job != "" {

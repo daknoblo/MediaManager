@@ -105,27 +105,20 @@ var userErrors = []struct {
 }{
 	{domain.ErrLastAdmin, "lastAdmin"},
 	{domain.ErrDuplicate, "duplicate"},
-	{domain.ErrRoleInUse, "inUse"},
-	{domain.ErrBuiltinRole, "builtin"},
 	{domain.ErrNotFound, "notFound"},
 	{auth.ErrInvalidInput, "invalid"},
-	{auth.ErrEscalation, "escalation"},
 }
 
 func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request) {
 	actor := auth.ActorFrom(r.Context())
 	users, err := s.access.Gate.Accounts.Users(r.Context(), actor)
-	var roles []domain.Role
-	if err == nil {
-		roles, err = s.access.Gate.Accounts.Roles(r.Context(), actor)
-	}
 	if err != nil {
 		s.log.Error("accounts unavailable", "err", err)
 		http.Error(w, s.translator(r).T("sources.storeError"), http.StatusInternalServerError)
 		return
 	}
 	t := s.translator(r)
-	d := web.UsersData{Layout: s.layout(r, web.NavUsers), Users: users, Roles: roles, Administrator: actor.Administrator()}
+	d := web.UsersData{Layout: s.layout(r, web.NavUsers), Users: users, Administrator: actor.Administrator()}
 	if d.Administrator {
 		if d.Links, err = s.history.Links(r.Context(), actor); err != nil {
 			s.log.Error("media server accounts unavailable", "err", err)
@@ -177,16 +170,18 @@ func (s *Server) finishUserChange(w http.ResponseWriter, r *http.Request, err er
 	}
 }
 
-func formRole(r *http.Request) (*int64, error) {
-	value := r.FormValue("role")
-	if value == "" {
-		return nil, nil
+// formAccount reads role, modules and the rest of an account. Accounts.checked decides
+// what of it is possible.
+func formAccount(r *http.Request) domain.UserChange {
+	return domain.UserChange{Name: r.FormValue("name"), Role: domain.Role(r.FormValue("role")), Modules: formModules(r), Disabled: r.FormValue("disabled") == "yes"}
+}
+
+func formModules(r *http.Request) []domain.Permission {
+	out := []domain.Permission{}
+	for _, p := range r.PostForm["module"] {
+		out = append(out, domain.Permission(p))
 	}
-	id, err := strconv.ParseInt(value, 10, 64)
-	if err != nil {
-		return nil, auth.ErrInvalidInput
-	}
-	return &id, nil
+	return out
 }
 
 func pathID(r *http.Request) (int64, error) {
@@ -197,31 +192,14 @@ func pathID(r *http.Request) (int64, error) {
 	return id, nil
 }
 
-func formPermissions(r *http.Request) []domain.Permission {
-	var out []domain.Permission
-	for _, p := range r.PostForm["permission"] {
-		out = append(out, domain.Permission(p))
-	}
-	return out
-}
-
 func (s *Server) handleAddUser(w http.ResponseWriter, r *http.Request) {
-	role, err := formRole(r)
-	if err == nil {
-		err = s.access.Gate.Accounts.AddUser(r.Context(), auth.ActorFrom(r.Context()), r.FormValue("email"), r.FormValue("name"), role)
-	}
-	s.finishUserChange(w, r, err)
+	s.finishUserChange(w, r, s.access.Gate.Accounts.AddUser(r.Context(), auth.ActorFrom(r.Context()), r.FormValue("email"), formAccount(r)))
 }
 
 func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
-	var role *int64
 	if err == nil {
-		role, err = formRole(r)
-	}
-	if err == nil {
-		err = s.access.Gate.Accounts.UpdateUser(r.Context(), auth.ActorFrom(r.Context()), id,
-			domain.UserChange{Name: r.FormValue("name"), RoleID: role, Disabled: r.FormValue("disabled") == "yes"})
+		err = s.access.Gate.Accounts.UpdateUser(r.Context(), auth.ActorFrom(r.Context()), id, formAccount(r))
 	}
 	s.finishUserChange(w, r, err)
 }
@@ -234,26 +212,6 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err == nil {
 		err = s.access.Gate.Accounts.DeleteUser(r.Context(), auth.ActorFrom(r.Context()), id)
-	}
-	s.finishUserChange(w, r, err)
-}
-
-func (s *Server) handleCreateRole(w http.ResponseWriter, r *http.Request) {
-	s.finishUserChange(w, r, s.access.Gate.Accounts.CreateRole(r.Context(), auth.ActorFrom(r.Context()), r.FormValue("name"), formPermissions(r)))
-}
-
-func (s *Server) handleUpdateRole(w http.ResponseWriter, r *http.Request) {
-	id, err := pathID(r)
-	if err == nil {
-		err = s.access.Gate.Accounts.UpdateRole(r.Context(), auth.ActorFrom(r.Context()), id, r.FormValue("name"), formPermissions(r))
-	}
-	s.finishUserChange(w, r, err)
-}
-
-func (s *Server) handleDeleteRole(w http.ResponseWriter, r *http.Request) {
-	id, err := pathID(r)
-	if err == nil {
-		err = s.access.Gate.Accounts.DeleteRole(r.Context(), auth.ActorFrom(r.Context()), id)
 	}
 	s.finishUserChange(w, r, err)
 }

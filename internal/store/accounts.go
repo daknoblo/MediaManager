@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -39,142 +40,34 @@ func duplicate(err error) error {
 	return err
 }
 
-// Roles returns every role, built-in roles first.
-func (s *Store) Roles(ctx context.Context) ([]domain.Role, error) { return roles(ctx, s.db) }
-
-func roles(ctx context.Context, q querier) ([]domain.Role, error) {
-	rows, err := q.QueryContext(ctx, `
-        SELECT r.id, r.name, COALESCE(r.builtin, ''), (SELECT COUNT(*) FROM users u WHERE u.role_id = r.id), (SELECT COUNT(*) FROM api_tokens k WHERE k.role_id = r.id)
-        FROM roles r ORDER BY CASE r.builtin WHEN 'admin' THEN 0 WHEN 'user' THEN 1 WHEN 'agent' THEN 2 ELSE 3 END, r.name`)
-	if err != nil {
-		return nil, fmt.Errorf("store: list roles: %w", err)
+// setModules replaces the modules of an account or token.
+func setModules(ctx context.Context, q querier, table, column string, id int64, modules []domain.Permission) error {
+	if _, err := q.ExecContext(ctx, `DELETE FROM `+table+` WHERE `+column+` = ?`, id); err != nil {
+		return fmt.Errorf("store: change modules: %w", err)
 	}
-	var out []domain.Role
-	for rows.Next() {
-		var r domain.Role
-		if err := rows.Scan(&r.ID, &r.Name, &r.Builtin, &r.Users, &r.Tokens); err != nil {
-			_ = rows.Close()
-			return nil, fmt.Errorf("store: list roles: %w", err)
-		}
-		out = append(out, r)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, fmt.Errorf("store: list roles: %w", err)
-	}
-	perms, err := q.QueryContext(ctx, `SELECT role_id, permission FROM role_permissions`)
-	if err != nil {
-		return nil, fmt.Errorf("store: list permissions: %w", err)
-	}
-	defer perms.Close()
-	granted := map[int64][]domain.Permission{}
-	for perms.Next() {
-		var id int64
-		var p domain.Permission
-		if err := perms.Scan(&id, &p); err != nil {
-			return nil, fmt.Errorf("store: list permissions: %w", err)
-		}
-		granted[id] = append(granted[id], p)
-	}
-	for i := range out {
-		if out[i].Builtin == domain.BuiltinAdmin {
-			out[i].Permissions = append([]domain.Permission(nil), domain.Permissions...)
-			continue
-		}
-		normalized := []domain.Permission{}
-		for _, p := range domain.Permissions {
-			for _, g := range granted[out[i].ID] {
-				if g == p {
-					normalized = append(normalized, p)
-				}
-			}
-		}
-		out[i].Permissions = normalized
-	}
-	return out, perms.Err()
-}
-
-func setPermissions(ctx context.Context, q querier, roleID int64, perms []domain.Permission) error {
-	if _, err := q.ExecContext(ctx, `DELETE FROM role_permissions WHERE role_id = ?`, roleID); err != nil {
-		return err
-	}
-	for _, p := range perms {
-		if _, err := q.ExecContext(ctx, `INSERT INTO role_permissions(role_id, permission) VALUES(?, ?)`, roleID, string(p)); err != nil {
-			return err
+	for _, p := range modules {
+		if _, err := q.ExecContext(ctx, `INSERT INTO `+table+`(`+column+`, module) VALUES(?, ?)`, id, string(p)); err != nil {
+			return fmt.Errorf("store: change modules: %w", err)
 		}
 	}
 	return nil
 }
 
-// CreateRole adds a custom role.
-func (s *Store) CreateRole(ctx context.Context, name string, perms []domain.Permission) (int64, error) {
-	var id int64
-	err := s.tx(ctx, func(q querier) error {
-		res, err := q.ExecContext(ctx, `INSERT INTO roles(name) VALUES(?)`, name)
-		if err != nil {
-			return duplicate(err)
+// modules reads a list that a query has joined with spaces, in display order.
+func modules(joined string) []domain.Permission {
+	out := []domain.Permission{}
+	list := strings.Fields(joined)
+	for _, p := range domain.Modules {
+		if slices.Contains(list, string(p)) {
+			out = append(out, p)
 		}
-		if id, err = res.LastInsertId(); err != nil {
-			return err
-		}
-		return setPermissions(ctx, q, id, perms)
-	})
-	return id, err
+	}
+	return out
 }
 
-// UpdateRole changes a role. The administrator role is immutable and built-in
-// roles keep their name.
-func (s *Store) UpdateRole(ctx context.Context, id int64, name string, perms []domain.Permission) error {
-	return s.tx(ctx, func(q querier) error {
-		var builtin, current string
-		err := q.QueryRowContext(ctx, `SELECT COALESCE(builtin, ''), name FROM roles WHERE id = ?`, id).Scan(&builtin, &current)
-		if errors.Is(err, sql.ErrNoRows) {
-			return domain.ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
-		if builtin == domain.BuiltinAdmin || (builtin != "" && name != current) {
-			return domain.ErrBuiltinRole
-		}
-		if _, err := q.ExecContext(ctx, `UPDATE roles SET name = ? WHERE id = ?`, name, id); err != nil {
-			return duplicate(err)
-		}
-		return setPermissions(ctx, q, id, perms)
-	})
-}
-
-// DeleteRole removes an unused custom role.
-func (s *Store) DeleteRole(ctx context.Context, id int64) error {
-	return s.tx(ctx, func(q querier) error {
-		var builtin string
-		var users int
-		err := q.QueryRowContext(ctx, `SELECT COALESCE(builtin, ''), (SELECT COUNT(*) FROM users WHERE role_id = roles.id) + (SELECT COUNT(*) FROM api_tokens WHERE role_id = roles.id) FROM roles WHERE id = ?`, id).Scan(&builtin, &users)
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			return domain.ErrNotFound
-		case err != nil:
-			return err
-		case builtin != "":
-			return domain.ErrBuiltinRole
-		case users > 0:
-			return domain.ErrRoleInUse
-		}
-		_, err = q.ExecContext(ctx, `DELETE FROM roles WHERE id = ?`, id)
-		return err
-	})
-}
-
-const userColumns = `id, email, name, role_id, locale, disabled, created_at, last_seen`
+const userColumns = `id, email, name, COALESCE(role, ''), COALESCE((SELECT group_concat(module, ' ') FROM user_modules m WHERE m.user_id = users.id), ''), locale, disabled, created_at, last_seen`
 
 func queryUsers(ctx context.Context, q querier, where string, args ...any) ([]domain.User, error) {
-	all, err := roles(ctx, q)
-	if err != nil {
-		return nil, err
-	}
-	byID := map[int64]domain.Role{}
-	for _, r := range all {
-		byID[r.ID] = r
-	}
 	rows, err := q.QueryContext(ctx, `SELECT `+userColumns+` FROM users `+where, args...)
 	if err != nil {
 		return nil, fmt.Errorf("store: query users: %w", err)
@@ -183,19 +76,12 @@ func queryUsers(ctx context.Context, q querier, where string, args ...any) ([]do
 	var out []domain.User
 	for rows.Next() {
 		var u domain.User
-		var roleID sql.NullInt64
-		var created string
+		var granted, created string
 		var seen sql.NullString
-		if err := rows.Scan(&u.ID, &u.Email, &u.Name, &roleID, &u.Locale, &u.Disabled, &created, &seen); err != nil {
+		if err := rows.Scan(&u.ID, &u.Email, &u.Name, &u.Role, &granted, &u.Locale, &u.Disabled, &created, &seen); err != nil {
 			return nil, fmt.Errorf("store: scan user: %w", err)
 		}
-		if roleID.Valid {
-			role, ok := byID[roleID.Int64]
-			if !ok {
-				return nil, fmt.Errorf("store: user %d has an unknown role", u.ID)
-			}
-			u.Role = &role
-		}
+		u.Modules = modules(granted)
 		u.CreatedAt, _ = time.Parse(timeLayout, created)
 		if seen.Valid {
 			if t, err := time.Parse(timeLayout, seen.String); err == nil {
@@ -220,7 +106,7 @@ func oneUser(ctx context.Context, q querier, where string, args ...any) (domain.
 
 // Users returns every account, waiting accounts first.
 func (s *Store) Users(ctx context.Context) ([]domain.User, error) {
-	return queryUsers(ctx, s.db, `ORDER BY role_id IS NOT NULL, email`)
+	return queryUsers(ctx, s.db, `ORDER BY role IS NOT NULL, email`)
 }
 
 // UserByID returns one account.
@@ -233,18 +119,25 @@ func (s *Store) UserByEmail(ctx context.Context, email string) (domain.User, err
 	return oneUser(ctx, s.db, `WHERE email = ?`, email)
 }
 
-// CreateUser adds an account; a nil role leaves it waiting for approval.
-func (s *Store) CreateUser(ctx context.Context, email, name string, roleID *int64) (int64, error) {
-	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO users(email, name, role_id, created_at) VALUES(?, ?, ?, ?)`,
-		email, name, roleID, time.Now().UTC().Format(timeLayout))
-	if err != nil {
-		return 0, fmt.Errorf("store: create user: %w", duplicate(err))
-	}
-	return res.LastInsertId()
+// CreateUser adds an account; without a role it waits for approval.
+func (s *Store) CreateUser(ctx context.Context, email string, v domain.UserChange) (int64, error) {
+	var id int64
+	err := s.tx(ctx, func(q querier) error {
+		res, err := q.ExecContext(ctx,
+			`INSERT INTO users(email, name, role, disabled, created_at) VALUES(?, ?, NULLIF(?, ''), ?, ?)`,
+			email, v.Name, string(v.Role), v.Disabled, time.Now().UTC().Format(timeLayout))
+		if err != nil {
+			return fmt.Errorf("store: create user: %w", duplicate(err))
+		}
+		if id, err = res.LastInsertId(); err != nil {
+			return err
+		}
+		return setModules(ctx, q, "user_modules", "user_id", id, v.Modules)
+	})
+	return id, err
 }
 
-const activeAdmins = `SELECT COUNT(*) FROM users u JOIN roles r ON r.id = u.role_id WHERE r.builtin = 'admin' AND u.disabled = 0`
+const activeAdmins = `SELECT COUNT(*) FROM users WHERE role = 'admin' AND disabled = 0`
 
 // keepAdmin runs fn and rejects it if it removes the last active administrator.
 func keepAdmin(ctx context.Context, q querier, fn func() error) error {
@@ -268,15 +161,18 @@ func keepAdmin(ctx context.Context, q querier, fn func() error) error {
 func (s *Store) UpdateUser(ctx context.Context, id int64, change domain.UserChange) error {
 	return s.tx(ctx, func(q querier) error {
 		return keepAdmin(ctx, q, func() error {
-			res, err := q.ExecContext(ctx, `UPDATE users SET name = ?, role_id = ?, disabled = ? WHERE id = ?`,
-				change.Name, change.RoleID, change.Disabled, id)
+			res, err := q.ExecContext(ctx, `UPDATE users SET name = ?, role = NULLIF(?, ''), disabled = ? WHERE id = ?`,
+				change.Name, string(change.Role), change.Disabled, id)
 			if err != nil {
 				return err
 			}
 			if n, err := res.RowsAffected(); err != nil || n != 1 {
 				return errors.Join(err, domain.ErrNotFound)
 			}
-			if change.Disabled || change.RoleID == nil {
+			if err := setModules(ctx, q, "user_modules", "user_id", id, change.Modules); err != nil {
+				return err
+			}
+			if change.Disabled || change.Role == domain.RoleNone {
 				for _, table := range []string{"sessions", "login_links"} {
 					if _, err := q.ExecContext(ctx, `DELETE FROM `+table+` WHERE user_id = ?`, id); err != nil {
 						return err
@@ -319,7 +215,7 @@ func (s *Store) TouchUser(ctx context.Context, id int64, at time.Time) error {
 // WaitingUsers counts accounts without a role.
 func (s *Store) WaitingUsers(ctx context.Context) (int, error) {
 	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE role_id IS NULL AND disabled = 0`).Scan(&n)
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE role IS NULL AND disabled = 0`).Scan(&n)
 	return n, err
 }
 

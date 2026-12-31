@@ -1,7 +1,7 @@
 // Package agent offers MediaManager to programs. Every operation is defined once with
 // the permission it needs; the HTTP interface and the MCP server only translate. What
 // may have an effect is not decided here but in internal/fileops, and nothing here
-// changes settings, accounts, roles or tokens.
+// changes settings, accounts, modules or tokens.
 package agent
 
 import (

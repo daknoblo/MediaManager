@@ -168,7 +168,7 @@ func newFixture(t *testing.T, most int) *fixture {
 	log := slog.New(slog.NewTextHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	trail := audit.New(st, log)
 	f.accounts = auth.NewAccounts(st, trail)
-	f.admin = domain.UserActor(f.account("admin@example.com", domain.BuiltinAdmin))
+	f.admin = domain.UserActor(f.account("admin@example.com", domain.RoleAdmin))
 	settings := cfg.Get()
 	settings.TMDB = config.TMDBSettings{APIKey: "tmdb-secret-key", Language: "en-US", Region: "DE"}
 	settings.Downloads.SABnzbd = config.ServiceSettings{URL: f.sab.URL, APIKey: fakes.SABKey}
@@ -206,11 +206,10 @@ func newFixture(t *testing.T, most int) *fixture {
 	return f
 }
 
-// account creates an active account whose role has these permissions.
-func (f *fixture) account(email, builtin string, permissions ...domain.Permission) domain.User {
+// account creates an active account with these modules.
+func (f *fixture) account(email string, role domain.Role, modules ...domain.Permission) domain.User {
 	f.t.Helper()
-	role := f.role(email, builtin, permissions...)
-	id, err := f.st.CreateUser(f.t.Context(), email, "", &role)
+	id, err := f.st.CreateUser(f.t.Context(), email, domain.UserChange{Role: role, Modules: modules})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -221,28 +220,10 @@ func (f *fixture) account(email, builtin string, permissions ...domain.Permissio
 	return u
 }
 
-func (f *fixture) role(name, builtin string, permissions ...domain.Permission) int64 {
-	f.t.Helper()
-	roles, err := f.st.Roles(f.t.Context())
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	for _, r := range roles {
-		if (builtin != "" && r.Builtin == builtin) || (builtin == "" && r.Name == name) {
-			return r.ID
-		}
-	}
-	id, err := f.st.CreateRole(f.t.Context(), name, permissions)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	return id
-}
-
-func (f *fixture) token(owner domain.User, role int64, personal bool) string {
+func (f *fixture) token(owner domain.User, personal bool, modules ...domain.Permission) string {
 	f.t.Helper()
 	f.names++
-	secret, err := f.accounts.CreateToken(f.t.Context(), domain.UserActor(owner), "program "+strconv.Itoa(f.names), role, personal)
+	secret, err := f.accounts.CreateToken(f.t.Context(), domain.UserActor(owner), "program "+strconv.Itoa(f.names), modules, personal)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -371,24 +352,38 @@ func TestRightsMatrix(t *testing.T) {
 		can      []domain.Permission
 		personal bool
 	}
-	everything := append(slices.Clone(domain.Permissions), domain.Permission(""))
+	everything := append(slices.Clone(domain.Modules), domain.Permission(""))
 	var callers []who
-	admin := f.account("owner@example.com", domain.BuiltinAdmin)
+	admin := f.account("owner@example.com", domain.RoleAdmin)
 	for i, p := range everything {
 		var only []domain.Permission
 		if p != "" {
 			only = []domain.Permission{p}
 		}
 		name := "only " + string(p)
-		role := f.role(name, "", only...)
-		callers = append(callers, who{"token " + name, f.token(admin, role, false), only, false})
-		owner := f.account(fmt.Sprintf("p%d@example.com", i), "", only...)
-		callers = append(callers, who{"owner " + name, f.token(owner, *roleOf(owner), i%2 == 0), only, i%2 == 0})
+		// What needs the library brings it along.
+		only, err := domain.NormalizeModules(only)
+		if err != nil {
+			t.Fatal(err)
+		}
+		callers = append(callers, who{"token " + name, f.token(admin, false, only...), only, false})
+		owner := f.account(fmt.Sprintf("p%d@example.com", i), domain.RoleUser, domain.Modules...)
+		callers = append(callers, who{"owner " + name, f.token(owner, i%2 == 0, domain.Modules...), only, i%2 == 0})
+		// The token keeps its modules, and its owner loses all others.
+		if err := f.accounts.UpdateUser(t.Context(), f.admin, owner.ID, domain.UserChange{Role: domain.RoleUser, Modules: only}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	for i, set := range [][]domain.Permission{{domain.LibraryView, domain.Download}, {domain.Download, domain.Delete}} {
-		callers = append(callers, who{fmt.Sprint(set), f.token(admin, f.role(fmt.Sprintf("set %d", i), "", set...), false), set, false})
+	for _, set := range [][]domain.Permission{{domain.LibraryView, domain.Download}, {domain.LibraryView, domain.Download, domain.Delete}} {
+		callers = append(callers, who{fmt.Sprint(set), f.token(admin, false, set...), set, false})
 	}
-	callers = append(callers, who{"admin", f.token(admin, f.role("", domain.BuiltinAdmin), true), domain.Permissions, true})
+	for _, off := range domain.Modules {
+		rest := slices.DeleteFunc(slices.Clone(domain.Modules), func(p domain.Permission) bool {
+			return p == off || off == domain.LibraryView && domain.NeedsLibrary(p)
+		})
+		callers = append(callers, who{"all but " + string(off), f.token(admin, false, rest...), rest, false})
+	}
+	callers = append(callers, who{"admin", f.token(admin, true, domain.Modules...), domain.Modules, true})
 	for _, c := range callers {
 		session := f.connect(c.token)
 		tools, err := session.ListTools(t.Context(), nil)
@@ -456,12 +451,10 @@ func TestRightsMatrix(t *testing.T) {
 	}
 }
 
-func roleOf(u domain.User) *int64 { return &u.Role.ID }
-
 func TestOnlyTokensGetIn(t *testing.T) {
 	f := newFixture(t, 0)
-	owner := f.account("owner@example.com", "", domain.LibraryView)
-	token := f.token(owner, *roleOf(owner), false)
+	owner := f.account("owner@example.com", domain.RoleUser, domain.LibraryView)
+	token := f.token(owner, false, domain.LibraryView)
 	const path = Prefix + "/overview"
 	expect := func(name string, want int, method, path, token string, change ...func(*http.Request)) {
 		t.Helper()
@@ -488,12 +481,12 @@ func TestOnlyTokensGetIn(t *testing.T) {
 		t.Error("the token is in the log")
 	}
 
-	if err := f.accounts.UpdateUser(t.Context(), f.admin, owner.ID, domain.UserChange{RoleID: roleOf(owner), Disabled: true}); err != nil {
+	if err := f.accounts.UpdateUser(t.Context(), f.admin, owner.ID, domain.UserChange{Role: owner.Role, Modules: owner.Modules, Disabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	expect("disabled owner", 403, "GET", path, token)
 	expect("disabled owner over MCP", 403, "POST", "/mcp", token)
-	if err := f.accounts.UpdateUser(t.Context(), f.admin, owner.ID, domain.UserChange{RoleID: roleOf(owner)}); err != nil {
+	if err := f.accounts.UpdateUser(t.Context(), f.admin, owner.ID, domain.UserChange{Role: owner.Role, Modules: owner.Modules}); err != nil {
 		t.Fatal(err)
 	}
 	expect("enabled again", 200, "GET", path, token)
@@ -519,8 +512,8 @@ func TestOnlyTokensGetIn(t *testing.T) {
 
 func (f *fixture) agentToken() string {
 	f.t.Helper()
-	owner := f.account("owner@example.com", domain.BuiltinAdmin)
-	return f.token(owner, f.role("", domain.BuiltinAgent), false)
+	owner := f.account("owner@example.com", domain.RoleAdmin)
+	return f.token(owner, false, domain.LibraryView, domain.Sort, domain.Download, domain.Wish)
 }
 
 func wait(t *testing.T, what string, ok func() bool) {
@@ -594,7 +587,7 @@ func TestProgramLoadsARelease(t *testing.T) {
 	}
 
 	// Another role may, but only once the setting allows it to programs.
-	deleter := f.connect(f.token(f.account("second@example.com", domain.BuiltinAdmin), f.role("", domain.BuiltinAdmin), false))
+	deleter := f.connect(f.token(f.account("second@example.com", domain.RoleAdmin), false, domain.Modules...))
 	session = deleter
 	remove := func() map[string]any {
 		t.Helper()
@@ -676,8 +669,8 @@ func TestHiddenFoldersStayHidden(t *testing.T) {
 	f.addFile("hidden", true, "Glasshouse (2015)/Glasshouse (2015) secret cut.mkv", 1)
 	secret := f.addFile("hidden", true, "Concealed (2015)/Concealed (2015).mkv", 2)
 	f.prow.Indexers[0].Releases = []string{"Concealed.2015.2160p.WEB.x265-GRP"}
-	owner := f.account("owner@example.com", domain.BuiltinAdmin)
-	session := f.connect(f.token(owner, f.role("", domain.BuiltinAdmin), true))
+	owner := f.account("owner@example.com", domain.RoleAdmin)
+	session := f.connect(f.token(owner, true, domain.Modules...))
 	person := domain.UserActor(owner)
 	if list, err := f.files.Files(t.Context(), person, inventory.FileQuery{Size: 100}); err != nil || list.Total != 3 {
 		t.Fatalf("the owner sees %d files, %v", list.Total, err)

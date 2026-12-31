@@ -408,7 +408,7 @@ func (s *Server) profileTokens(r *http.Request) web.TokensData {
 	var err error
 	actor := auth.ActorFrom(r.Context())
 	if d.List, err = s.access.Gate.Accounts.Tokens(r.Context(), actor); err == nil {
-		d.Roles, err = s.access.Gate.Accounts.TokenRoles(r.Context(), actor)
+		d.Modules, err = s.access.Gate.Accounts.TokenModules(actor)
 	}
 	if err != nil {
 		s.log.Error("tokens unavailable", "err", err)
@@ -439,8 +439,7 @@ func (s *Server) tokenCode(err error) string {
 // handleCreateToken shows the new token in its answer. It is stored nowhere, so there
 // is no page to come back to.
 func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
-	role, _ := strconv.ParseInt(r.PostForm.Get("role"), 10, 64)
-	secret, err := s.access.Gate.Accounts.CreateToken(r.Context(), auth.ActorFrom(r.Context()), r.PostForm.Get("name"), role, r.PostForm.Get("personal") == "1")
+	secret, err := s.access.Gate.Accounts.CreateToken(r.Context(), auth.ActorFrom(r.Context()), r.PostForm.Get("name"), formModules(r), r.PostForm.Get("personal") == "1")
 	if errors.Is(err, domain.ErrForbidden) || errors.Is(err, auth.ErrForbidden) {
 		http.Error(w, s.translator(r).T("notice.forbidden.message"), http.StatusForbidden)
 		return
@@ -454,6 +453,27 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 		d.Tokens.New = secret
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	s.render(w, r, web.Profile(d))
+}
+
+// handleChangeToken switches modules of an own token. The program keeps its token.
+func (s *Server) handleChangeToken(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err == nil {
+		err = s.access.Gate.Accounts.ChangeToken(r.Context(), auth.ActorFrom(r.Context()), id, formModules(r))
+	}
+	if errors.Is(err, auth.ErrForbidden) {
+		http.Error(w, s.translator(r).T("notice.forbidden.message"), http.StatusForbidden)
+		return
+	}
+	d := s.profileData(r)
+	if err != nil {
+		d.Tokens.Error = s.tokenCode(err)
+		noteOutcome(r, outcomeOf(http.StatusBadRequest), d.Tokens.Error)
+	} else {
+		markAudited(r)
+		d.Tokens.Changed = true
+	}
 	s.render(w, r, web.Profile(d))
 }
 
@@ -471,7 +491,7 @@ func (s *Server) handleRevokeToken(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		markAudited(r)
-	case errors.Is(err, auth.ErrForbidden), errors.Is(err, auth.ErrEscalation):
+	case errors.Is(err, auth.ErrForbidden):
 		http.Error(w, s.translator(r).T("notice.forbidden.message"), http.StatusForbidden)
 		return
 	default:

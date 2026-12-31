@@ -35,8 +35,8 @@ func newIntakeFixture(t *testing.T) *accessFixture {
 			t.Fatalf("%v: %d %s", form, w.Code, w.Header().Get("Location"))
 		}
 	}
-	f.account(t, "sorter@example.com", f.role(t, "sorter", domain.LibraryView, domain.Sort))
-	f.account(t, "deleter@example.com", f.role(t, "deleter", domain.LibraryView, domain.Sort, domain.Delete))
+	f.account(t, "sorter@example.com", domain.LibraryView, domain.Sort)
+	f.account(t, "deleter@example.com", domain.LibraryView, domain.Sort, domain.Delete)
 	f.look(t)
 	return f
 }

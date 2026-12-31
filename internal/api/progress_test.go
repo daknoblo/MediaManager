@@ -14,7 +14,7 @@ func TestProgramsFollowTheChain(t *testing.T) {
 	f := newFixture(t, 0)
 	f.safety(config.SafetySettings{})
 	session := f.connect(f.agentToken())
-	reader := f.connect(f.token(f.account("reader@example.com", domain.BuiltinAdmin), f.role("reader", "", domain.LibraryView), false))
+	reader := f.connect(f.token(f.account("reader@example.com", domain.RoleAdmin), false, domain.LibraryView))
 	progress := func(who string) map[string]any {
 		t.Helper()
 		s := session

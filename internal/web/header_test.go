@@ -51,8 +51,8 @@ func TestNavigationIsGroupedByArea(t *testing.T) {
 		part, _, _ := strings.Cut(rest, end)
 		return part
 	}
-	user := WithViewer(context.Background(), Viewer{User: domain.User{ID: 2, Email: "user@example.com", Role: &domain.Role{}}})
-	wisher := WithViewer(context.Background(), Viewer{User: domain.User{ID: 3, Email: "wisher@example.com", Role: &domain.Role{Permissions: []domain.Permission{domain.Wish}}}})
+	user := WithViewer(context.Background(), Viewer{User: domain.User{ID: 2, Email: "user@example.com", Role: domain.RoleUser}})
+	wisher := WithViewer(context.Background(), Viewer{User: domain.User{ID: 3, Email: "wisher@example.com", Role: domain.RoleUser, Modules: []domain.Permission{domain.Wish}}})
 	for name, tc := range map[string]struct {
 		ctx      context.Context
 		active   string

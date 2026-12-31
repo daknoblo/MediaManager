@@ -13,7 +13,7 @@ It collects what matters to you and stays current while it is open:
 - titles, gaps and the space that could be saved
 - your next releases, what you are watching and a few suggestions
 
-You only see what your role allows. Somebody who may only wish finds the own wishes there
+You only see what your account allows. Somebody who may only wish finds the own wishes there
 with how far they are, but no names of releases, programs or people.
 
 ## Watchlist
@@ -30,7 +30,7 @@ page:
 
 The **virtual collection** is something else: it is shared by all accounts and holds
 titles the library should get. They are listed as gaps until they are there. Adding
-titles to it needs the permission *Load*. A title can be on both lists. Its page also takes
+titles to it needs the module *Manage downloads*. A title can be on both lists. Its page also takes
 the collection of another installation from the file that one saves as *Export sync state*
 under **Settings > Other**. That only adds titles.
 
@@ -128,7 +128,7 @@ long a title stays. Check with the service before you cancel.
 
 ## Wishes
 
-With the permission *Wish for titles*, title pages let you wish for a movie, a
+With the module *Wishes*, title pages let you wish for a movie, a
 series or one season, with a note. Titles the library already has and wishes you
 already made are refused. People with *Approve or reject wishes* decide under
 **Planning > Wishes** and can leave a note; you see the decision there. One decision
@@ -136,7 +136,7 @@ counts for everybody who asked for the same thing. Whoever may decide can also d
 about own wishes.
 
 A wish is only a request. If [downloads](downloads.md) are set up, an approval starts a
-search; something is loaded only when somebody with the permission *Load* chooses a
+search; something is loaded only when somebody with the module *Manage downloads* chooses a
 release. You see how far it is. They can also add an approved title to the virtual
 collection, so that it is listed as a gap.
 
@@ -161,7 +161,7 @@ Choose streaming services in two independent columns:
 
 The list comes from TMDB for the configured region and is renewed weekly. Plans
 with ads and channels booked through another service are grouped with their
-provider. If a group is wrong, people with the *Settings* permission can correct it
+provider. If a group is wrong, administrators can correct it
 at the bottom of the page, for everyone. Services that disappear from TMDB are
 marked and keep your choice.
 

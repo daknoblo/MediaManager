@@ -5,24 +5,21 @@ import (
 	"time"
 )
 
-// Reasons an account or role change is refused.
+// Reasons an account change is refused.
 var (
-	// ErrNotFound means the account, role or token does not exist.
+	// ErrNotFound means the account or token does not exist.
 	ErrNotFound = errors.New("not found")
-	// ErrDuplicate means the email address or role name is already taken.
+	// ErrDuplicate means the email address or name is already taken.
 	ErrDuplicate = errors.New("already exists")
 	// ErrLastAdmin protects against removing the last active administrator.
 	ErrLastAdmin = errors.New("at least one active administrator must remain")
-	// ErrRoleInUse means accounts or tokens still use the role.
-	ErrRoleInUse = errors.New("the role is still assigned to accounts")
-	// ErrBuiltinRole means the role cannot be changed that way.
-	ErrBuiltinRole = errors.New("built-in roles cannot be changed this way")
 )
 
 // UserChange describes the administrative fields of an account.
 type UserChange struct {
 	Name     string
-	RoleID   *int64
+	Role     Role
+	Modules  []Permission // of users
 	Disabled bool
 }
 

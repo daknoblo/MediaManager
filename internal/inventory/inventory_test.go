@@ -188,14 +188,14 @@ func newFixture(t *testing.T) *fixture {
 	f.finders = func(config.Settings) []finder { return []finder{f.tmdb} }
 
 	actor := func(email string, permissions ...domain.Permission) domain.Actor {
-		role := domain.Role{ID: 1, Name: email, Permissions: permissions}
+		role := domain.RoleUser
 		if email == "admin@example.com" {
-			role.Builtin = domain.BuiltinAdmin
+			role = domain.RoleAdmin
 		}
-		return domain.UserActor(domain.User{ID: int64(len(email)), Email: email, Role: &role})
+		return domain.UserActor(domain.User{ID: int64(len(email)), Email: email, Role: role, Modules: permissions})
 	}
 	f.admin = actor("admin@example.com")
-	f.viewer = actor("viewer@example.com", domain.LibraryView, domain.Settings)
+	f.viewer = actor("viewer@example.com", domain.LibraryView)
 	f.sorter = actor("sorter1@example.com", domain.LibraryView, domain.Sort)
 	f.member = actor("m@example.com")
 	return f

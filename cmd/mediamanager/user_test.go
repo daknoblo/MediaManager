@@ -43,10 +43,21 @@ func TestUserCommandRestoresAccess(t *testing.T) {
 	if _, err := run("set-role", "admin@example.com", "Owner"); err == nil {
 		t.Fatal("accepted an unknown role")
 	}
+	for _, args := range [][]string{{"user", "wish,users"}, {"admin", "wish"}} {
+		if _, err := run(append([]string{"set-role", "user@example.com"}, args...)...); err == nil {
+			t.Errorf("accepted %v", args)
+		}
+	}
+	if _, err := run("set-role", "user@example.com", "user", "sort,wish"); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run("list"); err != nil || !regexp.MustCompile(`user@example\.com\s+user\s+library\.view,sort,wish\s+active`).MatchString(out) {
+		t.Fatalf("list: %q, %v", out, err)
+	}
 	if _, err := run("set-role", "Admin@example.com", "admin"); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := run("list"); err != nil || !regexp.MustCompile(`admin@example\.com\s+Admin\s+active\s+never`).MatchString(out) {
+	if out, err := run("list"); err != nil || !regexp.MustCompile(`admin@example\.com\s+admin\s+all\s+active\s+never`).MatchString(out) {
 		t.Fatalf("list: %q, %v", out, err)
 	}
 	out, err := run("login-link", "admin@example.com")

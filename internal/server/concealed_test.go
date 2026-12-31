@@ -52,10 +52,7 @@ func (f *accessFixture) hiddenGlasshouse(t *testing.T, size int64) {
 func TestADeletedConcealedDownloadStaysConcealed(t *testing.T) {
 	f := newDownloadsFixture(t)
 	f.hiddenGlasshouse(t, 9e9)
-	if err := f.access.Gate.Accounts.CreateRole(t.Context(), f.admin, "viewer", []domain.Permission{domain.LibraryView}); err != nil {
-		t.Fatal(err)
-	}
-	f.account(t, "viewer@example.com", f.roleID(t, "viewer"))
+	f.account(t, "viewer@example.com", domain.LibraryView)
 	if w := f.send("POST", "/folders", testAdmin, url.Values{"path": {"loading"}, "role": {"download"}}); !strings.Contains(w.Header().Get("Location"), "folderAdded") {
 		f.put(t, "loading/Keep/keep.txt", 3)
 		w = f.send("POST", "/folders", testAdmin, url.Values{"path": {"loading"}, "role": {"download"}})
@@ -114,10 +111,7 @@ func TestADeletedConcealedDownloadStaysConcealed(t *testing.T) {
 func TestRemaindersOfAConcealedDownloadStayConcealed(t *testing.T) {
 	f := newDownloadsFixture(t)
 	f.hiddenGlasshouse(t, 9e9)
-	if err := f.access.Gate.Accounts.CreateRole(t.Context(), f.admin, "viewer", []domain.Permission{domain.LibraryView}); err != nil {
-		t.Fatal(err)
-	}
-	f.account(t, "viewer@example.com", f.roleID(t, "viewer"))
+	f.account(t, "viewer@example.com", domain.LibraryView)
 	f.put(t, "loading/Glasshouse.2015.1080p.WEB.x264-GRP/Glasshouse.2015.mkv", 90)
 	f.put(t, "loading/Glasshouse.2015.1080p.WEB.x264-GRP/Glasshouse.2015.nfo", 9)
 	f.send("POST", "/folders", testAdmin, url.Values{"path": {"loading"}, "role": {"download"}})

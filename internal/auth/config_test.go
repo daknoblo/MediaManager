@@ -100,3 +100,12 @@ func TestHostsStopDNSRebinding(t *testing.T) {
 		}
 	}
 }
+
+func TestDevelopmentModulesNeverMakeAnAdministrator(t *testing.T) {
+	for _, tc := range []struct{ role, modules, want string }{{"", "", "admin"}, {"", "wish", "user"}, {"User", "wish", "User"}, {"admin", "wish", ""}, {"none", "wish", ""}} {
+		c, err := ConfigFromEnv(env(map[string]string{"MM_AUTH_MODE": ModeDev, "MM_DEV_ROLE": tc.role, "MM_DEV_MODULES": tc.modules}))
+		if (err != nil) != (tc.want == "") || c.DevRole != tc.want && err == nil {
+			t.Errorf("%+v: %q, %v", tc, c.DevRole, err)
+		}
+	}
+}

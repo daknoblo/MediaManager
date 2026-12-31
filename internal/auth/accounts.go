@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -29,13 +30,11 @@ const (
 var (
 	// ErrForbidden means the actor lacks the permission.
 	ErrForbidden = errors.New("auth: not permitted")
-	// ErrEscalation means the change concerns rights the actor does not hold.
-	ErrEscalation = errors.New("auth: only own permissions can be managed")
-	// ErrInvalidInput means a name, address or permission is unusable.
+	// ErrInvalidInput means a name, address, role or module is unusable.
 	ErrInvalidInput = errors.New("auth: invalid input")
 )
 
-// Accounts manages users, roles and the emergency sign-in.
+// Accounts manages users, their modules and the emergency sign-in.
 type Accounts struct {
 	store *store.Store
 	audit *audit.Log
@@ -47,121 +46,123 @@ func NewAccounts(st *store.Store, log *audit.Log) *Accounts {
 	return &Accounts{store: st, audit: log, now: time.Now}
 }
 
-func (a *Accounts) roleByName(ctx context.Context, name string) (domain.Role, error) {
-	roles, err := a.store.Roles(ctx)
-	if err != nil {
-		return domain.Role{}, err
+// ParseRole reads a role as operators write it; "none" is an account that waits.
+func ParseRole(name string) (domain.Role, error) {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "admin":
+		return domain.RoleAdmin, nil
+	case "user":
+		return domain.RoleUser, nil
+	case "none":
+		return domain.RoleNone, nil
+	default:
+		return domain.RoleNone, fmt.Errorf("%w: unknown role %q, use admin, user or none", ErrInvalidInput, name)
 	}
-	for _, r := range roles {
-		if strings.EqualFold(r.Name, name) {
-			return r, nil
-		}
-	}
-	return domain.Role{}, fmt.Errorf("role %q: %w", name, domain.ErrNotFound)
 }
 
-func (a *Accounts) adminRole(ctx context.Context) (int64, error) {
-	roles, err := a.store.Roles(ctx)
+// ParseModules reads a list as operators write it, such as "sort,wish"; "none" is an empty
+// one.
+func ParseModules(list string) ([]domain.Permission, error) {
+	var in []domain.Permission
+	if strings.EqualFold(strings.TrimSpace(list), "none") {
+		return []domain.Permission{}, nil
+	}
+	for v := range strings.FieldsFuncSeq(list, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
+		in = append(in, domain.Permission(strings.ToLower(v)))
+	}
+	out, err := domain.NormalizeModules(in)
 	if err != nil {
-		return 0, err
+		return nil, fmt.Errorf("%w: %v; there are %s", ErrInvalidInput, err, join(domain.Modules, ", "))
 	}
-	for _, r := range roles {
-		if r.Builtin == domain.BuiltinAdmin {
-			return r.ID, nil
-		}
+	return out, nil
+}
+
+func join(list []domain.Permission, separator string) string {
+	parts := make([]string, len(list))
+	for i, p := range list {
+		parts[i] = string(p)
 	}
-	return 0, errors.New("auth: administrator role is missing")
+	return strings.Join(parts, separator)
+}
+
+// standing describes role and modules for the audit log.
+func standing(role domain.Role, modules []domain.Permission) string {
+	switch role {
+	case domain.RoleAdmin:
+		return "admin"
+	case domain.RoleUser:
+		return "user [" + join(modules, " ") + "]"
+	default:
+		return "waiting"
+	}
 }
 
 // EnsureAdmin creates the account for email as an active administrator, or
 // restores it. It runs at every start with MM_ADMIN_EMAIL.
 func (a *Accounts) EnsureAdmin(ctx context.Context, email string) error {
-	roleID, err := a.adminRole(ctx)
+	return a.ensure(ctx, domain.SystemActor(), email, domain.RoleAdmin, nil)
+}
+
+// EnsureDevUser prepares the development account with the chosen role and modules.
+func (a *Accounts) EnsureDevUser(ctx context.Context, email, role, modules string) error {
+	parsed, err := ParseRole(role)
 	if err != nil {
 		return err
 	}
-	return a.ensure(ctx, domain.SystemActor(), email, &roleID)
-}
-
-// EnsureDevUser prepares the development account with the chosen role.
-func (a *Accounts) EnsureDevUser(ctx context.Context, email, roleName string) error {
-	var roleID *int64
-	if !strings.EqualFold(roleName, "none") {
-		role, err := a.roleByName(ctx, roleName)
-		if err != nil {
-			return err
-		}
-		roleID = &role.ID
+	list, err := ParseModules(modules)
+	if err != nil {
+		return err
 	}
-	return a.ensure(ctx, domain.SystemActor(), email, roleID)
+	return a.ensure(ctx, domain.SystemActor(), email, parsed, list)
 }
 
 // ensure makes the account for email active with the role, creating it first
-// when necessary.
-func (a *Accounts) ensure(ctx context.Context, actor domain.Actor, email string, roleID *int64) error {
+// when necessary. Without modules (nil), a user keeps those it has.
+func (a *Accounts) ensure(ctx context.Context, actor domain.Actor, email string, role domain.Role, modules []domain.Permission) error {
 	email, err := NormalizeEmail(email)
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrInvalidInput, err)
 	}
 	user, err := a.store.UserByEmail(ctx, email)
-	if errors.Is(err, domain.ErrNotFound) {
-		id, err := a.store.CreateUser(ctx, email, "", roleID)
+	missing := errors.Is(err, domain.ErrNotFound)
+	if err != nil && !missing {
+		return err
+	}
+	if role != domain.RoleUser {
+		modules = nil
+	} else if modules == nil {
+		modules = user.Modules
+	}
+	change := domain.UserChange{Name: user.Name, Role: role, Modules: modules}
+	if missing {
+		id, err := a.store.CreateUser(ctx, email, change)
 		if err != nil {
 			return err
 		}
-		a.record(ctx, actor, "user.create", id, email+" → "+a.roleName(ctx, roleID))
+		a.record(ctx, actor, "user.create", id, email+" → "+standing(role, modules))
 		return nil
 	}
-	if err != nil {
-		return err
-	}
-	if !user.Disabled && sameRole(user.Role, roleID) {
+	if !user.Disabled && user.Role == role && slices.Equal(user.Modules, modules) {
 		return nil
 	}
-	if err := a.store.UpdateUser(ctx, user.ID, domain.UserChange{Name: user.Name, RoleID: roleID}); err != nil {
+	if err := a.store.UpdateUser(ctx, user.ID, change); err != nil {
 		return err
 	}
-	a.record(ctx, actor, "user.update", user.ID, email+" → "+a.roleName(ctx, roleID))
+	a.record(ctx, actor, "user.update", user.ID, email+" → "+standing(role, modules))
 	return nil
 }
 
-func sameRole(role *domain.Role, id *int64) bool {
-	if role == nil || id == nil {
-		return role == nil && id == nil
-	}
-	return role.ID == *id
-}
-
-func (a *Accounts) roleName(ctx context.Context, id *int64) string {
-	if id == nil {
-		return "no role"
-	}
-	roles, err := a.store.Roles(ctx)
-	if err == nil {
-		for _, r := range roles {
-			if r.ID == *id {
-				return r.Name
-			}
-		}
-	}
-	return fmt.Sprintf("#%d", *id)
-}
-
 func (a *Accounts) record(ctx context.Context, actor domain.Actor, action string, id int64, detail string) {
-	object := "user"
-	if strings.HasPrefix(action, "role.") {
-		object = "role"
-	}
-	a.audit.Record(ctx, actor, audit.Event{Action: action, ObjectType: object, ObjectID: fmt.Sprint(id), Detail: detail})
+	a.audit.Record(ctx, actor, audit.Event{Action: action, ObjectType: "user", ObjectID: fmt.Sprint(id), Detail: detail})
 }
 
 // SignIn returns the account of a verified identity. Unknown people get an
-// account without a role, which may do nothing until an administrator
+// account that waits, which may do nothing until an administrator
 // approves it.
 func (a *Accounts) SignIn(ctx context.Context, id Identity) (domain.User, error) {
 	user, err := a.store.UserByEmail(ctx, id.Email)
 	if errors.Is(err, domain.ErrNotFound) {
-		newID, createErr := a.store.CreateUser(ctx, id.Email, "", nil)
+		newID, createErr := a.store.CreateUser(ctx, id.Email, domain.UserChange{})
 		if createErr != nil && !errors.Is(createErr, domain.ErrDuplicate) {
 			return domain.User{}, createErr
 		}
@@ -194,47 +195,6 @@ func require(actor domain.Actor) error {
 	return nil
 }
 
-// mayManage keeps account managers from touching rights beyond their own;
-// otherwise the permission to manage users would silently be full access.
-func mayManage(actor domain.Actor, perms []domain.Permission) error {
-	for _, p := range perms {
-		if !actor.Can(p) {
-			return ErrEscalation
-		}
-	}
-	return nil
-}
-
-func (a *Accounts) mayAssign(ctx context.Context, actor domain.Actor, roleID *int64) error {
-	if roleID == nil {
-		return nil
-	}
-	roles, err := a.store.Roles(ctx)
-	if err != nil {
-		return err
-	}
-	for _, r := range roles {
-		if r.ID == *roleID {
-			return mayManageRole(actor, r)
-		}
-	}
-	return domain.ErrNotFound
-}
-
-func mayManageUser(actor domain.Actor, u domain.User) error {
-	if u.Role == nil {
-		return nil
-	}
-	return mayManageRole(actor, *u.Role)
-}
-
-func mayManageRole(actor domain.Actor, r domain.Role) error {
-	if r.Builtin == domain.BuiltinAdmin && !actor.Administrator() {
-		return ErrEscalation
-	}
-	return mayManage(actor, r.Permissions)
-}
-
 // Users lists every account.
 func (a *Accounts) Users(ctx context.Context, actor domain.Actor) ([]domain.User, error) {
 	if err := require(actor); err != nil {
@@ -243,12 +203,23 @@ func (a *Accounts) Users(ctx context.Context, actor domain.Actor) ([]domain.User
 	return a.store.Users(ctx)
 }
 
-// Roles lists every role.
-func (a *Accounts) Roles(ctx context.Context, actor domain.Actor) ([]domain.Role, error) {
-	if err := require(actor); err != nil {
-		return nil, err
+// checked validates what an administrator entered. Administrators need no modules.
+func checked(v domain.UserChange) (domain.UserChange, error) {
+	var err error
+	if v.Name, err = cleanName(v.Name, 100); err != nil {
+		return v, err
 	}
-	return a.store.Roles(ctx)
+	switch v.Role {
+	case domain.RoleUser:
+		if v.Modules, err = domain.NormalizeModules(v.Modules); err != nil {
+			return v, ErrInvalidInput
+		}
+	case domain.RoleAdmin, domain.RoleNone:
+		v.Modules = nil
+	default:
+		return v, ErrInvalidInput
+	}
+	return v, nil
 }
 
 func cleanName(name string, max int) (string, error) {
@@ -260,7 +231,7 @@ func cleanName(name string, max int) (string, error) {
 }
 
 // AddUser creates an account ahead of its first sign-in.
-func (a *Accounts) AddUser(ctx context.Context, actor domain.Actor, email, name string, roleID *int64) error {
+func (a *Accounts) AddUser(ctx context.Context, actor domain.Actor, email string, v domain.UserChange) error {
 	if err := require(actor); err != nil {
 		return err
 	}
@@ -268,41 +239,40 @@ func (a *Accounts) AddUser(ctx context.Context, actor domain.Actor, email, name 
 	if err != nil {
 		return ErrInvalidInput
 	}
-	if name, err = cleanName(name, 100); err != nil {
+	if v, err = checked(v); err != nil {
 		return err
 	}
-	if err := a.mayAssign(ctx, actor, roleID); err != nil {
-		return err
-	}
-	id, err := a.store.CreateUser(ctx, email, name, roleID)
+	id, err := a.store.CreateUser(ctx, email, v)
 	if err != nil {
 		return err
 	}
-	a.record(ctx, actor, "user.create", id, email+" → "+a.roleName(ctx, roleID))
+	a.record(ctx, actor, "user.create", id, email+" → "+standing(v.Role, v.Modules))
 	return nil
 }
 
-// UpdateUser changes name, role and whether the account is disabled.
-func (a *Accounts) UpdateUser(ctx context.Context, actor domain.Actor, id int64, change domain.UserChange) error {
+// UpdateUser changes name, role, modules and whether the account is disabled. It takes
+// effect with the next request of that person.
+func (a *Accounts) UpdateUser(ctx context.Context, actor domain.Actor, id int64, v domain.UserChange) error {
 	if err := require(actor); err != nil {
 		return err
 	}
-	var err error
-	if change.Name, err = cleanName(change.Name, 100); err != nil {
+	v, err := checked(v)
+	if err != nil {
 		return err
 	}
 	user, err := a.store.UserByID(ctx, id)
 	if err != nil {
 		return err
 	}
-	if err := errors.Join(mayManageUser(actor, user), a.mayAssign(ctx, actor, change.RoleID)); err != nil {
+	// A form without a role must not take the access away by accident.
+	if v.Role == domain.RoleNone && !user.Waiting() {
+		return ErrInvalidInput
+	}
+	if err := a.store.UpdateUser(ctx, id, v); err != nil {
 		return err
 	}
-	if err := a.store.UpdateUser(ctx, id, change); err != nil {
-		return err
-	}
-	detail := user.Email + " → " + a.roleName(ctx, change.RoleID)
-	if change.Disabled {
+	detail := user.Email + " → " + standing(v.Role, v.Modules)
+	if v.Disabled {
 		detail += " (disabled)"
 	}
 	a.record(ctx, actor, "user.update", id, detail)
@@ -318,88 +288,10 @@ func (a *Accounts) DeleteUser(ctx context.Context, actor domain.Actor, id int64)
 	if err != nil {
 		return err
 	}
-	if err := mayManageUser(actor, user); err != nil {
-		return err
-	}
 	if err := a.store.DeleteUser(ctx, id); err != nil {
 		return err
 	}
 	a.record(ctx, actor, "user.delete", id, user.Email)
-	return nil
-}
-
-func roleInput(name string, perms []domain.Permission) (string, []domain.Permission, error) {
-	name, err := cleanName(name, 50)
-	if err != nil || name == "" || strings.EqualFold(name, "none") {
-		return "", nil, ErrInvalidInput
-	}
-	perms, err = domain.NormalizePermissions(perms)
-	if err != nil {
-		return "", nil, ErrInvalidInput
-	}
-	return name, perms, nil
-}
-
-// CreateRole adds a custom role.
-func (a *Accounts) CreateRole(ctx context.Context, actor domain.Actor, name string, perms []domain.Permission) error {
-	if err := require(actor); err != nil {
-		return err
-	}
-	name, perms, err := roleInput(name, perms)
-	if err != nil {
-		return err
-	}
-	if err := mayManage(actor, perms); err != nil {
-		return err
-	}
-	id, err := a.store.CreateRole(ctx, name, perms)
-	if err != nil {
-		return err
-	}
-	a.record(ctx, actor, "role.create", id, roleDetail(name, perms))
-	return nil
-}
-
-// UpdateRole renames a custom role or changes its permissions.
-func (a *Accounts) UpdateRole(ctx context.Context, actor domain.Actor, id int64, name string, perms []domain.Permission) error {
-	if err := require(actor); err != nil {
-		return err
-	}
-	name, perms, err := roleInput(name, perms)
-	if err != nil {
-		return err
-	}
-	if err := errors.Join(mayManage(actor, perms), a.mayAssign(ctx, actor, &id)); err != nil {
-		return err
-	}
-	if err := a.store.UpdateRole(ctx, id, name, perms); err != nil {
-		return err
-	}
-	a.record(ctx, actor, "role.update", id, roleDetail(name, perms))
-	return nil
-}
-
-func roleDetail(name string, perms []domain.Permission) string {
-	parts := make([]string, len(perms))
-	for i, p := range perms {
-		parts[i] = string(p)
-	}
-	return name + " [" + strings.Join(parts, " ") + "]"
-}
-
-// DeleteRole removes a custom role nobody uses.
-func (a *Accounts) DeleteRole(ctx context.Context, actor domain.Actor, id int64) error {
-	if err := require(actor); err != nil {
-		return err
-	}
-	if err := a.mayAssign(ctx, actor, &id); err != nil {
-		return err
-	}
-	name := a.roleName(ctx, &id)
-	if err := a.store.DeleteRole(ctx, id); err != nil {
-		return err
-	}
-	a.record(ctx, actor, "role.delete", id, name)
 	return nil
 }
 
@@ -417,17 +309,9 @@ func (a *Accounts) SetLocale(ctx context.Context, userID int64, locale string) e
 func (a *Accounts) Waiting(ctx context.Context) (int, error) { return a.store.WaitingUsers(ctx) }
 
 // SetRole is the operator's way to give an account a role, creating it when
-// necessary. "none" removes the role. The account is enabled again.
-func (a *Accounts) SetRole(ctx context.Context, email, roleName string) error {
-	var roleID *int64
-	if !strings.EqualFold(roleName, "none") {
-		role, err := a.roleByName(ctx, roleName)
-		if err != nil {
-			return err
-		}
-		roleID = &role.ID
-	}
-	return a.ensure(ctx, domain.OperatorActor(), email, roleID)
+// necessary. The account is enabled again. Without modules (nil), a user keeps those it has.
+func (a *Accounts) SetRole(ctx context.Context, email string, role domain.Role, modules []domain.Permission) error {
+	return a.ensure(ctx, domain.OperatorActor(), email, role, modules)
 }
 
 // List returns all accounts for the operator.
@@ -444,7 +328,7 @@ func (a *Accounts) CreateLoginLink(ctx context.Context, email string) (string, e
 		return "", err
 	}
 	if !user.Active() {
-		return "", fmt.Errorf("%w: the account has no role or is disabled; use set-role first", ErrForbidden)
+		return "", fmt.Errorf("%w: the account is waiting or disabled; use set-role first", ErrForbidden)
 	}
 	token, err := newToken()
 	if err != nil {

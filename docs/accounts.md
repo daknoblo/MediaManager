@@ -1,4 +1,4 @@
-# Accounts and roles
+# Accounts and modules
 
 ## Signing in
 
@@ -9,45 +9,59 @@ header is ignored. Access service tokens are refused.
 
 - The account in `MM_ADMIN_EMAIL` becomes administrator at every start.
 - Anyone else who passes your Access policy for the first time gets an account
-  that is **waiting**. It can do nothing until someone assigns a role under
+  that is **waiting**. It can do nothing until an administrator approves it under
   **Administration > Users**. The menu shows how many accounts are waiting.
 - You can also create accounts there before the first sign-in.
 - A disabled account stays locked even if Access lets the person through. A
   deleted account starts over as waiting.
 
-## Roles
+## Administrators, users and modules
 
-Every account has one role. Three roles are built in: **Admin** has every
-permission and cannot be changed. **User** has none of the permissions below by
-default, but you can add some. **Agent** is meant for [programs](programs.md): it can
-view the library, scan, sort, load and wish, but not delete. Create further roles as needed; a role can be
-deleted once no account uses it.
+An account is either an administrator or a user.
 
-Every role includes [planning](planning.md): watchlist, calendar, providers,
-Discover, suggestions, history, cancellation check and title pages. It also includes the list of owned titles,
-viewing the virtual collection, and the own profile. These pages tell whether a
-title is in the library, but not on which server or in which library it is, or
-what is missing.
+- **Administrators** may do everything. That cannot be limited.
+- **Users** have [planning](planning.md): watchlist, calendar, providers, Discover,
+  suggestions, history, cancellation check and title pages. They also see the list of owned
+  titles, the virtual collection and their own profile. These pages tell whether a title is
+  in the library, but not on which server or in which library it is, or what is missing.
 
-| Permission | Allows |
+Everything else is a module that an administrator switches on for a user. New users have
+none.
+
+| Module | Allows |
 | --- | --- |
-| View the library | files and versions, servers and libraries of a title, gaps, statistics, activity |
-| Sort | start scans and background jobs, assign unclear files, [sort downloads](sorting.md), ask the AI about versions; includes viewing the library |
-| Load | [search for releases, load them and control SABnzbd](downloads.md); add and remove titles of the virtual collection; includes viewing the library |
-| Delete | [delete versions](sorting.md#delete-versions), replace files when sorting, delete downloads with their files (needs *Load* as well) |
-| Settings | settings, quality profile, connections, exports, log output, audit log, reset |
-| Manage users and roles | accounts and roles |
-| Wish for titles | [wish](planning.md#wishes) for movies, series and seasons |
-| Approve or reject wishes | see the wishes of everybody and decide about them |
+| View the library | files and versions, servers and libraries of a title, gaps, statistics, downloads, activity |
+| Sort | start scans and background jobs, assign unclear files, [sort downloads](sorting.md), ask the AI about versions |
+| Manage downloads | [search for releases, load them and control SABnzbd](downloads.md); add and remove titles of the virtual collection |
+| Delete files | [delete versions](sorting.md#delete-versions), replace files when sorting, delete downloads with their files (needs *Manage downloads* as well). What is deleted is gone for good. |
+| Wishes | [wish](planning.md#wishes) for movies, series and seasons |
+| Approve wishes | see the wishes of everybody and decide about them |
 
-Only administrators choose [media folders](files.md#choose-folders) and see folders that
-are marked as visible to administrators only. No permission replaces that.
+*Sort*, *Manage downloads* and *Delete files* need *View the library*, which is switched on
+with them. A module that is off does not appear in the menu, and its pages and operations
+are refused. Changes apply with the next request; nobody has to sign in again. A download
+that waits and was confirmed by somebody who lost *Manage downloads* ends without being
+handed over.
 
-Rules the server enforces:
+Settings, quality profile, connections, exports, log output, audit log, reset, accounts and
+[media folders](files.md#choose-folders) belong to administrators, and only they see folders
+marked as visible to administrators only. No module replaces that.
 
-- At least one active administrator always remains.
-- Account managers can only grant, change or remove permissions their own role
-  has. Only administrators can manage administrators.
+At least one active administrator always remains.
+
+### Coming from a version with roles
+
+Earlier versions had roles that could be put together freely. The first start of a version
+with modules translates them, after a [backup of the database](installation.md#go-back-to-the-image-from-before):
+
+- Administrators stay administrators. Everybody else becomes a user with exactly the
+  permissions of the former role as modules.
+- Permissions for settings and accounts in other roles end. Nobody becomes an administrator.
+- Waiting and disabled accounts stay as they are. Tokens keep working with the permissions
+  their role had.
+
+The audit log has an entry `user.migrate` for each account that became a user, with the former role, the modules
+and what ended.
 
 ## Private and shared
 
@@ -94,11 +108,19 @@ so other services on `127.0.0.1` would see the session cookie. It only works fro
 the network address that opened the link.
 
 Links and their sessions do not work through Cloudflare. `set-role` also creates
-an account and enables a disabled one; the role `none` sets it back to waiting.
+an account and enables a disabled one. The roles are `admin`, `user` and `none`, which sets
+it back to waiting. A user can be given modules at the same time; without a list it keeps
+those it has, and `none` takes all away:
+
+```bash
+docker exec mediamanager /app/mediamanager user set-role you@example.com user sort,wish
+```
+
+The names are `library.view`, `sort`, `download`, `delete`, `wish` and `wish.approve`.
 
 ## Audit log
 
-**Administration > Audit log** shows who changed what: accounts, roles, settings,
+**Administration > Audit log** shows who changed what: accounts, settings,
 sources, scans, downloads, changes of files, tokens, exports, resets, sign-in links, and refused attempts.
 Actions of programs start with `agent.` and carry the name of the token; what only would
 have happened is marked as a preview. Names of files are not in the log but under

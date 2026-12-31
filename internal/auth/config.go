@@ -2,6 +2,7 @@
 package auth
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/mail"
@@ -28,7 +29,8 @@ type Config struct {
 	AdminEmail   string
 	AllowedHosts []string
 	DevEmail     string
-	DevRole      string // role name, or "none" for a waiting account
+	DevRole      string // admin, user, or "none" for a waiting account
+	DevModules   string // of a user, such as "sort,wish"
 
 	// Problems names the variables that are missing or unusable. Without a
 	// complete configuration only the setup page is shown.
@@ -51,6 +53,7 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		Audience:    get("MM_ACCESS_AUD"),
 		DevEmail:    get("MM_DEV_USER"),
 		DevRole:     get("MM_DEV_ROLE"),
+		DevModules:  get("MM_DEV_MODULES"),
 	}
 	for _, host := range strings.Split(get("MM_ALLOWED_HOSTS"), ",") {
 		if host = strings.ToLower(strings.TrimSpace(host)); host != "" {
@@ -100,7 +103,13 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 			c.DevEmail = "admin@example.com"
 		}
 		if c.DevRole == "" {
-			c.DevRole = "Admin"
+			c.DevRole = "admin"
+			if c.DevModules != "" {
+				c.DevRole = "user"
+			}
+		}
+		if c.DevModules != "" && !strings.EqualFold(c.DevRole, "user") {
+			return c, errors.New("auth: MM_DEV_MODULES needs MM_DEV_ROLE=user")
 		}
 		email, err := NormalizeEmail(c.DevEmail)
 		if err != nil {

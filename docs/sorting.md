@@ -88,7 +88,7 @@ length of each. If the title of one of the files is
 neither is offered: they are probably two movies with the same name. MediaManager also
 remembers the name a file had as a download, whoever sorted it, so neither the year nor a
 cut such as *Director's Cut* is forgotten if you keep both. *Replace* and *Discard* need the
-permission *Delete* and a confirmation.
+module *Delete files* and a confirmation.
 
 ## Automation
 

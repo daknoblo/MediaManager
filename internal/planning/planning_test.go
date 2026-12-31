@@ -132,17 +132,9 @@ func newFixture(t *testing.T) *fixture {
 	queue := tasks.New(st, cfg.Gate(), nil)
 	f := &fixture{tmdb: w, st: st, cfg: cfg}
 	f.Service = New(cfg, st, model, library.New(cfg, st, model, nil), queue, nil)
-	roles, err := st.Roles(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	person := func(email, builtin string) domain.Actor {
-		for _, r := range roles {
-			if r.Builtin == builtin {
-				if _, err := st.CreateUser(t.Context(), email, "", &r.ID); err != nil {
-					t.Fatal(err)
-				}
-			}
+	person := func(email string, role domain.Role) domain.Actor {
+		if _, err := st.CreateUser(t.Context(), email, domain.UserChange{Role: role}); err != nil {
+			t.Fatal(err)
 		}
 		u, err := st.UserByEmail(t.Context(), email)
 		if err != nil {
@@ -150,8 +142,8 @@ func newFixture(t *testing.T) *fixture {
 		}
 		return domain.UserActor(u)
 	}
-	f.alice, f.bob = person("alice@example.com", domain.BuiltinUser), person("bob@example.com", domain.BuiltinUser)
-	f.admin = person("admin@example.com", domain.BuiltinAdmin)
+	f.alice, f.bob = person("alice@example.com", domain.RoleUser), person("bob@example.com", domain.RoleUser)
+	f.admin = person("admin@example.com", domain.RoleAdmin)
 	return f
 }
 
@@ -281,7 +273,7 @@ func TestEveryoneSeesOnlyTheOwnList(t *testing.T) {
 func TestPersonalDataNeedsAPerson(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
-	disabled := domain.UserActor(domain.User{ID: f.alice.UserID, Disabled: true, Role: &domain.Role{}})
+	disabled := domain.UserActor(domain.User{ID: f.alice.UserID, Disabled: true, Role: domain.RoleUser})
 	for name, actor := range map[string]domain.Actor{"system": domain.SystemActor(), "cli": domain.OperatorActor(), "nobody": {}, "disabled": disabled,
 		"waiting": domain.UserActor(domain.User{ID: f.alice.UserID}), "forged": {Type: domain.ActorUser, UserID: f.alice.UserID}} {
 		checks := map[string]error{}
@@ -338,9 +330,9 @@ func TestTheCalendarForProgramsKeepsTheListPrivate(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.set(t, f.alice, media.MediaSeries, 3, domain.StatusDropped)
-	owner := domain.User{ID: f.alice.UserID, Email: "alice@example.com", Role: &domain.Role{Permissions: []domain.Permission{domain.LibraryView}}}
+	owner := domain.User{ID: f.alice.UserID, Email: "alice@example.com", Role: domain.RoleUser, Modules: []domain.Permission{domain.LibraryView}}
 	for personal, want := range map[bool]bool{false: true, true: false} {
-		program := domain.AgentActor(owner, domain.Token{ID: 1, UserID: owner.ID, Role: *owner.Role, Personal: personal})
+		program := domain.AgentActor(owner, domain.Token{ID: 1, UserID: owner.ID, Modules: owner.Modules, Personal: personal})
 		events, err := f.Calendar(t.Context(), program, CalendarQuery{Days: 30, Scope: ScopeLibrary})
 		if err != nil || (len(events) > 0) != want {
 			t.Errorf("personal %v: %d events, %v", personal, len(events), err)

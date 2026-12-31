@@ -11,13 +11,9 @@ import (
 	"github.com/daknoblo/MediaManager/internal/domain"
 )
 
-const tokenColumns = `k.id, k.name, k.user_id, k.role_id, k.personal, k.created_at, k.last_used_at`
+const tokenColumns = `k.id, k.name, k.user_id, COALESCE((SELECT group_concat(module, ' ') FROM token_modules m WHERE m.token_id = k.id), ''), k.personal, k.created_at, k.last_used_at`
 
 func (s *Store) tokens(ctx context.Context, tail string, args ...any) ([]domain.Token, error) {
-	all, err := roles(ctx, s.db)
-	if err != nil {
-		return nil, err
-	}
 	rows, err := s.db.QueryContext(ctx, `SELECT `+tokenColumns+` FROM api_tokens k `+tail, args...)
 	if err != nil {
 		return nil, fmt.Errorf("store: read tokens: %w", err)
@@ -25,18 +21,13 @@ func (s *Store) tokens(ctx context.Context, tail string, args ...any) ([]domain.
 	var out []domain.Token
 	for rows.Next() {
 		var t domain.Token
-		var role int64
-		var created string
+		var granted, created string
 		var used sql.NullString
-		if err := rows.Scan(&t.ID, &t.Name, &t.UserID, &role, &t.Personal, &created, &used); err != nil {
+		if err := rows.Scan(&t.ID, &t.Name, &t.UserID, &granted, &t.Personal, &created, &used); err != nil {
 			_ = rows.Close()
 			return nil, fmt.Errorf("store: read tokens: %w", err)
 		}
-		for _, r := range all {
-			if r.ID == role {
-				t.Role = r
-			}
-		}
+		t.Modules = modules(granted)
 		t.CreatedAt, _ = time.Parse(expiryLayout, created)
 		t.LastUsed = parseStamp(used)
 		out = append(out, t)
@@ -55,13 +46,15 @@ func (s *Store) AddToken(ctx context.Context, hash string, t domain.Token, most 
 		if n >= most {
 			return ErrListFull
 		}
-		res, err := q.ExecContext(ctx, `INSERT INTO api_tokens(token_hash, name, user_id, role_id, personal, created_at) VALUES(?, ?, ?, ?, ?, ?)`,
-			hash, t.Name, t.UserID, t.Role.ID, t.Personal, stamp(time.Now()))
+		res, err := q.ExecContext(ctx, `INSERT INTO api_tokens(token_hash, name, user_id, personal, created_at) VALUES(?, ?, ?, ?, ?)`,
+			hash, t.Name, t.UserID, t.Personal, stamp(time.Now()))
 		if err != nil {
 			return fmt.Errorf("store: save token: %w", duplicate(err))
 		}
-		id, err = res.LastInsertId()
-		return err
+		if id, err = res.LastInsertId(); err != nil {
+			return err
+		}
+		return setModules(ctx, q, "token_modules", "token_id", id, t.Modules)
 	})
 	return id, err
 }
@@ -89,6 +82,20 @@ func (s *Store) Token(ctx context.Context, id int64) (domain.Token, error) {
 // TokenByHash returns the token with a hash.
 func (s *Store) TokenByHash(ctx context.Context, hash string) (domain.Token, error) {
 	return one(s.tokens(ctx, `WHERE k.token_hash = ?`, hash))
+}
+
+// SetTokenModules changes what a token may do.
+func (s *Store) SetTokenModules(ctx context.Context, id int64, list []domain.Permission) error {
+	return s.tx(ctx, func(q querier) error {
+		var n int
+		if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM api_tokens WHERE id = ?`, id).Scan(&n); err != nil {
+			return fmt.Errorf("store: change token: %w", err)
+		}
+		if n == 0 {
+			return domain.ErrNotFound
+		}
+		return setModules(ctx, q, "token_modules", "token_id", id, list)
+	})
 }
 
 // TouchToken notes that a token was used.

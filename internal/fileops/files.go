@@ -559,25 +559,7 @@ func (f *Files) Nudge(ctx context.Context) error {
 
 // actor returns whoever confirmed a plan, with the permissions they have now.
 func (f *Files) actor(ctx context.Context, p domain.Plan) (domain.Actor, error) {
-	switch p.ActorType {
-	case domain.ActorSystem:
-		return domain.SystemActor(), nil
-	case domain.ActorUser, domain.ActorAgent:
-		u, err := f.store.UserByID(ctx, p.UserID)
-		if err != nil {
-			return domain.Actor{}, err
-		}
-		if p.ActorType == domain.ActorUser {
-			return domain.UserActor(u), nil
-		}
-		t, err := f.store.Token(ctx, p.TokenID)
-		if err != nil || t.UserID != u.ID {
-			return domain.Actor{}, errors.Join(err, domain.ErrNotFound)
-		}
-		return domain.AgentActor(u, t), nil
-	default:
-		return domain.Actor{}, domain.ErrNotFound
-	}
+	return f.store.Confirmer(ctx, store.Confirmer{Type: p.ActorType, User: p.UserID, TokenID: p.TokenID})
 }
 
 func (f *Files) task(ctx context.Context, t domain.Task) error {

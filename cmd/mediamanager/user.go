@@ -20,7 +20,7 @@ import (
 )
 
 const userUsage = `  mediamanager user list
-  mediamanager user set-role <email> <role|none>
+  mediamanager user set-role <email> <admin|user|none> [modules]
   mediamanager user login-link <email>
 `
 
@@ -31,8 +31,24 @@ var errUserUsage = errors.New("usage:\n" + strings.TrimSpace(userUsage))
 // on the database directly, whether or not the server is running.
 func userCommand(ctx context.Context, dataDir string, args []string, out io.Writer) error {
 	want := map[string]int{"list": 1, "set-role": 3, "login-link": 2}
-	if len(args) == 0 || want[args[0]] != len(args) {
+	if len(args) == 0 || want[args[0]] != len(args) && (args[0] != "set-role" || len(args) != 4) {
 		return errUserUsage
+	}
+	var role domain.Role
+	var modules []domain.Permission // nil leaves them as they are
+	if args[0] == "set-role" {
+		var err error
+		if role, err = auth.ParseRole(args[2]); err != nil {
+			return err
+		}
+		if len(args) == 4 {
+			if role != domain.RoleUser {
+				return errors.New("only the role user has modules")
+			}
+			if modules, err = auth.ParseModules(args[3]); err != nil {
+				return err
+			}
+		}
 	}
 	path := filepath.Join(dataDir, config.DatabaseFileName)
 	if _, err := os.Stat(path); err != nil {
@@ -53,7 +69,7 @@ func userCommand(ctx context.Context, dataDir string, args []string, out io.Writ
 	case "list":
 		return listUsers(ctx, accounts, out)
 	case "set-role":
-		if err := accounts.SetRole(ctx, args[1], args[2]); err != nil {
+		if err := accounts.SetRole(ctx, args[1], role, modules); err != nil {
 			return err
 		}
 		_, err := fmt.Fprintf(out, "%s now has the role %s.\n", args[1], args[2])
@@ -82,11 +98,17 @@ func listUsers(ctx context.Context, accounts *auth.Accounts, out io.Writer) erro
 		return err
 	}
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	lines := []string{"EMAIL\tROLE\tSTATE\tLAST SEEN"}
+	lines := []string{"EMAIL\tROLE\tMODULES\tSTATE\tLAST SEEN"}
 	for _, u := range users {
-		role, state, seen := "-", "active", "never"
-		if u.Role != nil {
-			role = u.Role.Name
+		role, modules, state, seen := "-", "-", "active", "never"
+		switch u.Role {
+		case domain.RoleAdmin:
+			role, modules = string(u.Role), "all"
+		case domain.RoleUser:
+			role = string(u.Role)
+			if len(u.Modules) > 0 {
+				modules = strings.Trim(strings.ReplaceAll(fmt.Sprint(u.Modules), " ", ","), "[]")
+			}
 		}
 		switch {
 		case u.Disabled:
@@ -97,7 +119,7 @@ func listUsers(ctx context.Context, accounts *auth.Accounts, out io.Writer) erro
 		if u.LastSeen != nil {
 			seen = u.LastSeen.UTC().Format(time.RFC3339)
 		}
-		lines = append(lines, strings.Join([]string{u.Email, role, state, seen}, "\t"))
+		lines = append(lines, strings.Join([]string{u.Email, role, modules, state, seen}, "\t"))
 	}
 	if _, err := io.WriteString(w, strings.Join(lines, "\n")+"\n"); err != nil {
 		return err

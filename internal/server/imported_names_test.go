@@ -41,7 +41,7 @@ func TestTextOfAnImportStaysWithItsOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, n := range []string{"alice", "bob"} {
-		f.account(t, n+"@example.com", f.roleID(t, "User"))
+		f.account(t, n+"@example.com")
 	}
 	columns := url.Values{"from": {"table"}, "column_title": {"0"}, "column_tmdb": {"1"}}
 	if code, loc := upload(t, f, "/history/import", "alice@example.com", "a.csv", []byte("title,tmdb\nAlice secret diary note,movie/7\n"), columns); code != http.StatusSeeOther {

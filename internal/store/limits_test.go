@@ -32,7 +32,7 @@ func TestBrowsingDoesNotGrowTheDatabaseWithoutLimit(t *testing.T) {
 		}
 	}
 
-	user, err := s.CreateUser(ctx, "user@example.com", "", nil)
+	user, err := s.CreateUser(ctx, "user@example.com", domain.UserChange{})
 	if err != nil {
 		t.Fatal(err)
 	}
