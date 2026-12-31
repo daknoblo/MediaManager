@@ -167,6 +167,8 @@ templ gapSearch(t *i18n.Translator, s acquisition.GapState) {
 					<p class="text-slate-400">{ t.T("gapsearch.needsProwlarr") }</p>
 				} else if !s.Enabled {
 					<p class="text-slate-400">{ t.T("gapsearch.off") }</p>
+				} else if !s.Detailed {
+					<p class="text-slate-400">{ t.T("gapsearch.on") }</p>
 				} else {
 					<p class="text-slate-300">{ gapSearchText(t, s) }</p>
 					if text := gapSearchPause(t, s); text != "" {

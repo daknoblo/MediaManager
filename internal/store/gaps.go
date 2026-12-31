@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/media"
@@ -138,8 +139,14 @@ func (n numbering) follow(v *HiddenGap) {
 	}
 	// TMDB sometimes replaces an episode by one that is the same.
 	other, ok := n.at[place{v.TMDBID, v.Season, v.Episode}]
-	same := ok && ((v.PartDate != "" && v.PartDate == other.date && n.alone(v)) || (v.PartName != "" && strings.EqualFold(v.PartName, other.name)))
+	same := ok && ((v.PartDate != "" && v.PartDate == other.date && n.alone(v)) || (!unnamed(v.PartName) && strings.EqualFold(v.PartName, other.name)))
 	v.Gone = !same
+}
+
+// unnamed reports whether an episode has no name of its own, such as "Episode 2".
+func unnamed(name string) bool {
+	words := strings.FieldsFunc(name, func(r rune) bool { return !unicode.IsLetter(r) })
+	return len(words) == 0 || (len(words) == 1 && strings.ContainsFunc(name, unicode.IsDigit))
 }
 
 // alone reports whether no other episode of the season came out on the day the hidden one did.

@@ -2396,5 +2396,6 @@
   "found.dismissHint": "Do not suggest these releases again. The search for others goes on.",
   "wish.hidden": "This is hidden as a gap (since %s). If you approve the wish, it comes first and is searched for all the same.",
   "gaps.hideWhole": "Hide the whole series, also future seasons and episodes",
-  "sources.hidden": "Hidden as a gap: it counts nowhere and is not searched for by itself."
+  "sources.hidden": "Hidden as a gap: it counts nowhere and is not searched for by itself.",
+  "gapsearch.on": "On. Some of the gaps are searched for every day. Nothing is ever loaded by itself."
 }

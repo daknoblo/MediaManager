@@ -137,7 +137,15 @@ func episodeOf(g library.OpenGap, open, fresh []int, asks int) (episode, round i
 	// Indexers without IDs only find episodes by their number, all others find them with the
 	// season. A single new episode comes first, everything else begins with the season.
 	order := append([]int{0}, list...)
-	if len(fresh) > 0 && !most {
+	switch {
+	case len(fresh) == 0:
+	case most:
+		// The whole season may be offered any day, which is better than its episodes.
+		order = order[:0]
+		for _, n := range list {
+			order = append(order, 0, n)
+		}
+	default:
 		order = append(slices.Clone(list), 0)
 	}
 	return order[asks%len(order)], len(order)
@@ -266,34 +274,38 @@ func (t gapTurn) newest() time.Time {
 	return out
 }
 
-// withWishes reports whether the search for an approved wish takes care of a gap. It ends once
-// something was found or loaded, also if that was only a part of a series.
-func (s *Service) withWishes(ctx context.Context, g library.OpenGap, wished []wishes.Wish, stages map[int64]stage) (bool, error) {
-	for _, w := range wished {
-		if w.Title.Kind != g.Kind || w.Title.TMDBID != g.TMDBID || !library.Wishes(g.Kind, w.Season, g.Season) {
-			continue
-		}
-		if code := stages[w.ID].Code; code == "" || code == StageNotFound {
-			return true, nil
-		}
-		one := w.Wish
-		one.Season = g.Season
-		part, err := s.stages(ctx, []wishes.Stored{one})
-		if err != nil {
-			return false, err
-		}
-		switch at := part[one.ID]; at.Code {
-		case StageSearching, StageLoading, StageProcessing:
-			return true, nil
-		case StageFound:
-			q, err := s.store.Search(ctx, at.Search)
-			if err != nil {
-				return false, err
-			}
-			if s.usable(q) {
-				return true, nil
-			}
-		}
+// withWishes reports whether the search for an approved wish takes care of a gap: it has asked
+// lately, or somebody has to choose, or it is being loaded. A wish alone says nothing, because
+// its search ends once a part was found, and only goes through some wishes in a day.
+func (s *Service) withWishes(ctx context.Context, g library.OpenGap, wished []wishes.Wish) (bool, error) {
+	i := slices.IndexFunc(wished, func(w wishes.Wish) bool {
+		return w.Title.Kind == g.Kind && w.Title.TMDBID == g.TMDBID && library.Wishes(g.Kind, w.Season, g.Season)
+	})
+	if i < 0 {
+		return false, nil
+	}
+	list, err := s.store.SearchesOf(ctx, g.Kind, g.TMDBID)
+	if err != nil {
+		return false, err
+	}
+	if slices.ContainsFunc(list, func(q store.Search) bool {
+		return q.Origin != domain.OriginGap && !q.Concealed && q.Purpose == domain.PurposeMissing && q.State != domain.SearchCancelled &&
+			(q.Scope.All() || q.Scope == domain.Scope{Season: g.Season}) && (q.State.Open() || s.now().Sub(q.CreatedAt) < 2*surveyDay)
+	}) {
+		return true, nil
+	}
+	one := wished[i].Wish
+	one.Season = g.Season
+	part, err := s.stages(ctx, []wishes.Stored{one})
+	if err != nil {
+		return false, err
+	}
+	switch at := part[one.ID]; at.Code {
+	case StageSearching, StageLoading, StageProcessing:
+		return true, nil
+	case StageFound:
+		q, err := s.store.Search(ctx, at.Search)
+		return err == nil && s.usable(q), err
 	}
 	return false, nil
 }
@@ -309,12 +321,8 @@ func (s *Service) openGaps(ctx context.Context) (gaps []library.OpenGap, done ma
 	if err != nil {
 		return nil, nil, 0, err
 	}
-	stages, err := s.stages(ctx, stored(wished))
-	if err != nil {
-		return nil, nil, 0, err
-	}
 	for _, g := range all {
-		if with, err := s.withWishes(ctx, g, wished, stages); err != nil {
+		if with, err := s.withWishes(ctx, g, wished); err != nil {
 			return nil, nil, 0, err
 		} else if with {
 			continue
@@ -547,8 +555,8 @@ func (s *Service) choices(ctx context.Context, run *searchRun, t gapTurn, dismis
 
 // GapState is how far the regular search is.
 type GapState struct {
-	// Detailed is set for people who deal with downloads or wishes. From the numbers, others
-	// could work out which gaps somebody has wished for.
+	// Detailed is set for people who deal with downloads or wishes. From everything else than
+	// that it is on, others could work out which gaps somebody has wished for.
 	Detailed   bool
 	Enabled    bool
 	Configured bool
@@ -587,7 +595,7 @@ func (s *Service) GapState(ctx context.Context, actor domain.Actor) (GapState, e
 	out.Last, out.Next = plan.last, plan.at
 	out.Days = (out.Total - out.Asked + out.PerDay - 1) / out.PerDay
 	if out.Detailed = actor.Can(domain.Download) || actor.Can(domain.WishApprove); !out.Detailed {
-		out = GapState{Enabled: true, Configured: true, PerDay: out.PerDay, Today: out.Today, Last: out.Last}
+		return GapState{Enabled: true, Configured: true}, nil
 	}
 	s.surveyMu.Lock()
 	out.Pause = s.gapping.told(actor)

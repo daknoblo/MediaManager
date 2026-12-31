@@ -298,7 +298,7 @@ func gaps(ctx context.Context, st *store.Store) error {
 			5: {hit("Ashfall.S04E05.German.DL.1080p.WEB.x265-FAKE", 1.4), hit("Ashfall.S04E05.German.1080p.WEB.x264-FAKE", 2.6)},
 			6: {hit("Ashfall.S04E06.German.DL.1080p.WEB.x265-FAKE", 1.3)},
 		}},
-		{media.Title{Kind: media.MediaMovie, TMDBID: 990001, Name: "Salt Roads", Year: now.Year()}, 0, map[int][]store.Hit{0: {hit(fmt.Sprintf("Salt.Roads.%d.German.DL.1080p.WEB.x265-FAKE", now.Year()), 6.8)}}},
+		{media.Title{Kind: media.MediaMovie, TMDBID: 990001, Name: "Salt Roads", Year: now.Year()}, 0, map[int][]store.Hit{0: {hit("Salt.Roads.German.DL.1080p.WEB.x265-FAKE", 6.8)}}},
 		{media.Title{Kind: media.MediaSeries, TMDBID: 415, Name: "Glass Cathedral"}, 5, map[int][]store.Hit{0: {hit("Glass.Cathedral.S05.German.DL.1080p.WEB.x265-FAKE", 9.7)}}},
 		{media.Title{Kind: media.MediaSeries, TMDBID: 400, Name: "Chronicles of the Deep"}, 2, nil},
 	} {

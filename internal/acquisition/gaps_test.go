@@ -150,7 +150,7 @@ func TestTheRegularSearchFindsGapsAndLoadsNothing(t *testing.T) {
 	if err != nil || len(downloads) != 0 || f.sab.Adds != 0 || f.prow.Loads != 0 {
 		t.Fatalf("%+v %v", downloads, err)
 	}
-	if s := f.gapState(f.viewer); !s.Enabled || s.Total+s.Asked+s.Found+s.Unsure != 0 || !s.Next.IsZero() {
+	if s := f.gapState(f.viewer); s != (GapState{Enabled: true, Configured: true}) {
 		t.Fatalf("a viewer could work out what was wished for: %+v", s)
 	}
 	if s := f.gapState(f.loader); s.Total != 2 || s.Asked != 2 || s.Found != 2 || s.Days != 0 || s.Next.Before(f.clock) {
@@ -242,7 +242,16 @@ func TestWhatIsNeverLookedFor(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			return f.st.DecideWish(f.t.Context(), own[0].ID, f.loader.UserID, domain.WishApproved, "")
+			if err := f.wish.Decide(f.t.Context(), f.loader, own[0].ID, true, "", false); err != nil {
+				return err
+			}
+			q, err := f.st.Searches(f.t.Context(), 1)
+			if err != nil {
+				return err
+			}
+			f.runSearch(q[0].ID)
+			f.prow.Set(func() { f.prow.Searches = nil })
+			return nil
 		}, 0},
 		"on its way": {oldMovie, func(f *fixture) error {
 			f.confirm()
@@ -332,8 +341,8 @@ func TestPeopleComeBeforeTheRegularSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.pass(time.Hour)
-	if len(f.prow.Asked()) != 0 || f.gapState(f.viewer).Pause != PauseSearches {
-		t.Fatalf("%v %+v", f.prow.Asked(), f.gapState(f.viewer))
+	if len(f.prow.Asked()) != 0 || f.gapState(f.loader).Pause != PauseSearches {
+		t.Fatalf("%v %+v", f.prow.Asked(), f.gapState(f.loader))
 	}
 	f.runSearch(id)
 	// The last tenth is for people, whatever is set as reserve.
@@ -344,8 +353,8 @@ func TestPeopleComeBeforeTheRegularSearch(t *testing.T) {
 	}
 	f.prow.Set(func() { ix.Queries = 90 })
 	f.pass(time.Hour)
-	if f.queries(ix) != 90 || f.gapState(f.viewer).Pause != domain.ProblemReserve {
-		t.Fatalf("%d %+v", f.queries(ix), f.gapState(f.viewer))
+	if f.queries(ix) != 90 || f.gapState(f.loader).Pause != domain.ProblemReserve {
+		t.Fatalf("%d %+v", f.queries(ix), f.gapState(f.loader))
 	}
 	f.prow.Set(func() { ix.Queries = 89 })
 	f.pass(time.Hour)
@@ -459,31 +468,33 @@ func TestTurnsOfAGap(t *testing.T) {
 		episode int
 		fresh   bool
 	}{
-		"old, first time":         {film("2015-01-01"), store.GapSearch{}, nil, 0, 0, false},
-		"no date":                 {film(""), store.GapSearch{}, nil, 0, 0, false},
-		"next week":               {film(day(-7)), store.GapSearch{}, nil, 7 * surveyDay, 0, false},
-		"yesterday":               {film(day(2)), store.GapSearch{}, nil, 0, 0, true},
-		"new, every day":          {film(day(5)), asked(0, 0), nil, surveyDay, 0, true},
-		"new, next day":           {film(day(5)), asked(1, 0), nil, 0, 0, true},
-		"old, after one try":      {film("2015-01-01"), asked(6, 1), nil, surveyDay, 0, false},
-		"old, after two tries":    {film("2015-01-01"), asked(13, 2), nil, surveyDay, 0, false},
-		"old, after many tries":   {film("2015-01-01"), asked(59, 9), nil, surveyDay, 0, false},
-		"somebody has to choose":  {film("2015-01-01"), asked(10, 0), decided{0: now.Add(-10 * surveyDay)}, 20 * surveyDay, 0, false},
-		"one episode":             {season(10, map[int]string{4: "2015-01-01"}), store.GapSearch{}, nil, 0, 4, false},
-		"most of a season":        {season(4, map[int]string{2: "2015-01-01", 3: "2015-01-08"}), store.GapSearch{}, nil, 0, 0, false},
-		"few, the season first":   {season(10, map[int]string{2: "2015-01-01", 3: "2015-01-08"}), store.GapSearch{}, nil, 0, 0, false},
-		"few, then an episode":    {season(10, map[int]string{2: "2015-01-01", 3: "2015-01-08"}), asked(7, 1), nil, 0, 2, false},
-		"few, then the next":      {season(10, map[int]string{2: "2015-01-01", 3: "2015-01-08"}), asked(7, 2), nil, 0, 3, false},
-		"few, all had their turn": {season(10, map[int]string{2: "2015-01-01", 3: "2015-01-08"}), asked(7, 4), nil, 7 * surveyDay, 2, false},
-		"a new one of a few":      {season(10, map[int]string{2: "2015-01-01", 9: day(2)}), asked(1, 2), nil, 0, 9, true},
-		"and then the season":     {season(10, map[int]string{2: "2015-01-01", 9: day(2)}), asked(1, 1), nil, 0, 0, true},
-		"a whole new season":      {season(3, map[int]string{1: day(2), 2: day(2), 3: day(2)}), store.GapSearch{}, nil, 0, 0, true},
-		"specials, a new one":     {specials(map[int]string{1: "2015-01-01", 5: day(2)}), asked(1, 1), nil, 0, 5, true},
-		"specials, day by day":    {specials(map[int]string{1: "2015-01-01", 5: "2015-01-01", 7: "2015-01-01"}), asked(1, 2), nil, 0, 7, false},
-		"specials, had a turn":    {specials(map[int]string{1: "2015-01-01", 5: "2015-01-01"}), asked(1, 2), nil, 6 * surveyDay, 1, false},
-		"one is chosen for":       {season(10, map[int]string{2: "2015-01-01", 3: "2015-01-08"}), asked(7, 1), decided{2: now}, 0, 3, false},
-		"new after a pack":        {season(10, map[int]string{2: "2015-01-01", 9: day(2)}), asked(5, 0), decided{0: now.AddDate(0, 0, -5)}, 0, 9, true},
-		"next one tomorrow":       {season(10, map[int]string{2: "2015-01-01", 9: day(-1)}), asked(0, 0), decided{2: now}, surveyDay, 9, false},
+		"old, first time":            {film("2015-01-01"), store.GapSearch{}, nil, 0, 0, false},
+		"no date":                    {film(""), store.GapSearch{}, nil, 0, 0, false},
+		"next week":                  {film(day(-7)), store.GapSearch{}, nil, 7 * surveyDay, 0, false},
+		"yesterday":                  {film(day(2)), store.GapSearch{}, nil, 0, 0, true},
+		"new, every day":             {film(day(5)), asked(0, 0), nil, surveyDay, 0, true},
+		"new, next day":              {film(day(5)), asked(1, 0), nil, 0, 0, true},
+		"old, after one try":         {film("2015-01-01"), asked(6, 1), nil, surveyDay, 0, false},
+		"old, after two tries":       {film("2015-01-01"), asked(13, 2), nil, surveyDay, 0, false},
+		"old, after many tries":      {film("2015-01-01"), asked(59, 9), nil, surveyDay, 0, false},
+		"somebody has to choose":     {film("2015-01-01"), asked(10, 0), decided{0: now.Add(-10 * surveyDay)}, 20 * surveyDay, 0, false},
+		"one episode":                {season(10, map[int]string{4: "2015-01-01"}), store.GapSearch{}, nil, 0, 4, false},
+		"most of a season":           {season(4, map[int]string{2: "2015-01-01", 3: "2015-01-08"}), store.GapSearch{}, nil, 0, 0, false},
+		"few, the season first":      {season(10, map[int]string{2: "2015-01-01", 3: "2015-01-08"}), store.GapSearch{}, nil, 0, 0, false},
+		"few, then an episode":       {season(10, map[int]string{2: "2015-01-01", 3: "2015-01-08"}), asked(7, 1), nil, 0, 2, false},
+		"few, then the next":         {season(10, map[int]string{2: "2015-01-01", 3: "2015-01-08"}), asked(7, 2), nil, 0, 3, false},
+		"few, all had their turn":    {season(10, map[int]string{2: "2015-01-01", 3: "2015-01-08"}), asked(7, 4), nil, 7 * surveyDay, 2, false},
+		"a new one of a few":         {season(10, map[int]string{2: "2015-01-01", 9: day(2)}), asked(1, 2), nil, 0, 9, true},
+		"and then the season":        {season(10, map[int]string{2: "2015-01-01", 9: day(2)}), asked(1, 1), nil, 0, 0, true},
+		"every other day the season": {season(4, map[int]string{1: day(3), 2: day(3), 3: day(3), 4: day(3)}), asked(1, 2), nil, 0, 0, true},
+		"and an episode between":     {season(4, map[int]string{1: day(3), 2: day(3), 3: day(3), 4: day(3)}), asked(1, 3), nil, 0, 2, true},
+		"a whole new season":         {season(3, map[int]string{1: day(2), 2: day(2), 3: day(2)}), store.GapSearch{}, nil, 0, 0, true},
+		"specials, a new one":        {specials(map[int]string{1: "2015-01-01", 5: day(2)}), asked(1, 1), nil, 0, 5, true},
+		"specials, day by day":       {specials(map[int]string{1: "2015-01-01", 5: "2015-01-01", 7: "2015-01-01"}), asked(1, 2), nil, 0, 7, false},
+		"specials, had a turn":       {specials(map[int]string{1: "2015-01-01", 5: "2015-01-01"}), asked(1, 2), nil, 6 * surveyDay, 1, false},
+		"one is chosen for":          {season(10, map[int]string{2: "2015-01-01", 3: "2015-01-08"}), asked(7, 1), decided{2: now}, 0, 3, false},
+		"new after a pack":           {season(10, map[int]string{2: "2015-01-01", 9: day(2)}), asked(5, 0), decided{0: now.AddDate(0, 0, -5)}, 0, 9, true},
+		"next one tomorrow":          {season(10, map[int]string{2: "2015-01-01", 9: day(-1)}), asked(0, 0), decided{2: now}, surveyDay, 9, false},
 	} {
 		got := turnOf(tc.gap, tc.known, tc.done, now)
 		if in := max(0, got.due.Sub(now)); in < tc.in-13*time.Hour || in > tc.in+37*time.Hour || (tc.in == 0) != (in == 0) || got.scope.Episode != tc.episode || got.fresh != tc.fresh {
@@ -632,28 +643,24 @@ func TestGapsOfAWishAreNotForgotten(t *testing.T) {
 	if err := f.st.DecideWish(ctx, own[0].ID, f.loader.UserID, domain.WishApproved, ""); err != nil {
 		t.Fatal(err)
 	}
-	f.gapsDaily(20)
-	f.pass(time.Hour)
-	if len(f.prow.Asked()) != 0 {
-		t.Fatal("the search for the wish does that")
+	if f.gapState(f.loader).Total != 2 {
+		t.Fatal("no search for the wish has begun, so somebody has to")
 	}
 	r := f.search(f.loader, SearchRequest{Kind: media.MediaSeries, TMDBID: 1, Scope: domain.Scope{Season: 1}})
 	n := len(f.prow.Asked())
+	f.gapsDaily(20)
 	f.pass(time.Hour)
 	if q := f.prow.Asked(); len(q) != n+1 || f.gapState(f.loader).Total != 1 {
 		t.Fatalf("nobody looks for the second season: %v", q[n:])
 	}
-	if _, err := f.Confirm(ctx, f.loader, r.Offers[0].ID, false); err != nil {
-		t.Fatal(err)
-	}
-	if f.pass(3 * time.Hour); f.gapState(f.loader).Total != 1 {
-		t.Fatalf("%+v", f.gapState(f.loader))
-	}
-	list, err := f.st.Downloads(ctx, 1)
+	receipt, err := f.Confirm(ctx, f.loader, r.Offers[0].ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.st.MoveDownload(ctx, list[0].ID, []domain.DownloadState{list[0].State}, store.DownloadChange{State: domain.DownloadFailed}); err != nil {
+	if f.pass(3 * surveyDay); f.gapState(f.loader).Total != 1 {
+		t.Fatalf("it is on its way: %+v", f.gapState(f.loader))
+	}
+	if _, err := f.st.MoveDownload(ctx, receipt.Download, []domain.DownloadState{f.download(receipt.Download).State}, store.DownloadChange{State: domain.DownloadFailed}); err != nil {
 		t.Fatal(err)
 	}
 	if f.gapState(f.loader).Total != 2 {
@@ -700,5 +707,26 @@ func TestResultsSurviveAMissingComparison(t *testing.T) {
 	_ = db.Close()
 	if f.pass(time.Hour); len(f.results()) != 1 {
 		t.Fatal("results are gone")
+	}
+}
+
+func TestARestartWaitsForInterruptedSearchesOfPeople(t *testing.T) {
+	ix := surveyIndexer()
+	f := newFixture(t, ix)
+	f.publish(oldMovie)
+	f.gapsDaily(5)
+	id, err := f.StartSearch(t.Context(), f.loader, SearchRequest{Kind: media.MediaSeries, TMDBID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.start() // the search had asked, and does it again
+	f.clock = time.Now().Add(time.Second)
+	f.runSearch(id)
+	n := f.queries(ix)
+	if f.pass(time.Second); f.queries(ix) != n {
+		t.Fatal("the first question may not be counted yet")
+	}
+	if f.pass(10 * time.Minute); f.queries(ix) != n+1 {
+		t.Fatalf("it does not go on: %d", f.queries(ix)-n)
 	}
 }

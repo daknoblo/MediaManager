@@ -2396,5 +2396,6 @@
   "found.dismissHint": "Diese Releases nicht mehr vorschlagen. Es wird weiter nach anderen gesucht.",
   "wish.hidden": "Das ist als Lücke ausgeblendet (seit %s). Gibst du den Wunsch frei, geht er vor und es wird trotzdem gesucht.",
   "gaps.hideWhole": "Ganze Serie ausblenden, auch künftige Staffeln und Folgen",
-  "sources.hidden": "Als Lücke ausgeblendet: Es zählt nirgends und wird nicht von selbst gesucht."
+  "sources.hidden": "Als Lücke ausgeblendet: Es zählt nirgends und wird nicht von selbst gesucht.",
+  "gapsearch.on": "An. Jeden Tag wird nach einem Teil der Lücken gesucht. Geladen wird nie etwas von selbst."
 }

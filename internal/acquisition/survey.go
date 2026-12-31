@@ -224,6 +224,16 @@ func (s *Service) unsettled(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	// A search somebody waited for was asked again after the restart.
+	searches, err := s.store.Searches(ctx, 20)
+	if err != nil {
+		return false, err
+	}
+	if slices.ContainsFunc(searches, func(q store.Search) bool {
+		return q.Origin != domain.OriginGap && q.CreatedAt.Before(begun) && !q.FinishedAt.IsZero() && q.FinishedAt.After(begun.Add(-countedLate))
+	}) {
+		return true, nil
+	}
 	fresh := func(asked, done time.Time, open bool) bool {
 		return asked.Before(begun) && ((open && now.Sub(asked) < countedLost) || (!open && now.Sub(done) < countedLate))
 	}

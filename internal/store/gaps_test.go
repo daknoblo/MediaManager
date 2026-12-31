@@ -3,6 +3,7 @@ package store
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -80,6 +81,12 @@ func TestAHiddenEpisodeKeepsItsIdentity(t *testing.T) {
 		"the next one moves up, same day": {func(t *testing.T, st *Store) {
 			st.season(t, 1, 11, a, media.Episode{TMDBID: 103, Name: "Harbour lights", AirDate: b.AirDate}, media.Episode{TMDBID: 104, Name: "Tide", AirDate: b.AirDate})
 		}, 1, 2, true},
+		"its name is only a number": {func(t *testing.T, st *Store) {
+			if _, err := st.db.ExecContext(t.Context(), `UPDATE hidden_gaps SET part_name = 'Storm 2'`); err != nil {
+				t.Fatal(err)
+			}
+			st.season(t, 1, 11, a, media.Episode{TMDBID: 103, Name: "Storm 2", AirDate: "2020-01-15"})
+		}, 1, 2, true},
 		"something else is there": {func(t *testing.T, st *Store) { st.season(t, 1, 11, a, n) }, 1, 2, true},
 		"TMDB takes it away":      {func(t *testing.T, st *Store) { st.season(t, 1, 11, a) }, 1, 2, true},
 		"nothing is stored any more": {func(t *testing.T, st *Store) {
@@ -91,7 +98,7 @@ func TestAHiddenEpisodeKeepsItsIdentity(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			st := hide(t, 2)
 			tc.change(t, st)
-			if v := st.onlyHidden(t); v.Season != tc.season || v.Episode != tc.episode || v.Gone != tc.gone || v.PartName != "Storm" {
+			if v := st.onlyHidden(t); v.Season != tc.season || v.Episode != tc.episode || v.Gone != tc.gone || !strings.HasPrefix(v.PartName, "Storm") {
 				t.Errorf("%+v", v)
 			}
 		})

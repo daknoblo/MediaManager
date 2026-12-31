@@ -123,6 +123,9 @@ func (s *Service) searchWishes(ctx context.Context) error {
 		if code := stages[w.ID].Code; code != "" && code != StageNotFound {
 			continue
 		}
+		if w.Title.ReleaseDate > s.now().Format(time.DateOnly) {
+			continue // it takes nobody's turn
+		}
 		if n++; n > wishesPerRun {
 			break
 		}
