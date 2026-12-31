@@ -28,7 +28,7 @@ func TestSuggestionNoticesDoNotReturnInPageOrPartial(t *testing.T) {
 			{"ai: recommendation request failed", activity.Error},
 		} {
 			d := SuggestionsData{
-				Layout:     Layout{T: tr, Active: NavSuggestions, HealthSeverity: tc.severity},
+				Layout:     Layout{T: tr, Active: NavSuggestions, Ring: Ring{Severity: tc.severity}},
 				Configured: true,
 				ForYou:     ForYouData{T: tr},
 				Result: &suggest.Result{

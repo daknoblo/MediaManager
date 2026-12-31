@@ -14,7 +14,7 @@ type navItem struct {
 	or              domain.Permission // opens the page as well
 }
 
-// navArea groups pages. The header shows the areas; the pages of the open area
+// navArea groups pages. The menu shows the areas; the pages of the open area
 // follow in a second row.
 type navArea struct {
 	id, label string
@@ -93,4 +93,19 @@ func openArea(active string) (navArea, bool) {
 		}
 	}
 	return navArea{}, false
+}
+
+// openPages returns the pages of the area of the active page.
+func openPages(ctx context.Context, active string) []navItem {
+	area, _ := openArea(active)
+	return area.visible(ctx)
+}
+
+// currentArea says what the tab of the open area stands for: the page itself if it is the
+// only one, or else a group with the page in it.
+func currentArea(items []navItem) string {
+	if len(items) == 1 {
+		return "page"
+	}
+	return "true"
 }

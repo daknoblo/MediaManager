@@ -1,23 +1,42 @@
 package web
 
-import "github.com/daknoblo/MediaManager/internal/activity"
 import "github.com/daknoblo/MediaManager/internal/i18n"
+import "strconv"
 import "time"
 
-templ HealthIndicator(t *i18n.Translator, severity activity.Severity) {
-	if severity != "" {
-		<a href="/logs#diagnostics" data-diagnostics-link="true" data-health={ string(severity) }
-			aria-label={ t.T(HealthKey(severity)) } title={ t.T(HealthKey(severity)) }
-			class={ "inline-flex h-8 w-8 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2",
-				templ.KV("text-rose-400 hover:text-rose-200",severity==activity.Error),
-				templ.KV("text-amber-400 hover:text-amber-200",severity!=activity.Error) }>
-			<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-				<circle cx="12" cy="12" r="9"></circle>
-				<path d="M12 7v6" stroke-linecap="round"></path>
-				<circle cx="12" cy="17" r="1" fill="currentColor" stroke="none"></circle>
-			</svg>
-		</a>
-	}
+// ActivityRing shows on every page what is going on. A warning changes its colour and puts
+// an exclamation mark into it, and the progress stays visible. The link keeps its id, so that
+// the keyboard focus stays when it is exchanged.
+templ ActivityRing(t *i18n.Translator, r Ring) {
+	<a
+		id="activity-ring"
+		href={ templ.SafeURL(r.path()) }
+		title={ r.text(t) }
+		aria-label={ r.text(t) }
+		class={ "ring-link", r.color() }
+		if r.Severity != "" {
+			data-diagnostics-link="true"
+			data-health={ string(r.Severity) }
+		}
+		if w := r.shown(); w != nil {
+			data-work={ w.Kind }
+		}
+	>
+		<svg viewBox="0 0 32 32" class="h-8 w-8" fill="none" stroke="currentColor" aria-hidden="true">
+			<circle cx="16" cy="16" r="13" stroke-width="3" class={ templ.KV("ring-track", r.Severity == "" || len(r.Works) > 0) }></circle>
+			if w := r.shown(); w != nil && w.Percent >= 0 {
+				<circle cx="16" cy="16" r="13" stroke-width="3" pathLength="100" stroke-dasharray={ strconv.Itoa(w.Percent) + " 100" } transform="rotate(-90 16 16)"></circle>
+			} else if w != nil {
+				<circle cx="16" cy="16" r="13" stroke-width="3" pathLength="100" stroke-dasharray="25 75" stroke-linecap="round" class="ring-turning"></circle>
+			}
+			if r.Severity != "" {
+				<path d="M16 9.5v7.5" stroke-width="2.5" stroke-linecap="round"></path>
+				<circle cx="16" cy="21.5" r="1.6" fill="currentColor" stroke="none"></circle>
+			} else if w := r.shown(); w != nil && w.Percent >= 0 {
+				<text x="16" y="16" fill="currentColor" stroke="none" text-anchor="middle" dominant-baseline="central" class="ring-number">{ strconv.Itoa(w.Percent) }</text>
+			}
+		</svg>
+	</a>
 }
 
 templ DiagnosticsPanel(t *i18n.Translator,d DiagnosticsData) {

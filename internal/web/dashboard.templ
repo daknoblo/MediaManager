@@ -12,7 +12,7 @@ templ Dashboard(d DashboardData) {
 }
 
 templ dashboardBody(d DashboardData) {
-	<section id="dashboard-content" class="grid min-w-0 gap-4 lg:-mx-[5%]">
+	<section id="dashboard-content" class="grid min-w-0 gap-4">
 		@StatusCard(d.Layout.T, d.Status)
 		<div class="card">
 			<div class="mb-3 flex flex-wrap items-center justify-between gap-2">

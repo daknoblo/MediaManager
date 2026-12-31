@@ -71,7 +71,7 @@ func TestHealthIndicatorPriorityRecoveryAndCounterOnlyDetails(t *testing.T) {
 	s.activities = activity.New()
 	s.logs = logbuf.New(10)
 	s.logs.Add(logbuf.Entry{Level: "ERROR", Message: "old log alone must not latch the indicator"})
-	if html := diagRequest(s, "/partials/health-indicator", "en", "").Body.String(); html != "" {
+	if html := diagRequest(s, "/partials/health-indicator", "en", "").Body.String(); strings.Contains(html, "data-health") {
 		t.Fatalf("clean indicator visible: %s", html)
 	}
 	warn := s.activities.Start(activity.Suggestions)
@@ -103,7 +103,7 @@ func TestHealthIndicatorPriorityRecoveryAndCounterOnlyDetails(t *testing.T) {
 		t.Fatal("successful retry failed to remove red")
 	}
 	s.activities.Start(activity.Suggestions).Finish(context.Background(), activity.Completed, 0)
-	if html := diagRequest(s, "/partials/health-indicator", "en", "").Body.String(); html != "" {
+	if html := diagRequest(s, "/partials/health-indicator", "en", "").Body.String(); strings.Contains(html, "data-health") {
 		t.Fatal("successful retries did not hide indicator")
 	}
 }
@@ -173,7 +173,7 @@ func TestPersistedWarningsAndFailuresSurviveRestartWithoutGlobalBanners(t *testi
 	if err := testStore(s).PublishScan(ctx, next, nil, nil, nil, nil, meta); err != nil {
 		t.Fatal(err)
 	}
-	if html := diagRequest(s, "/partials/health-indicator", "en", "").Body.String(); html != "" {
+	if html := diagRequest(s, "/partials/health-indicator", "en", "").Body.String(); strings.Contains(html, "data-health") {
 		t.Fatal("later success did not clear persisted warnings/failure")
 	}
 }
@@ -239,7 +239,7 @@ func TestSetupDoesNotBecomeOperationalErrorAndResetClearsDetails(t *testing.T) {
 	for _, job := range []activity.Job{activity.Scan, activity.Cache, activity.Suggestions} {
 		s.activities.Start(job).Finish(context.Background(), activity.Waiting, 0)
 	}
-	if html := diagRequest(s, "/partials/health-indicator", "en", "").Body.String(); html != "" {
+	if html := diagRequest(s, "/partials/health-indicator", "en", "").Body.String(); strings.Contains(html, "data-health") {
 		t.Fatal("setup waiting became an operational error")
 	}
 	run := s.activities.Start(activity.Scan)

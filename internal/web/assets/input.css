@@ -2,6 +2,37 @@
 @tailwind components;
 @tailwind utilities;
 
+/* The one width of all pages. Header, menu and content fill it, so their edges are the same
+   everywhere. The room of the scroll bar is kept free, or short pages would jump. */
+html {
+  scrollbar-gutter: stable;
+}
+.page-shell {
+  width: 100%;
+  margin-inline: auto;
+  padding-inline: 1rem;
+}
+@media (min-width: 640px) {
+  .page-shell {
+    padding-inline: 1.5rem;
+  }
+}
+@media (min-width: 1024px) {
+  .page-shell {
+    width: min(90%, 105rem);
+    padding-inline: 0;
+  }
+}
+/* The room is for tables, tiles and lists. Lines of text stay readable. */
+@layer base {
+  :where(main p:not(.flex, .grid, .text-center, .card, [class*="bg-"])) {
+    max-width: 92ch;
+  }
+  :where(main label.flex-1, main label.grow) {
+    max-width: 40rem;
+  }
+}
+
 /* The [hidden] attribute must win over display utilities like .flex (author
    styles otherwise beat the user-agent rule), so hidden rows actually hide. */
 [hidden] {
@@ -41,6 +72,21 @@
   .activity-ring {
     @apply relative h-20 w-20 shrink-0;
   }
+  .ring-link {
+    @apply block h-8 w-8 rounded-full transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400;
+  }
+  .ring-track {
+    opacity: 0.3;
+  }
+  .ring-number {
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .ring-turning {
+    transform-origin: 16px 16px;
+    animation: activity-turn 1.6s linear infinite;
+  }
   .activity-indeterminate {
     transform-origin: 40px 40px;
     animation: activity-turn 2s linear infinite;
@@ -63,7 +109,8 @@
     to { transform: rotate(360deg); }
   }
   @media (prefers-reduced-motion: reduce) {
-    .activity-indeterminate { animation: none; }
+    .activity-indeterminate,
+    .ring-turning { animation: none; }
   }
 
   .nav-link {
@@ -73,12 +120,18 @@
     @apply bg-slate-800 text-slate-100;
   }
 
-  /* Pages of the open area. Scrolls sideways on narrow screens. */
+  /* Pages of the open area. Scrolls sideways on phones. */
   .sub-nav {
-    @apply -mx-4 flex gap-1 overflow-x-auto border-b border-slate-800 px-4 py-1.5 text-sm sm:-mx-6 sm:px-6 md:mx-0 md:flex-wrap md:rounded-xl md:border md:bg-slate-900/50 md:px-2;
+    @apply -mx-4 flex gap-1 overflow-x-auto border-b border-slate-800 px-4 py-1.5 text-sm sm:-mx-6 sm:px-6;
   }
   .sub-nav .nav-link {
     @apply shrink-0 whitespace-nowrap py-1.5;
+  }
+  .sub-nav-heading {
+    @apply hidden;
+  }
+  .area-nav {
+    @apply hidden;
   }
 
   /* Menu for phones: a disclosure element, so it opens without scripts. */
@@ -113,7 +166,7 @@
     @apply border-indigo-500 bg-indigo-500/20 text-indigo-100;
   }
   .poster-grid {
-    @apply grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5;
+    @apply grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))];
   }
 
   /* text-base below sm: iOS zooms into any control with a font under 16px. */
@@ -127,6 +180,13 @@
   .btn-ghost {
     @apply inline-flex min-h-[2.75rem] items-center justify-center rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-300 transition hover:border-slate-500 hover:text-white sm:min-h-0;
   }
+  /* Smaller pictures, such as results to choose from. */
+  .poster-grid-small {
+    @apply grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))];
+  }
+  .poster-grid > *, .poster-grid-small > *, .suggestion-actions > *, [data-quick-status], [data-quick-status] > form {
+    @apply min-w-0;
+  }
   .suggestion-actions .btn-ghost {
     @apply w-full px-1 text-xs;
   }
@@ -138,7 +198,7 @@
   }
 
   .input {
-    @apply min-h-[2.75rem] rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2 text-base text-slate-100 outline-none transition focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 sm:min-h-0;
+    @apply max-w-[40rem] min-h-[2.75rem] rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2 text-base text-slate-100 outline-none transition focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 sm:min-h-0;
   }
   .input-file {
     @apply w-full min-w-0 file:mr-3 file:rounded-md file:border-0 file:bg-slate-700 file:px-3 file:py-1 file:text-sm file:text-slate-100 sm:w-auto;
@@ -212,6 +272,110 @@
   }
   .status-dot-running {
     @apply animate-pulse bg-amber-400;
+  }
+}
+
+/* The menu above the pages, from tablets on: areas in the first row, pages of the open one in
+   the second. Tab, funnel and second row are one surface with one outline. The funnel is
+   drawn by the tab itself, so it is always where the tab is. */
+@media (min-width: 768px) {
+  .main-nav {
+    --surface: #0c1428;
+    --line: #2b3a55;
+    --funnel: 0.75rem;
+    --spread: 1.5rem;
+    container-type: inline-size;
+  }
+  .area-nav {
+    @apply flex items-start gap-1 rounded-t-xl border border-b-0 px-2 pt-1.5 text-sm;
+    border-color: var(--line);
+    padding-bottom: var(--funnel);
+  }
+  .main-nav .nav-link:focus-visible {
+    @apply outline outline-2 outline-indigo-400;
+    outline-offset: -2px;
+  }
+  .area-tab {
+    @apply relative gap-1.5 whitespace-nowrap px-4;
+  }
+  .area-tab-open,
+  .area-tab-open:hover {
+    background: none;
+    isolation: isolate;
+  }
+  /* First the outline as a filled shape, then the surface a little smaller on top of it. It
+     covers the upper edge of the second row, so that no line is left in between. */
+  .area-tab-open::before,
+  .area-tab-open::after {
+    --r: 0.375rem;
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0 calc(-1 * var(--spread)) calc(-1 * var(--funnel) - 1px);
+    clip-path: polygon(
+      var(--l) calc(var(--t) + var(--r)),
+      calc(var(--l) + 0.29 * var(--r)) calc(var(--t) + 0.29 * var(--r)),
+      calc(var(--l) + var(--r)) var(--t),
+      calc(100% - var(--l) - var(--r)) var(--t),
+      calc(100% - var(--l) - 0.29 * var(--r)) calc(var(--t) + 0.29 * var(--r)),
+      calc(100% - var(--l)) calc(var(--t) + var(--r)),
+      calc(100% - var(--l)) calc(100% - var(--funnel) - 1px + var(--b)),
+      calc(100% - var(--e)) calc(100% - 1px),
+      calc(100% - var(--e)) 100%,
+      var(--e) 100%,
+      var(--e) calc(100% - 1px),
+      var(--l) calc(100% - var(--funnel) - 1px + var(--b))
+    );
+  }
+  .area-tab-open::before {
+    --l: var(--spread);
+    --t: 0px;
+    --b: 0px;
+    --e: 0px;
+    background: var(--line);
+  }
+  .area-tab-open::after {
+    --l: calc(var(--spread) + 1px);
+    --t: 1px;
+    --b: 0.62px;
+    --e: 2.24px;
+    background: var(--surface);
+  }
+  .sub-nav {
+    @apply mx-0 flex-wrap overflow-visible rounded-b-xl border px-2 py-1.5;
+    border-color: var(--line);
+    background: var(--surface);
+  }
+  .sub-nav-account {
+    @apply items-center justify-end;
+  }
+  .sub-nav-heading {
+    @apply block px-3 text-slate-500;
+  }
+  /* A page without a second row starts where the others do. */
+  .main-nav-single {
+    margin-bottom: 3.125rem;
+  }
+  .main-nav-single .area-nav {
+    @apply rounded-b-xl border-b pb-1.5;
+  }
+  /* Little room: the pages move together instead of wrapping. */
+  @container (max-width: 51rem) {
+    .sub-nav {
+      @apply gap-0;
+    }
+    .sub-nav .nav-link {
+      @apply px-2;
+    }
+  }
+  /* The longest row, the planning in German, stays in one line on a small tablet. */
+  @container (max-width: 46rem) {
+    .sub-nav {
+      @apply px-1;
+    }
+    .sub-nav .nav-link {
+      @apply px-1.5 text-[0.8125rem];
+    }
   }
 }
 

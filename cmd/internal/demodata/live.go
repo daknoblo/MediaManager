@@ -200,7 +200,7 @@ func changed(ctx context.Context, st *store.Store) error {
 	plan := func(kind domain.PlanKind, daysAgo int, steps ...domain.Step) error {
 		n++
 		at := time.Now().AddDate(0, 0, -daysAgo)
-		p := domain.Plan{ID: fmt.Sprintf("demo-%d", n), Kind: kind, ActorType: "user", Actor: "admin@example.com", CreatedAt: at}
+		p := domain.Plan{ID: fmt.Sprintf("demo%d", n), Kind: kind, ActorType: "user", Actor: "admin@example.com", CreatedAt: at}
 		for _, v := range steps {
 			v.Stamp.ModTime = at.UnixNano()
 			p.Steps = append(p.Steps, v)

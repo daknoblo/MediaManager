@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Takes the pictures of the documentation from the demo, which only has invented data.
-# Usage: scripts/screenshots.sh [directory] [plan.json]. CHROME names another browser.
+# Starts the demo, which only has invented data, and lets a script open it in a browser.
+# Usage: scripts/demo-browser.sh <script> [arguments]. CHROME names another browser.
 set -euo pipefail
 
-out=${1:-docs/images}
+script=${1:?usage: scripts/demo-browser.sh <script> [arguments]}
+shift
 address=127.0.0.1:${DEMO_PORT:-8099}
 work=$(mktemp -d)
 demo=
@@ -17,4 +18,4 @@ for _ in $(seq 60); do
   curl -sf -o /dev/null "http://$address/healthz" && break
   sleep 0.5
 done
-node scripts/screenshots.mjs "http://$address" "$out" ${2:+"$2"}
+node "$script" "http://$address" "$@"

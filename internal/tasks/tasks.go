@@ -201,6 +201,10 @@ func (q *Queue) Active(ctx context.Context, typ string) bool {
 	return active
 }
 
+// Running returns the tasks that are carried out right now, private ones included: callers
+// have to filter them.
+func (q *Queue) Running(ctx context.Context) ([]domain.Task, error) { return q.store.RunningTasks(ctx) }
+
 // Recent returns the newest tasks for display.
 func (q *Queue) Recent(ctx context.Context, limit int) ([]domain.Task, error) {
 	q.mu.Lock()

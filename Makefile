@@ -32,7 +32,7 @@ LDFLAGS := -s -w \
 	-X github.com/daknoblo/MediaManager/internal/version.Commit=$(COMMIT) \
 	-X github.com/daknoblo/MediaManager/internal/version.Date=$(DATE)
 
-.PHONY: all generate openapi css build run test coverage vet tidy tools clean docker docs-version seed demo screenshots release
+.PHONY: all generate openapi css build run test coverage vet tidy tools clean docker docs-version seed demo screenshots layout-check release
 
 all: generate css build
 
@@ -94,7 +94,12 @@ demo:
 ## Take the pictures of the documentation from the demo. Needs Node.js and Chromium, Chrome
 ## or Edge.
 screenshots:
-	@bash scripts/screenshots.sh docs/images
+	@bash scripts/demo-browser.sh scripts/screenshots.mjs docs/images
+
+## Compare the edges of header, menu and content on every page of the demo, in several widths
+## and both languages. Needs the same as the pictures.
+layout-check:
+	@bash scripts/demo-browser.sh scripts/layout-check.mjs
 
 ## Point the pinned image examples in the docs at a release, e.g.
 ## `make docs-version VERSION=1.3.0`. Update through a PR after publishing;

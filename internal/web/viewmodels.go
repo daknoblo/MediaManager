@@ -3,7 +3,6 @@ package web
 import (
 	"strings"
 
-	"github.com/daknoblo/MediaManager/internal/activity"
 	"github.com/daknoblo/MediaManager/internal/ai"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/domain"
@@ -56,7 +55,7 @@ type LangOption struct {
 type Layout struct {
 	SetupNotices   []SetupNotice
 	Region         *RegionHint
-	HealthSeverity activity.Severity
+	Ring           Ring // for people who may view the library
 	T              *i18n.Translator
 	Active         string
 	Version        string
