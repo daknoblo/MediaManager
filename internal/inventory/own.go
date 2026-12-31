@@ -149,6 +149,13 @@ func (s *Service) recall(ctx context.Context, folder domain.Folder) error {
 		if !ok || (dir != "" && other(f, t)) || f.Name.TMDBID > 0 || !f.Name.Kind.Main() || (dir != "" && shared(dir, t)) {
 			continue
 		}
+		if !media.Own(t.TMDBID) {
+			if other, err := s.otherYear(ctx, f.Name, &t); err != nil {
+				return err
+			} else if other {
+				continue // perhaps a remake, which is looked for like any other file
+			}
+		}
 		reason := f.Name.Doubt
 		if reason == domain.DoubtTitle {
 			reason = ""

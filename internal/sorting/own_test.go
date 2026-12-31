@@ -936,4 +936,37 @@ func TestTheDoubtAboutAConnectedTitleLasts(t *testing.T) {
 	}
 }
 
+// What came of a connected title does not tear apart what was there before.
+func TestTheRealTitleStaysAsItIs(t *testing.T) {
+	f := newFixture(t)
+	f.put("shows/Neon Harbour/Season 01/Neon.Harbour.S01E01.mkv", "1080 50 h264", 900)
+	f.usual()
+	for i, n := range []string{"First", "Later", "Harbour.Evening"} {
+		f.put("in/"+n+".mkv", "2160 100 hevc", 400+i)
+	}
+	f.ready()
+	n := Naming{Named: inventory.Named{Kind: media.MediaSeries, Name: "Port Lights"}, Folder: f.entryFolder("shows"), Season: 1, Episodes: []int{5}}
+	f.name(f.sorter, "First.mkv", n)
+	f.must(f.sorter, "First.mkv", Order{})
+	n.Episodes = []int{6}
+	f.name(f.sorter, "Later.mkv", n)
+	f.link("shows/Port Lights/Season 01/First.mkv", media.MediaSeries, 11)
+	if err := f.Refresh(t.Context(), f.sorter, f.entry("Later.mkv").ID); err != nil {
+		t.Fatal(err)
+	}
+	f.must(f.sorter, "Later.mkv", Order{Dir: "Neon Harbour"})
+	if m := must(f.Misnamed(t.Context(), f.sorter, media.MediaSeries, 11)); m == nil || !slices.Equal(m.From, []string{"shows/Port Lights"}) || !f.has("shows/Neon Harbour/Season 01/Later.mkv") {
+		t.Errorf("%+v, %q", m, f.tree())
+	}
+	// A remake in the directory of a connected movie is still another movie.
+	f.name(f.sorter, "Harbour.Evening.mkv", Naming{Named: film("Harbour Evening", 0), Folder: f.entryFolder("films")})
+	f.must(f.sorter, "Harbour.Evening.mkv", Order{})
+	f.link("films/Harbour Evening/Harbour.Evening.mkv", media.MediaMovie, 2)
+	f.put("films/Harbour Evening/Glasshouse.1998.1080p.mkv", "1080 100 h264", 900)
+	f.scan()
+	if v := f.known("films/Harbour Evening/Glasshouse.1998.1080p.mkv"); v.TMDBID == 2 {
+		t.Errorf("%+v", v)
+	}
+}
+
 var _ library.Files = (*inventory.Service)(nil)

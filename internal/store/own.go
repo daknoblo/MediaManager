@@ -222,7 +222,7 @@ func settleOwn(ctx context.Context, q querier, id int64) error {
 			return fmt.Errorf("store: remember place: %w", err)
 		}
 	}
-	if _, err := q.ExecContext(ctx, `INSERT INTO own_places(place, own_id) VALUES(?, ?) ON CONFLICT(place) DO UPDATE SET own_id = excluded.own_id`, placeKey(folder+"/"+place), own); err != nil {
+	if _, err := q.ExecContext(ctx, `INSERT INTO own_places(place, own_id) VALUES(?, ?) ON CONFLICT(place) DO UPDATE SET own_id = excluded.own_id, doubt = 0`, placeKey(folder+"/"+place), own); err != nil {
 		return fmt.Errorf("store: remember place: %w", err)
 	}
 	return nil
@@ -231,9 +231,9 @@ func settleOwn(ctx context.Context, q querier, id int64) error {
 // keepDoubt remembers a file of a connected title nobody has confirmed. In its new place it
 // looks like any other of that title, even if everything about the files is forgotten.
 func keepDoubt(ctx context.Context, q querier, id int64) error {
-	if _, err := q.ExecContext(ctx, `INSERT INTO own_places(place, own_id) SELECT mm_place(d.path || '/' || f.path), o.id FROM files f JOIN folders d ON d.id = f.folder_id
+	if _, err := q.ExecContext(ctx, `INSERT INTO own_places(place, own_id, doubt) SELECT mm_place(d.path || '/' || f.path), o.id, 1 FROM files f JOIN folders d ON d.id = f.folder_id
         JOIN own_titles o ON o.title_id = f.title_id WHERE f.id = ? AND f.unsure = 1 AND f.match = 'manual' AND d.role IN ('movies', 'series', 'docs') ORDER BY o.id LIMIT 1
-        ON CONFLICT(place) DO UPDATE SET own_id = excluded.own_id`, id); err != nil {
+        ON CONFLICT(place) DO UPDATE SET own_id = excluded.own_id, doubt = 1`, id); err != nil {
 		return fmt.Errorf("store: remember place: %w", err)
 	}
 	return nil
@@ -303,7 +303,7 @@ func (s *Store) LinkOwnTitle(ctx context.Context, id int64, t media.Title) error
 
 // LinkedPlaces returns the places of titles that turned out to be a title of TMDB.
 func (s *Store) LinkedPlaces(ctx context.Context, kind string, tmdbID int64) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT p.place FROM own_places p JOIN own_titles o ON o.id = p.own_id JOIN titles t ON t.id = o.title_id WHERE t.kind = ? AND t.tmdb_id = ? ORDER BY p.place`, kind, tmdbID)
+	rows, err := s.db.QueryContext(ctx, `SELECT p.place FROM own_places p JOIN own_titles o ON o.id = p.own_id JOIN titles t ON t.id = o.title_id WHERE t.kind = ? AND t.tmdb_id = ? AND p.doubt = 0 ORDER BY p.place`, kind, tmdbID)
 	if err != nil {
 		return nil, fmt.Errorf("store: read places: %w", err)
 	}

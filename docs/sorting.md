@@ -92,7 +92,9 @@ shown once more.
 
 If TMDB knows it after all, connect it on its page. The files stay where they are. Whether
 the episodes are the same as at TMDB is not certain then, so nothing is deleted because of
-these files until you confirm each on its page (**Change assignment**).
+these files until you confirm each on its page. If you remove a media folder from
+MediaManager and add it again, your decisions about its files are forgotten, this doubt
+included.
 
 Afterwards MediaManager offers to give the directory its new name, and shows every file
 before it moves anything. It does not do that if something is in the way. If other titles

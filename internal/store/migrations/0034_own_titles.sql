@@ -17,7 +17,8 @@ CREATE INDEX idx_own_titles_title ON own_titles(title_id) WHERE title_id IS NOT 
 -- title, a person has said that a single file does not belong to the others.
 CREATE TABLE own_places (
     place  TEXT PRIMARY KEY, -- as mm_place writes it
-    own_id INTEGER REFERENCES own_titles(id) ON DELETE CASCADE
+    own_id INTEGER REFERENCES own_titles(id) ON DELETE CASCADE,
+    doubt  INTEGER NOT NULL DEFAULT 0 -- the right place of a file, but nobody has confirmed what it is
 );
 CREATE INDEX idx_own_places_title ON own_places(own_id);
 
