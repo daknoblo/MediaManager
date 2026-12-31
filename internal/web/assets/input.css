@@ -350,7 +350,24 @@ html {
     padding-bottom: calc(0.5rem + 1px);
   }
   .area-tab {
-    @apply relative h-8 gap-1.5 whitespace-nowrap px-4;
+    @apply relative h-8 whitespace-nowrap px-2;
+  }
+  /* The curves of the funnel run below the neighbours of the open tab. So these only get
+     brighter letters, and the focus is a smaller ring that keeps its distance. */
+  .area-tab:not(.nav-link-active):hover {
+    background: none;
+  }
+  .area-tab:active {
+    @apply text-white;
+  }
+  .area-tab:focus-visible {
+    outline: none;
+  }
+  .area-label {
+    @apply flex h-6 items-center gap-1.5 rounded-full px-2;
+  }
+  .area-tab:focus-visible .area-label {
+    @apply outline outline-2 -outline-offset-2 outline-indigo-400;
   }
   .area-tab-open,
   .area-tab-open:hover {
