@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -103,9 +104,23 @@ func (d DifferencesData) section(pick func(library.Difference) bool) []library.D
 type VersionsData struct {
 	Layout   Layout
 	List     inventory.VersionList
+	Title    string // only this one, as TitleChoice writes it
 	Feedback Feedback
 	AIReady  bool
 	Azure    bool
+}
+
+func (d VersionsData) address(page int) string {
+	q := url.Values{"page": {strconv.Itoa(page)}}
+	if d.Title != "" {
+		q.Set("title", d.Title)
+	}
+	return "/versions?" + q.Encode()
+}
+
+// versionsOf is where the versions of one title are.
+func versionsOf(kind string, id int64) string {
+	return "/versions?" + url.Values{"title": {TitleChoice(kind, id)}}.Encode()
 }
 
 // waiting reports whether an answer of the language model is still to come.

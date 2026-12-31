@@ -87,6 +87,15 @@ func (f *fixture) sorted(when string) {
 
 func TestAMediaServerCanBeWrong(t *testing.T) {
 	f := confused(t)
+	// The number on the start page is kept, but follows files and servers at once.
+	count := func(who domain.Actor, want int) {
+		t.Helper()
+		for range 2 {
+			if n, err := f.ConflictCount(t.Context(), who); err != nil || n != want {
+				t.Errorf("%d counted, want %d, %v", n, want, err)
+			}
+		}
+	}
 	id := f.folder("Filme", domain.RoleMovies, false)
 	f.read(id)
 	f.sorted("first scan")
@@ -95,6 +104,7 @@ func TestAMediaServerCanBeWrong(t *testing.T) {
 	if err != nil || len(list) != 2 {
 		t.Fatalf("%+v, %v", list, err)
 	}
+	count(f.viewer, 2)
 	if c := list[0]; c.File.Path != "Glasshouse.2020.1080p.mkv" || c.Said != 2020 || c.Server.Year != 1998 || c.File.TMDBID != 3 {
 		t.Errorf("%+v", c)
 	}
@@ -103,6 +113,9 @@ func TestAMediaServerCanBeWrong(t *testing.T) {
 	}
 	if _, err := f.Conflicts(t.Context(), f.member); err == nil {
 		t.Error("somebody without a permission sees them")
+	}
+	if _, err := f.ConflictCount(t.Context(), f.member); err == nil {
+		t.Error("somebody without a permission learns how many there are")
 	}
 	// The server is right after all.
 	if _, err := f.Assign(t.Context(), f.sorter, Decision{File: f.find(lantern).ID, Kind: media.MediaMovie, TMDBID: 8}); err != nil {
@@ -115,6 +128,7 @@ func TestAMediaServerCanBeWrong(t *testing.T) {
 	if list, err := f.Conflicts(t.Context(), f.viewer); err != nil || len(list) != 1 {
 		t.Errorf("%+v, %v", list, err)
 	}
+	count(f.viewer, 1)
 	// What is no title is not looked at any more.
 	if _, err := f.Assign(t.Context(), f.sorter, Decision{File: f.find(lantern).ID, Ignore: true}); err != nil {
 		t.Fatal(err)
@@ -122,11 +136,13 @@ func TestAMediaServerCanBeWrong(t *testing.T) {
 	if list, err := f.Conflicts(t.Context(), f.viewer); err != nil || len(list) != 1 {
 		t.Errorf("%+v, %v", list, err)
 	}
+	count(f.viewer, 1)
 	// Once the server is corrected nothing is left to say.
 	f.server(onServer("a", "2", "Glasshouse", 1998, original), onServer("b", "3", "Glasshouse", 2020, remake))
 	if list, err := f.Conflicts(t.Context(), f.viewer); err != nil || len(list) != 0 {
 		t.Errorf("%+v, %v", list, err)
 	}
+	count(f.viewer, 0)
 	// Only administrators know about files in a hidden folder.
 	f.put("Tresor/Glasshouse.2020.720p.mkv", 100, "720 100 h264 de")
 	f.server(onServer("b", "2", "Glasshouse", 1998, "Tresor/Glasshouse.2020.720p.mkv"))
@@ -134,9 +150,11 @@ func TestAMediaServerCanBeWrong(t *testing.T) {
 	if list, _ := f.Conflicts(t.Context(), f.viewer); len(list) != 0 {
 		t.Errorf("%+v", list)
 	}
+	count(f.viewer, 0)
 	if list, _ := f.Conflicts(t.Context(), f.admin); len(list) != 1 {
 		t.Errorf("%+v", list)
 	}
+	count(f.admin, 1)
 }
 
 // Whatever was assigned before the names were compared is looked at again, without opening

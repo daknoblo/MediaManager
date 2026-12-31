@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -597,5 +598,73 @@ func TestRolesBecomeModules(t *testing.T) {
 	var left int
 	if err := s.db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM user_modules WHERE user_id = 5) + (SELECT COUNT(*) FROM api_tokens WHERE user_id = 5) + (SELECT COUNT(*) FROM token_modules WHERE token_id = 3) + (SELECT COUNT(*) FROM pragma_foreign_key_check)`).Scan(&left); err != nil || left != 0 {
 		t.Errorf("%d rows left, %v", left, err)
+	}
+}
+
+// Wishes get a state more. All of them stay, and numbers are not used twice.
+func TestWishesSurviveANewState(t *testing.T) {
+	all, err := loadMigrations(migrationsFS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "mediamanager.db")
+	openAt(t, path, all, 32)
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const everything = `SELECT group_concat(id || user_id || title_id || season || note || state || answer || COALESCE(decided_by, '-') || COALESCE(decided_at, '-') || seen || created_at, '|') FROM (SELECT * FROM wishes ORDER BY id)`
+	var before string
+	if _, err := db.Exec(`
+        INSERT INTO users(id, email, name, role, created_at) VALUES(1, 'a@example.com', '', 'user', 'x'), (2, 'b@example.com', '', 'admin', 'x');
+        INSERT INTO titles(id, kind, tmdb_id, name) VALUES(1, 'movie', 5, 'Some movie'), (2, 'series', 6, 'Some series');
+        INSERT INTO wishes(id, user_id, title_id, season, note, state, answer, decided_by, decided_at, seen, created_at) VALUES
+            (3, 1, 1, 0, 'please', 'open', '', NULL, NULL, 1, 'x'), (4, 1, 2, 2, '', 'approved', 'yes', 2, 'y', 0, 'x'), (5, 1, 2, 1, '', 'rejected', '', 2, 'y', 1, 'x'), (6, 2, 1, 0, '', 'withdrawn', '', NULL, NULL, 1, 'x'), (9, 2, 2, 0, '', 'open', '', NULL, NULL, 1, 'x');
+        DELETE FROM wishes WHERE id = 9;`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(everything).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	ctx := t.Context()
+	var after string
+	if err := s.db.QueryRowContext(ctx, everything).Scan(&after); err != nil || after != before {
+		t.Fatalf("%s\n%s, %v", before, after, err)
+	}
+	if n, err := s.FulfilWishes(ctx, []int64{3, 4, 5, 6}); err != nil || n != 1 {
+		t.Errorf("%d wishes fulfilled, %v", n, err)
+	}
+	if err := s.DecideWish(ctx, 3, 2, domain.WishApproved, ""); err == nil {
+		t.Error("a fulfilled wish was approved")
+	}
+	// The same can be wished for again.
+	if err := s.AddWish(ctx, 1, media.Title{Kind: media.MediaMovie, TMDBID: 5, Name: "Some movie"}, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddWish(ctx, 1, media.Title{Kind: media.MediaMovie, TMDBID: 5, Name: "Some movie"}, 0, ""); !errors.Is(err, domain.ErrDuplicate) {
+		t.Errorf("the same wish twice: %v", err)
+	}
+	// What ends after the list was shown is still news.
+	if err := s.MarkWishesSeen(ctx, 1, []int64{3}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.CountUnseenWishes(ctx, 1); err != nil || n != 1 {
+		t.Errorf("%d news, %v", n, err)
+	}
+	var last, broken int
+	if err := s.db.QueryRowContext(ctx, `SELECT MAX(id), (SELECT COUNT(*) FROM pragma_foreign_key_check) FROM wishes`).Scan(&last, &broken); err != nil || last != 10 || broken != 0 {
+		t.Errorf("last number %d, %d broken references, %v", last, broken, err)
+	}
+	if err := s.DeleteUser(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := s.AllWishes(ctx, domain.WishFulfilled, 9); err != nil || len(list) != 0 {
+		t.Errorf("wishes of a deleted account: %+v, %v", list, err)
 	}
 }

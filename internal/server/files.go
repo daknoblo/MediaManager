@@ -278,18 +278,27 @@ func filesPage(r *http.Request) string {
 
 func (s *Server) handleVersions(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	list, err := s.files.Versions(r.Context(), auth.ActorFrom(r.Context()), pageNumber(q))
+	kind, id, _ := titleChoice(q.Get("title"))
+	title := ""
+	if id > 0 {
+		title = web.TitleChoice(kind, id)
+	}
+	list, err := s.files.VersionsOf(r.Context(), auth.ActorFrom(r.Context()), kind, id, pageNumber(q))
 	if err != nil {
 		s.filesFailed(w, r, err)
 		return
 	}
-	s.render(w, r, web.Versions(web.VersionsData{Layout: s.layout(r, web.NavVersions), List: list, Feedback: feedback(q), AIReady: s.ai.Ready(), Azure: s.ai.Azure()}))
+	s.render(w, r, web.Versions(web.VersionsData{Layout: s.layout(r, web.NavVersions), List: list, Title: title, Feedback: feedback(q), AIReady: s.ai.Ready(), Azure: s.ai.Azure()}))
 }
 
 func (s *Server) handleAskAdvice(w http.ResponseWriter, r *http.Request) {
 	page, _ := strconv.Atoi(r.PostForm.Get("page"))
 	err := s.files.AskAdvice(r.Context(), auth.ActorFrom(r.Context()), r.PostForm.Get("group"), s.locale(r))
-	s.finishFiles(w, r, "/versions?page="+strconv.Itoa(max(1, page)), "asked", err)
+	target := url.Values{"page": {strconv.Itoa(max(1, page))}}
+	if kind, id, ok := titleChoice(r.PostForm.Get("title")); ok && id > 0 {
+		target.Set("title", web.TitleChoice(kind, id))
+	}
+	s.finishFiles(w, r, "/versions?"+target.Encode(), "asked", err)
 }
 
 func (s *Server) handleQuality(w http.ResponseWriter, r *http.Request) {

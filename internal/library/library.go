@@ -222,7 +222,7 @@ func (p Presence) Part(t media.Title, scope domain.Scope) (have, released int) {
 			continue
 		}
 		n := sn.EpisodeCount
-		if next := t.NextEpisode; next != nil {
+		if next := t.NextEpisode; next != nil && next.Season > 0 {
 			if sn.Number == next.Season {
 				n = max(0, next.Number-1)
 			} else if sn.Number > next.Season {

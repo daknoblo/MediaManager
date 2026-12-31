@@ -361,6 +361,44 @@ func (s *Service) Preview(ctx context.Context) string {
 	return reason
 }
 
+// Trial reports whether the comparison with the preview mode is of any use: while the mode is
+// on, and later as long as there are decisions to look at.
+func (s *Service) Trial(ctx context.Context, actor domain.Actor) bool {
+	if s.cfg.Get().Safety.WhatIf {
+		return true
+	}
+	any, err := s.store.HasDecisions(ctx, actor.Administrator())
+	if any && err == nil && !actor.Administrator() {
+		any, err = s.decisionFor(ctx)
+	}
+	if err != nil && ctx.Err() == nil {
+		s.log.Error("decisions of the preview mode are unavailable", "err", err)
+	}
+	return any
+}
+
+// decisionFor reports whether there is a decision everybody may know about. Mostly that is
+// one of the newest.
+func (s *Service) decisionFor(ctx context.Context) (bool, error) {
+	hidden, err := s.sight(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, limit := range []int{50, mostDecisions} {
+		list, err := s.store.Decisions(ctx, false, false, limit)
+		if err != nil {
+			return false, err
+		}
+		if slices.ContainsFunc(list, hidden.decision) {
+			return true, nil
+		}
+		if len(list) < limit {
+			break
+		}
+	}
+	return false, nil
+}
+
 // Look goes through all download folders once.
 func (s *Service) Look(ctx context.Context) error {
 	s.looking.Lock()

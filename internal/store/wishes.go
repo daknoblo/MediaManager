@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -126,9 +127,14 @@ func (s *Store) CountUnseenWishes(ctx context.Context, userID int64) (int, error
 	return n, nil
 }
 
-// MarkWishesSeen notes that one person has seen all decisions.
-func (s *Store) MarkWishesSeen(ctx context.Context, userID int64) error {
-	if _, err := s.db.ExecContext(ctx, `UPDATE wishes SET seen = 1 WHERE user_id = ? AND seen = 0`, userID); err != nil {
+// MarkWishesSeen notes that one person has seen all decisions, except about the wishes that
+// were still open when they were shown.
+func (s *Store) MarkWishesSeen(ctx context.Context, userID int64, open []int64) error {
+	raw, err := json.Marshal(append([]int64{}, open...))
+	if err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE wishes SET seen = 1 WHERE user_id = ? AND seen = 0 AND id NOT IN (SELECT value FROM json_each(?))`, userID, string(raw)); err != nil {
 		return fmt.Errorf("store: mark wishes: %w", err)
 	}
 	return nil
@@ -146,13 +152,26 @@ func (s *Store) WithdrawWish(ctx context.Context, userID, id int64) error {
 	return nil
 }
 
+// FulfilWishes closes open wishes for what is there by now. Whoever wished for it is told.
+func (s *Store) FulfilWishes(ctx context.Context, ids []int64) (int64, error) {
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return 0, err
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE wishes SET state = 'fulfilled', decided_by = NULL, decided_at = ?, seen = 0 WHERE state = 'open' AND id IN (SELECT value FROM json_each(?))`, stamp(time.Now()), string(list))
+	if err != nil {
+		return 0, fmt.Errorf("store: fulfil wishes: %w", err)
+	}
+	return res.RowsAffected()
+}
+
 // DecideWish records a decision about a wish and about all open ones for the
 // same thing. A decision can be changed later.
 func (s *Store) DecideWish(ctx context.Context, id, by int64, state domain.WishState, answer string) error {
 	return s.tx(ctx, func(q querier) error {
 		var titleID int64
 		var season int
-		err := q.QueryRowContext(ctx, `SELECT title_id, season FROM wishes WHERE id = ? AND state <> 'withdrawn'`, id).Scan(&titleID, &season)
+		err := q.QueryRowContext(ctx, `SELECT title_id, season FROM wishes WHERE id = ? AND state NOT IN ('withdrawn', 'fulfilled')`, id).Scan(&titleID, &season)
 		if errors.Is(err, sql.ErrNoRows) {
 			return domain.ErrNotFound
 		}

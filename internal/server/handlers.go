@@ -120,6 +120,7 @@ func (s *Server) handleSuggestions(w http.ResponseWriter, r *http.Request) {
 		s.planningFailed(w, r, err)
 		return
 	}
+	r = s.withWished(r)
 	s.render(w, r.WithContext(s.withUnwanted(r)), web.Suggestions(d))
 }
 
@@ -154,11 +155,11 @@ func (s *Server) handleGenerateSuggestions(w http.ResponseWriter, r *http.Reques
 		http.Redirect(w, r, "/suggestions", http.StatusSeeOther)
 		return
 	}
-	s.render(w, r.WithContext(s.withUnwanted(r)), web.SuggestionsContent(s.suggestionsData(r)))
+	s.render(w, s.withWished(r.WithContext(s.withUnwanted(r))), web.SuggestionsContent(s.suggestionsData(r)))
 }
 
 func (s *Server) handlePartialSuggestions(w http.ResponseWriter, r *http.Request) {
-	s.renderPartial(w, r.WithContext(s.withUnwanted(r)), web.SuggestionsContent(s.suggestionsData(r)))
+	s.renderPartial(w, s.withWished(r.WithContext(s.withUnwanted(r))), web.SuggestionsContent(s.suggestionsData(r)))
 }
 
 func (s *Server) suggestionsConfigured() bool {

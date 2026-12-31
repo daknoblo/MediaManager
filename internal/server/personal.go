@@ -34,7 +34,7 @@ func (s *Server) handlePartialForYou(w http.ResponseWriter, r *http.Request) {
 		s.planningFailed(w, r, err)
 		return
 	}
-	s.renderPartial(w, r, web.ForYou(d))
+	s.renderPartial(w, s.withWished(r), web.ForYou(d))
 }
 
 func (s *Server) handleDismiss(w http.ResponseWriter, r *http.Request) {
@@ -204,7 +204,7 @@ func (s *Server) handleWishes(w http.ResponseWriter, r *http.Request) {
 	d := web.WishesData{Layout: s.layout(r, web.NavWishes), Notice: wishNotice(q), State: domain.WishOpen}
 	var err error
 	if d.Mine, err = s.wishes.Mine(ctx, actor); err == nil && actor.Can(domain.WishApprove) {
-		if state := domain.WishState(q.Get("state")); state == domain.WishApproved || state == domain.WishRejected {
+		if state := domain.WishState(q.Get("state")); state == domain.WishApproved || state == domain.WishRejected || state == domain.WishFulfilled {
 			d.State = state
 		}
 		d.Requests, err = s.wishes.Requests(ctx, actor, d.State)
@@ -216,9 +216,23 @@ func (s *Server) handleWishes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.render(w, r, web.Wishes(d))
-	if err := s.wishes.MarkSeen(ctx, actor); err != nil {
+	if err := s.wishes.MarkSeen(ctx, actor, d.Mine); err != nil {
 		s.log.Error("wishes could not be marked as seen", "err", err)
 	}
+}
+
+// withWished lets cards offer a wish, or say that there is one.
+func (s *Server) withWished(r *http.Request) *http.Request {
+	actor := auth.ActorFrom(r.Context())
+	if !actor.Can(domain.Wish) {
+		return r
+	}
+	keys, err := s.wishes.Active(r.Context(), actor)
+	if err != nil {
+		s.log.Error("own wishes unavailable", "err", err)
+		return r
+	}
+	return r.WithContext(web.WithWished(r.Context(), keys))
 }
 
 func (s *Server) handleCreateWish(w http.ResponseWriter, r *http.Request) {
@@ -233,6 +247,18 @@ func (s *Server) handleCreateWish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = s.wishes.Create(r.Context(), auth.ActorFrom(r.Context()), kind, id, season, r.PostForm.Get("note"))
+	if isHTMX(r) && !errors.Is(err, domain.ErrForbidden) {
+		// A card shows the answer in place of the button.
+		t := s.translator(r)
+		if err == nil || errors.Is(err, domain.ErrDuplicate) {
+			s.renderFragment(w, r, web.Wished(t, kind, id))
+			return
+		}
+		code := s.wishCode(r, err)
+		noteOutcome(r, outcomeOf(http.StatusBadRequest), code)
+		s.renderFragment(w, r, web.FailedChange(t, t.T("wish.error."+code)))
+		return
+	}
 	s.finishWish(w, r, media.TitlePath(kind, id), "created", err)
 }
 

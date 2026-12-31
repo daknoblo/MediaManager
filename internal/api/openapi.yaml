@@ -1042,7 +1042,7 @@ paths:
                   tmdb_id:
                     type: "integer"
                   tracked:
-                    description: "on the shared virtual collection"
+                    description: "on the shared list of wanted titles"
                     type: "boolean"
                   type:
                     description: "movie or series"
@@ -4075,13 +4075,14 @@ paths:
         -
           name: "state"
           in: "query"
-          description: "of requests: open (default), approved or rejected"
+          description: "of requests: open (default), approved, rejected, or fulfilled for what was there before anybody decided"
           schema:
             enum:
               - ""
               - "open"
               - "approved"
               - "rejected"
+              - "fulfilled"
             type: "string"
       responses:
         "200":

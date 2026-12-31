@@ -1,5 +1,6 @@
 // Opens every area of the demo and checks that nothing touches the outline of its funnel while
-// the tabs next to it, or the open one, are hovered, pressed or focused. Usage:
+// the tabs next to it, or the open one, are hovered, pressed or focused, and that the entries of
+// both rows stay on one line, also with counters of two digits. Usage:
 //
 //   CHROME=/path/to/chrome node scripts/menu-check.mjs http://127.0.0.1:8099 [directory]
 //
@@ -53,6 +54,22 @@ async function compare(picture, reach) {
   return { changed, touching };
 }
 
+// Runs in the page and names what does not fit on one line.
+function squeezed() {
+  for (const badge of document.querySelectorAll('.main-nav .badge')) badge.textContent = '88';
+  const found = [];
+  for (const row of document.querySelectorAll('.area-nav, .sub-nav')) {
+    const links = [...row.querySelectorAll('.nav-link')];
+    const box = row.getBoundingClientRect();
+    const first = links[0].getBoundingClientRect();
+    for (const link of links) {
+      const { top, height, right } = link.getBoundingClientRect();
+      if (Math.abs(top - first.top) > 1 || height > first.height + 1 || right > box.right + 0.5) found.push(link.innerText.trim());
+    }
+  }
+  return found;
+}
+
 let failed = 0;
 let checked = 0;
 const complain = (text) => {
@@ -61,6 +78,17 @@ const complain = (text) => {
 };
 await withBrowser(base, {}, async (open) => {
   const areas = await open({ path: '/', width: 1440, height: 500 }, ({ run }) => run(`[...document.querySelectorAll('.area-tab')].map((a) => a.getAttribute('href'))`));
+  for (const width of [768, 800, 1024]) {
+    for (const locale of ['de', 'en']) {
+      for (const path of [...areas, '/profile']) {
+        await open({ path, width, height: 500, locale }, async ({ run }) => {
+          const found = await run(`(${squeezed})()`);
+          checked++;
+          if (found.length) complain(`${path} (${locale}, ${width}): not on one line: ${found.join(', ')}`);
+        });
+      }
+    }
+  }
   for (const width of [768, 1024, 1440, 1920]) {
     for (const locale of ['de', 'en']) {
       for (const path of areas.slice(1)) {

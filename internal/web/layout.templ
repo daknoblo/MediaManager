@@ -1,6 +1,7 @@
 package web
 
 import (
+	"strings"
 	"slices"
 	"strconv"
 
@@ -41,6 +42,25 @@ templ wishesBadge(t *i18n.Translator) {
 	}
 }
 
+// incomingBadge adds up what is new about wishes and what has to be sorted. Both only count
+// what the viewer can do something about.
+templ incomingBadge(t *i18n.Translator) {
+	if v := viewer(ctx); v.Wishes+v.Intake > 0 {
+		<span class="badge bg-amber-500/20 text-amber-200" title={ incomingText(t, v) }>{ strconv.Itoa(v.Wishes + v.Intake) }</span>
+	}
+}
+
+func incomingText(t *i18n.Translator, v Viewer) string {
+	var parts []string
+	if v.Wishes > 0 {
+		parts = append(parts, plural(t, "wish.news", v.Wishes))
+	}
+	if v.Intake > 0 {
+		parts = append(parts, plural(t, "intake.open", v.Intake))
+	}
+	return strings.Join(parts, " · ")
+}
+
 templ intakeBadge(t *i18n.Translator) {
 	if n := viewer(ctx).Intake; n > 0 {
 		<span class="badge bg-amber-500/20 text-amber-200" title={ plural(t, "intake.open", n) }>{ strconv.Itoa(n) }</span>
@@ -75,11 +95,8 @@ templ navAreaLinks(l Layout) {
 					if area.id == "admin" && Can(ctx, domain.Users) {
 						@waitingBadge(l.T)
 					}
-					if area.id == "downloads" {
-						@intakeBadge(l.T)
-					}
-					if area.id == "planning" {
-						@wishesBadge(l.T)
+					if area.id == "incoming" {
+						@incomingBadge(l.T)
 					}
 				</span>
 			</a>
@@ -109,7 +126,7 @@ templ navSections(l Layout) {
 	for _, area := range append(slices.Clone(navAreas), accountArea) {
 		if items := area.visible(ctx); len(items) > 0 {
 			<div class="grid gap-1">
-				if len(items) > 1 {
+				if len(area.items) > 1 {
 					<p class="px-3 pt-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{ l.T.T(area.label) }</p>
 				}
 				for _, item := range items {

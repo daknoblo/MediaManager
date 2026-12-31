@@ -5,6 +5,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/media"
@@ -15,6 +16,49 @@ type Conflict struct {
 	File   *domain.File
 	Said   int // the year in the name
 	Server media.Title
+}
+
+// conflictCount is a counted result with what it was derived from.
+type conflictCount struct {
+	view    *view
+	version uint64
+	token   string
+	at      time.Time
+	n       int
+}
+
+// countAfter is how long a counted result is kept at most: TMDB corrects years, too.
+const countAfter = 5 * time.Minute
+
+// ConflictCount returns how many files Conflicts would list. The start page asks for it all
+// the time, so the number is kept until files or media servers change.
+func (s *Service) ConflictCount(ctx context.Context, actor domain.Actor) (int, error) {
+	if !actor.Can(domain.LibraryView) {
+		return 0, domain.ErrForbidden
+	}
+	v, err := s.view(ctx, actor)
+	if err != nil {
+		return 0, err
+	}
+	now := conflictCount{view: v, version: s.store.InventoryVersion(), token: s.cfg.Get().SourcesToken(), at: time.Now()}
+	s.mu.Lock()
+	known, ok := s.conflicts[actor.Administrator()]
+	s.mu.Unlock()
+	if ok && known.view == now.view && known.version == now.version && known.token == now.token && now.at.Sub(known.at) < countAfter {
+		return known.n, nil
+	}
+	list, err := s.Conflicts(ctx, actor)
+	if err != nil {
+		return 0, err
+	}
+	now.n = len(list)
+	s.mu.Lock()
+	if s.conflicts == nil {
+		s.conflicts = map[bool]conflictCount{}
+	}
+	s.conflicts[actor.Administrator()] = now
+	s.mu.Unlock()
+	return now.n, nil
 }
 
 // Conflicts lists the files media servers have most likely assigned to the wrong title. If

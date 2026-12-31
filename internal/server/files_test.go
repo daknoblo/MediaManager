@@ -243,6 +243,12 @@ func TestTheDifferencesNameWrongYears(t *testing.T) {
 			t.Errorf("%s: %q is missing", locale, want)
 		}
 	}
+	f.account(t, "carol@example.com", domain.Wish)
+	for who, want := range map[string]bool{"viewer@example.com": true, "carol@example.com": false} {
+		if body := f.send("GET", "/", who, nil).Body.String(); strings.Contains(body, `href="/files/differences#other-year"`) != want {
+			t.Errorf("%s: note on the start page: want %v", who, want)
+		}
+	}
 }
 
 func TestAssigningAFileByHand(t *testing.T) {

@@ -176,7 +176,7 @@ func New(o Options) (_ *App, err error) {
 		Programs: api.New(api.Options{Accounts: access.Gate.Accounts, Hosts: access.Gate.Hosts, Agent: programs, Audit: access.Audit, Log: logger}),
 		st:       st,
 		watch:    acquire.Run,
-		runs:     []func(context.Context){sorter.Run, acquire.Run, sched.Run, queue.Run, suggestSvc.Run},
+		runs:     []func(context.Context){sorter.Run, acquire.Run, sched.Run, queue.Run, suggestSvc.Run, func(ctx context.Context) { wish.Run(ctx, cfg.Gate()) }},
 		stop:     suggestSvc.Close,
 	}, nil
 }

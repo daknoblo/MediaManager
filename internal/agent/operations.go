@@ -86,7 +86,7 @@ func (a *Service) operations() []*Op {
 
 		define(Op{Name: "list_wishes", Route: "GET /wishes", Title: "Wishes", Access: Approved,
 			Description: "Titles the owner of the token asked for, which needs the permission wish, or the requests of everybody, which needs wish.approve."},
-			map[string][]any{"scope": words("", "mine", "requests"), "state": words("", "open", "approved", "rejected")}, a.listWishes),
+			map[string][]any{"scope": words("", "mine", "requests"), "state": words("", "open", "approved", "rejected", "fulfilled")}, a.listWishes),
 		define(Op{Name: "create_wish", Route: "POST /wishes", Title: "Wish for a title", Access: domain.Wish, Writes: true,
 			Description: "Asks for a title or season in the name of the owner of the token. Somebody has to approve it."}, kind, a.createWish),
 		define(Op{Name: "decide_wish", Route: "POST /wishes/{wish_id}", Title: "Decide about a wish", Access: domain.WishApprove, Writes: true,

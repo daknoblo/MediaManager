@@ -218,6 +218,16 @@ func (s *Store) DropOwnDecisions(ctx context.Context) error {
 	return nil
 }
 
+// HasDecisions reports whether there is anything of the preview mode to compare, for people
+// who do not see hidden folders without what is about those.
+func (s *Store) HasDecisions(ctx context.Context, all bool) (bool, error) {
+	var any bool
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sort_decisions WHERE ? OR concealed = 0)`, all).Scan(&any); err != nil {
+		return false, fmt.Errorf("store: find decisions: %w", err)
+	}
+	return any, nil
+}
+
 // ClearDecisions forgets all decisions, to begin a new comparison.
 func (s *Store) ClearDecisions(ctx context.Context) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM sort_decisions`); err != nil {

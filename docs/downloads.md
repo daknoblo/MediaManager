@@ -108,7 +108,7 @@ something, the download is *unclear*. MediaManager then looks for it in the queu
 history, and only a person can decide to hand it over again. For the same movie, season
 or episode there is only one download at a time.
 
-**Downloads > Queue** shows the queue with speed, remaining size and files, and the history.
+**Incoming > Queue** shows the queue with speed, remaining size and files, and the history.
 With the module *Manage downloads* you can pause, resume, prioritize and remove one job or all.
 After every change SABnzbd is read again, and the page shows what it really did.
 
@@ -123,7 +123,7 @@ and downloads continue as soon as they are back.
 ## On the way
 
 Whatever is wanted goes through the same steps: **missing or wish → search →
-choice → loading → sorting → available**. **Downloads > On the way** lists everything
+choice → loading → sorting → available**. **Incoming > On the way** lists everything
 between the first and the last one, what you have to decide first. The start page, the page
 of the title, gaps, wishes and [programs](programs.md) show the same state with the next
 step. If something is stuck, the reason stands beside it, with the button that helps or
@@ -137,7 +137,7 @@ the permission somebody needs for it.
 | Loaded, but outside the download folders | the folder has no [role](files.md#choose-folders), or is not below the media directory |
 | Sorting: up to you | the download is unclear, see [sorting](sorting.md#how-an-entry-gets-its-place) |
 | Would be sorted | the end in [preview mode](sorting.md#start-with-a-preview). If another program sorts it, it becomes *Available* |
-| Taken by another program, sorted differently than expected, not found again | the file has left the download folder without MediaManager. The comparison shows where it is, if it was found |
+| Taken by another program, sorted differently than expected, not found again | the file has left the download folder without MediaManager. The trial run shows where it is, if it was found |
 
 What has been sorted leaves the gaps and wishes without a complete scan. After a restart everything goes on where it was.
 
@@ -156,6 +156,6 @@ programs can neither get around nor change them. Only administrators can allow m
 
 An approved [wish](planning.md#wishes) starts a search, and repeats it every day until
 something suitable is found. Somebody with the module *Manage downloads* then chooses a release
-under **Planning > Wishes**. The person who asked sees how far it is, but no names of
+under **Incoming > Wishes**. The person who asked sees how far it is, but no names of
 releases, programs or people. Somebody with that module sees what was found for a wish and has
 to: without that nobody could choose. Who wished for it stays with those who decide.

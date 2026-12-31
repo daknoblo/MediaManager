@@ -178,6 +178,15 @@ func (s *Server) startLive(r *http.Request) (web.StartLiveData, error) {
 			note("/files/review", web.Plural(t, "start.unclearFiles", files.Review))
 		}
 	}
+	if actor.Can(domain.LibraryView) {
+		wrong, err := s.files.ConflictCount(ctx, actor)
+		if err != nil {
+			return d, err
+		}
+		if wrong > 0 {
+			note("/files/differences#other-year", web.Plural(t, "start.conflicts", wrong))
+		}
+	}
 	if n := web.ViewerFrom(ctx).Waiting; n > 0 {
 		note("/users", web.Plural(t, "start.waitingUsers", n))
 	}
@@ -336,7 +345,7 @@ func (s *Server) handleDiscover(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		d.ErrorKey, _ = s.planningError(r, err)
 	}
-	s.render(w, r, web.Discover(d))
+	s.render(w, s.withWished(r), web.Discover(d))
 }
 
 func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request) {

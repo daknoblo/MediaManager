@@ -15,9 +15,9 @@ There is no trash. Whatever is deleted is gone at once and for good.
    category, such as `complete/movies`, choose each of these.
 3. Enter the TMDB key if it is missing. Without it no title is recognized.
 
-New entries of the download folder now appear under **Downloads > Sort**, each with title,
+New entries of the download folder now appear under **Incoming > Sort**, each with title,
 target and certainty. Nothing is moved. If another program still sorts your downloads,
-let it continue: **Downloads > Comparison** shows for every file where MediaManager wanted
+let it continue: **Administration > Trial run** shows for every file where MediaManager wanted
 it and where it is now.
 
 | Result | Meaning |
@@ -35,7 +35,7 @@ day at least. What MediaManager has sorted itself is not compared.
 
 ## Switch over
 
-1. Look through the comparison. Everything that differs should have a reason you know.
+1. Look through the trial run. Everything that differs should have a reason you know.
 2. **Stop the other program.** Two programs that sort the same folder get in each
    other's way. No file is lost, but some end up where nobody expects them.
 3. Remove `:ro` from the media line in the Compose file and restart. The user the
@@ -72,7 +72,7 @@ about it changes.
 
 This is recognized by title and episode, not by the file name. The new file is compared
 by your [quality profile](files.md#quality-profile): better, worse, equal, or not
-comparable. **Downloads > Sort** shows the result before you open an entry.
+comparable. **Incoming > Sort** shows the result before you open an entry.
 
 | Choice | What happens |
 | --- | --- |
@@ -130,13 +130,13 @@ neither goes nor counts as the one that stays until you confirm the assignment. 
 not know the length of a title, look twice: two halves of a movie with unusual names can then
 look like two versions.
 
-Finished downloads are deleted under **Downloads** with *Delete with files*. That
+Finished downloads are deleted under **Incoming > Queue** with *Delete with files*. That
 includes everything in the directory of the download. If the directory is not named after
 the download or another download ended there as well, the files stay.
 
 ## What can go wrong
 
-**Downloads > Changes** lists every file that was moved or deleted, when, and for whom. Above
+**Library > File changes** lists every file that was moved or deleted, when, and for whom. Above
 the list it says how much space that has brought: by replacing files, less what the new ones
 take, by deleting further versions, and by deleting downloads and remainders, altogether and by
 month. It is worked out from the log of the changes, so previews do not count, and a factory
@@ -147,7 +147,7 @@ connection MediaManager looks at the drive, then finishes the step or takes it b
 then a file can have a name that starts with `.mm-` and contains its own name. Never delete
 such files yourself: they can be the only copy. If one is left, because its directory was
 renamed or an older database restored at that moment, the next scan finds it, and
-**Downloads > Changes** offers to give it its name back.
+**Library > File changes** offers to give it its name back.
 
 - Nothing is ever overwritten. If the name is taken at the last moment, the file stays
   where it is. Network drives of Windows and Samba do not promise that when a file is

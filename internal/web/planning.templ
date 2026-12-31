@@ -53,6 +53,9 @@ templ titleCard(t *i18n.Translator, c TitleCard, actions bool) {
 		}
 		if actions && c.ID > 0 {
 			@QuickStatus(t, c.Kind, c.ID, c.Status)
+			if !c.Owned {
+				@quickWish(t, c.Kind, c.ID)
+			}
 		}
 	</article>
 }
@@ -106,12 +109,52 @@ templ QuickStatus(t *i18n.Translator, kind string, id int64, status domain.Watch
 				<input type="hidden" name="kind" value={ kindParam(kind) }/>
 				<input type="hidden" name="id" value={ strconv.FormatInt(id, 10) }/>
 				<input type="hidden" name="control" value="quick"/>
-				<button class="btn-ghost w-full text-xs" type="submit" name="status" value={ string(domain.StatusPlanned) }>{ t.T("watch.add") }</button>
+				<button class="btn-ghost w-full gap-1.5 text-xs" type="submit" name="status" value={ string(domain.StatusPlanned) } title={ t.T("watch.addHint") }>
+					<svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h12v16l-6-4-6 4z"></path></svg>
+					{ t.T("watch.add") }
+				</button>
 			</form>
 		} else {
 			<a href={ templ.SafeURL(media.TitlePath(kind, id)) } class={ "badge w-full py-1.5 text-center", statusColor(status) }>{ t.T(statusKey(status)) }</a>
 		}
 	</div>
+}
+
+// quickWish asks for a title right from its card. Remembering a title is private and starts
+// nothing, so this looks different. It only appears on pages that know the wishes of the
+// viewer.
+templ quickWish(t *i18n.Translator, kind string, id int64) {
+	if wished, ok := wishedFrom(ctx); ok && Can(ctx, domain.Wish) {
+		<div data-quick-wish>
+			if wished[media.Key(kind, id)] {
+				@Wished(t, kind, id)
+			} else if kindParam(kind) == "movie" {
+				<form method="post" action="/wishes" hx-post="/wishes" hx-target="closest [data-quick-wish]" hx-swap="innerHTML">
+					@MutationEpoch()
+					<input type="hidden" name="kind" value="movie"/>
+					<input type="hidden" name="id" value={ strconv.FormatInt(id, 10) }/>
+					<button class="btn-wish" type="submit" title={ t.T("wish.quickHint") }>
+						@wishIcon()
+						{ t.T("wish.make") }
+					</button>
+				</form>
+			} else {
+				<a class="btn-wish" href={ templ.SafeURL(media.TitlePath(kind, id) + "#wish") } title={ t.T("wish.quickHint") + " " + t.T("wish.quickSeries") }>
+					@wishIcon()
+					{ t.T("wish.make") } …
+				</a>
+			}
+		</div>
+	}
+}
+
+templ wishIcon() {
+	<svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.2 6.6.8-4.9 4.6 1.3 6.7-5.9-3.3-5.9 3.3 1.3-6.7L2.5 9.5l6.6-.8z"></path></svg>
+}
+
+// Wished says that somebody has an active wish for a title.
+templ Wished(t *i18n.Translator, kind string, id int64) {
+	<a href={ templ.SafeURL(media.TitlePath(kind, id) + "#wish") } class="badge w-full bg-fuchsia-500/20 py-1.5 text-center text-fuchsia-100" role="status">{ t.T("wish.wished") }</a>
 }
 
 // StatusButtons is the full control: every status as a button.

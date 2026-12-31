@@ -57,7 +57,7 @@ administrator decides when that is more than a preview.
   internal port, with tokens, modules, a preview mode and an audit log.
 - **Statistics:** completeness, ratings, genres, growth, announced and recent
   releases.
-- **Virtual collection:** a list shared by all accounts with titles the library
+- **Wanted:** a list shared by all accounts with titles the library
   should get. They count as gaps until they are there. Works with TMDB alone,
   without a media server.
 - **Accounts and modules:** people sign in through Cloudflare Access.
@@ -70,7 +70,7 @@ administrator decides when that is more than a preview.
 | | |
 | --- | --- |
 | ![A title with its versions](docs/images/title.webp)<br>A title and everything known about its files | ![Versions of a movie with a suggestion](docs/images/files.webp)<br>Which version could stay, and why |
-| ![Downloads that wait for a decision](docs/images/intake.webp)<br>Finished downloads and where they belong | ![Comparison with another program](docs/images/comparison.webp)<br>The preview, compared with another program |
+| ![Downloads that wait for a decision](docs/images/intake.webp)<br>Finished downloads and where they belong | ![Trial run](docs/images/comparison.webp)<br>The trial run: the preview, compared with another program |
 | ![Smaller and better releases](docs/images/improvements.webp)<br>What would be smaller or better | ![Space gained by month](docs/images/changes.webp)<br>Every change, and the space it brought |
 | ![Queue of SABnzbd](docs/images/downloads.webp)<br>The queue of SABnzbd | ![Suggestions](docs/images/suggestions.webp)<br>Suggestions with their reasons |
 

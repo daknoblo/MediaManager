@@ -47,4 +47,5 @@ const (
 	WishApproved  WishState = "approved"
 	WishRejected  WishState = "rejected"
 	WishWithdrawn WishState = "withdrawn"
+	WishFulfilled WishState = "fulfilled" // it was there before anybody decided
 )

@@ -177,6 +177,7 @@ templ suggestionCard(t *i18n.Translator, s planning.Suggested) {
 		}
 		<div class="mt-auto grid gap-1">
 			@QuickStatus(t, s.Kind, s.TMDBID, "")
+			@quickWish(t, s.Kind, s.TMDBID)
 			<form method="post" action="/suggestions/dismiss" hx-post="/suggestions/dismiss" hx-target="closest article" hx-swap="outerHTML">
 				@MutationEpoch()
 				<input type="hidden" name="kind" value={ kindParam(s.Kind) }/>
@@ -447,6 +448,9 @@ templ myWish(t *i18n.Translator, w wishes.Wish, c *chain.Chain) {
 			<div class="grid shrink-0 justify-items-end gap-1">
 				<span class={ "badge", wishColor(w.State) }>{ t.T("wish.state." + string(w.State)) }</span>
 				@presenceBadge(t, w.Presence)
+				if w.Presence != wishes.Missing {
+					@watchHere(t, w.Title.Kind, w.Title.TMDBID)
+				}
 			</div>
 		</div>
 		if w.State == domain.WishApproved && c != nil {
@@ -462,7 +466,11 @@ templ myWish(t *i18n.Translator, w wishes.Wish, c *chain.Chain) {
 			<span>
 				{ t.T("wish.made", FormatTimeValue(w.CreatedAt)) }
 				if !w.DecidedAt.IsZero() && w.State != domain.WishWithdrawn {
-					· { t.T("wish.decidedAt", FormatTimeValue(w.DecidedAt)) }
+					if w.State == domain.WishFulfilled {
+						· { t.T("wish.fulfilledAt", FormatTimeValue(w.DecidedAt)) }
+					} else {
+						· { t.T("wish.decidedAt", FormatTimeValue(w.DecidedAt)) }
+					}
 				}
 			</span>
 			if w.State == domain.WishOpen {
@@ -508,7 +516,7 @@ templ wishRequests(d WishesData) {
 	<section class="grid gap-3" aria-labelledby="wish-requests">
 		<h2 id="wish-requests" class="text-lg font-semibold">{ t.T("wish.requests") }</h2>
 		<nav class="flex flex-wrap gap-2" aria-label={ t.T("wish.requests") }>
-			for _, state := range []domain.WishState{domain.WishOpen, domain.WishApproved, domain.WishRejected} {
+			for _, state := range []domain.WishState{domain.WishOpen, domain.WishApproved, domain.WishRejected, domain.WishFulfilled} {
 				<a class={ "chip", templ.KV("chip-active", d.State == state) } href={ templ.SafeURL(link("/wishes", "state", string(state))) }>{ t.T("wish.state." + string(state)) }</a>
 			}
 		</nav>
@@ -541,7 +549,9 @@ templ wishRequests(d WishesData) {
 							@wishChain(t, *c)
 						}
 					}
-					@decideWish(t, r, d.State)
+					if d.State != domain.WishFulfilled {
+						@decideWish(t, r, d.State)
+					}
 				</li>
 			}
 		</ul>

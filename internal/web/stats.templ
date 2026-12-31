@@ -1,5 +1,6 @@
 package web
 
+import "strings"
 import "strconv"
 import "github.com/daknoblo/MediaManager/internal/i18n"
 
@@ -179,17 +180,19 @@ templ statsSection(t *i18n.Translator, id string) {
 	</section>
 }
 
-// titleLink renders a title as a link to Jellyfin or TMDB when one is known.
+// titleLink leads to the page of a title, and next to it to the media server or TMDB. A
+// title nobody could match only has the way outside.
 // min-w-0 lets the truncation kick in inside flex rows on narrow screens.
 templ titleLink(title, link string) {
 	if link != "" {
-		<a
-			class="min-w-0 truncate font-medium text-slate-100 transition hover:text-indigo-300 hover:underline"
-			href={ templ.SafeURL(MediaHref(ctx, link)) }
-			target="_blank"
-			rel="noreferrer noopener"
-			title={ title }
-		>{ title }</a>
+		<span class="flex min-w-0 items-baseline gap-1.5">
+			if href := titleHref(ctx, link); strings.HasPrefix(href, "/title/") {
+				<a class="min-w-0 truncate font-medium text-slate-100 transition hover:text-indigo-300 hover:underline" href={ templ.SafeURL(href) } title={ title }>{ title }</a>
+			} else {
+				<span class="min-w-0 truncate font-medium text-slate-100" title={ title }>{ title }</span>
+			}
+			@outside(link, "")
+		</span>
 	} else {
 		<span class="min-w-0 truncate font-medium text-slate-100">{ title }</span>
 	}
@@ -841,14 +844,9 @@ templ upcomingGroupBlock(g UpcomingGroup) {
 }
 
 templ upcomingTile(it UpcomingEntry) {
-	<div class="w-28 shrink-0">
-		<a
-			href={ templ.SafeURL(MediaHref(ctx, it.Link)) }
-			target="_blank"
-			rel="noreferrer noopener"
-			title={ it.Hint }
-			class="group w-20 shrink-0"
-		>
+	<div class="relative w-28 shrink-0">
+		@outside(it.Link, "absolute right-1 top-1 rounded bg-slate-950/80 px-1.5 text-sm")
+		<a href={ templ.SafeURL(titleHref(ctx, it.Link)) } title={ it.Hint } class="group w-20 shrink-0">
 			if it.PosterURL != "" {
 				<img src={ it.PosterURL } alt="" loading="lazy" class="aspect-[2/3] w-full rounded object-cover"/>
 			} else {

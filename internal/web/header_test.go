@@ -61,11 +61,11 @@ func TestNavigationIsGroupedByArea(t *testing.T) {
 		noAccess []string
 	}{
 		"administrator":  {testContext(), NavUsers, 5, []string{"/logs", "/users", "/audit", "/settings"}, nil},
-		"user, planning": {user, NavCalendar, 3, []string{"/watchlist", "/calendar", "/discover", "/suggestions", "/history", "/providers", "/providers/check"}, []string{"/wishes", "/gaps", "/stats", "/logs", "/users", "/settings", "/audit"}},
-		"with wishes":    {wisher, NavWishes, 3, []string{"/watchlist", "/calendar", "/discover", "/suggestions", "/history", "/providers", "/providers/check", "/wishes"}, nil},
-		"user, library":  {user, NavTitles, 3, []string{"/library", "/collection"}, nil},
-		"start":          {user, NavStart, 3, nil, nil},
-		"account":        {user, NavProfile, 3, []string{"/profile", "/about"}, nil},
+		"user, planning": {user, NavCalendar, 4, []string{"/discover", "/suggestions", "/watchlist", "/calendar", "/history", "/providers", "/providers/check"}, []string{"/wishes", "/gaps", "/stats", "/logs", "/users", "/settings", "/audit"}},
+		"with wishes":    {wisher, NavWishes, 4, []string{"/wishes", "/collection"}, []string{"/progress", "/gaps", "/releases", "/downloads", "/intake"}},
+		"user, library":  {user, NavTitles, 4, nil, nil},
+		"start":          {user, NavStart, 4, nil, nil},
+		"account":        {user, NavProfile, 4, []string{"/profile", "/about"}, nil},
 	} {
 		html := renderPage(t, tc.ctx, Layout{T: catalog.For("en"), Active: tc.active})
 		areas := section(html, `class="area-nav">`, "</nav>")
@@ -136,5 +136,74 @@ func TestRingTellsWhatRuns(t *testing.T) {
 				t.Errorf("%s: %s: %s", name, v, b.String())
 			}
 		}
+	}
+}
+
+// Every page has one place, and the areas follow the way of a title.
+func TestEveryPageHasOnePlaceInTheMenu(t *testing.T) {
+	admin := domain.User{ID: 1, Email: "admin@example.com", Role: domain.RoleAdmin}
+	list := func(v Viewer) string {
+		var out []string
+		for _, area := range navAreas {
+			var pages []string
+			for _, item := range area.visible(WithViewer(context.Background(), v)) {
+				pages = append(pages, item.href)
+			}
+			out = append(out, area.id+": "+strings.Join(pages, " "))
+		}
+		return strings.Join(out, "\n")
+	}
+	want := `start: /
+planning: /discover /suggestions /watchlist /calendar /history /providers /providers/check
+incoming: /progress /wishes /gaps /collection /releases /downloads /intake
+library: /library /files /versions /improvements /changes /stats
+admin: /logs /intake/compare /users /audit /settings`
+	if got := list(Viewer{User: admin, Trial: true}); got != want {
+		t.Errorf("administrator:\n%s", got)
+	}
+	if got := list(Viewer{User: admin}); got != strings.Replace(want, " /intake/compare", "", 1) {
+		t.Errorf("after the trial run:\n%s", got)
+	}
+	seen := map[string]bool{}
+	for _, area := range append(navAreas, accountArea) {
+		for _, item := range area.items {
+			if seen[item.id] || seen[item.href] {
+				t.Errorf("%s is there twice", item.href)
+			}
+			seen[item.id], seen[item.href] = true, true
+		}
+	}
+}
+
+func TestIncomingCountsWishesAndDownloadsTogether(t *testing.T) {
+	catalog, err := i18n.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for want, v := range map[string]Viewer{
+		`title="2 Neuigkeiten zu Wünschen · ` + catalog.For("de").T("intake.open", 3) + `">5</span>`: {Wishes: 2, Intake: 3},
+		`title="1 Neuigkeit zu Wünschen">1</span>`:                                                   {Wishes: 1},
+	} {
+		v.User = domain.User{ID: 1, Email: "admin@example.com", Role: domain.RoleAdmin}
+		html := renderPage(t, WithViewer(context.Background(), v), Layout{T: catalog.For("de"), Active: NavStart})
+		if !strings.Contains(html, want) {
+			t.Errorf("%s is missing", want)
+		}
+	}
+}
+
+// On phones a page that is the only one of its area must not look like part of the area above.
+func TestThePhoneMenuNamesEveryArea(t *testing.T) {
+	catalog, err := i18n.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := WithViewer(context.Background(), Viewer{User: domain.User{ID: 3, Email: "wisher@example.com", Role: domain.RoleUser, Modules: []domain.Permission{domain.Wish}}})
+	var b strings.Builder
+	if err := navSections(Layout{T: catalog.For("en"), Active: NavWishes}).Render(ctx, &b); err != nil {
+		t.Fatal(err)
+	}
+	if html := b.String(); !strings.Contains(html, ">Library</p>") || strings.Contains(html, ">Start</p>") {
+		t.Error("the headings do not fit the pages")
 	}
 }

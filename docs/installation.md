@@ -68,9 +68,9 @@ the port to them.
    **Interface**, check language and region: offers of streaming providers and
    release dates apply to the region.
 2. **Media management:** add your Jellyfin server and select its
-   libraries. Without a media server, add titles to the virtual collection.
+   libraries. Without a media server, add titles under **Incoming > Wanted**.
 3. Optional: mount your media, read-only at first, and choose [media folders](files.md).
-4. Start a scan under **Library > Gaps**.
+4. Start a scan under **Incoming > Gaps**.
 5. Optional: connect SABnzbd and Prowlarr for [downloads](downloads.md).
 6. Optional: let finished downloads be [sorted](sorting.md). Until an administrator
    switches the preview mode off, you only see what would happen.
@@ -82,7 +82,7 @@ the port to them.
 | From | What you can take over |
 | --- | --- |
 | [AutoFileMover](https://github.com/daknoblo/AutoFileMover) | folder notes, patterns, threshold and AI hint from a copy of its database, see [sorting](sorting.md#take-over-from-autofilemover). Let it run beside the preview first |
-| [waim](https://github.com/daknoblo/waim) or another MediaManager | the virtual collection: save *Export sync state* there under **Settings > Other** and choose the file under **Library > Virtual collection**. Titles are only added |
+| [waim](https://github.com/daknoblo/waim) or another MediaManager | the list of wanted titles, called *virtual collection* in waim: save *Export sync state* there under **Settings > Other** and choose the file under **Incoming > Wanted**. Titles are only added |
 | Netflix, Trakt, Prime Video, Disney+ and others | what each person has watched, see [history](planning.md#history) |
 
 Everything else, such as the list of files, scan results and gaps, is found again by the
@@ -124,7 +124,7 @@ SABnzbd, but no longer to MediaManager. You can update again at any time.
 From the first version that can [sort](sorting.md) on, the preview mode is on after an
 update, whatever was chosen before. Files are only moved or deleted once an administrator
 switches it off. Loading continues as before. Before you go back to an older image, wait
-until nothing is listed as waiting under **Downloads > Changes**: it does not know about a
+until nothing is listed as waiting under **Library > File changes**: it does not know about a
 file that is being moved.
 
 `MM_DATA_DIR` and `/data` must not contain each other. If you changed `MM_DATA_DIR` to
