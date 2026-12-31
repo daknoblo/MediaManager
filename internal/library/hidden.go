@@ -46,30 +46,33 @@ func (r GapRef) String() string {
 
 // ParseGapRef reads what String has written.
 func ParseGapRef(text string) (GapRef, error) {
-	out := GapRef{Season: media.AllOf, Episode: media.AllOf}
-	parts := strings.Split(text, ":")
-	numbers := make([]int64, 0, 3)
-	for _, p := range parts[1:] {
-		n, err := strconv.ParseInt(p, 10, 64)
-		if err != nil || n < 0 || (len(numbers) > 0 && n > 9999) {
-			return out, ErrInvalid
-		}
-		numbers = append(numbers, n)
-	}
+	none := GapRef{Season: media.AllOf, Episode: media.AllOf}
+	out, parts := none, strings.Split(text, ":")
 	out.Kind = parts[0]
-	switch {
-	case len(numbers) == 0 || len(numbers) > 3 || numbers[0] == 0:
-		return out, ErrInvalid
-	case out.Kind == media.MediaSeries:
-	case len(numbers) > 1 || (out.Kind != media.MediaMovie && out.Kind != media.KindCollection):
-		return out, ErrInvalid
+	most := 2
+	switch out.Kind {
+	case media.MediaSeries:
+		most = 4
+	case media.MediaMovie, media.KindCollection:
+	default:
+		return none, ErrInvalid
 	}
-	out.TMDBID = numbers[0]
-	if len(numbers) > 1 {
-		out.Season = int(numbers[1])
+	if len(parts) < 2 || len(parts) > most {
+		return none, ErrInvalid
 	}
-	if len(numbers) > 2 {
-		out.Episode = int(numbers[2])
+	var err error
+	if out.TMDBID, err = strconv.ParseInt(parts[1], 10, 64); err != nil || out.TMDBID <= 0 {
+		return none, ErrInvalid
+	}
+	for i, to := range []*int{&out.Season, &out.Episode} {
+		if len(parts) < i+3 {
+			break
+		}
+		n, err := strconv.ParseInt(parts[i+2], 10, 16)
+		if err != nil || n < 0 || n > 9999 {
+			return none, ErrInvalid
+		}
+		*to = int(n)
 	}
 	return out, nil
 }
