@@ -68,6 +68,31 @@ the page of the entry you choose title, folder and directory, and for every file
 moves, stays or is deleted. *Leave it here* keeps the entry where it is until something
 about it changes.
 
+### Titles TMDB does not know
+
+Rare documentaries and home-made recordings are sorted by hand. Open the entry and use
+**Sort by hand, without TMDB**: kind, library, title and, if you like, the year. The names of
+the files fill in what they say. While you type, existing directories are suggested, so that
+nothing is created twice. *Show target* moves nothing yet; you see every target first and
+confirm it with *Sort*. If you change a target there, it is shown once more.
+
+- The rules are the same: file names stay, each title gets a directory of its own, and
+  episodes go into the directory of their season. Nothing is ever overwritten.
+- Several files, or several downloads you tick, are one series. Those without a number in
+  their names are counted in order; you can change the numbers.
+- The title then appears under **Library > Titles**, marked *not on TMDB*, with a page of its
+  own. It has no gaps, is never searched for and leads to no suggestions, whatever a media
+  server takes it for. Nothing is deleted because of its files, so they have no versions either.
+- New downloads with this name, and new files in its directory, are recognized. They are
+  **never sorted without a person**, whatever the automation is set to.
+- Files that are in the library already get such a title under
+  **Library > Files > Unclear files**. They stay where they are.
+
+If TMDB knows it after all, connect it on its page. The files stay where they are.
+Afterwards MediaManager offers to give the directory its new name, and shows every file
+before it moves anything. It does not do that if something is in the way, or if files of
+other titles are in that directory.
+
 ### The library has it already
 
 This is recognized by title and episode, not by the file name. The new file is compared
@@ -106,7 +131,8 @@ module *Delete files* and a confirmation.
 - **AI:** if an [AI](configuration.md#ai) is set up and allowed here, it is asked about
   names nobody else understands. It receives names of the files, your hint and the folder
   notes, but nothing about folders that only administrators see. Its answer counts only
-  if TMDB knows the title, and it never leads to a deletion.
+  if TMDB knows the title, and it never leads to a deletion. For anything else it only fills
+  in the form for sorting by hand: kind, title and library.
 - **Have media servers read again afterwards:** tells your Jellyfin servers which files are
   new or gone, once for everything that was sorted within two minutes. A server that does
   not know this request reads its libraries completely. Some minutes later MediaManager

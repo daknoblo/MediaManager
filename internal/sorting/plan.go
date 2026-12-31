@@ -44,8 +44,8 @@ type Outcome struct {
 	Plan domain.Plan
 	// Reason is set if confirming the plan would change nothing.
 	Reason string
-	// Started is set if it is being carried out. Otherwise somebody has to confirm it,
-	// because files would be deleted.
+	// Started is set if it is being carried out. Otherwise somebody has to confirm it, because
+	// files would be deleted, or a title TMDB does not know goes to another place than was shown.
 	Started bool
 }
 
@@ -81,6 +81,15 @@ func (s *Service) Sort(ctx context.Context, actor domain.Actor, id int64, o Orde
 		return Outcome{}, ErrChanged
 	}
 	p, choice := proposalOf(&item), choiceOf(&item)
+	shown := map[string]string{}
+	if v := p.videos(); len(v) > 0 && v[0].Own() {
+		if err := s.arrange(ctx, actor, &item, &p, choice); err != nil {
+			return Outcome{}, err
+		}
+		for _, f := range v {
+			shown[f.Path] = f.Target
+		}
+	}
 	if o.Folder > 0 {
 		choice.Folder = o.Folder
 	}
@@ -120,7 +129,7 @@ func (s *Service) Sort(ctx context.Context, actor domain.Actor, id int64, o Orde
 	if reason != "" {
 		return out, s.rememberSteps(ctx, &item, p, steps, actor.Label)
 	}
-	if plan.Deletes() {
+	if plan.Deletes() || slices.ContainsFunc(p.videos(), func(f *File) bool { return f.Own() && f.Target != "" && f.Target != shown[f.Path] }) {
 		return out, nil
 	}
 	if out.Plan, out.Reason, err = s.ops.Confirm(ctx, actor, plan.ID); err != nil {
@@ -195,7 +204,7 @@ func (s *Service) Confirm(ctx context.Context, actor domain.Actor, id string) (d
 	s.looking.Lock()
 	defer s.looking.Unlock()
 	p, reason, err := s.ops.Confirm(ctx, actor, id)
-	if err != nil || reason != "" || p.Kind != domain.PlanSort {
+	if err != nil || reason != "" || p.Kind != domain.PlanSort || p.Renames() {
 		return p, reason, planError(err)
 	}
 	n, _ := strconv.ParseInt(p.Ref, 10, 64)
@@ -413,7 +422,7 @@ func (s *Service) sortCertain(ctx context.Context, item *store.IntakeItem, p Pro
 		return err
 	}
 	for _, f := range p.videos() {
-		if f.Confidence < settings.Threshold || f.Clash || f.Target == "" || f.Reason != "" {
+		if f.Own() || f.Confidence < settings.Threshold || f.Clash || f.Target == "" || f.Reason != "" {
 			return nil
 		}
 		guessed = guessed || f.Guessed
@@ -476,7 +485,7 @@ func (s *Service) ended(ctx context.Context, p domain.Plan) {
 			s.log.Error("media servers will not be asked to read their libraries", "err", err)
 		}
 	}
-	if p.Kind != domain.PlanSort {
+	if p.Kind != domain.PlanSort || p.Renames() {
 		return
 	}
 	if err := s.concluded(ctx, p); err != nil {

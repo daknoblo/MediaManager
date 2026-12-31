@@ -45,6 +45,9 @@ func arrivals() []seedFile {
 		{path: "Neon.Harbour.S01E02.German.DL.1080p.WEB.x265-FAKE/neon.harbour.s01e02.mkv", size: 1.3, tech: hevc(43, 1920, 1080)},
 		{path: "Neon.Harbour.S01E03.German.DL.1080p.WEB.x265-FAKE/neon.harbour.s01e03.mkv", size: 1.2, tech: hevc(43, 1920, 1080)},
 		{path: "Glasshouse.2004.German.DL.1080p.BluRay.x265-FAKE/glasshouse.mkv", size: 5.2, tech: hevc(98, 1920, 1080)},
+		{path: "Harbour.Voices.DOKU.German.1080p.WEB.x265-FAKE/Harbour.Voices.Teil.1.mkv", size: 1.1, tech: hevc(44, 1920, 1080)},
+		{path: "Harbour.Voices.DOKU.German.1080p.WEB.x265-FAKE/Harbour.Voices.Teil.2.mkv", size: 1.2, tech: hevc(45, 1920, 1080)},
+		{path: "Harbour.Voices.DOKU.German.1080p.WEB.x265-FAKE/Harbour.Voices.Teil.3.mkv", size: 1.1, tech: hevc(43, 1920, 1080)},
 		{path: "family-evening-part-2.mkv", size: 2.2, tech: hevc(64, 1920, 1080)},
 	}
 }

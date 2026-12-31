@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"path"
 	"strings"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/audit"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/inventory"
+	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/sorting"
 )
 
@@ -73,7 +75,8 @@ func intakeFileOf(entry string, f sorting.File) intakeFile {
 		out.Path = entry
 	}
 	if f.Known() {
-		out.Title = &Title{Type: f.TitleKind, TMDBID: f.TMDBID, Name: f.Title, Year: f.Year}
+		title := named(f.TitleKind, f.TMDBID, f.Title, f.Year)
+		out.Title = &title
 	}
 	for _, c := range f.Clashes {
 		x := existingFile{Path: c.Path, Verdict: c.Verdict, SameName: c.SameName, Replaceable: c.Replaceable, OtherYear: c.OtherYear, OtherTitle: c.Misplaced}
@@ -117,7 +120,7 @@ type resolvedDownload struct {
 	effect
 	State     string       `json:"state,omitempty"`
 	TaskID    string       `json:"task_id,omitempty" jsonschema:"ask get_task how it went"`
-	Confirm   string       `json:"plan_id,omitempty" jsonschema:"set if files would be deleted: nothing has happened yet, execute_removal carries it out"`
+	Confirm   string       `json:"plan_id,omitempty" jsonschema:"set if files would be deleted, or a title TMDB does not know goes to another place than was shown: nothing has happened yet, execute_removal carries it out"`
 	Preview   []stepInfo   `json:"preview,omitempty" jsonschema:"what happens or would happen, in this order"`
 	Suggested []intakeFile `json:"files,omitempty"`
 }
@@ -126,7 +129,16 @@ type resolvedDownload struct {
 func (a *Service) resolveDownload(ctx context.Context, actor domain.Actor, c *call, in resolveInput) (*resolvedDownload, error) {
 	c.about("item", in.ItemID)
 	out := &resolvedDownload{}
-	if in.Type != "" || in.TMDBID != 0 {
+	own, err := in.own()
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case own != nil:
+		if err := a.nameDownload(ctx, actor, in, *own); err != nil {
+			return nil, err
+		}
+	case in.Type != "" || in.TMDBID != 0:
 		if err := a.Sorting.Rename(ctx, actor, in.ItemID, in.Type, in.TMDBID); err != nil {
 			return nil, err
 		}
@@ -142,7 +154,7 @@ func (a *Service) resolveDownload(ctx context.Context, actor domain.Actor, c *ca
 			return nil, err
 		}
 		o := sorting.Order{Signature: d.Signature, Folder: in.FolderID, Dir: in.Directory, Clash: in.OnClash, Files: map[string]sorting.FileChoice{}}
-		if len(in.Episodes) > 0 {
+		if len(in.Episodes) > 0 && own == nil {
 			if d.Videos() != 1 {
 				return nil, invalid("season and episodes only work for an entry with one video")
 			}
@@ -168,8 +180,8 @@ func (a *Service) resolveDownload(ctx context.Context, actor domain.Actor, c *ca
 			out.TaskID = changeTask(r.Plan.ID)
 		}
 	case "":
-		if in.TMDBID == 0 {
-			return nil, invalid("say what to do: a title with type and tmdb_id, or an action")
+		if in.TMDBID == 0 && own == nil {
+			return nil, invalid("say what to do: a title with type and tmdb_id or own_title, or an action")
 		}
 		c.detail = "title"
 	}
@@ -185,6 +197,42 @@ func (a *Service) resolveDownload(ctx context.Context, actor domain.Actor, c *ca
 		}
 	}
 	return out, nil
+}
+
+// nameDownload gives an entry a title TMDB does not know, by the same rules as for people.
+func (a *Service) nameDownload(ctx context.Context, actor domain.Actor, in resolveInput, own inventory.Named) error {
+	n := sorting.Naming{Named: own, Folder: in.FolderID, Season: in.Season, Episodes: in.Episodes}
+	if n.Folder == 0 {
+		d, err := a.Sorting.Detail(ctx, actor, in.ItemID)
+		if err != nil {
+			return err
+		}
+		role := domain.RoleMovies
+		switch {
+		case own.Docs:
+			role = domain.RoleDocs
+		case own.Kind == media.MediaSeries:
+			role = domain.RoleSeries
+		}
+		for _, f := range d.Folders {
+			if f.Role != role {
+				continue
+			}
+			if n.Folder != 0 {
+				n.Folder = 0
+				break
+			}
+			n.Folder = f.ID
+		}
+		if n.Folder == 0 {
+			var list []string
+			for _, f := range d.Folders {
+				list = append(list, fmt.Sprintf("%d (%s, %s)", f.ID, f.Path, f.Role))
+			}
+			return invalid("say folder_id, one of %s", strings.Join(list, ", "))
+		}
+	}
+	return a.Sorting.Name(ctx, actor, in.ItemID, n)
 }
 
 func changeTask(plan string) string { return "change-" + plan }
@@ -256,8 +304,9 @@ func unclearFiles(groups []*inventory.ReviewGroup) []reviewItem {
 	all := make([]reviewItem, 0, len(groups))
 	for _, g := range groups {
 		item := reviewItem{FileID: g.First(), Type: g.Kind, Name: g.Title, Year: g.Year, Reason: g.Reason, Count: len(g.Files)}
-		if g.TMDBID > 0 {
-			item.Known = &Title{Type: g.Kind, TMDBID: g.TMDBID, Name: g.Known}
+		if g.TMDBID != 0 {
+			title := named(g.Kind, g.TMDBID, g.Known, 0)
+			item.Known = &title
 		}
 		for _, f := range g.Files[:min(len(g.Files), 50)] {
 			item.Files = append(item.Files, path.Join(f.Folder, f.Path))

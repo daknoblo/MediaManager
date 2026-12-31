@@ -52,6 +52,7 @@ const (
 	WhyUnsure   = "unsure"   // not certain enough
 	WhyProblem  = "problem"  // sorting did not work, see the plan
 	WhySeveral  = "several"  // several titles, perhaps the folder of a whole category
+	WhyOwn      = "own"      // TMDB does not know the title, so a person always decides
 	WhyHidden   = "hidden"   // only administrators know about it, and everybody could see the target
 	WhyLeftover = "leftover" // sorted, but something stayed
 )
@@ -92,7 +93,10 @@ type File struct {
 }
 
 // Known reports whether the title is known.
-func (f File) Known() bool { return f.TMDBID > 0 }
+func (f File) Known() bool { return f.TMDBID != 0 }
+
+// Own reports whether it is a title TMDB does not know.
+func (f File) Own() bool { return media.Own(f.TMDBID) }
 
 // Clash is a file of the library with the same content, or of the same name.
 type Clash struct {
@@ -177,6 +181,7 @@ const (
 	sureName   = 95
 	sureOrder  = 99 // MediaManager requested exactly this
 	noYear     = 75
+	sureOwn    = 80 // somebody has named a title like this before
 	lowLength  = 80
 	lowUnread  = 60
 	lowPart    = 65
@@ -226,11 +231,20 @@ func (s *Service) study(ctx context.Context, folder domain.Folder, item *store.I
 			f.Kind, f.Rule = KindSidecar, ""
 		}
 	}
+	choice := choiceOf(item)
+	if media.Own(choice.TMDBID) && len(ask) == 0 {
+		// Somebody has said that it is a title, whatever the name sounds like.
+		for i := range p.Files {
+			if f := &p.Files[i]; f.Kind == KindExtra {
+				f.Kind = KindVideo
+				ask = append(ask, inFolder(item, *f))
+			}
+		}
+	}
 	found, err := s.files.Recognize(ctx, folder, ask)
 	if err != nil {
 		return p, err
 	}
-	choice := choiceOf(item)
 	for _, f := range p.videos() {
 		r := found[inFolder(item, *f)]
 		p.Lookup = p.Lookup || !r.Asked
@@ -245,7 +259,7 @@ func (s *Service) study(ctx context.Context, folder domain.Folder, item *store.I
 	if p.Lookup && s.cfg.Get().TMDB.APIKey == "" {
 		p.Lookup = false // nobody can be asked, so a person has to know
 	}
-	if len(ask) == 0 || disc || choice.TMDBID > 0 {
+	if len(ask) == 0 || disc || choice.TMDBID != 0 {
 		p.Lookup = false
 	}
 	// Whatever everybody may see about an entry comes from what everybody may see. That
@@ -284,7 +298,7 @@ func (s *Service) said(ctx context.Context, item *store.IntakeItem, f File) (*do
 	if err != nil || v == nil || v.Size != f.Size || v.ModTime.UnixNano() != f.ModTime {
 		return nil, err
 	}
-	if v.Match == domain.FileIgnored || (v.Match == domain.FileManual && v.TMDBID > 0) {
+	if v.Match == domain.FileIgnored || (v.Match == domain.FileManual && v.TMDBID != 0) {
 		return v, nil
 	}
 	return nil, nil
@@ -293,7 +307,7 @@ func (s *Service) said(ctx context.Context, item *store.IntakeItem, f File) (*do
 // outdated reports whether somebody has decided something else about a file since an entry was
 // looked at.
 func (s *Service) outdated(ctx context.Context, item *store.IntakeItem, p Proposal) (bool, error) {
-	if choiceOf(item).TMDBID > 0 {
+	if choiceOf(item).TMDBID != 0 {
 		return false, nil
 	}
 	for _, f := range p.videos() {
@@ -319,7 +333,7 @@ func (s *Service) identify(ctx context.Context, item *store.IntakeItem, f *File,
 			f.Season, f.Episodes = 0, nil
 		}
 	}
-	if choice.TMDBID > 0 {
+	if choice.TMDBID != 0 {
 		t, err := s.titles.Lookup(ctx, choice.Kind, choice.TMDBID)
 		if err != nil {
 			return err
@@ -354,6 +368,20 @@ func (s *Service) identify(ctx context.Context, item *store.IntakeItem, f *File,
 		use(t)
 		f.Season, f.Episodes = v.Season, v.Episodes
 		return nil
+	}
+	if arrival.Download == nil {
+		own, err := s.files.Recall(ctx, f.Name, item.AdminOnly)
+		if err != nil {
+			return err
+		}
+		if own != nil {
+			use(own)
+			f.Confidence, f.Reason = sureOwn, WhyOwn
+			if own.Kind == media.MediaSeries && (len(f.Episodes) == 0 || f.Name.Season < 0) {
+				f.Confidence, f.Reason = 0, domain.DoubtEpisode
+			}
+			return nil
+		}
 	}
 	t := r.Title
 	if d := arrival.Download; d != nil {
@@ -443,7 +471,7 @@ func (s *Service) weigh(f *File, examined bool) {
 			f.Confidence, f.Reason = to, why
 		}
 	}
-	if f.Name.Part > 0 || (f.Name.Kind == domain.FileMovie && f.Name.MaybePart > 0 && !naming.Same(f.Title, f.Name.Title)) {
+	if series := f.Own() && f.TitleKind == media.MediaSeries; !series && (f.Name.Part > 0 || (f.Name.Kind == domain.FileMovie && f.Name.MaybePart > 0 && !naming.Same(f.Title, f.Name.Title))) {
 		lower(lowPart, WhyPart)
 	}
 	if f.Known() && naming.OtherYear(f.Name, f.TitleKind, f.Year, f.Title, f.Original) {
@@ -589,6 +617,9 @@ func reasonOf(p Proposal, settings Settings, arrival acquisition.Arrival, disc, 
 			}
 			return WhyUnsure
 		}
+	}
+	if videos[0].Own() {
+		return WhyOwn // never without a person
 	}
 	return ""
 }

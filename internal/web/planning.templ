@@ -84,6 +84,9 @@ templ titleCardBody(t *i18n.Translator, c TitleCard) {
 				} else if c.Owned {
 					@ownedBadge(t, c.Owned)
 				}
+				if media.Own(c.ID) {
+					@ownBadge(t)
+				}
 				if c.Files != nil {
 					if c.Files.Hidden {
 						@hiddenBadge(t)

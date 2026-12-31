@@ -24,12 +24,20 @@ var (
 // Title names a movie or series.
 type Title struct {
 	Type   string `json:"type" jsonschema:"movie or series"`
-	TMDBID int64  `json:"tmdb_id"`
+	TMDBID int64  `json:"tmdb_id" jsonschema:"0 if TMDB does not know the title"`
+	OwnID  int64  `json:"own_id,omitempty" jsonschema:"set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"`
 	Name   string `json:"name"`
 	Year   int    `json:"year,omitempty"`
 }
 
-func titleOf(t media.Title) Title { return Title{t.Kind, t.TMDBID, t.Name, t.Year} }
+func named(kind string, id int64, name string, year int) Title {
+	if media.Own(id) {
+		return Title{Type: kind, OwnID: -id, Name: name, Year: year}
+	}
+	return Title{Type: kind, TMDBID: id, Name: name, Year: year}
+}
+
+func titleOf(t media.Title) Title { return named(t.Kind, t.TMDBID, t.Name, t.Year) }
 
 type empty struct{}
 
@@ -186,7 +194,7 @@ func (a *Service) searchTitles(ctx context.Context, actor domain.Actor, _ *call,
 				return out, err
 			}
 			for _, e := range found {
-				all = append(all, listedTitle{Title: Title{kind, e.TMDBID, e.Title, e.Year}, InLibrary: owned[media.Key(kind, e.TMDBID)]})
+				all = append(all, listedTitle{Title: named(kind, e.TMDBID, e.Title, e.Year), InLibrary: owned[media.Key(kind, e.TMDBID)]})
 			}
 		}
 	} else {
@@ -195,7 +203,7 @@ func (a *Service) searchTitles(ctx context.Context, actor domain.Actor, _ *call,
 			return out, err
 		}
 		for _, t := range list.Titles {
-			v := listedTitle{Title: Title{t.Kind, t.TMDBID, t.Name, t.Year}, InLibrary: true, State: t.State}
+			v := listedTitle{Title: named(t.Kind, t.TMDBID, t.Name, t.Year), InLibrary: true, State: t.State}
 			if t.Files != nil {
 				v.Files, v.Versions, v.Resolution = t.Files.Files, t.Files.Versions, resolution(t.Files.Lines)
 			}
@@ -261,7 +269,8 @@ func fileOf(f *domain.File, title bool) fileInfo {
 		}
 	}
 	if title && f.Match.Assigned() {
-		out.Title = &Title{f.TitleKind, f.TMDBID, f.TitleName, f.TitleYear}
+		title := named(f.TitleKind, f.TMDBID, f.TitleName, f.TitleYear)
+		out.Title = &title
 	}
 	switch {
 	case f.Match == domain.FileReview:
@@ -378,7 +387,7 @@ type Gap struct {
 }
 
 func gapOf(f media.Finding) []Gap {
-	g := Gap{Kind: f.Kind, Title: Title{f.MediaType, f.TMDBID, f.Title, 0}}
+	g := Gap{Kind: f.Kind, Title: named(f.MediaType, f.TMDBID, f.Title, 0)}
 	if f.SeasonNumber != nil {
 		g.Season = *f.SeasonNumber
 	}
@@ -404,7 +413,7 @@ func gapOf(f media.Finding) []Gap {
 		if len(p.Release) >= 4 {
 			year = atoi(p.Release[:4])
 		}
-		out = append(out, Gap{Kind: f.Kind, Title: Title{media.MediaMovie, p.TMDBID, p.Title, year}, Collection: detail.Collection})
+		out = append(out, Gap{Kind: f.Kind, Title: named(media.MediaMovie, p.TMDBID, p.Title, year), Collection: detail.Collection})
 	}
 	return out
 }
@@ -507,7 +516,7 @@ func (a *Service) listVariants(ctx context.Context, actor domain.Actor, _ *call,
 	}
 	all := make([]variantGroup, 0, len(groups))
 	for _, g := range groups {
-		v := variantGroup{Title: Title{g.Kind, g.TMDBID, g.Name, g.Year}, Season: g.Season, Episodes: g.Episodes, Reason: g.Reason, Blocked: g.Blocked, SavingBytes: g.Saving}
+		v := variantGroup{Title: named(g.Kind, g.TMDBID, g.Name, g.Year), Season: g.Season, Episodes: g.Episodes, Reason: g.Reason, Blocked: g.Blocked, SavingBytes: g.Saving}
 		if g.Keep != nil {
 			v.Keep = g.Keep.ID
 		}
@@ -578,19 +587,36 @@ type resolveInput struct {
 	ItemID    int64  `json:"item_id,omitempty" jsonschema:"an entry of a download folder"`
 	Type      string `json:"type,omitempty" jsonschema:"movie or series, with tmdb_id"`
 	TMDBID    int64  `json:"tmdb_id,omitempty" jsonschema:"from search_titles with source tmdb"`
+	OwnTitle  string `json:"own_title,omitempty" jsonschema:"only if TMDB does not know it: the name of the title, with type, instead of tmdb_id"`
+	Year      int    `json:"year,omitempty" jsonschema:"only with own_title"`
+	Docs      bool   `json:"documentary,omitempty" jsonschema:"only with own_title"`
 	Season    int    `json:"season,omitempty" jsonschema:"with episodes, if the file name says nothing or something wrong"`
 	Episodes  []int  `json:"episodes,omitempty"`
 	Same      bool   `json:"same_title,omitempty" jsonschema:"only for a file: apply it to all unclear files of the same entry"`
 	Ignore    bool   `json:"ignore,omitempty" jsonschema:"only for a file: it is no movie or episode"`
 	Action    string `json:"action,omitempty" jsonschema:"only for a download: sort moves it into the library, keep leaves it where it is and asks no more"`
 	OnClash   string `json:"if_library_has_it,omitempty" jsonschema:"only with sort: both keeps both, replace deletes the old file once the new one is safe, discard deletes the new file"`
-	FolderID  int64  `json:"folder_id,omitempty" jsonschema:"only with sort: another media folder than suggested"`
+	FolderID  int64  `json:"folder_id,omitempty" jsonschema:"only with sort or own_title: another media folder than suggested"`
 	Directory string `json:"directory,omitempty" jsonschema:"only with sort: another name for the directory of the title"`
 }
 
 type resolveOutput struct {
 	Files    int               `json:"files,omitempty" jsonschema:"how many files of the library were assigned"`
 	Download *resolvedDownload `json:"download,omitempty"`
+}
+
+// own returns the title TMDB does not know, or nil if it is about another one.
+func (in resolveInput) own() (*inventory.Named, error) {
+	if in.OwnTitle == "" {
+		if in.Year != 0 || in.Docs {
+			return nil, invalid("year and documentary belong to own_title")
+		}
+		return nil, nil
+	}
+	if in.TMDBID != 0 || in.Ignore {
+		return nil, invalid("choose either own_title or tmdb_id")
+	}
+	return &inventory.Named{Kind: in.Type, Docs: in.Docs, Name: in.OwnTitle, Year: in.Year}, nil
 }
 
 func (a *Service) resolveReview(ctx context.Context, actor domain.Actor, c *call, in resolveInput) (resolveOutput, error) {
@@ -604,10 +630,17 @@ func (a *Service) resolveReview(ctx context.Context, actor domain.Actor, c *call
 		d, err := a.resolveDownload(ctx, actor, c, in)
 		return resolveOutput{Download: d}, err
 	}
+	if in.OwnTitle != "" && len(in.Episodes) == 0 && in.Season != 0 {
+		return resolveOutput{}, invalid("season needs episodes")
+	}
 	if in.Action != "" || in.OnClash != "" || in.FolderID != 0 || in.Directory != "" {
 		return resolveOutput{}, invalid("action, if_library_has_it, folder_id and directory belong to item_id")
 	}
 	c.about("file", in.FileID)
-	n, err := a.Files.Assign(ctx, actor, inventory.Decision{File: in.FileID, Same: in.Same, Ignore: in.Ignore, Kind: in.Type, TMDBID: in.TMDBID, Number: len(in.Episodes) > 0, Season: in.Season, Episodes: in.Episodes})
+	own, err := in.own()
+	if err != nil {
+		return resolveOutput{}, err
+	}
+	n, err := a.Files.Assign(ctx, actor, inventory.Decision{File: in.FileID, Named: own, Same: in.Same, Ignore: in.Ignore, Kind: in.Type, TMDBID: in.TMDBID, Number: len(in.Episodes) > 0, Season: in.Season, Episodes: in.Episodes})
 	return resolveOutput{Files: n}, err
 }

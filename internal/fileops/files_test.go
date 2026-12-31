@@ -893,6 +893,37 @@ func TestPlansThatAreRefused(t *testing.T) {
 	l.sound("refused")
 }
 
+// Files only move inside the library if a person gives the directory of a title another name.
+func TestOnlyThePlaceOfATitleChanges(t *testing.T) {
+	l := newLibrary(t)
+	l.usual()
+	ref, aside := domain.RefTitle+"movie/1", "movies/Another Name (2015)"
+	name := old[strings.LastIndex(old, "/")+1:]
+	for what, c := range map[string]struct {
+		actor domain.Actor
+		kind  domain.PlanKind
+		ref   string
+		step  domain.Step
+	}{
+		"without the reason":    {l.person, domain.PlanSort, "1", move(old, aside+"/"+name)},
+		"another kind of plan":  {l.person, domain.PlanVersions, ref, move(old, aside+"/"+name)},
+		"by itself":             {domain.SystemActor(), domain.PlanSort, ref, move(old, aside+"/"+name)},
+		"another name":          {l.person, domain.PlanSort, ref, move(old, aside+"/other.mkv")},
+		"another folder":        {l.person, domain.PlanSort, ref, move(old, "series/Another Name/"+name)},
+		"out of the library":    {l.person, domain.PlanSort, ref, move(old, "downloads/"+name)},
+		"upwards":               {l.person, domain.PlanSort, ref, move(old, "movies/../papers/"+name)},
+		"a deletion on the way": {l.person, domain.PlanSort, ref, remove(old, -1)},
+	} {
+		if _, _, err := l.Propose(t.Context(), c.actor, c.kind, c.ref, []domain.Step{c.step}); !errors.Is(err, ErrPlan) && !errors.Is(err, domain.ErrForbidden) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	if _, reason, err := l.Propose(t.Context(), l.person, domain.PlanSort, ref, []domain.Step{move(old, aside+"/"+name)}); err != nil || reason != "" {
+		t.Errorf("%q, %v", reason, err)
+	}
+	l.sound("refused")
+}
+
 // The application itself may only delete what is certainly worth nothing, and only after
 // what it came with is safe.
 func TestWhatMayBeDeletedWithoutAPerson(t *testing.T) {

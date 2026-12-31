@@ -35,6 +35,10 @@ func CatalogForSources(ctx context.Context, st *store.Store, settings config.Set
 	if factory == nil {
 		factory = New
 	}
+	named, err := ownFilesOf(ctx, st)
+	if err != nil {
+		return out, err
+	}
 	for _, src := range settings.Sources {
 		if !src.Enabled || src.Type == media.Virtual {
 			continue
@@ -90,7 +94,8 @@ func CatalogForSources(ctx context.Context, st *store.Store, settings config.Set
 			run.Report(activity.Diagnostic{Reason: activity.SourceStale, Severity: activity.Warning, Phase: activity.Inventory, Subject: src.Name})
 		}
 		run.Warnings(len(out.Warnings))
-		for _, item := range saved.Snapshot.Items {
+		items, _ := named.split(saved.Snapshot.Items)
+		for _, item := range items {
 			for i := range item.References {
 				item.References[i].Name = src.Name
 				item.References[i].Stale = stale
@@ -139,18 +144,28 @@ func CatalogForSources(ctx context.Context, st *store.Store, settings config.Set
 // Saved returns what the enabled media servers have, each server on its own and
 // without the media folders.
 func Saved(ctx context.Context, st *store.Store, settings config.Settings) ([]media.Item, error) {
+	items, _, err := saved(ctx, st, settings)
+	return items, err
+}
+
+func saved(ctx context.Context, st *store.Store, settings config.Settings) (rest, own []media.Item, err error) {
 	var out []media.Item
+	named, err := ownFilesOf(ctx, st)
+	if err != nil {
+		return nil, nil, err
+	}
 	for _, src := range settings.Sources {
 		if !src.Enabled || src.Type == media.Virtual {
 			continue
 		}
 		saved, err := st.SourceSnapshot(ctx, src.ID, src.Fingerprint())
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if saved.Snapshot != nil {
 			out = append(out, saved.Snapshot.Items...)
 		}
 	}
-	return out, nil
+	rest, own = named.split(out)
+	return rest, own, nil
 }

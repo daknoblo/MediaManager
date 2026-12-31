@@ -27,7 +27,7 @@ type nearby struct {
 
 func (n *nearby) find(ctx context.Context, d store.SortDecision) string {
 	var about domain.StepNote
-	if d.LeftAt.IsZero() || n.s.now().Sub(d.LeftAt) > nearbyFor || json.Unmarshal(d.Title, &about) != nil || about.TMDBID <= 0 {
+	if d.LeftAt.IsZero() || n.s.now().Sub(d.LeftAt) > nearbyFor || json.Unmarshal(d.Title, &about) != nil || about.TMDBID == 0 {
 		return ""
 	}
 	for _, folder := range n.folders {

@@ -111,6 +111,8 @@ func Misplaced(f *domain.File) bool {
 		return false
 	case f.Match == domain.FileManual:
 		return Elsewhere(f.Path, f.Settled, f.TitleKind, f.TMDBID, f.TitleYear, f.TitleName, f.TitleOriginal)
+	case media.Own(f.TMDBID):
+		return false // it lies with the others a person has named
 	case f.Match == domain.FileFound:
 		return f.Unsure || SaysOther(f.Path, f.Name, f.Origins, f.TitleName, f.TitleOriginal)
 	}

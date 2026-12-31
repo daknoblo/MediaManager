@@ -140,7 +140,7 @@ func (a *Service) listSuggestions(ctx context.Context, actor domain.Actor, _ *ca
 		if len(v.Date) >= 4 {
 			year = atoi(v.Date[:4])
 		}
-		item := suggestion{Title: Title{v.Kind, v.TMDBID, v.Name, year}, Overview: v.Overview, Rating: v.Rating, Text: v.Text}
+		item := suggestion{Title: named(v.Kind, v.TMDBID, v.Name, year), Overview: v.Overview, Rating: v.Rating, Text: v.Text}
 		for _, r := range v.Reasons {
 			n := Note{Code: r.Code}
 			for _, name := range r.Names {

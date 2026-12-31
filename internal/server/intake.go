@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"errors"
 	"io"
 	"net/http"
@@ -37,7 +38,10 @@ var intakeErrors = []struct {
 	{sorting.ErrBusy, "busy"},
 	{sorting.ErrForeign, "foreign"},
 	{sorting.ErrNoAI, "noAI"},
+	{sorting.ErrTaken, "taken"},
+	{sorting.ErrMixed, "mixed"},
 	{sorting.ErrInvalid, "invalid"},
+	{inventory.ErrInvalid, "invalid"},
 	{fileops.ErrPlan, "invalid"},
 	{inventory.ErrNotConfigured, "notConfigured"},
 	{titles.ErrNotFound, "gone"},
@@ -254,6 +258,15 @@ func (s *Server) handleSortItem(w http.ResponseWriter, r *http.Request) {
 	default:
 		done = "started"
 		noteOutcome(r, audit.OK, "plan "+out.Plan.ID)
+	}
+	if also := r.PostForm["also"]; len(also) > 0 && (out.Started || out.Reason != "") {
+		// The rest of a series. What did not work stays in the list.
+		if err := s.sortTogether(r, also); err != nil {
+			s.finishIntake(w, r, "/intake", "", err)
+			return
+		}
+		s.finishIntake(w, r, "/intake", cmp.Or(done, "preview"), nil)
+		return
 	}
 	s.finishIntake(w, r, "/plans/"+out.Plan.ID, done, nil)
 }

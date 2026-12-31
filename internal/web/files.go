@@ -25,7 +25,7 @@ type Feedback struct {
 }
 
 // FilesDone are the codes of successful changes.
-var FilesDone = []string{"scanning", "cancelled", "assigned", "asked", "saved", "folderAdded", "folderSaved", "folderRemoved", "accepted"}
+var FilesDone = []string{"scanning", "cancelled", "assigned", "asked", "saved", "folderAdded", "folderSaved", "folderRemoved", "accepted", "named"}
 
 // FilesData is the model of the list of files.
 type FilesData struct {

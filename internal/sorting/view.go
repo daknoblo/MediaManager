@@ -291,6 +291,11 @@ type Detail struct {
 	CanAsk  bool
 	// Problem says why targets could not be worked out.
 	Problem string
+	// Neighbours are entries that can be named together with this one, Together those that were.
+	Neighbours []Neighbour
+	Together   []Entry
+	// Similar are directories with almost the name of the new one.
+	Similar []string
 }
 
 // Detail returns one entry the way somebody may see it.
@@ -321,6 +326,20 @@ func (s *Service) Detail(ctx context.Context, actor domain.Actor, id int64) (Det
 			d.Problem = domain.ProblemTimeout
 		case err != nil:
 			return d, err
+		}
+	}
+	if actor.Can(domain.Sort) && item.State != StateGone && item.State != StateWorking {
+		if main := d.Main(); main != nil && !main.Known() {
+			if d.Neighbours, err = s.Neighbours(ctx, actor, d.Entry); err != nil {
+				return d, err
+			}
+		}
+		if d.Together, err = s.Together(ctx, actor, d); err != nil {
+			return d, err
+		}
+		if main := d.Main(); main != nil && main.Own() && d.Fresh {
+			// Without an answer of the drive there is only no hint.
+			d.Similar, _ = s.Directories(ctx, actor, d.Proposal.Folder, main.Title)
 		}
 	}
 	plans, err := s.store.PlansFor(ctx, domain.PlanSort, ref(&item))

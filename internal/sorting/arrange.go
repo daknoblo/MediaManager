@@ -199,7 +199,9 @@ func (s *Service) arrange(ctx context.Context, actor domain.Actor, item *store.I
 		if t, err := s.titles.Lookup(ctx, f.TitleKind, f.TMDBID); err != nil {
 			return err
 		} else if t != nil {
-			genres = t.Genres
+			if genres = t.Genres; t.Docs {
+				genres = []media.Genre{{ID: documentary}}
+			}
 		}
 		folder, sure := folderFor(folders, item, f, genres, have)
 		if choice.Folder > 0 {
@@ -267,6 +269,16 @@ func (s *Service) arrange(ctx context.Context, actor domain.Actor, item *store.I
 func (s *Service) directory(ctx context.Context, folder domain.Folder, f *File, have []*domain.File, choice Choice, places map[string]string) (dir string, fresh bool, err error) {
 	have = slices.DeleteFunc(slices.Clone(have), func(h *domain.File) bool { return h.FolderID != folder.ID })
 	title := choice.Dir
+	if title != "" {
+		// A directory that only differs in the case or form of its letters is the same.
+		names, _, err := s.disk.Folders(ctx, folder.Path, mostFolders)
+		if err != nil {
+			return "", false, &diskError{codeOf(err)}
+		}
+		if i := slices.IndexFunc(names, func(n string) bool { return fileops.Alike(n, title) }); i >= 0 {
+			title = names[i]
+		}
+	}
 	if title == "" {
 		for _, h := range have {
 			at, nested := firstDir(h.Path)
@@ -346,6 +358,9 @@ func (s *Service) clashes(ctx context.Context, item *store.IntakeItem, f *File, 
 		}
 		if c.Misplaced = other || naming.Misplaced(h); c.Misplaced {
 			c.Replaceable, c.Covers = false, false
+		}
+		if media.Own(f.TMDBID) {
+			c.Replaceable, c.Covers = false, false // nobody knows what a complete one is like
 		}
 		c.SameName = fileops.Alike(c.Path, f.Target)
 		named = named || c.SameName

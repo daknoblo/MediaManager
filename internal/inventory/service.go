@@ -101,6 +101,7 @@ type Service struct {
 	concealed func(ctx context.Context) (of func(at string, since time.Time) bool, mark string, err error)
 
 	publishing sync.Mutex // one snapshot after the other, so that the newest stays
+	naming     sync.Mutex // so that the same title is not stored twice
 
 	mu        sync.Mutex
 	progress  *Progress

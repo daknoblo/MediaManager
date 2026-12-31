@@ -323,7 +323,11 @@ paths:
                           properties:
                             name:
                               type: "string"
+                            own_id:
+                              description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                              type: "integer"
                             tmdb_id:
+                              description: "0 if TMDB does not know the title"
                               type: "integer"
                             type:
                               description: "movie or series"
@@ -533,10 +537,14 @@ paths:
                           type: "boolean"
                         name:
                           type: "string"
+                        own_id:
+                          description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                          type: "integer"
                         state:
                           description: "complete, partial or unverified"
                           type: "string"
                         tmdb_id:
+                          description: "0 if TMDB does not know the title"
                           type: "integer"
                         type:
                           description: "movie or series"
@@ -639,7 +647,11 @@ paths:
                           properties:
                             name:
                               type: "string"
+                            own_id:
+                              description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                              type: "integer"
                             tmdb_id:
+                              description: "0 if TMDB does not know the title"
                               type: "integer"
                             type:
                               description: "movie or series"
@@ -735,7 +747,11 @@ paths:
                           properties:
                             name:
                               type: "string"
+                            own_id:
+                              description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                              type: "integer"
                             tmdb_id:
+                              description: "0 if TMDB does not know the title"
                               type: "integer"
                             type:
                               description: "movie or series"
@@ -850,7 +866,11 @@ paths:
                               properties:
                                 name:
                                   type: "string"
+                                own_id:
+                                  description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                                  type: "integer"
                                 tmdb_id:
+                                  description: "0 if TMDB does not know the title"
                                   type: "integer"
                                 type:
                                   description: "movie or series"
@@ -880,7 +900,11 @@ paths:
                           properties:
                             name:
                               type: "string"
+                            own_id:
+                              description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                              type: "integer"
                             tmdb_id:
+                              description: "0 if TMDB does not know the title"
                               type: "integer"
                             type:
                               description: "movie or series"
@@ -909,6 +933,9 @@ paths:
                     type: "string"
                   overview:
                     type: "string"
+                  own_id:
+                    description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                    type: "integer"
                   progress:
                     description: "how far everything of it is on its way into the library"
                     items:
@@ -988,7 +1015,11 @@ paths:
                           properties:
                             name:
                               type: "string"
+                            own_id:
+                              description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                              type: "integer"
                             tmdb_id:
+                              description: "0 if TMDB does not know the title"
                               type: "integer"
                             type:
                               description: "movie or series"
@@ -1040,6 +1071,7 @@ paths:
                   status:
                     type: "string"
                   tmdb_id:
+                    description: "0 if TMDB does not know the title"
                     type: "integer"
                   tracked:
                     description: "on the shared list of wanted titles"
@@ -1192,7 +1224,11 @@ paths:
                               properties:
                                 name:
                                   type: "string"
+                                own_id:
+                                  description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                                  type: "integer"
                                 tmdb_id:
+                                  description: "0 if TMDB does not know the title"
                                   type: "integer"
                                 type:
                                   description: "movie or series"
@@ -1222,7 +1258,11 @@ paths:
                           properties:
                             name:
                               type: "string"
+                            own_id:
+                              description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                              type: "integer"
                             tmdb_id:
+                              description: "0 if TMDB does not know the title"
                               type: "integer"
                             type:
                               description: "movie or series"
@@ -1386,7 +1426,11 @@ paths:
                           properties:
                             name:
                               type: "string"
+                            own_id:
+                              description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                              type: "integer"
                             tmdb_id:
+                              description: "0 if TMDB does not know the title"
                               type: "integer"
                             type:
                               description: "movie or series"
@@ -1533,7 +1577,11 @@ paths:
                                 properties:
                                   name:
                                     type: "string"
+                                  own_id:
+                                    description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                                    type: "integer"
                                   tmdb_id:
+                                    description: "0 if TMDB does not know the title"
                                     type: "integer"
                                   type:
                                     description: "movie or series"
@@ -1571,7 +1619,11 @@ paths:
                           properties:
                             name:
                               type: "string"
+                            own_id:
+                              description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                              type: "integer"
                             tmdb_id:
+                              description: "0 if TMDB does not know the title"
                               type: "integer"
                             type:
                               description: "movie or series"
@@ -1707,7 +1759,11 @@ paths:
                                 properties:
                                   name:
                                     type: "string"
+                                  own_id:
+                                    description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                                    type: "integer"
                                   tmdb_id:
+                                    description: "0 if TMDB does not know the title"
                                     type: "integer"
                                   type:
                                     description: "movie or series"
@@ -1775,7 +1831,11 @@ paths:
                           properties:
                             name:
                               type: "string"
+                            own_id:
+                              description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                              type: "integer"
                             tmdb_id:
+                              description: "0 if TMDB does not know the title"
                               type: "integer"
                             type:
                               description: "movie or series"
@@ -1843,6 +1903,9 @@ paths:
                 directory:
                   description: "only with sort: another name for the directory of the title"
                   type: "string"
+                documentary:
+                  description: "only with own_title"
+                  type: "boolean"
                 episodes:
                   items:
                     type: "integer"
@@ -1853,7 +1916,7 @@ paths:
                   description: "an unclear file of the library, or"
                   type: "integer"
                 folder_id:
-                  description: "only with sort: another media folder than suggested"
+                  description: "only with sort or own_title: another media folder than suggested"
                   type: "integer"
                 if_library_has_it:
                   description: "only with sort: both keeps both, replace deletes the old file once the new one is safe, discard deletes the new file"
@@ -1869,6 +1932,9 @@ paths:
                 item_id:
                   description: "an entry of a download folder"
                   type: "integer"
+                own_title:
+                  description: "only if TMDB does not know it: the name of the title, with type, instead of tmdb_id"
+                  type: "string"
                 same_title:
                   description: "only for a file: apply it to all unclear files of the same entry"
                   type: "boolean"
@@ -1885,6 +1951,9 @@ paths:
                     - "movie"
                     - "series"
                   type: "string"
+                year:
+                  description: "only with own_title"
+                  type: "integer"
               type: "object"
       responses:
         "200":
@@ -1963,7 +2032,11 @@ paths:
                               properties:
                                 name:
                                   type: "string"
+                                own_id:
+                                  description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                                  type: "integer"
                                 tmdb_id:
+                                  description: "0 if TMDB does not know the title"
                                   type: "integer"
                                 type:
                                   description: "movie or series"
@@ -1988,7 +2061,7 @@ paths:
                           - "null"
                           - "array"
                       plan_id:
-                        description: "set if files would be deleted: nothing has happened yet, execute_removal carries it out"
+                        description: "set if files would be deleted, or a title TMDB does not know goes to another place than was shown: nothing has happened yet, execute_removal carries it out"
                         type: "string"
                       preview:
                         description: "what happens or would happen, in this order"
@@ -2179,7 +2252,11 @@ paths:
                           properties:
                             name:
                               type: "string"
+                            own_id:
+                              description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                              type: "integer"
                             tmdb_id:
+                              description: "0 if TMDB does not know the title"
                               type: "integer"
                             type:
                               description: "movie or series"
@@ -2396,7 +2473,11 @@ paths:
                     properties:
                       name:
                         type: "string"
+                      own_id:
+                        description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                        type: "integer"
                       tmdb_id:
+                        description: "0 if TMDB does not know the title"
                         type: "integer"
                       type:
                         description: "movie or series"
@@ -2535,7 +2616,11 @@ paths:
                           properties:
                             name:
                               type: "string"
+                            own_id:
+                              description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                              type: "integer"
                             tmdb_id:
+                              description: "0 if TMDB does not know the title"
                               type: "integer"
                             type:
                               description: "movie or series"
@@ -2752,7 +2837,11 @@ paths:
                     properties:
                       name:
                         type: "string"
+                      own_id:
+                        description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                        type: "integer"
                       tmdb_id:
+                        description: "0 if TMDB does not know the title"
                         type: "integer"
                       type:
                         description: "movie or series"
@@ -2892,7 +2981,11 @@ paths:
                           properties:
                             name:
                               type: "string"
+                            own_id:
+                              description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                              type: "integer"
                             tmdb_id:
+                              description: "0 if TMDB does not know the title"
                               type: "integer"
                             type:
                               description: "movie or series"
@@ -3082,7 +3175,11 @@ paths:
                           properties:
                             name:
                               type: "string"
+                            own_id:
+                              description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                              type: "integer"
                             tmdb_id:
+                              description: "0 if TMDB does not know the title"
                               type: "integer"
                             type:
                               description: "movie or series"
@@ -3260,7 +3357,11 @@ paths:
                     properties:
                       name:
                         type: "string"
+                      own_id:
+                        description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                        type: "integer"
                       tmdb_id:
+                        description: "0 if TMDB does not know the title"
                         type: "integer"
                       type:
                         description: "movie or series"
@@ -3775,7 +3876,11 @@ paths:
                           properties:
                             name:
                               type: "string"
+                            own_id:
+                              description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                              type: "integer"
                             tmdb_id:
+                              description: "0 if TMDB does not know the title"
                               type: "integer"
                             type:
                               description: "movie or series"
@@ -3860,7 +3965,11 @@ paths:
                           properties:
                             name:
                               type: "string"
+                            own_id:
+                              description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                              type: "integer"
                             tmdb_id:
+                              description: "0 if TMDB does not know the title"
                               type: "integer"
                             type:
                               description: "movie or series"
@@ -4018,7 +4127,11 @@ paths:
                           properties:
                             name:
                               type: "string"
+                            own_id:
+                              description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                              type: "integer"
                             tmdb_id:
+                              description: "0 if TMDB does not know the title"
                               type: "integer"
                             type:
                               description: "movie or series"
@@ -4195,7 +4308,11 @@ paths:
                               properties:
                                 name:
                                   type: "string"
+                                own_id:
+                                  description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                                  type: "integer"
                                 tmdb_id:
+                                  description: "0 if TMDB does not know the title"
                                   type: "integer"
                                 type:
                                   description: "movie or series"
@@ -4228,7 +4345,11 @@ paths:
                           properties:
                             name:
                               type: "string"
+                            own_id:
+                              description: "set for a title TMDB does not know, which a person has named; it has no gaps and cannot be searched for"
+                              type: "integer"
                             tmdb_id:
+                              description: "0 if TMDB does not know the title"
                               type: "integer"
                             type:
                               description: "movie or series"

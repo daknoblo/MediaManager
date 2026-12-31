@@ -28,7 +28,7 @@ type ListQuery struct {
 // library.
 type Listed struct {
 	Kind   string
-	TMDBID int64 // zero if the title is not resolved
+	TMDBID int64 // zero if the title is not resolved, negative if TMDB does not know it
 	Name   string
 	Year   int
 	Poster string
@@ -70,6 +70,22 @@ func (s *Service) Titles(ctx context.Context, actor domain.Actor, q ListQuery) (
 		}
 		all = append(all, Listed{Kind: kind, TMDBID: item.TMDBID(), Name: item.Name, Year: item.ProductionYear})
 	}
+	if s.files != nil {
+		own, err := s.files.Own(ctx, actor)
+		if err != nil {
+			return out, err
+		}
+		for _, f := range own {
+			if (q.Kind != "" && f.Kind != q.Kind) || !strings.Contains(strings.ToLower(f.Name), needle) {
+				continue
+			}
+			l := Listed{Kind: f.Kind, TMDBID: f.TMDBID, Name: f.Name, Year: f.Year}
+			if actor.Can(domain.LibraryView) {
+				l.Files = &f
+			}
+			all = append(all, l)
+		}
+	}
 	if s.files != nil && actor.Can(domain.LibraryView) {
 		files, err := s.files.Summaries(ctx, actor)
 		if err != nil {
@@ -84,7 +100,7 @@ func (s *Service) Titles(ctx context.Context, actor domain.Actor, q ListQuery) (
 		}
 		// Administrators also see what is only in hidden folders.
 		for _, f := range files {
-			if f.Hidden && (q.Kind == "" || f.Kind == q.Kind) && strings.Contains(strings.ToLower(f.Name), needle) {
+			if f.Hidden && !media.Own(f.TMDBID) && (q.Kind == "" || f.Kind == q.Kind) && strings.Contains(strings.ToLower(f.Name), needle) {
 				all = append(all, Listed{Kind: f.Kind, TMDBID: f.TMDBID, Name: f.Name, Year: f.Year, Files: &f})
 			}
 		}

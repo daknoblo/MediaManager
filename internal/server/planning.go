@@ -372,7 +372,7 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request) {
 	}
 	r = r.WithContext(web.WithChains(ctx, d.Progress.Chains))
 	d.Feedback = downloadsFeedback(r.URL.Query())
-	d.Loading = s.searchable(r)
+	d.Loading, d.Linked = s.searchable(r), r.URL.Query().Has("linked")
 	if back := safeReturnPath(r); back != "/" && back != media.TitlePath(kind, id) {
 		d.Back = back
 	}
@@ -385,6 +385,9 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request) {
 		}
 		if d.Files, err = s.files.OfTitle(ctx, actor, kind, id); err != nil {
 			s.log.Error("files of a title unavailable", "err", err)
+		}
+		if d.Move, err = s.sorting.Misnamed(ctx, actor, kind, id); err != nil {
+			s.log.Error("directories of a title unavailable", "err", err)
 		}
 		if s.chain != nil {
 			if d.History, err = s.chain.History(ctx, actor, kind, id); err != nil {

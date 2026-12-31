@@ -87,6 +87,9 @@ func (s *Service) match(ctx context.Context, folder domain.Folder) error {
 	if err := s.reconsider(ctx, folder.ID); err != nil {
 		return err
 	}
+	if err := s.recall(ctx, folder); err != nil {
+		return err
+	}
 	settings := s.cfg.Get()
 	servers, err := s.serverIndex(ctx, settings)
 	if err != nil {
@@ -306,7 +309,7 @@ func (s *Service) reconsider(ctx context.Context, folder int64) error {
 // misplaced reports whether a file was assigned without a person to a title of another
 // year. The year of a season is no contradiction: it was looked for first.
 func misplaced(f *domain.File) bool {
-	return (f.Match == domain.FileFound || f.Match == domain.FileReview) && naming.OtherYear(f.Name, f.TitleKind, f.TitleYear, f.TitleName, f.TitleOriginal) &&
+	return !media.Own(f.TMDBID) && (f.Match == domain.FileFound || f.Match == domain.FileReview) && naming.OtherYear(f.Name, f.TitleKind, f.TitleYear, f.TitleName, f.TitleOriginal) &&
 		!naming.SeasonYear(f.Name, f.TitleKind, f.TitleYear)
 }
 

@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // Stamp tells one state of a file from another. Inode numbers are no part of it,
 // because network drives make them up.
@@ -141,6 +144,13 @@ type Plan struct {
 	ConfirmedAt time.Time
 	FinishedAt  time.Time
 }
+
+// RefTitle begins the reference of a plan that gives the directory of a title another name.
+// Only these move files inside the library.
+const RefTitle = "title:"
+
+// Renames reports whether it is such a plan.
+func (p Plan) Renames() bool { return p.Kind == PlanSort && strings.HasPrefix(p.Ref, RefTitle) }
 
 // Deletes reports whether files disappear.
 func (p Plan) Deletes() bool {

@@ -15,7 +15,7 @@ import (
 )
 
 // IntakeDone are the codes of successful changes about sorting.
-var IntakeDone = []string{"looking", "refreshed", "asked", "kept", "titled", "started", "preview", "saved", "noted", "taken", "cleared", "returned"}
+var IntakeDone = []string{"looking", "refreshed", "asked", "kept", "titled", "started", "preview", "saved", "noted", "taken", "cleared", "returned", "named"}
 
 // IntakeData is the model of the list of downloads to sort.
 type IntakeData struct {
@@ -100,6 +100,9 @@ func (d PlanData) running() bool { return d.Plan.State == domain.PlanConfirmed }
 func (d PlanData) back() string {
 	switch d.Plan.Kind {
 	case domain.PlanSort:
+		if title, ok := strings.CutPrefix(d.Plan.Ref, domain.RefTitle); ok {
+			return "/title/" + title
+		}
 		return "/intake/" + d.Plan.Ref
 	case domain.PlanVersions:
 		return "/versions"

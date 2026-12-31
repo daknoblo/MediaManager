@@ -103,6 +103,9 @@ func (s *Service) fresh(t *media.Title, settings config.Settings) bool {
 
 // Lookup returns what is stored about a title without asking TMDB, or nil.
 func (s *Service) Lookup(ctx context.Context, kind string, id int64) (*media.Title, error) {
+	if media.Own(id) {
+		return s.store.OwnTitle(ctx, id)
+	}
 	return s.store.Title(ctx, kind, id, store.UsePersonal)
 }
 
@@ -138,6 +141,9 @@ func (s *Service) Details(ctx context.Context, kind string, id int64) (*media.Ti
 // Load makes sure that current details of a title are stored. It is meant for
 // background work and does not note who needs them.
 func (s *Service) Load(ctx context.Context, kind string, id int64) error {
+	if media.Own(id) {
+		return nil // there is nothing to ask for
+	}
 	settings := s.cfg.Get()
 	stored, err := s.store.Title(ctx, kind, id, store.UseNone)
 	if err != nil || s.fresh(stored, settings) {
@@ -282,6 +288,9 @@ func (s *Service) Refresh(ctx context.Context, d store.Due) error {
 }
 
 func (s *Service) fetchTitle(ctx context.Context, settings config.Settings, kind string, id int64) error {
+	if id <= 0 {
+		return ErrNotFound
+	}
 	if settings.TMDB.APIKey == "" {
 		return ErrNotConfigured
 	}
@@ -316,6 +325,9 @@ func (s *Service) date(t *media.Title, settings config.Settings, at time.Time) {
 }
 
 func (s *Service) fetchSeason(ctx context.Context, settings config.Settings, seriesID int64, number int) error {
+	if seriesID <= 0 {
+		return ErrNotFound
+	}
 	if settings.TMDB.APIKey == "" {
 		return ErrNotConfigured
 	}

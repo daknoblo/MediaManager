@@ -154,6 +154,9 @@ templ intakeCard(t *i18n.Translator, e sorting.Entry) {
 					} else {
 						{ sortedTitle(*main) }
 					}
+					if main.Own() {
+						@ownBadge(t)
+					}
 					<span class="text-xs text-slate-500">{ t.T("intake.sure", e.Confidence()) }</span>
 				</p>
 				if main.Target != "" && e.State != sorting.StateDone && e.State != sorting.StateGone {
@@ -243,7 +246,14 @@ templ intakeTitle(d IntakeItemData) {
 			</div>
 			<div class="grid min-w-0 flex-1 gap-1">
 				<h2 id="item-title" class="font-semibold">
-					if main.Known() {
+					if main.Own() {
+						if e.Videos() > 1 {
+							{ main.Title }
+						} else {
+							{ sortedTitle(*main) }
+						}
+						@ownBadge(t)
+					} else if main.Known() {
 						<a class="hover:underline" href={ templ.SafeURL(media.TitlePath(main.TitleKind, main.TMDBID)) }>
 							if e.Several() {
 								{ t.T("intake.several") }
@@ -257,7 +267,7 @@ templ intakeTitle(d IntakeItemData) {
 						{ t.T("intake.unknownTitle") }
 					}
 				</h2>
-				if e.Choice.TMDBID > 0 {
+				if e.Choice.TMDBID != 0 {
 					<p class="text-sm text-slate-400">{ t.T("intake.chosenBy", e.Choice.By) }</p>
 				} else if main.Known() {
 					<p class="text-sm text-slate-400">{ t.T("intake.sure", e.Confidence()) }</p>
@@ -311,7 +321,7 @@ templ intakeTitle(d IntakeItemData) {
 								}
 							</div>
 						}
-						if e.Choice.TMDBID > 0 {
+						if e.Choice.TMDBID != 0 {
 							<button class="btn-ghost justify-self-start" type="submit" name="title" value="automatic">{ t.T("intake.automatic") }</button>
 						}
 					</form>
@@ -329,6 +339,7 @@ templ intakeTitle(d IntakeItemData) {
 					}
 				</div>
 			</details>
+			@intakeOwn(d)
 		}
 	</section>
 }
@@ -412,6 +423,9 @@ templ intakeForm(d IntakeItemData) {
 						{ t.T("intake.seasons") }
 					}
 				</p>
+				if len(e.Similar) > 0 {
+					<p class="text-sm text-amber-200 [overflow-wrap:anywhere]" data-similar>{ t.T("own.similar", strings.Join(e.Similar, ", ")) }</p>
+				}
 			</fieldset>
 		}
 		<section class="card grid gap-1" aria-labelledby="item-files">
@@ -467,6 +481,7 @@ templ intakeForm(d IntakeItemData) {
 			</ul>
 		</section>
 		if may {
+			@intakeTogether(t, e.Together)
 			<div class="grid gap-1">
 				<button class="btn-primary justify-self-start" type="submit">
 					if e.Preview != "" {
@@ -475,7 +490,12 @@ templ intakeForm(d IntakeItemData) {
 						{ t.T("intake.sort") }
 					}
 				</button>
-				<p class="text-xs text-slate-500">{ t.T("intake.sortHint") }</p>
+				<p class="text-xs text-slate-500">
+					{ t.T("intake.sortHint") }
+					if e.Main() != nil && e.Main().Own() {
+						{ t.T("own.sortHint") }
+					}
+				</p>
 			</div>
 		}
 	</form>
@@ -552,7 +572,13 @@ templ planBody(d PlanData) {
 			hx-get={ "/plans/" + p.ID } hx-select="#plan" hx-trigger="every 2s" hx-swap="outerHTML"
 		}
 	>
-		<a class="justify-self-start text-sm text-slate-400 hover:text-slate-200" href={ templ.SafeURL(d.back()) }>← { t.T("plan.back." + string(p.Kind)) }</a>
+		<a class="justify-self-start text-sm text-slate-400 hover:text-slate-200" href={ templ.SafeURL(d.back()) }>←&#32;
+			if p.Renames() {
+				{ t.T("own.backTitle") }
+			} else {
+				{ t.T("plan.back." + string(p.Kind)) }
+			}
+		</a>
 		<div>
 			<h1 class="text-2xl font-semibold">
 				if p.State == domain.PlanOpen && d.Reason == "" && !d.Forbidden {
@@ -617,8 +643,8 @@ templ planSteps(t *i18n.Translator, steps []domain.Step) {
 }
 
 // noteLink names the title a file belongs to and leads to its page.
-templ noteLink(n domain.StepNote) {
-	if n.TMDBID > 0 {
+templ noteLink(n domain.StepNote, sorted bool) {
+	if n.TMDBID > 0 || (sorted && n.TMDBID < 0) {
 		<a class="hover:underline" href={ templ.SafeURL(media.TitlePath(n.TitleKind, n.TMDBID)) }>{ noteTitle(n) }</a>
 	} else {
 		{ noteTitle(n) }
@@ -634,7 +660,7 @@ templ stepLine(t *i18n.Translator, v domain.Step) {
 		<span class="text-xs text-slate-500">{ sizeText(t, v.Stamp.Size) }</span>
 		if v.Note.Title != "" {
 			<span class="text-slate-300">
-				@noteLink(v.Note)
+				@noteLink(v.Note, v.State == domain.StepDone)
 			</span>
 		}
 	</p>
@@ -807,7 +833,7 @@ templ comparisonBody(d ComparisonData) {
 						</p>
 						if v.Note.Title != "" {
 							<p class="text-slate-300">
-								@noteLink(v.Note)
+								@noteLink(v.Note, false)
 								&#32;<span class="text-xs text-slate-500">{ t.T("intake.sure", v.Confidence) }</span></p>
 						}
 						<dl class="grid gap-x-4 gap-y-1 text-xs sm:grid-cols-2">

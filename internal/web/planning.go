@@ -17,6 +17,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/planning"
+	"github.com/daknoblo/MediaManager/internal/sorting"
 	"github.com/daknoblo/MediaManager/internal/wishes"
 )
 
@@ -38,7 +39,7 @@ type TitleCard struct {
 
 // Path is the address of the title page, empty for unresolved titles.
 func (c TitleCard) Path() string {
-	if c.ID <= 0 {
+	if c.ID == 0 {
 		return ""
 	}
 	return media.TitlePath(c.Kind, c.ID)
@@ -383,6 +384,8 @@ type TitleData struct {
 	Wishes     []wishes.Stored // own active wishes for the title
 	WishNotice WishNotice
 	Feedback   Feedback
+	Move       *sorting.Move // set if files still have the name a person gave the title
+	Linked     bool          // that has just happened
 }
 
 // offerKinds orders the kinds of offers on the title page.
