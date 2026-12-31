@@ -259,6 +259,33 @@ func TestModulesApplyAtOnce(t *testing.T) {
 	}
 }
 
+// Somebody unwanted can be locked out without being approved for a moment.
+func TestWaitingAccountsAreLockedWithoutApproval(t *testing.T) {
+	f := newAccessFixture(t)
+	const who = "stranger@example.com"
+	f.send("GET", "/", who, nil)
+	state := func() domain.User {
+		t.Helper()
+		u, err := testStore(f.Server).UserByEmail(t.Context(), who)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	path := "/users/" + strconv.FormatInt(state().ID, 10)
+	if html := f.send("GET", "/users", testAdmin, nil).Body.String(); !strings.Contains(html, f.catalog.For("en").T("users.lock")) {
+		t.Error("the page does not offer it")
+	}
+	f.send("POST", path, testAdmin, url.Values{"disabled": {"yes"}})
+	if u := state(); !u.Disabled || !u.Waiting() {
+		t.Fatalf("%+v", u)
+	}
+	f.send("POST", path, testAdmin, url.Values{})
+	if u := state(); u.Disabled || !u.Waiting() {
+		t.Fatalf("%+v", u)
+	}
+}
+
 func TestUserRoleOpensPlanningOnly(t *testing.T) {
 	f := newAccessFixture(t)
 	f.account(t, "user@example.com")

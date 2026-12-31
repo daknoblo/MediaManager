@@ -20,13 +20,24 @@ type TokensData struct {
 // others have to be switched on.
 var tokenPreset = []domain.Permission{domain.LibraryView, domain.Sort, domain.Download, domain.Wish}
 
-func tokenOwner(users []domain.User, v domain.Token) string {
+func tokenOwner(users []domain.User, v domain.Token) domain.User {
 	for _, u := range users {
 		if u.ID == v.UserID {
-			return userName(u)
+			return u
 		}
 	}
-	return ""
+	return domain.User{}
+}
+
+func owned(u domain.User, modules []domain.Permission) (effective, off []domain.Permission) {
+	for _, p := range modules {
+		if u.Can(p) {
+			effective = append(effective, p)
+		} else {
+			off = append(off, p)
+		}
+	}
+	return effective, off
 }
 
 templ profileTokens(t *i18n.Translator, d TokensData) {
@@ -51,7 +62,7 @@ templ profileTokens(t *i18n.Translator, d TokensData) {
 		if len(d.List) > 0 {
 			<ul class="divide-y divide-slate-800">
 				for _, v := range d.List {
-					@tokenRow(t, v, "", "profile", d.Modules)
+					@tokenRow(t, v, viewer(ctx).User, "profile", d.Modules)
 				}
 			</ul>
 		}
@@ -83,19 +94,23 @@ templ tokenModules(t *i18n.Translator, offered, granted []domain.Permission) {
 
 // tokenRow shows one token. Only the owner changes its modules, and only to those of the
 // account.
-templ tokenRow(t *i18n.Translator, v domain.Token, owner, back string, offered []domain.Permission) {
+templ tokenRow(t *i18n.Translator, v domain.Token, owner domain.User, back string, offered []domain.Permission) {
 	<li class="flex flex-wrap items-center justify-between gap-2 py-2 text-sm" data-token={ strconv.FormatInt(v.ID, 10) }>
 		<div class="min-w-0">
 			<p class="flex flex-wrap items-center gap-2">
 				<span class="break-words font-medium">{ v.Name }</span>
-				@moduleBadges(t, v.Modules)
+				{{ effective, off := owned(owner, v.Modules) }}
+				@moduleBadges(t, effective)
+				for _, p := range off {
+					<span class="badge text-slate-500 line-through" data-module-off={ string(p) } title={ t.T("token.moduleOff") }>{ t.T("module." + string(p)) }<span class="sr-only"> ({ t.T("token.moduleOff") })</span></span>
+				}
 				if v.Personal {
 					<span class="badge bg-amber-500/20 text-amber-200">{ t.T("token.withPersonal") }</span>
 				}
 			</p>
 			<p class="text-xs text-slate-500">
-				if owner != "" {
-					{ owner } ·
+				if back == "users" {
+					{ userName(owner) } ·
 				}
 				{ t.T("token.since", FormatTimeValue(v.CreatedAt)) } ·
 				if v.LastUsed.IsZero() {
@@ -110,7 +125,7 @@ templ tokenRow(t *i18n.Translator, v domain.Token, owner, back string, offered [
 			<input type="hidden" name="back" value={ back }/>
 			<button class="btn-ghost" type="submit">{ t.T("token.revoke") }</button>
 		</form>
-		if owner == "" {
+		if back == "profile" {
 			<details class="w-full">
 				<summary class="cursor-pointer text-sm text-indigo-300">{ t.T("token.change") }</summary>
 				<form method="post" action={ templ.SafeURL("/tokens/" + strconv.FormatInt(v.ID, 10)) } class="mt-2 grid gap-3 rounded-lg bg-slate-900/60 p-3">

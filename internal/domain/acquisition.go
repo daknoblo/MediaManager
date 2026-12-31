@@ -108,5 +108,6 @@ const (
 	ProblemNotFound   = "notFound"   // SABnzbd has no such job after an unclear hand-over
 	ProblemOtherPlace = "otherPlace" // it ended up in another category
 	ProblemLoad       = "load"       // SABnzbd could not complete it
+	ProblemRights     = "rights"     // whoever confirmed it lost the permission
 	ProblemMetadata   = "metadata"   // TMDB does not answer
 )

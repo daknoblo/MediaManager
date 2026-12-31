@@ -77,7 +77,7 @@ year more or less does not matter, and a number at the start of a name or in the
 no year. If the name is not enough, the file is listed under
 **Library > Files > Unclear files**, where you choose the title, or say that it is none.
 Your choice stays after the next scan, even if the years differ, and it counts when a file that
-is still in the download folder is sorted. This needs the permission *Sort*.
+is still in the download folder is sorted. This needs the module *Sort*.
 
 ### Assigned, but not certain
 
@@ -112,7 +112,7 @@ never versions of each other:
 - files in a download folder,
 - files much shorter than the movie.
 
-With the permission *Delete* you can [delete versions](sorting.md#delete-versions) here.
+With the module *Delete files* you can [delete versions](sorting.md#delete-versions) here.
 
 ## Quality profile
 
@@ -125,7 +125,7 @@ versions.
 There is no suggestion if the lengths differ, a version could not be examined, the
 folder was not read completely, or no version fits the profile.
 
-If an [AI](configuration.md#ai) is set up and allowed here, people with the permission
+If an [AI](configuration.md#ai) is set up and allowed here, people with the module
 *Sort* can ask for its opinion on a title. It receives technical data only, no
 titles, file names or folders, and only when somebody presses the button.
 

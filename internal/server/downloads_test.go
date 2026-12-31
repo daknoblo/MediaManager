@@ -241,6 +241,67 @@ func TestOutagesAndTheCategoryAreExplained(t *testing.T) {
 	}
 }
 
+// Whoever loses the module before SABnzbd has the release does not load it any more.
+func TestLosingTheModuleStopsWaitingDownloads(t *testing.T) {
+	const who = "loader@example.com"
+	for how, lose := range map[string]func(*downloadsFixture, int64, int64) error{
+		"nothing": func(*downloadsFixture, int64, int64) error { return nil },
+		"module off": func(f *downloadsFixture, user, _ int64) error {
+			return f.access.Gate.Accounts.UpdateUser(t.Context(), f.admin, user, domain.UserChange{Role: domain.RoleUser})
+		},
+		"disabled": func(f *downloadsFixture, user, _ int64) error {
+			return f.access.Gate.Accounts.UpdateUser(t.Context(), f.admin, user, domain.UserChange{Role: domain.RoleAdmin, Disabled: true})
+		},
+		"deleted": func(f *downloadsFixture, user, _ int64) error {
+			return f.access.Gate.Accounts.DeleteUser(t.Context(), f.admin, user)
+		},
+		"token: nothing": func(*downloadsFixture, int64, int64) error { return nil },
+		"token: revoked": func(f *downloadsFixture, _, token int64) error {
+			return f.access.Gate.Accounts.RevokeToken(t.Context(), f.admin, token)
+		},
+		"token: owner": func(f *downloadsFixture, user, _ int64) error {
+			return f.access.Gate.Accounts.UpdateUser(t.Context(), f.admin, user, domain.UserChange{Role: domain.RoleUser})
+		},
+	} {
+		t.Run(how, func(t *testing.T) {
+			f := newDownloadsFixture(t)
+			u := f.account(t, who, domain.Download)
+			_, release := f.search(t)
+			actor := domain.UserActor(u)
+			if strings.HasPrefix(how, "token") {
+				secret, err := f.access.Gate.Accounts.CreateToken(t.Context(), actor, "program", []domain.Permission{domain.Download}, false)
+				if err == nil {
+					actor, err = f.access.Gate.Accounts.Program(t.Context(), secret)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			id, err := strconv.ParseInt(release, 10, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := f.acquire.Confirm(t.Context(), actor, id, false)
+			if err != nil || !got.Fresh {
+				t.Fatalf("%+v %v", got, err)
+			}
+			if err := lose(f, u.ID, actor.TokenID()); err != nil {
+				t.Fatal(err)
+			}
+			if stops := !strings.HasSuffix(how, "nothing"); stops {
+				f.runTasks(t, testAdmin, "/downloads", f.catalog.For("en").T("dl.problem.rights"))
+			} else {
+				f.becomes(t, "inLine")
+			}
+			jobs := 0
+			f.sab.Set(func() { jobs = len(f.sab.Queue) })
+			if want := map[bool]int{true: 1}[strings.HasSuffix(how, "nothing")]; jobs != want {
+				t.Errorf("%d jobs in SABnzbd, want %d", jobs, want)
+			}
+		})
+	}
+}
+
 func TestTokensInTheInterface(t *testing.T) {
 	f := newAccessFixture(t)
 	alice := f.account(t, "alice@example.com", domain.Sort, domain.Wish)
@@ -286,6 +347,11 @@ func TestTokensInTheInterface(t *testing.T) {
 	// What the owner loses, the token loses at once.
 	f.send("POST", "/users/"+strconv.FormatInt(alice.ID, 10), testAdmin, url.Values{"role": {"user"}, "module": {"wish"}})
 	can(domain.Wish)
+	for page, who := range map[string]string{"/profile": "alice@example.com", "/users": testAdmin} {
+		if html := f.send("GET", page, who, nil).Body.String(); !strings.Contains(html, `data-module-off="library.view"`) || strings.Contains(html, `data-module-off="wish"`) {
+			t.Errorf("%s does not say which modules of the token have no effect", page)
+		}
+	}
 	if strings.Contains(f.send("GET", "/profile", "alice@example.com", nil).Body.String(), secret) {
 		t.Error("the token is shown twice")
 	}

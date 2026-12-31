@@ -497,7 +497,11 @@ func TestRolesBecomeModules(t *testing.T) {
         INSERT INTO sessions(token_hash, user_id, expires_at) VALUES('session', 3, '2099-01-01T00:00:00.000Z');
         INSERT INTO api_tokens(id, token_hash, name, user_id, role_id, personal, created_at, last_used_at)
             SELECT v.value ->> 0, v.value ->> 1, v.value ->> 1, v.value ->> 2, COALESCE(v.value ->> 3, (SELECT id FROM roles WHERE builtin = v.value ->> 4)), v.value ->> 5, '2026-01-01T00:00:00.000Z', NULL
-            FROM json_each('[[1,"gateway",1,null,"agent",0],[2,"all",1,null,"admin",1],[3,"managed",5,12,"",0],[4,"plain",3,null,"user",0]]') v;`); err != nil {
+            FROM json_each('[[1,"gateway",1,null,"agent",0],[2,"all",1,null,"admin",1],[3,"managed",5,12,"",0],[4,"plain",3,null,"user",0]]') v;
+        INSERT INTO titles(id, kind, tmdb_id, name) VALUES(1, 'movie', 5, 'Some movie');
+        INSERT INTO downloads(id, title_id, purpose, identity, release, indexer_id, indexer, size, link, origin, user_id, agent, state, created_at, updated_at)
+            SELECT v.value ->> 0, 1, 'missing', v.value ->> 0, 'R', 1, 'I', 1, 'x', 'person', v.value ->> 1, v.value ->> 2, 'waiting', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'
+            FROM json_each('[[1,5,""],[2,1,"gateway"],[3,1,"revoked"],[4,null,""]]') v;`); err != nil {
 		t.Fatal(err)
 	}
 	_ = db.Close()
@@ -558,6 +562,17 @@ func TestRolesBecomeModules(t *testing.T) {
 	}
 	if u, err := s.SessionUser(ctx, "session", "", time.Now()); err != nil || u.ID != 3 {
 		t.Errorf("a session ended: %v", err)
+	}
+	// Downloads that wait go on for whoever confirmed them, if they still may.
+	for id, want := range map[int64]bool{1: true, 2: true, 3: false, 4: false} {
+		d, err := s.Download(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		who, err := s.Confirmer(ctx, d.Confirmed)
+		if (err == nil && who.Can(domain.Download)) != want || err == nil && who.Agent() != d.Agent {
+			t.Errorf("download %d: %+v, %v", id, who, err)
+		}
 	}
 	entries, err := s.AuditEntries(ctx, 0, 100)
 	if err != nil {

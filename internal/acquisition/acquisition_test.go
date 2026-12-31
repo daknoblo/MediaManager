@@ -129,19 +129,19 @@ func (f *fixture) start() {
 	f.english = func(context.Context, config.Settings, string, int64) (string, error) { return "", nil }
 
 	actor := func(email string, permissions ...domain.Permission) domain.Actor {
+		change := domain.UserChange{Role: domain.RoleUser, Modules: permissions}
+		if email == "admin@example.com" {
+			change.Role = domain.RoleAdmin
+		}
 		u, err := st.UserByEmail(t.Context(), email)
 		if errors.Is(err, domain.ErrNotFound) {
 			var id int64
-			if id, err = st.CreateUser(t.Context(), email, domain.UserChange{}); err == nil {
+			if id, err = st.CreateUser(t.Context(), email, change); err == nil {
 				u, err = st.UserByID(t.Context(), id)
 			}
 		}
 		if err != nil {
 			t.Fatal(err)
-		}
-		u.Role, u.Modules = domain.RoleUser, permissions
-		if email == "admin@example.com" {
-			u.Role = domain.RoleAdmin
 		}
 		return domain.UserActor(u)
 	}
@@ -1289,6 +1289,9 @@ func TestAProgramCannotStartAnUnclearDownloadOver(t *testing.T) {
 	name := []string{"Glasshouse.2015.1080p.WEB.x264." + strings.Repeat("long.", 50) + "GRP"} // longer than names of jobs
 	f := newFixture(t, &fakes.Indexer{ID: 1, Name: "One", Movie: []string{"imdbId"}, Releases: name}, &fakes.Indexer{ID: 2, Name: "Two", Movie: []string{"imdbId"}, Releases: name})
 	program := agent(f.admin, f.admin.UserID, domain.LibraryView, domain.Download)
+	if _, err := f.st.AddToken(t.Context(), "hash", domain.Token{Name: "program", UserID: f.admin.UserID, Modules: []domain.Permission{domain.Download}}, 1); err != nil {
+		t.Fatal(err)
+	}
 	r := f.search(program, movie)
 	got, err := f.Confirm(t.Context(), program, r.Offers[0].ID, false)
 	if err != nil {

@@ -41,7 +41,7 @@ may take a couple of weeks.
   see. Nobody learns who wished for something without the permission to decide about
   wishes, and people who only wish get no names of releases, programs or folders.
 - Programs use a port of their own that is not published, and only with a token. Tokens
-  are stored as SHA-256 hashes, act with the permissions their role and their owner share,
+  are stored as SHA-256 hashes, act only with the modules that both they and their owner have,
   and end with the account. Settings, accounts and folders for administrators are out of
   reach for them.
 - Whatever changes something in SABnzbd passes one place that checks permission, preview
@@ -62,8 +62,8 @@ These are deliberate and need no report:
 - Whoever can use Docker or read `appdata` on the server controls the
   installation. `master.key` lies next to the database it protects, and the
   emergency commands need no password.
-- MediaManager connects to the Jellyfin, SABnzbd, Prowlarr and AI addresses that people
-  with the settings permission enter, including private ones.
+- MediaManager connects to the Jellyfin, SABnzbd, Prowlarr and AI addresses that
+  administrators enter, including private ones.
 - Whoever may view the library sees names and categories of jobs other programs
   gave to SABnzbd, except those that end up in hidden folders.
 - If somebody asks for a release that an administrator is loading for a hidden folder at

@@ -63,7 +63,7 @@
   "settings.reset.media": "Reset imported media",
   "settings.reset.media.details": "Deletes imported source inventories, scan results/history and suggestions. Keeps configured sources and keys, virtual collection entries and the metadata cache. Source inventories become unknown until a new scan.",
   "settings.reset.factory": "Factory reset",
-  "settings.reset.factory.details": "Deletes all user settings, API credentials, real sources, virtual entries, inventories, metadata cache and derived results. Restores defaults with one enabled empty Virtual collection. Keeps master.key, the database file, the persistent data directory, accounts with their lists, histories and wishes, roles and the audit log. Links between accounts and the media server are removed. Resets UI preferences and clears retained activity and logs.",
+  "settings.reset.factory.details": "Deletes all user settings, API credentials, real sources, virtual entries, inventories, metadata cache and derived results. Restores defaults with one enabled empty Virtual collection. Keeps master.key, the database file, the persistent data directory, accounts with their lists, histories, wishes and modules, and the audit log. Links between accounts and the media server are removed. Resets UI preferences and clears retained activity and logs.",
   "settings.reset.confirm": "I understand what will be deleted and retained.",
   "settings.reset.type": "Type RESET to confirm",
   "settings.reset.confirmError": "Choose a valid reset scope, check the confirmation and type RESET.",
@@ -1689,7 +1689,7 @@
   "safety.whatIf": "Preview mode",
   "safety.whatIfHint": "MediaManager moves and deletes no files and asks no media server for a scan. It only shows what it would do, and remembers that for the comparison.",
   "safety.agents": "Agents may delete",
-  "safety.agentsHint": "Without the tick a program only gets a preview when it deletes, even if its role may delete.",
+  "safety.agentsHint": "Without the tick a program only gets a preview when it deletes, even if it has the module “Delete files”.",
   "safety.note": "Every change is in the audit log.",
   "safety.banner": "The preview mode is on: MediaManager only shows what it would do.",
   "token.title": "Access for programs",
@@ -2264,5 +2264,10 @@
   "module.hint.wish": "Wish for movies, series and seasons.",
   "module.hint.wish.approve": "See, approve or reject the wishes of everybody.",
   "token.moduleHint": "Only what both the token and you may do counts. Settings and users are always out of reach for programs.",
-  "token.change": "Change modules"
+  "token.change": "Change modules",
+  "users.lock": "Lock without approving",
+  "users.lockHint": "The account no longer waits for you then and can open nothing.",
+  "users.unlock": "Unlock and keep waiting",
+  "token.moduleOff": "without effect, because the account does not have the module",
+  "dl.problem.rights": "Whoever confirmed the download may not load any more."
 }

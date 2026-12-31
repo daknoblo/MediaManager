@@ -39,7 +39,9 @@ none.
 
 *Sort*, *Manage downloads* and *Delete files* need *View the library*, which is switched on
 with them. A module that is off does not appear in the menu, and its pages and operations
-are refused. Changes apply with the next request; nobody has to sign in again.
+are refused. Changes apply with the next request; nobody has to sign in again. A download
+that waits and was confirmed by somebody who lost *Manage downloads* ends without being
+handed over.
 
 Settings, quality profile, connections, exports, log output, audit log, reset, accounts and
 [media folders](files.md#choose-folders) belong to administrators, and only they see folders
@@ -58,7 +60,7 @@ with modules translates them, after a [backup of the database](installation.md#g
 - Waiting and disabled accounts stay as they are. Tokens keep working with the permissions
   their role had.
 
-The audit log has an entry `user.migrate` for each account, with the former role, the modules
+The audit log has an entry `user.migrate` for each account that became a user, with the former role, the modules
 and what ended.
 
 ## Private and shared

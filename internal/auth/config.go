@@ -2,6 +2,7 @@
 package auth
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/mail"
@@ -102,7 +103,13 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 			c.DevEmail = "admin@example.com"
 		}
 		if c.DevRole == "" {
-			c.DevRole = "Admin"
+			c.DevRole = "admin"
+			if c.DevModules != "" {
+				c.DevRole = "user"
+			}
+		}
+		if c.DevModules != "" && !strings.EqualFold(c.DevRole, "user") {
+			return c, errors.New("auth: MM_DEV_MODULES needs MM_DEV_ROLE=user")
 		}
 		email, err := NormalizeEmail(c.DevEmail)
 		if err != nil {

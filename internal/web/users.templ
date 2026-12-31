@@ -181,21 +181,35 @@ templ accountRow(d UsersData, u domain.User) {
 					<input class="input" type="text" name="name" maxlength="100" value={ u.Name } autocomplete="off"/>
 				</label>
 				@standingFields(t, u)
-				<label class="flex items-start gap-3 text-sm">
-					<input type="checkbox" role="switch" class="switch" name="disabled" value="yes" checked?={ u.Disabled }/>
-					<span>
-						<span class="text-slate-200">{ t.T("users.disable") }</span>
-						<span class="block text-xs text-slate-400">{ t.T("users.disableHint") }</span>
-					</span>
-				</label>
+				if !u.Waiting() {
+					<label class="flex items-start gap-3 text-sm">
+						<input type="checkbox" role="switch" class="switch" name="disabled" value="yes" checked?={ u.Disabled }/>
+						<span>
+							<span class="text-slate-200">{ t.T("users.disable") }</span>
+							<span class="block text-xs text-slate-400">{ t.T("users.disableHint") }</span>
+						</span>
+					</label>
+				}
 				<button class="btn-primary justify-self-start" type="submit">
-					if u.Waiting() && !u.Disabled {
+					if u.Waiting() {
 						{ t.T("users.approve") }
 					} else {
 						{ t.T("users.save") }
 					}
 				</button>
 			</form>
+			if u.Waiting() {
+				<form method="post" action={ "/users/" + strconv.FormatInt(u.ID, 10) } class="flex flex-wrap items-center gap-3">
+					@MutationEpoch()
+					<input type="hidden" name="name" value={ u.Name }/>
+					if u.Disabled {
+						<button class="btn-ghost" type="submit">{ t.T("users.unlock") }</button>
+					} else {
+						<button class="btn-ghost" type="submit" name="disabled" value="yes">{ t.T("users.lock") }</button>
+						<span class="text-xs text-slate-400">{ t.T("users.lockHint") }</span>
+					}
+				</form>
+			}
 			if d.Administrator {
 				<p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
 					<a class="text-indigo-300 hover:underline" href={ templ.SafeURL("/users/" + strconv.FormatInt(u.ID, 10) + "/media-server") }>{ t.T("serverLink.open") }</a>

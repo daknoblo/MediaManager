@@ -32,6 +32,14 @@ INSERT INTO token_modules(token_id, module)
     SELECT k.id, m.value FROM api_tokens k JOIN roles r ON r.id = k.role_id, json_each('["library.view", "sort", "download", "delete", "wish", "wish.approve"]') m
     WHERE r.builtin = 'admin';
 
+-- Who confirmed a download, so that it ends if that person or program loses the module
+-- before SABnzbd has it. Tokens of an account have different names.
+ALTER TABLE downloads ADD COLUMN confirmed_type TEXT NOT NULL DEFAULT '';
+ALTER TABLE downloads ADD COLUMN confirmed_user INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE downloads ADD COLUMN confirmed_token INTEGER NOT NULL DEFAULT 0;
+UPDATE downloads SET confirmed_type = CASE agent WHEN '' THEN 'user' ELSE 'agent' END, confirmed_user = COALESCE(user_id, 0),
+    confirmed_token = COALESCE((SELECT k.id FROM api_tokens k WHERE k.user_id = downloads.user_id AND k.name = downloads.agent), 0);
+
 INSERT INTO audit_log(at, actor_type, actor_id, action, object_type, object_id, outcome, detail)
     SELECT strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'system', 'system', 'user.migrate', 'user', CAST(u.id AS TEXT), 'ok',
         u.email || ': ' || r.name || ' → user ['

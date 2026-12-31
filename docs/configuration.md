@@ -95,8 +95,8 @@ decides which streaming providers and release dates are shown. Everyone can
 choose their own interface language in the profile.
 
 Installations from before the planning pages keep the region `US` and one request per
-second. If the interface is German and the region does not fit, everyone with the
-*Settings* permission sees a notice that changes both with one click.
+second. If the interface is German and the region does not fit, administrators
+see a notice that changes both with one click.
 
 ### Other
 
