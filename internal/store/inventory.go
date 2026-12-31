@@ -450,6 +450,9 @@ func (s *Store) FileMoved(ctx context.Context, m MovedFile) error {
 		if _, err := q.ExecContext(ctx, `UPDATE files SET match = ?, reason = '', title_id = ?, own_id = ?, season = ?, episodes = ?, settled = ?, unsure = ? WHERE id = ?`, m.Match, title, own, m.Season, string(episodes), settled, m.Unsure, id); err != nil {
 			return fmt.Errorf("store: move file: %w", err)
 		}
+		if err := keepDoubt(ctx, q, id); err != nil {
+			return err
+		}
 		return settleOwn(ctx, q, id)
 	})
 }
@@ -699,11 +702,14 @@ func (s *Store) AssignFound(ctx context.Context, ids []int64, title *media.Title
 			if target, own, err = titleRef(ctx, q, *title); err != nil {
 				return err
 			}
-			if reason == "" {
+			switch reason {
+			case "":
 				state = domain.FileFound
+			case domain.DoubtConnected:
+				state, unsure, reason = domain.FileManual, true, ""
 			}
 		}
-		if _, err := q.ExecContext(ctx, `UPDATE files SET match = ?, reason = ?, title_id = ?, own_id = ?, unsure = MAX(unsure, ?) WHERE `+waiting+` AND id IN (SELECT value FROM json_each(?))
+		if _, err := q.ExecContext(ctx, `UPDATE files SET match = ?1, settled = CASE ?1 WHEN 'manual' THEN path ELSE settled END, reason = ?, title_id = ?, own_id = ?, unsure = MAX(unsure, ?) WHERE `+waiting+` AND id IN (SELECT value FROM json_each(?))
             AND folder_id IN (SELECT id FROM folders WHERE role <> 'other')`, state, reason, target, own, unsure, string(list)); err != nil {
 			return fmt.Errorf("store: assign files: %w", err)
 		}

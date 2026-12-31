@@ -20,6 +20,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/inventory"
 	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/media"
+	"github.com/daknoblo/MediaManager/internal/store"
 )
 
 func (f *fixture) name(actor domain.Actor, entry string, n Naming) {
@@ -780,6 +781,11 @@ func TestAnOlderPlanDoesNotWin(t *testing.T) {
 	f := newFixture(t)
 	f.usual()
 	films := f.entryFolder("films")
+	docs := f.folder("docs", domain.RoleDocs, false)
+	f.put("films/Glasshouse (2015)/Glasshouse.2015.2160p.mkv", "2160 100 hevc", 900)
+	f.scan()
+	f.put("in/Glasshouse.2015.720p.mkv", "720 100 h264", 400)
+	f.put("in/five.mkv", "1080 50 h264", 420)
 	for i, n := range []string{"one", "two", "three", "four"} {
 		f.put("in/"+n+".mkv", "1080 100 h264", 800+i)
 	}
@@ -794,7 +800,22 @@ func TestAnOlderPlanDoesNotWin(t *testing.T) {
 	if err := f.Keep(t.Context(), f.admin, f.entry("two.mkv").ID, true); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{one, two} {
+	// The same title, but another number and folder.
+	series := Naming{Named: inventory.Named{Kind: media.MediaSeries, Name: "Port Lights"}, Folder: f.entryFolder("shows"), Season: 1, Episodes: []int{1}}
+	f.name(f.sorter, "five.mkv", series)
+	five := f.must(f.sorter, "five.mkv", unseen).Plan.ID
+	time.Sleep(2 * time.Millisecond)
+	series.Folder, series.Season = docs, 2
+	f.name(f.admin, "five.mkv", series)
+	// Discarded as a version of a title somebody has corrected since.
+	discard := f.must(f.deleter, "Glasshouse.2015.720p.mkv", Order{Clash: ClashDiscard}).Plan
+	if err := f.Rename(t.Context(), f.admin, f.entry("Glasshouse.2015.720p.mkv").ID, media.MediaMovie, 5); err != nil || !discard.Deletes() {
+		t.Fatal(err)
+	}
+	if _, _, err := f.Confirm(t.Context(), f.deleter, discard.ID); !errors.Is(err, ErrChanged) {
+		t.Errorf("discard: %v", err)
+	}
+	for _, id := range []string{one, two, five} {
 		if _, _, err := f.Confirm(t.Context(), f.sorter, id); !errors.Is(err, ErrChanged) {
 			t.Errorf("%v", err)
 		}
@@ -806,7 +827,7 @@ func TestAnOlderPlanDoesNotWin(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 	f.idle()
-	if want := []string{"films/Shared/three.mkv", "in/four.mkv", "in/one.mkv", "in/two.mkv"}; !slices.Equal(f.tree(), want) {
+	if want := []string{"films/Glasshouse (2015)/Glasshouse.2015.2160p.mkv", "films/Shared/three.mkv", "in/Glasshouse.2015.720p.mkv", "in/five.mkv", "in/four.mkv", "in/one.mkv", "in/two.mkv"}; !slices.Equal(f.tree(), want) {
 		t.Errorf("%q", f.tree())
 	}
 }
@@ -851,6 +872,67 @@ func TestANewDirectoryDecidesNothing(t *testing.T) {
 	f.link("shows/Quelle.mkv", media.MediaSeries, 11)
 	if p := rehome(media.MediaSeries, 11); p.Steps[0].Target != "shows/Neon Harbour (2015)/Staffel 1/Quelle.mkv" {
 		t.Errorf("%s", p.Steps[0].Target)
+	}
+}
+
+// Every way in which a file nobody has confirmed could start to look certain.
+func TestTheDoubtAboutAConnectedTitleLasts(t *testing.T) {
+	f := newFixture(t)
+	for _, n := range []string{"1", "2", "3"} {
+		f.put("shows/Neon Harbour (2015)/Season 01/Neon.Harbour.S01E0"+n+".mkv", "1080 50 h264", 900)
+	}
+	f.usual()
+	f.put("in/E01.mkv", "2160 50 hevc", 400)
+	f.put("in/Loose.mkv", "2160 50 hevc", 410)
+	f.ready()
+	f.scan()
+	series := inventory.Named{Kind: media.MediaSeries, Name: "Port Lights"}
+	f.name(f.sorter, "E01.mkv", Naming{Named: series, Folder: f.entryFolder("shows"), Season: 1, Episodes: []int{1}})
+	f.must(f.sorter, "E01.mkv", Order{})
+	// Named on its own page while it is still in the download folder.
+	if _, err := f.files.Assign(t.Context(), f.sorter, inventory.Decision{File: f.known("in/Loose.mkv").ID, Named: &series, Number: true, Season: 1, Episodes: []int{3}}); err != nil {
+		t.Fatal(err)
+	}
+	f.settings(func(v *Settings) { v.Auto, v.Threshold = true, 50 })
+	f.link("shows/Port Lights/Season 01/E01.mkv", media.MediaSeries, 11)
+	if err := f.Refresh(t.Context(), f.sorter, f.entry("Loose.mkv").ID); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		f.look(24 * time.Hour)
+	}
+	if e := f.entry("Loose.mkv"); e.State != StateReview || !e.Main().Unsure || !f.has("in/Loose.mkv") {
+		t.Fatalf("sorted without a person: %s, %+v", e.State, e.Main())
+	}
+	if out, err := f.sort(f.deleter, "Loose.mkv", Order{Clash: ClashReplace}); err == nil {
+		t.Fatalf("it replaces the real episode: %+v", out)
+	}
+	if out := f.must(f.sorter, "Loose.mkv", Order{Clash: ClashBoth}); !out.Started {
+		t.Fatalf("%+v", out)
+	}
+	// Recognized because of the directory.
+	f.put("shows/Port Lights/Season 01/S01E02.mkv", "2160 50 hevc", 500)
+	doubt := func(when string) {
+		t.Helper()
+		f.scan()
+		f.scan()
+		if got := f.deletable(); len(got) != 0 {
+			t.Errorf("%s: deletable: %q", when, got)
+		}
+	}
+	doubt("in the old directory")
+	p, _, err := f.Rehome(t.Context(), f.sorter, media.MediaSeries, 11)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.confirm(f.sorter, p.ID)
+	doubt("in the new directory")
+	if _, err := f.st.ResetData(t.Context(), store.ResetMedia); err != nil {
+		t.Fatal(err)
+	}
+	doubt("after everything was read again")
+	if v := f.known("shows/Neon Harbour (2015)/Season 01/Neon.Harbour.S01E01.mkv"); v.TMDBID != 11 || inventory.Misplaced(v) {
+		t.Errorf("the real one became uncertain: %+v", v)
 	}
 }
 

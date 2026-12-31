@@ -395,7 +395,9 @@ func (s *Service) Rehome(ctx context.Context, actor domain.Actor, kind string, i
 		if i := slices.IndexFunc(all, func(f *domain.File) bool { return f.Folder+"/"+f.Path == from }); i >= 0 && all[i].Match.Assigned() {
 			// Another directory makes nothing more certain than it was.
 			v.Note = noteOfFile(all[i])
-			v.Note.ByPerson, v.Note.Unsure = all[i].Match == domain.FileManual, inventory.Misplaced(all[i])
+			// The next scan must not take the new name of the directory for a proof.
+			v.Note.Unsure = inventory.Misplaced(all[i])
+			v.Note.ByPerson = v.Note.Unsure || all[i].Match == domain.FileManual
 		}
 		steps = append(steps, v)
 		return nil

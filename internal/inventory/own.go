@@ -160,7 +160,7 @@ func (s *Service) recall(ctx context.Context, folder domain.Folder) error {
 			continue
 		}
 		if !media.Own(t.TMDBID) && reason == "" {
-			reason = domain.DoubtPopular // what lies beside it proves nothing about a title of TMDB
+			reason = domain.DoubtConnected // what lies beside it proves nothing about a title of TMDB
 		}
 		if err := s.store.AssignFound(ctx, []int64{f.ID}, &t, reason); err != nil {
 			return err

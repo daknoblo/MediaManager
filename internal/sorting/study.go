@@ -361,7 +361,7 @@ func (s *Service) identify(ctx context.Context, item *store.IntakeItem, f *File,
 		}
 		if media.Own(choice.TMDBID) && !f.Own() {
 			// The title was connected with one of TMDB since. Nobody has said so about this file.
-			f.Connected, f.ByPerson, f.Unsure, f.Reason, f.Confidence = true, false, true, WhyOwn, 0
+			f.Connected, f.ByPerson, f.Unsure, f.Reason, f.Confidence = true, false, true, domain.DoubtConnected, 0
 		}
 		return nil
 	}
@@ -382,6 +382,10 @@ func (s *Service) identify(ctx context.Context, item *store.IntakeItem, f *File,
 		}
 		use(t)
 		f.Season, f.Episodes = v.Season, v.Episodes
+		if v.Unsure && !f.Own() {
+			// It was connected since, or somebody has not confirmed it for another reason.
+			f.Connected, f.ByPerson, f.Unsure, f.Reason, f.Confidence = true, false, true, domain.DoubtConnected, 0
+		}
 		return nil
 	}
 	if arrival.Download == nil {

@@ -2331,5 +2331,6 @@
   "files.error.numbers": "That does not fit the files: a movie is a single file, and every file of a series needs an episode.",
   "own.backTitle": "To the title",
   "intake.why.shared": "Files of another title are in this directory. Choose another one.",
-  "intake.error.again": "At least one further entry would now go to another place than was shown. It is still there: open it and check the target."
+  "intake.error.again": "At least one further entry would now go to another place than was shown. It is still there: open it and check the target.",
+  "intake.why.connected": "The title was connected with TMDB only afterwards, or is not confirmed yet. Check title and episode before you sort it."
 }

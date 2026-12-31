@@ -228,6 +228,17 @@ func settleOwn(ctx context.Context, q querier, id int64) error {
 	return nil
 }
 
+// keepDoubt remembers a file of a connected title nobody has confirmed. In its new place it
+// looks like any other of that title, even if everything about the files is forgotten.
+func keepDoubt(ctx context.Context, q querier, id int64) error {
+	if _, err := q.ExecContext(ctx, `INSERT INTO own_places(place, own_id) SELECT mm_place(d.path || '/' || f.path), o.id FROM files f JOIN folders d ON d.id = f.folder_id
+        JOIN own_titles o ON o.title_id = f.title_id WHERE f.id = ? AND f.unsure = 1 AND f.match = 'manual' AND d.role IN ('movies', 'series', 'docs') ORDER BY o.id LIMIT 1
+        ON CONFLICT(place) DO UPDATE SET own_id = excluded.own_id`, id); err != nil {
+		return fmt.Errorf("store: remember place: %w", err)
+	}
+	return nil
+}
+
 // NarrowOwnPlace keeps only single files of a directory in which other titles lie by now, so
 // that those are found again if everything about the files is forgotten. All paths are below
 // the root.

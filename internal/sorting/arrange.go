@@ -32,6 +32,7 @@ type Choice struct {
 	Folder int64  `json:"folder,omitempty"`
 	Dir    string `json:"dir,omitempty"` // of the title, inside the folder
 	By     string `json:"by,omitempty"`
+	At     int64  `json:"at,omitempty"` // when, in milliseconds
 
 	Files map[string]FileChoice `json:"files,omitempty"`
 }

@@ -2331,5 +2331,6 @@
   "files.error.numbers": "Das passt nicht zu den Dateien: Ein Film ist eine einzelne Datei, und bei einer Serie braucht jede Datei eine Folge.",
   "own.backTitle": "Zum Titel",
   "intake.why.shared": "In diesem Ordner liegen Dateien eines anderen Titels. Wähle einen anderen Ordner.",
-  "intake.error.again": "Mindestens ein weiterer Eintrag ginge jetzt woandershin als angezeigt. Er liegt noch da: Öffne ihn und prüfe das Ziel."
+  "intake.error.again": "Mindestens ein weiterer Eintrag ginge jetzt woandershin als angezeigt. Er liegt noch da: Öffne ihn und prüfe das Ziel.",
+  "intake.why.connected": "Der Titel wurde erst nachträglich mit TMDB verbunden oder ist noch nicht bestätigt. Prüfe Titel und Folge, bevor du einsortierst."
 }

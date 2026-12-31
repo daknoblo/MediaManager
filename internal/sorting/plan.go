@@ -255,21 +255,26 @@ func (s *Service) stillMeant(ctx context.Context, plan domain.Plan) error {
 	if item.State == StateKept && item.UpdatedAt.After(plan.CreatedAt) {
 		return ErrChanged
 	}
+	now := proposalOf(&item)
+	if choiceOf(&item).At > plan.CreatedAt.UnixMilli() {
+		return ErrChanged
+	}
+	if old, err := s.outdated(ctx, &item, now); err != nil {
+		return err
+	} else if old {
+		return ErrChanged
+	}
 	folders, err := s.store.Folders(ctx)
 	if err != nil {
 		return err
 	}
-	now := proposalOf(&item)
 	for _, v := range plan.Steps {
-		if v.Kind != domain.StepMove || v.Note.TMDBID == 0 {
-			continue
-		}
 		if slices.ContainsFunc(now.Files, func(f File) bool {
-			return source(&item, f) == v.Source && (f.TMDBID != v.Note.TMDBID || f.TitleKind != v.Note.TitleKind)
+			return f.Kind == KindVideo && source(&item, f) == v.Source && (f.TMDBID != v.Note.TMDBID || f.TitleKind != v.Note.TitleKind)
 		}) {
 			return ErrChanged
 		}
-		if !media.Own(v.Note.TMDBID) {
+		if v.Kind != domain.StepMove || !media.Own(v.Note.TMDBID) {
 			continue
 		}
 		if t, err := s.titles.Lookup(ctx, v.Note.TitleKind, v.Note.TMDBID); err != nil {
@@ -674,6 +679,7 @@ func (s *Service) change(ctx context.Context, actor domain.Actor, id int64, appl
 	}
 	c := choiceOf(&item)
 	apply(&c)
+	c.At = time.Now().UnixMilli()
 	if item.Choice, err = json.Marshal(c); err != nil {
 		return err
 	}
