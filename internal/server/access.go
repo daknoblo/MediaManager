@@ -119,6 +119,9 @@ func (s *Server) guard(rt route) http.Handler {
 				viewer.Intake = n
 			}
 		}
+		if s.sorting != nil && user.Can(domain.LibraryView) {
+			viewer.Trial = s.sorting.Trial(r.Context(), actor)
+		}
 		w.Header().Set("Cache-Control", "private, no-cache")
 		note := &auditNote{}
 		ctx := context.WithValue(r.Context(), auditNoteKey{}, note)

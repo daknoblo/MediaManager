@@ -192,6 +192,10 @@ html {
   .poster-grid > *, .poster-grid-small > *, .suggestion-actions > *, [data-quick-status], [data-quick-status] > form {
     @apply min-w-0;
   }
+  /* A wish is a request to others, so it does not look like what is only for oneself. */
+  .btn-wish {
+    @apply inline-flex min-h-[2.75rem] w-full items-center justify-center gap-1.5 rounded-lg border border-fuchsia-400/40 bg-fuchsia-500/10 px-3 py-1.5 text-xs text-fuchsia-100 transition hover:border-fuchsia-300 hover:bg-fuchsia-500/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fuchsia-300 sm:min-h-0;
+  }
   .suggestion-actions .btn-ghost {
     @apply w-full px-1 text-xs;
   }

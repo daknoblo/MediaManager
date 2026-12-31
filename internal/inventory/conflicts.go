@@ -17,6 +17,45 @@ type Conflict struct {
 	Server media.Title
 }
 
+// conflictCount is a counted result with what it was derived from.
+type conflictCount struct {
+	view    *view
+	version uint64
+	token   string
+	n       int
+}
+
+// ConflictCount returns how many files Conflicts would list. The start page asks for it all
+// the time, so the number is kept until files or media servers change.
+func (s *Service) ConflictCount(ctx context.Context, actor domain.Actor) (int, error) {
+	if !actor.Can(domain.LibraryView) {
+		return 0, domain.ErrForbidden
+	}
+	v, err := s.view(ctx, actor)
+	if err != nil {
+		return 0, err
+	}
+	now := conflictCount{view: v, version: s.store.InventoryVersion(), token: s.cfg.Get().SourcesToken()}
+	s.mu.Lock()
+	known, ok := s.conflicts[actor.Administrator()]
+	s.mu.Unlock()
+	if ok && known.view == now.view && known.version == now.version && known.token == now.token {
+		return known.n, nil
+	}
+	list, err := s.Conflicts(ctx, actor)
+	if err != nil {
+		return 0, err
+	}
+	now.n = len(list)
+	s.mu.Lock()
+	if s.conflicts == nil {
+		s.conflicts = map[bool]conflictCount{}
+	}
+	s.conflicts[actor.Administrator()] = now
+	s.mu.Unlock()
+	return now.n, nil
+}
+
 // Conflicts lists the files media servers have most likely assigned to the wrong title. If
 // a file is assigned to the same title here, a person meant it or it is the year of a season.
 func (s *Service) Conflicts(ctx context.Context, actor domain.Actor) ([]Conflict, error) {

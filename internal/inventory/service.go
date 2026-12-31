@@ -102,9 +102,10 @@ type Service struct {
 
 	publishing sync.Mutex // one snapshot after the other, so that the newest stays
 
-	mu       sync.Mutex
-	progress *Progress
-	views    map[bool]*view // by whether hidden folders are part of it
+	mu        sync.Mutex
+	progress  *Progress
+	views     map[bool]*view         // by whether hidden folders are part of it
+	conflicts map[bool]conflictCount // the same
 }
 
 // Conceal has files of download folders left out for others if they belong to something only

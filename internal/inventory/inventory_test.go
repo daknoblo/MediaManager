@@ -319,6 +319,11 @@ func TestScanFindsTitlesVersionsAndSavings(t *testing.T) {
 		t.Fatalf("%+v, %v", list.Groups, err)
 	}
 	movie, episode := list.Groups[0], list.Groups[1]
+	for id, want := range map[int64]int{1: 1, 2: 0, 11: 0} {
+		if only, err := f.VersionsOf(t.Context(), f.viewer, media.MediaMovie, id, 1); err != nil || len(only.Groups) != want {
+			t.Errorf("movie %d: %d groups, %v", id, len(only.Groups), err)
+		}
+	}
 	if movie.TMDBID != 1 || len(movie.Files) != 2 || movie.Keep == nil || !strings.Contains(movie.Keep.Path, "x265") || movie.Saving < 9000 || movie.Saving > 9100 {
 		t.Errorf("movie: %+v", movie)
 	}

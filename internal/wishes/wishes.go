@@ -8,9 +8,11 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/library"
+	"github.com/daknoblo/MediaManager/internal/maintenance"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/planning"
 	"github.com/daknoblo/MediaManager/internal/store"
@@ -19,6 +21,8 @@ import (
 const (
 	maxNote   = 500 // characters
 	listLimit = 300
+
+	settleLimit = 10_000
 )
 
 var (
@@ -108,6 +112,80 @@ func presence(t media.Title, p library.Presence, season int) string {
 	}
 }
 
+// fulfilled reports whether nothing is left to wait for, so that nobody has to decide any
+// more. A movie has to be there. Of a season or series, every episode has to be there that
+// TMDB knows, each by its number, and no further one may be announced for it: otherwise the
+// rest would need a second wish.
+func fulfilled(t media.Title, p library.Presence, season int) bool {
+	if presence(t, p, season) != Complete {
+		return false
+	}
+	if t.Kind == media.MediaMovie {
+		return true
+	}
+	if next := t.NextEpisode; next != nil && (season == 0 || next.Season <= season) {
+		return false
+	}
+	there := map[int]int{}
+	for at := range p.Numbers {
+		there[at[0]]++
+	}
+	for _, sn := range t.Seasons {
+		if sn.Number != 0 && (season == 0 || sn.Number == season) && there[sn.Number] < sn.EpisodeCount {
+			return false
+		}
+	}
+	return true
+}
+
+// Settle closes open wishes for what the library has completely by now. What only
+// administrators know about does not count: a wish that ends would give it away.
+func (s *Service) Settle(ctx context.Context) error {
+	list, err := s.store.AllWishes(ctx, domain.WishOpen, settleLimit)
+	if err != nil || len(list) == 0 {
+		return err
+	}
+	var ids []int64
+	err = s.each(ctx, list, func(w store.Wish, p library.Presence) {
+		if fulfilled(w.Title, p, w.Season) {
+			ids = append(ids, w.ID)
+		}
+	})
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	n, err := s.store.FulfilWishes(ctx, ids)
+	if n > 0 {
+		s.log.Info("open wishes have come true", "wishes", n)
+	}
+	return err
+}
+
+// settleEvery is how often it is looked whether wishes have come true. Without open ones,
+// that is a single query.
+const settleEvery = time.Minute
+
+// Run closes wishes that have come true until ctx is cancelled.
+func (s *Service) Run(ctx context.Context, gate *maintenance.Gate) {
+	timer := time.NewTicker(settleEvery)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		release, err := gate.Enter()
+		if err != nil {
+			continue
+		}
+		if err := s.Settle(ctx); err != nil && ctx.Err() == nil {
+			s.log.Error("open wishes could not be checked", "err", err)
+		}
+		release()
+	}
+}
+
 // Stored is a wish as it is kept, without what the library knows.
 type Stored = store.Wish
 
@@ -145,23 +223,29 @@ func (s *Service) Create(ctx context.Context, actor domain.Actor, kind string, i
 
 func (s *Service) complete(ctx context.Context, list []store.Wish) ([]Wish, error) {
 	out := make([]Wish, 0, len(list))
+	err := s.each(ctx, list, func(w store.Wish, p library.Presence) { out = append(out, Wish{w, presence(w.Title, p, w.Season)}) })
+	return out, err
+}
+
+// each tells what everybody may know is there for every wish. Series come with their seasons.
+func (s *Service) each(ctx context.Context, list []store.Wish, f func(store.Wish, library.Presence)) error {
 	for _, w := range list {
 		p, err := s.library.Presence(ctx, w.Title.Kind, w.Title.TMDBID)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if p.Owned && w.Title.Kind == media.MediaSeries {
 			full, err := s.store.Title(ctx, w.Title.Kind, w.Title.TMDBID, store.UseNone)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			if full != nil {
 				w.Title = *full
 			}
 		}
-		out = append(out, Wish{w, presence(w.Title, p, w.Season)})
+		f(w, p)
 	}
-	return out, nil
+	return nil
 }
 
 // Mine returns the own wishes, open ones first.
@@ -198,6 +282,24 @@ func (s *Service) Of(ctx context.Context, actor domain.Actor, kind string, id in
 	}), nil
 }
 
+// Active returns the keys of the titles the person has an open or approved wish for.
+func (s *Service) Active(ctx context.Context, actor domain.Actor) (map[string]bool, error) {
+	if !actor.Approved() {
+		return nil, domain.ErrForbidden
+	}
+	list, err := s.store.WishesOf(ctx, actor.UserID, listLimit)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, w := range list {
+		if w.State == domain.WishOpen || w.State == domain.WishApproved {
+			out[w.Title.Key()] = true
+		}
+	}
+	return out, nil
+}
+
 // Withdraw takes back an own wish nobody has decided about.
 func (s *Service) Withdraw(ctx context.Context, actor domain.Actor, id int64) error {
 	if !actor.Approved() {
@@ -223,7 +325,7 @@ func (s *Service) Requests(ctx context.Context, actor domain.Actor, state domain
 		return nil, domain.ErrForbidden
 	}
 	switch state {
-	case domain.WishOpen, domain.WishApproved, domain.WishRejected:
+	case domain.WishOpen, domain.WishApproved, domain.WishRejected, domain.WishFulfilled:
 	default:
 		return nil, ErrInvalid
 	}

@@ -60,6 +60,9 @@ func TestStatsTitlesAndUpcomingTilesDoNotRepeatSourceBadges(t *testing.T) {
 			if strings.Count(html, `href="`+realURL+`"`) != 1 || !strings.Contains(html, virtual.Name) {
 				t.Fatal("the actual title link was removed or duplicated")
 			}
+			if strings.Count(html, `href="/title/tv/42"`) != 1 {
+				t.Fatal("the title does not lead to its page")
+			}
 		}
 		var b bytes.Buffer
 		if err := MediaSources(tr, WatchURL(media.Series, 42)).Render(ctx, &b); err != nil {

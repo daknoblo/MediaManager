@@ -160,7 +160,7 @@ func (a *Service) listSuggestions(ctx context.Context, actor domain.Actor, _ *ca
 
 type wishesInput struct {
 	Scope string `json:"scope,omitempty" jsonschema:"mine (default) or requests: those of everybody, for tokens that may decide about them"`
-	State string `json:"state,omitempty" jsonschema:"of requests: open (default), approved or rejected"`
+	State string `json:"state,omitempty" jsonschema:"of requests: open (default), approved, rejected, or fulfilled for what was there before anybody decided"`
 	Listing
 }
 

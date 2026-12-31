@@ -35,7 +35,7 @@ func TestVirtualLibraryDisplayNamesAreLocalizedWithoutMutatingData(t *testing.T)
 		t.Run(locale, func(t *testing.T) {
 			tr := catalog.For(locale)
 			want := tr.T("sources.collection")
-			expected := map[string]string{"en": "Virtual collection", "de": "Virtuelle Sammlung"}[locale]
+			expected := map[string]string{"en": "Wanted", "de": "Gesucht"}[locale]
 			if want != expected {
 				t.Fatalf("collection label = %q, want %q", want, expected)
 			}

@@ -34,3 +34,49 @@ func TestPresenceComparesReleasedEpisodes(t *testing.T) {
 		}
 	}
 }
+
+// A wish only ends by itself if nothing is left to wait for.
+func TestAWishComesTrueWithTheLastEpisode(t *testing.T) {
+	numbers := func(counts map[int]int) library.Presence {
+		p := library.Presence{Owned: true, Episodes: map[int]int{}, Numbers: map[[2]int]bool{}}
+		for season, n := range counts {
+			p.Episodes[season] = n
+			for i := range n {
+				p.Numbers[[2]int{season, i + 1}] = true
+			}
+		}
+		return p
+	}
+	series := func(next *media.Episode, seasons ...int) media.Title {
+		t := media.Title{Kind: media.MediaSeries, NextEpisode: next, Seasons: []media.Season{{Number: 0, EpisodeCount: 4}}}
+		for i, n := range seasons {
+			t.Seasons = append(t.Seasons, media.Season{Number: i + 1, EpisodeCount: n})
+		}
+		return t
+	}
+	twice := library.Presence{Owned: true, Episodes: map[int]int{1: 8}, Numbers: map[[2]int]bool{{1, 1}: true, {1, 2}: true}}
+	for name, tc := range map[string]struct {
+		title  media.Title
+		have   library.Presence
+		season int
+		want   bool
+	}{
+		"a movie":                           {media.Title{Kind: media.MediaMovie}, library.Presence{Owned: true}, 0, true},
+		"no movie":                          {media.Title{Kind: media.MediaMovie}, library.Presence{}, 0, false},
+		"the whole series":                  {series(nil, 8, 8), numbers(map[int]int{1: 8, 2: 8}), 0, true},
+		"one season of the series":          {series(nil, 8, 8), numbers(map[int]int{1: 8}), 0, false},
+		"the season":                        {series(nil, 8, 8), numbers(map[int]int{2: 8}), 2, true},
+		"most of the season":                {series(nil, 8, 8), numbers(map[int]int{2: 7}), 2, false},
+		"another season":                    {series(nil, 8, 8), numbers(map[int]int{1: 8}), 2, false},
+		"a season that is running":          {series(&media.Episode{Season: 2, Number: 4}, 8, 8), numbers(map[int]int{1: 8, 2: 3}), 2, false},
+		"a season before the running one":   {series(&media.Episode{Season: 2, Number: 4}, 8, 8), numbers(map[int]int{1: 8, 2: 3}), 1, true},
+		"a series with an announced season": {series(&media.Episode{Season: 3, Number: 1}, 8, 8, 8), numbers(map[int]int{1: 8, 2: 8}), 0, false},
+		"a season that is not out":          {series(&media.Episode{Season: 1, Number: 5}, 8, 8), numbers(map[int]int{1: 4}), 2, false},
+		"no known seasons":                  {series(nil), numbers(map[int]int{1: 8}), 0, false},
+		"the same episodes several times":   {series(nil, 8), twice, 1, false},
+	} {
+		if got := fulfilled(tc.title, tc.have, tc.season); got != tc.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}

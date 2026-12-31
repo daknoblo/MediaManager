@@ -741,6 +741,11 @@ func (s *Service) AllVersions(ctx context.Context, actor domain.Actor) ([]*Group
 // Versions lists titles and episodes that exist more than once, those with the
 // largest saving first.
 func (s *Service) Versions(ctx context.Context, actor domain.Actor, page int) (VersionList, error) {
+	return s.VersionsOf(ctx, actor, "", 0, page)
+}
+
+// VersionsOf is the same for a single title, or for all of them without a number.
+func (s *Service) VersionsOf(ctx context.Context, actor domain.Actor, kind string, id int64, page int) (VersionList, error) {
 	if !actor.Can(domain.LibraryView) {
 		return VersionList{}, domain.ErrForbidden
 	}
@@ -748,10 +753,14 @@ func (s *Service) Versions(ctx context.Context, actor domain.Actor, page int) (V
 	if err != nil {
 		return VersionList{}, err
 	}
-	out := VersionList{Totals: v.totals, Profile: v.profile, Pages: max(1, (len(v.groups)+groupsPerPage-1)/groupsPerPage), AI: s.adviser(v.profile)}
+	groups := v.groups
+	if id > 0 {
+		groups = slices.DeleteFunc(slices.Clone(groups), func(g *Group) bool { return g.Kind != kind || g.TMDBID != id })
+	}
+	out := VersionList{Totals: v.totals, Profile: v.profile, Pages: max(1, (len(groups)+groupsPerPage-1)/groupsPerPage), AI: s.adviser(v.profile)}
 	out.Number = max(1, min(page, out.Pages))
 	from := (out.Number - 1) * groupsPerPage
-	out.Groups = v.groups[from:min(len(v.groups), from+groupsPerPage)]
+	out.Groups = groups[from:min(len(groups), from+groupsPerPage)]
 	out.Advice, err = s.adviceFor(ctx, out.Groups)
 	return out, err
 }

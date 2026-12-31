@@ -21,6 +21,8 @@ type Viewer struct {
 	Wishes int
 	// Intake counts downloads somebody has to decide about, for people who sort.
 	Intake int
+	// Trial is set while files are only shown, or something of that time is left to look at.
+	Trial bool
 }
 
 type viewerKey struct{}

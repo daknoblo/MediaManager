@@ -12,10 +12,12 @@ type navItem struct {
 	id, href, label string
 	need            domain.Permission
 	or              domain.Permission // opens the page as well
+	when            func(Viewer) bool // leaves out what is of no use at the moment
 }
 
 // navArea groups pages. The menu shows the areas; the pages of the open area
-// follow in a second row.
+// follow in a second row. The areas follow the way of a title: what I want to see, what is
+// coming in, what is there, and whether everything works.
 type navArea struct {
 	id, label string
 	items     []navItem
@@ -26,34 +28,34 @@ var navAreas = []navArea{
 		{id: NavStart, href: "/", label: "nav.start"},
 	}},
 	{"planning", "nav.planning", []navItem{
-		{id: NavWatchlist, href: "/watchlist", label: "nav.watchlist"},
-		{id: NavCalendar, href: "/calendar", label: "nav.calendar"},
 		{id: NavDiscover, href: "/discover", label: "nav.discover"},
 		{id: NavSuggestions, href: "/suggestions", label: "nav.suggestions"},
+		{id: NavWatchlist, href: "/watchlist", label: "nav.watchlist"},
+		{id: NavCalendar, href: "/calendar", label: "nav.calendar"},
 		{id: NavHistory, href: "/history", label: "nav.history"},
 		{id: NavProviders, href: "/providers", label: "nav.providers"},
 		{id: NavCheck, href: "/providers/check", label: "nav.check"},
+	}},
+	{"incoming", "nav.incoming", []navItem{
+		{id: NavProgress, href: "/progress", label: "nav.progress", need: domain.LibraryView},
 		{id: NavWishes, href: "/wishes", label: "nav.wishes", need: domain.Wish, or: domain.WishApprove},
+		{id: NavDashboard, href: "/gaps", label: "nav.gaps", need: domain.LibraryView},
+		{id: NavCollection, href: "/collection", label: "sources.collection"},
+		{id: NavReleases, href: "/releases", label: "nav.releases", need: domain.Download},
+		{id: NavDownloads, href: "/downloads", label: "nav.queue", need: domain.LibraryView},
+		{id: NavIntake, href: "/intake", label: "nav.review", need: domain.LibraryView},
 	}},
 	{"library", "nav.library", []navItem{
 		{id: NavTitles, href: "/library", label: "nav.titles"},
-		{id: NavDashboard, href: "/gaps", label: "nav.gaps", need: domain.LibraryView},
 		{id: NavFiles, href: "/files", label: "nav.files", need: domain.LibraryView},
 		{id: NavVersions, href: "/versions", label: "nav.versions", need: domain.LibraryView},
 		{id: NavImprovements, href: "/improvements", label: "nav.improvements", need: domain.Download},
-		{id: NavStats, href: "/stats", label: "nav.stats", need: domain.LibraryView},
-		{id: NavCollection, href: "/collection", label: "sources.collection"},
-	}},
-	{"downloads", "nav.downloads", []navItem{
-		{id: NavProgress, href: "/progress", label: "nav.progress", need: domain.LibraryView},
-		{id: NavDownloads, href: "/downloads", label: "nav.queue", need: domain.LibraryView},
-		{id: NavReleases, href: "/releases", label: "nav.releases", need: domain.Download},
-		{id: NavIntake, href: "/intake", label: "nav.review", need: domain.LibraryView},
 		{id: NavChanges, href: "/changes", label: "nav.changes", need: domain.LibraryView},
-		{id: NavCompare, href: "/intake/compare", label: "nav.compare", need: domain.LibraryView},
+		{id: NavStats, href: "/stats", label: "nav.stats", need: domain.LibraryView},
 	}},
 	{"admin", "nav.admin", []navItem{
 		{id: NavLogs, href: "/logs", label: "nav.logs", need: domain.LibraryView},
+		{id: NavCompare, href: "/intake/compare", label: "nav.compare", need: domain.LibraryView, when: func(v Viewer) bool { return v.Trial }},
 		{id: NavUsers, href: "/users", label: "nav.users", need: domain.Users},
 		{id: NavAudit, href: "/audit", label: "nav.audit", need: domain.Settings},
 		{id: NavSettings, href: "/settings", label: "nav.settings", need: domain.Settings},
@@ -69,6 +71,9 @@ var accountArea = navArea{"account", "nav.account", []navItem{
 func (a navArea) visible(ctx context.Context) []navItem {
 	var out []navItem
 	for _, item := range a.items {
+		if item.when != nil && !item.when(viewer(ctx)) {
+			continue
+		}
 		if item.need == "" || Can(ctx, item.need) || (item.or != "" && Can(ctx, item.or)) {
 			out = append(out, item)
 		}

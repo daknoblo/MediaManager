@@ -139,6 +139,7 @@ templ SuggestionActions(t *i18n.Translator, link string) {
 	if target := Target(ctx,link); target.ID > 0 {
 		<div class="suggestion-actions mt-2 grid gap-1">
 			@QuickStatus(t, target.Kind, target.ID, statusOf(ctx, target.Kind, target.ID))
+			@quickWish(t, target.Kind, target.ID)
 			@watchControl(t,target.Kind,target.ID,target.Watching,true)
 		</div>
 	}

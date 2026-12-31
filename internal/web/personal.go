@@ -181,12 +181,26 @@ func wishedWhole(list []wishes.Stored) bool {
 	return slices.ContainsFunc(list, func(w wishes.Stored) bool { return w.Season == 0 })
 }
 
+type wishedKey struct{}
+
+// WithWished says for which titles the viewer has an active wish.
+func WithWished(ctx context.Context, keys map[string]bool) context.Context {
+	return context.WithValue(ctx, wishedKey{}, keys)
+}
+
+func wishedFrom(ctx context.Context) (map[string]bool, bool) {
+	keys, ok := ctx.Value(wishedKey{}).(map[string]bool)
+	return keys, ok
+}
+
 func wishColor(s domain.WishState) string {
 	switch s {
 	case domain.WishApproved:
 		return "bg-emerald-500/20 text-emerald-200"
 	case domain.WishRejected:
 		return "bg-rose-500/20 text-rose-200"
+	case domain.WishFulfilled:
+		return "bg-sky-500/20 text-sky-200"
 	case domain.WishOpen:
 		return "bg-amber-500/20 text-amber-200"
 	default:

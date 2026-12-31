@@ -120,6 +120,7 @@ func (s *Server) handleSuggestions(w http.ResponseWriter, r *http.Request) {
 		s.planningFailed(w, r, err)
 		return
 	}
+	r = s.withWished(r)
 	s.render(w, r.WithContext(s.withUnwanted(r)), web.Suggestions(d))
 }
 

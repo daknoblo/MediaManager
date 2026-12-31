@@ -295,7 +295,7 @@ type titleDetail struct {
 	Status       string         `json:"status,omitempty"`
 	InLibrary    bool           `json:"in_library"`
 	State        string         `json:"state,omitempty" jsonschema:"complete, partial or unverified"`
-	Tracked      bool           `json:"tracked,omitempty" jsonschema:"on the shared virtual collection"`
+	Tracked      bool           `json:"tracked,omitempty" jsonschema:"on the shared list of wanted titles"`
 	Seasons      []seasonInfo   `json:"seasons,omitempty"`
 	Gaps         []Gap          `json:"gaps,omitempty"`
 	Files        []fileInfo     `json:"files,omitempty"`

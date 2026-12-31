@@ -135,6 +135,9 @@ func New(o Options) (_ *App, err error) {
 	}
 
 	wish := wishes.New(st, plan, lib, logger)
+	if err := wish.Settle(context.Background()); err != nil {
+		logger.Error("open wishes could not be checked", "err", err)
+	}
 	effects := fileops.New(cfg)
 	changes := fileops.NewFiles(effects, st, mediaDir, queue, access.Audit, logger)
 	acquire := acquisition.New(cfg, st, effects, model, lib, files, wish, queue, logger).WithMedia(changes)
@@ -176,7 +179,7 @@ func New(o Options) (_ *App, err error) {
 		Programs: api.New(api.Options{Accounts: access.Gate.Accounts, Hosts: access.Gate.Hosts, Agent: programs, Audit: access.Audit, Log: logger}),
 		st:       st,
 		watch:    acquire.Run,
-		runs:     []func(context.Context){sorter.Run, acquire.Run, sched.Run, queue.Run, suggestSvc.Run},
+		runs:     []func(context.Context){sorter.Run, acquire.Run, sched.Run, queue.Run, suggestSvc.Run, func(ctx context.Context) { wish.Run(ctx, cfg.Gate()) }},
 		stop:     suggestSvc.Close,
 	}, nil
 }

@@ -79,6 +79,9 @@ templ titleBody(d TitleData) {
 					if url := imdbURL(v.IMDbID); url != "" {
 						<a class="link-imdb" href={ templ.SafeURL(url) } target="_blank" rel="noreferrer noopener">IMDb</a>
 					}
+					if d.Detail.Owned {
+						@watchHere(t, v.Kind, v.TMDBID)
+					}
 				</div>
 			</div>
 		</section>
