@@ -149,7 +149,6 @@ func Saved(ctx context.Context, st *store.Store, settings config.Settings) ([]me
 }
 
 func saved(ctx context.Context, st *store.Store, settings config.Settings) (rest, own []media.Item, err error) {
-	var out []media.Item
 	named, err := ownFilesOf(ctx, st)
 	if err != nil {
 		return nil, nil, err
@@ -163,9 +162,9 @@ func saved(ctx context.Context, st *store.Store, settings config.Settings) (rest
 			return nil, nil, err
 		}
 		if saved.Snapshot != nil {
-			out = append(out, saved.Snapshot.Items...)
+			theirs, ours := named.split(saved.Snapshot.Items) // each server has names of its own
+			rest, own = append(rest, theirs...), append(own, ours...)
 		}
 	}
-	rest, own = named.split(out)
 	return rest, own, nil
 }

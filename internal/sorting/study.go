@@ -70,19 +70,21 @@ type File struct {
 	Of         string `json:"of,omitempty"` // path of the video it belongs to
 	Rule       string `json:"rule,omitempty"`
 
-	Name      domain.FileName   `json:"name,omitzero"`
-	TitleKind string            `json:"titleKind,omitempty"`
-	TMDBID    int64             `json:"tmdbId,omitempty"`
-	Title     string            `json:"title,omitempty"`
-	Original  string            `json:"original,omitempty"`
-	Year      int               `json:"year,omitempty"`
-	Poster    string            `json:"poster,omitempty"`
-	Runtime   int               `json:"runtime,omitempty"`
-	Season    int               `json:"season,omitempty"`
-	Episodes  []int             `json:"episodes,omitempty"`
-	ByPerson  bool              `json:"byPerson,omitempty"`
-	Guessed   bool              `json:"guessed,omitempty"` // the title comes from a language model
-	Unsure    bool              `json:"unsure,omitempty"`  // the best known one of several titles
+	Name      domain.FileName `json:"name,omitzero"`
+	TitleKind string          `json:"titleKind,omitempty"`
+	TMDBID    int64           `json:"tmdbId,omitempty"`
+	Title     string          `json:"title,omitempty"`
+	Original  string          `json:"original,omitempty"`
+	Year      int             `json:"year,omitempty"`
+	Poster    string          `json:"poster,omitempty"`
+	Runtime   int             `json:"runtime,omitempty"`
+	Season    int             `json:"season,omitempty"`
+	Episodes  []int           `json:"episodes,omitempty"`
+	ByPerson  bool            `json:"byPerson,omitempty"`
+	Guessed   bool            `json:"guessed,omitempty"` // the title comes from a language model
+	Unsure    bool            `json:"unsure,omitempty"`  // the best known one of several titles
+	// Connected is set if a person named the title before it was connected with one of TMDB.
+	Connected bool              `json:"connected,omitempty"`
 	Tech      domain.Technical  `json:"tech,omitzero"`
 	Probe     domain.ProbeState `json:"probe,omitempty"`
 
@@ -359,7 +361,7 @@ func (s *Service) identify(ctx context.Context, item *store.IntakeItem, f *File,
 		}
 		if media.Own(choice.TMDBID) && !f.Own() {
 			// The title was connected with one of TMDB since. Nobody has said so about this file.
-			f.ByPerson, f.Unsure, f.Reason, f.Confidence = false, true, WhyOwn, 0
+			f.Connected, f.ByPerson, f.Unsure, f.Reason, f.Confidence = true, false, true, WhyOwn, 0
 		}
 		return nil
 	}

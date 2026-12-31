@@ -278,11 +278,12 @@ func (s *Store) LinkOwnTitle(ctx context.Context, id int64, t media.Title) error
 		if n, err := res.RowsAffected(); err != nil || n == 0 {
 			return errors.Join(domain.ErrNotFound, err)
 		}
-		numbers := ``
+		// A file of a series nobody has given an episode stays unclear.
+		numbers := `, match = CASE WHEN COALESCE(json_array_length(episodes), 0) = 0 THEN match ELSE 'manual' END, reason = CASE WHEN COALESCE(json_array_length(episodes), 0) = 0 THEN reason ELSE '' END`
 		if t.Kind == media.MediaMovie {
-			numbers = `, season = 0, episodes = '[]'`
+			numbers = `, season = 0, episodes = '[]', match = 'manual', reason = ''`
 		}
-		if _, err := q.ExecContext(ctx, `UPDATE files SET title_id = ?, own_id = NULL, match = 'manual', reason = '', settled = path, unsure = 1`+numbers+` WHERE own_id = ?`, title, -id); err != nil {
+		if _, err := q.ExecContext(ctx, `UPDATE files SET title_id = ?, own_id = NULL, settled = path, unsure = 1`+numbers+` WHERE own_id = ?`, title, -id); err != nil {
 			return fmt.Errorf("store: connect files: %w", err)
 		}
 		return nil
@@ -317,7 +318,7 @@ func (s *Store) LeaveOwn(ctx context.Context, id int64, files []int64) error {
 	}
 	return s.tx(ctx, func(q querier) error {
 		if _, err := q.ExecContext(ctx, `INSERT INTO own_places(place, own_id) SELECT mm_place(d.path || '/' || f.path), NULL FROM files f JOIN folders d ON d.id = f.folder_id
-            WHERE f.id IN (SELECT value FROM json_each(?1)) AND COALESCE(f.own_id, 0) <> ?2 AND d.role IN ('movies', 'series', 'docs') ON CONFLICT(place) DO UPDATE SET own_id = NULL`, string(list), -id); err != nil {
+            WHERE f.id IN (SELECT value FROM json_each(?1)) AND f.own_id IS NULL AND d.role IN ('movies', 'series', 'docs') ON CONFLICT(place) DO UPDATE SET own_id = NULL`, string(list)); err != nil {
 			return fmt.Errorf("store: forget places: %w", err)
 		}
 		if _, err := q.ExecContext(ctx, `DELETE FROM own_places WHERE own_id = ?1 AND NOT EXISTS (SELECT 1 FROM files WHERE own_id = ?1 AND state <> 'gone')`, -id); err != nil {

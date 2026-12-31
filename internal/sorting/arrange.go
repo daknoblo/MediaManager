@@ -1,7 +1,6 @@
 package sorting
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -186,6 +185,14 @@ func (s *Service) arrange(ctx context.Context, actor domain.Actor, item *store.I
 	}
 	p.Folder, p.Dir, p.Fresh = 0, "", false
 	p.Concealed = item.AdminOnly
+	if choice.Folder > 0 {
+		// The entry is looked at with the eyes of everybody, who do not see such a folder.
+		chosen, err := s.store.Folder(ctx, choice.Folder)
+		if err != nil {
+			return err
+		}
+		p.Concealed = p.Concealed || (chosen != nil && chosen.AdminOnly)
+	}
 	seen := map[string]*File{}
 	places := map[string]string{} // of titles and seasons that were found before
 	for _, f := range p.videos() {
@@ -351,13 +358,18 @@ func (s *Service) directory(ctx context.Context, folder domain.Folder, f *File, 
 	if f.TitleKind != media.MediaSeries {
 		return title, fresh, nil
 	}
-	season := ""
+	return title + "/" + seasonDir(inside, f.Season), fresh, nil
+}
+
+// seasonDir returns the directory of a season among those of a series, or how a new one is
+// called.
+func seasonDir(inside []string, season int) string {
 	for _, n := range inside {
-		if number, ok := naming.Season(n); ok && number == f.Season {
-			season = cmp.Or(season, n)
+		if number, ok := naming.Season(n); ok && number == season {
+			return n
 		}
 	}
-	return title + "/" + cmp.Or(season, fmt.Sprintf("Season %02d", f.Season)), fresh, nil
+	return fmt.Sprintf("Season %02d", season)
 }
 
 // clashes finds what the library has of the same content. A file of the same name counts

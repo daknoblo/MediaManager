@@ -282,7 +282,13 @@ func (s *Service) Link(ctx context.Context, actor domain.Actor, id int64, kind s
 	if err != nil {
 		return nil, err
 	}
-	files := v.titles[own.Key()] // whatever else there is must not show in the answer
+	// Unclear ones count as well, but whatever is in hidden folders must not show in the answer.
+	var files []*domain.File
+	for _, f := range v.files {
+		if f.TMDBID == own.TMDBID && f.Role.Library() && f.Name.Kind.Main() {
+			files = append(files, f)
+		}
+	}
 	if (kind == media.MediaMovie && len(files) > 1) || (kind == media.MediaSeries && slices.ContainsFunc(files, func(f *domain.File) bool { return len(f.Episodes) == 0 })) {
 		return nil, ErrNumbers
 	}

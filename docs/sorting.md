@@ -95,8 +95,8 @@ the episodes are the same as at TMDB is not certain then, so nothing is deleted 
 these files until you confirm each on its page (**Change assignment**).
 
 Afterwards MediaManager offers to give the directory its new name, and shows every file
-before it moves anything. It does not do that if something is in the way, or if files of
-other titles are in that directory.
+before it moves anything. It does not do that if something is in the way. If other titles
+are in one of the directories, it either refuses or takes only the files of this title along.
 
 ### The library has it already
 

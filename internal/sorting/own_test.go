@@ -552,11 +552,27 @@ func TestConnectingMakesNothingDeletable(t *testing.T) {
 	if m := f.entry("Later.mkv").Main(); m.TMDBID != 11 || !m.Unsure || f.entry("Later.mkv").State != StateReview {
 		t.Fatalf("%+v", m)
 	}
-	if out := f.must(f.sorter, "Later.mkv", Order{}); !out.Started || !f.known(out.Plan.Steps[0].Target).Unsure {
+	// The page sends the numbers back it was filled in with. That is no confirmation.
+	m := f.entry("Later.mkv").Main()
+	form := func(clash string) Order {
+		return Order{Clash: clash, Files: map[string]FileChoice{m.Path: {Action: ActionMove, Number: true, Season: 1, Episodes: []int{1}}}}
+	}
+	if out, err := f.sort(f.deleter, "Later.mkv", form(ClashReplace)); err == nil {
+		t.Fatalf("it replaces the real episode: %+v", out)
+	}
+	if out := f.must(f.sorter, "Later.mkv", form(ClashBoth)); !out.Started || !f.known(out.Plan.Steps[0].Target).Unsure {
 		t.Errorf("%+v", out)
 	}
-	if p := f.confirm(f.sorter, planned.ID); p.State != domain.PlanDone || !f.known(p.Steps[0].Target).Unsure {
-		t.Errorf("%+v", p)
+	if _, _, err := f.Confirm(t.Context(), f.sorter, planned.ID); !errors.Is(err, ErrChanged) {
+		t.Errorf("a plan from before: %v", err)
+	}
+	// It could have been confirmed a moment before.
+	if _, _, err := f.changes.Confirm(t.Context(), f.sorter, planned.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.idle()
+	if v := f.known(planned.Steps[0].Target); v.TMDBID != 11 || !v.Unsure {
+		t.Errorf("%+v", v)
 	}
 	if got := f.deletable(); len(got) != 0 {
 		t.Fatalf("deletable: %q", got)
@@ -569,8 +585,13 @@ func TestConnectingMakesNothingDeletable(t *testing.T) {
 	f.confirm(f.sorter, p.ID)
 	f.scan()
 	at = "shows/Neon Harbour (2015)/Season 01/Quelle.mkv"
-	if v := f.known(at); !v.Unsure || v.Match != domain.FileManual || len(f.deletable()) != 0 {
-		t.Fatalf("certain after moving: %+v", v)
+	for _, name := range []string{"Quelle.mkv", "Later.mkv", "Planned.mkv"} {
+		if v := f.known("shows/Neon Harbour (2015)/Season 01/" + name); !v.Unsure || v.Match != domain.FileManual {
+			t.Errorf("certain after moving: %+v", v)
+		}
+	}
+	if got := f.deletable(); len(got) != 0 {
+		t.Fatalf("deletable: %q", got)
 	}
 	if _, err := f.files.Assign(t.Context(), f.sorter, inventory.Decision{File: f.known(at).ID, Kind: media.MediaSeries, TMDBID: 11, Number: true, Season: 1, Episodes: []int{1}}); err != nil {
 		t.Fatal(err)
@@ -733,6 +754,103 @@ func TestTheLanguageModelOnlySuggestsATitle(t *testing.T) {
 	}
 	if e.AI == nil || e.AI.Title != "Silent Peat" || !e.AI.Docs || e.AI.Folder != docs {
 		t.Errorf("%+v", e.AI)
+	}
+}
+
+// What an administrator says about a visible download can be a secret as well.
+func TestAnEntryForAHiddenFolderIsConcealed(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	safe := f.folder("safe", domain.RoleMovies, true)
+	f.put("in/tape.mkv", "1080 100 h264", 800)
+	f.ready()
+	f.name(f.admin, "tape.mkv", Naming{Named: film("Private Evening", 1987), Folder: safe})
+	for _, who := range []domain.Actor{f.sorter, f.watcher} {
+		if d, err := f.Detail(t.Context(), who, f.entry("tape.mkv").ID); err == nil {
+			t.Errorf("%s sees %+v", who.Label, d.Main())
+		}
+		if list := f.sees(who, ShowReview); len(list) != 0 {
+			t.Errorf("%s sees %q", who.Label, list)
+		}
+	}
+}
+
+// A plan waits for a while. What somebody decides in the meantime counts.
+func TestAnOlderPlanDoesNotWin(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	films := f.entryFolder("films")
+	for i, n := range []string{"one", "two", "three", "four"} {
+		f.put("in/"+n+".mkv", "1080 100 h264", 800+i)
+	}
+	f.ready()
+	open := func(n, title string, o Order) string {
+		f.name(f.sorter, n+".mkv", Naming{Named: film(title, 0), Folder: films})
+		return f.must(f.sorter, n+".mkv", o).Plan.ID
+	}
+	unseen := Order{Shown: map[string]string{}}
+	one, two := open("one", "Alpha Night", unseen), open("two", "Beta Night", unseen)
+	f.name(f.admin, "one.mkv", Naming{Named: film("Gamma Night", 0), Folder: films})
+	if err := f.Keep(t.Context(), f.admin, f.entry("two.mkv").ID, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{one, two} {
+		if _, _, err := f.Confirm(t.Context(), f.sorter, id); !errors.Is(err, ErrChanged) {
+			t.Errorf("%v", err)
+		}
+	}
+	// Two plans can want the same new directory.
+	three, four := open("three", "Delta Night", Order{Dir: "Shared"}), open("four", "Epsilon Night", Order{Dir: "Shared"})
+	f.confirm(f.sorter, three)
+	if _, _, err := f.Confirm(t.Context(), f.sorter, four); !errors.Is(err, ErrMixed) {
+		t.Errorf("%v", err)
+	}
+	f.idle()
+	if want := []string{"films/Shared/three.mkv", "in/four.mkv", "in/one.mkv", "in/two.mkv"}; !slices.Equal(f.tree(), want) {
+		t.Errorf("%q", f.tree())
+	}
+}
+
+func TestANewDirectoryDecidesNothing(t *testing.T) {
+	f := newFixture(t)
+	f.put("films/Kiste/clip.mkv", "2160 100 h264", 900)
+	f.put("shows/Neon Harbour (2015)/Staffel 1/Neon.Harbour.S01E01.mkv", "1080 50 h264", 900)
+	f.put("shows/Quelle.mkv", "1080 50 h264", 800)
+	f.usual()
+	f.put("in/Harbour.Evening.mkv", "1080 100 h264", 800)
+	f.ready()
+	f.name(f.sorter, "Harbour.Evening.mkv", Naming{Named: film("Harbour Evening", 0), Folder: f.entryFolder("films")})
+	f.must(f.sorter, "Harbour.Evening.mkv", Order{})
+	f.scan()
+	f.link("films/Harbour Evening/Harbour.Evening.mkv", media.MediaMovie, 2)
+	for _, at := range []string{"films/Harbour Evening/Harbour.Evening.mkv", "films/Kiste/clip.mkv"} {
+		if _, err := f.files.Assign(t.Context(), f.sorter, inventory.Decision{File: f.known(at).ID, Kind: media.MediaMovie, TMDBID: 2}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Another program moves an assigned file here, which makes it uncertain.
+	if err := os.Rename(filepath.Join(f.root, "films/Kiste/clip.mkv"), filepath.Join(f.root, "films/Harbour Evening/clip.mkv")); err != nil {
+		t.Fatal(err)
+	}
+	f.scan()
+	rehome := func(kind string, id int64) domain.Plan {
+		p, _, err := f.Rehome(t.Context(), f.sorter, kind, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.confirm(f.sorter, p.ID)
+	}
+	rehome(media.MediaMovie, 2)
+	if v := f.known("films/Glasshouse (2015)/clip.mkv"); !inventory.Misplaced(v) || len(f.deletable()) != 0 {
+		t.Errorf("certain: %+v, deletable %q", v, f.deletable())
+	}
+	// A season that is there already keeps its directory.
+	if _, err := f.files.Assign(t.Context(), f.sorter, inventory.Decision{File: f.known("shows/Quelle.mkv").ID, Named: &inventory.Named{Kind: media.MediaSeries, Name: "Port Lights"}, Number: true, Season: 1, Episodes: []int{2}}); err != nil {
+		t.Fatal(err)
+	}
+	f.link("shows/Quelle.mkv", media.MediaSeries, 11)
+	if p := rehome(media.MediaSeries, 11); p.Steps[0].Target != "shows/Neon Harbour (2015)/Staffel 1/Quelle.mkv" {
+		t.Errorf("%s", p.Steps[0].Target)
 	}
 }
 

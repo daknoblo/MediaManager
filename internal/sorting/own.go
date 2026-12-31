@@ -5,7 +5,6 @@ import (
 	"errors"
 	"path"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/daknoblo/MediaManager/internal/disk"
@@ -396,7 +395,7 @@ func (s *Service) Rehome(ctx context.Context, actor domain.Actor, kind string, i
 		if i := slices.IndexFunc(all, func(f *domain.File) bool { return f.Folder+"/"+f.Path == from }); i >= 0 && all[i].Match.Assigned() {
 			// Another directory makes nothing more certain than it was.
 			v.Note = noteOfFile(all[i])
-			v.Note.ByPerson, v.Note.Unsure = all[i].Match == domain.FileManual, all[i].Unsure
+			v.Note.ByPerson, v.Note.Unsure = all[i].Match == domain.FileManual, inventory.Misplaced(all[i])
 		}
 		steps = append(steps, v)
 		return nil
@@ -440,7 +439,11 @@ func (s *Service) Rehome(ctx context.Context, actor domain.Actor, kind string, i
 			for _, f := range p.files {
 				at, into := f.Folder+"/"+f.Path, to
 				if kind == media.MediaSeries {
-					into += "/Season " + pad(f.Season)
+					inside, _, err := s.disk.Folders(ctx, to, mostFolders)
+					if err != nil && !errors.Is(err, disk.ErrMissing) {
+						return domain.Plan{}, "", err
+					}
+					into += "/" + seasonDir(inside, f.Season)
 				}
 				if err := add(at, into+"/"+path.Base(at), Listed{Size: f.Size, ModTime: f.ModTime.UnixNano()}); err != nil {
 					return domain.Plan{}, "", err
@@ -496,13 +499,6 @@ func (s *Service) Rehome(ctx context.Context, actor domain.Actor, kind string, i
 	}
 	p, reason, err := s.ops.Propose(ctx, actor, domain.PlanSort, domain.RefTitle+strings.TrimPrefix(media.TitlePath(kind, id), "/title/"), steps)
 	return p, reason, planError(err)
-}
-
-func pad(season int) string {
-	if season < 10 {
-		return "0" + strconv.Itoa(season)
-	}
-	return strconv.Itoa(season)
 }
 
 // Targets says where the videos of an entry would go, in a form that can be sent back.

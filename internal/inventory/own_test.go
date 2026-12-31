@@ -2,6 +2,8 @@ package inventory
 
 import (
 	"errors"
+	"github.com/daknoblo/MediaManager/internal/config"
+	"github.com/daknoblo/MediaManager/internal/source"
 	"slices"
 	"testing"
 
@@ -199,6 +201,71 @@ func TestOneFileCanBeTakenBack(t *testing.T) {
 		if r := f.find("Quelle.mkv"); !media.Own(r.TMDBID) {
 			t.Errorf("%s: the other one lost its title", kind)
 		}
+	}
+}
+
+func TestServersHaveNamesOfTheirOwn(t *testing.T) {
+	f := newFixture(t)
+	f.put("Dokus/Fluss/Quelle.mkv", 100, "1080 50 h264 de")
+	id := f.folder("Dokus", domain.RoleDocs, false)
+	f.read(id)
+	f.called(f.sorter, "Quelle.mkv", media.MediaMovie, "Fluss", 0)
+	f.server(media.Item{ID: "s", Name: "Wrong", Type: media.Movie, ProviderIDs: map[string]string{"Tmdb": "777"}, Path: "/media/Dokus/Fluss/Quelle.mkv"})
+	settings := f.cfg.Get()
+	settings.Sources = append(settings.Sources, config.Source{ID: "away", Type: media.Jellyfin, Name: "Away", Enabled: true, Jellyfin: config.JellyfinSettings{URL: "https://away.example.test", APIKey: "x"}, Libraries: []config.Library{{ID: "all", Name: "All", Enabled: true}}})
+	if err := f.cfg.Save(settings); err != nil {
+		t.Fatal(err)
+	}
+	src, _ := f.cfg.Get().Source("away")
+	item := media.Item{ID: "a", Name: "Wrong as well", Type: media.Movie, ProviderIDs: map[string]string{"Tmdb": "778"}, Path: "/srv/knowledge/Fluss/Quelle.mkv", References: []media.Reference{{ID: "away", Type: media.Jellyfin, Name: "Away", LibraryID: "away/all"}}}
+	if err := f.store.SaveSourceAttempt(t.Context(), src.ID, src.Fingerprint(), &media.Snapshot{Items: []media.Item{item}}, ""); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := source.Saved(t.Context(), f.store, f.cfg.Get())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, i := range saved {
+		t.Errorf("Saved still has %s, which is the own file", i.Name)
+	}
+	refs, err := f.lib.OwnReferences(t.Context(), []string{"Fluss/Quelle.mkv"})
+	if err != nil || len(refs) != 2 {
+		t.Errorf("%d of 2 servers to watch it on", len(refs))
+	}
+}
+
+// Whoever corrects the name keeps it when everything is read again.
+func TestACorrectedNameStays(t *testing.T) {
+	f := newFixture(t)
+	f.put("Dokus/Quelle.mkv", 100, "1080 50 h264 de")
+	f.put("Dokus/Fluss/Delta.mkv", 110, "1080 50 h264 de")
+	id := f.folder("Dokus", domain.RoleDocs, false)
+	f.read(id)
+	names := []string{"Quelle.mkv", "Delta.mkv"}
+	for _, n := range names {
+		f.called(f.sorter, n, media.MediaSeries, "Stile Fluesse", 0)
+		f.called(f.sorter, n, media.MediaSeries, "Stille Fluesse", 0)
+	}
+	f.sql(`DELETE FROM files`)
+	f.forget()
+	f.read(id)
+	for _, n := range names {
+		if r := f.find(n); r.TitleName != "Stille Fluesse" {
+			t.Errorf("%s: %q", n, r.TitleName)
+		}
+	}
+}
+
+func TestConnectingNeedsEveryEpisode(t *testing.T) {
+	f := newFixture(t)
+	f.put("Dokus/Stille Fluesse/Quelle.S01E01.mkv", 100, "1080 50 h264 de")
+	id := f.folder("Dokus", domain.RoleDocs, false)
+	f.read(id)
+	f.called(f.sorter, "Quelle.S01E01.mkv", media.MediaSeries, "Stille Fluesse", 0)
+	f.put("Dokus/Stille Fluesse/Stille Fluesse.mkv", 120, "1080 50 h264 de")
+	f.read(id)
+	if _, err := f.Link(t.Context(), f.sorter, f.find("Quelle.S01E01.mkv").TMDBID, media.MediaSeries, 11); !errors.Is(err, ErrNumbers) {
+		t.Errorf("%v", err)
 	}
 }
 

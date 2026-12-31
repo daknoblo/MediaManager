@@ -98,7 +98,10 @@ func (s *Service) Sort(ctx context.Context, actor domain.Actor, id int64, o Orde
 			if !validNumbers(c) {
 				return Outcome{}, ErrInvalid
 			}
-			f.Season, f.Episodes, f.ByPerson = c.Season, c.Episodes, true
+			f.Season, f.Episodes = c.Season, c.Episodes
+			// The form also sends back what it was filled in with. For a title that was connected
+			// with one of TMDB only the page of the file makes the number certain.
+			f.ByPerson = !f.Connected
 		}
 	}
 	if err := s.arrange(ctx, actor, &item, &p, choice); err != nil {
@@ -219,6 +222,11 @@ func (s *Service) ConfirmSorting(ctx context.Context, actor domain.Actor, id int
 func (s *Service) Confirm(ctx context.Context, actor domain.Actor, id string) (domain.Plan, string, error) {
 	s.looking.Lock()
 	defer s.looking.Unlock()
+	if planned, err := s.store.Plan(ctx, id); err == nil && planned.Kind == domain.PlanSort && !planned.Renames() {
+		if err := s.stillMeant(ctx, planned); err != nil {
+			return planned, "", err
+		}
+	}
 	p, reason, err := s.ops.Confirm(ctx, actor, id)
 	if err != nil || reason != "" || p.Kind != domain.PlanSort || p.Renames() {
 		return p, reason, planError(err)
@@ -231,9 +239,63 @@ func (s *Service) Confirm(ctx context.Context, actor domain.Actor, id string) (d
 	return p, "", s.begun(ctx, &item)
 }
 
+// stillMeant makes sure that nobody has decided something else since a plan was made.
+func (s *Service) stillMeant(ctx context.Context, plan domain.Plan) error {
+	id, err := strconv.ParseInt(plan.Ref, 10, 64)
+	if err != nil {
+		return nil //nolint:nilerr // it is not about an entry
+	}
+	item, err := s.store.IntakeItem(ctx, id)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if item.State == StateKept && item.UpdatedAt.After(plan.CreatedAt) {
+		return ErrChanged
+	}
+	folders, err := s.store.Folders(ctx)
+	if err != nil {
+		return err
+	}
+	now := proposalOf(&item)
+	for _, v := range plan.Steps {
+		if v.Kind != domain.StepMove || v.Note.TMDBID == 0 {
+			continue
+		}
+		if slices.ContainsFunc(now.Files, func(f File) bool {
+			return source(&item, f) == v.Source && (f.TMDBID != v.Note.TMDBID || f.TitleKind != v.Note.TitleKind)
+		}) {
+			return ErrChanged
+		}
+		if !media.Own(v.Note.TMDBID) {
+			continue
+		}
+		if t, err := s.titles.Lookup(ctx, v.Note.TitleKind, v.Note.TMDBID); err != nil {
+			return err
+		} else if t == nil || t.TMDBID != v.Note.TMDBID {
+			return ErrChanged // it was connected with a title of TMDB
+		}
+		for _, f := range folders {
+			below, ok := strings.CutPrefix(v.Target, f.Path+"/")
+			dir, nested := firstDir(below)
+			if !ok || !nested {
+				continue
+			}
+			if other, err := s.store.Occupied(ctx, f.ID, dir, v.Note.TitleKind, v.Note.TMDBID); err != nil {
+				return err
+			} else if other {
+				return ErrMixed
+			}
+		}
+	}
+	return nil
+}
+
 // note says what a file is, for the inventory.
 func note(f File) domain.StepNote {
-	n := domain.StepNote{TitleKind: f.TitleKind, TMDBID: f.TMDBID, Title: f.Title, Original: f.Original, Year: f.Year, Season: f.Season, Episodes: f.Episodes, ByPerson: f.ByPerson, Guessed: f.Guessed, Unsure: f.Unsure && !f.ByPerson}
+	n := domain.StepNote{TitleKind: f.TitleKind, TMDBID: f.TMDBID, Title: f.Title, Original: f.Original, Year: f.Year, Season: f.Season, Episodes: f.Episodes, ByPerson: f.ByPerson || f.Connected, Guessed: f.Guessed, Unsure: f.Connected || (f.Unsure && !f.ByPerson)}
 	if f.Probe == domain.ProbeOK {
 		n.Tech = &f.Tech
 	}
