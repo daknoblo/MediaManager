@@ -22,7 +22,7 @@ An account is either an administrator or a user.
 - **Administrators** may do everything. That cannot be limited.
 - **Users** have [planning](planning.md): watchlist, calendar, providers, Discover,
   suggestions, history, cancellation check and title pages. They also see the list of owned
-  titles, the virtual collection and their own profile. These pages tell whether a title is
+  titles, the list *Wanted* and their own profile. These pages tell whether a title is
   in the library, but not on which server or in which library it is, or what is missing.
 
 Everything else is a module that an administrator switches on for a user. New users have
@@ -32,7 +32,7 @@ none.
 | --- | --- |
 | View the library | files and versions, servers and libraries of a title, gaps, statistics, downloads, activity |
 | Sort | start scans and background jobs, assign unclear files, [sort downloads](sorting.md), ask the AI about versions |
-| Manage downloads | [search for releases, load them and control SABnzbd](downloads.md); add and remove titles of the virtual collection |
+| Manage downloads | [search for releases, load them and control SABnzbd](downloads.md); add and remove titles under *Wanted* |
 | Delete files | [delete versions](sorting.md#delete-versions), replace files when sorting, delete downloads with their files (needs *Manage downloads* as well). What is deleted is gone for good. |
 | Wishes | [wish](planning.md#wishes) for movies, series and seasons |
 | Approve wishes | see the wishes of everybody and decide about them |
@@ -67,7 +67,7 @@ and what ended.
 
 | Private to each account | Shared |
 | --- | --- |
-| watchlist with status, history, ratings, suggestions, consent to AI, chosen providers, interface language | library, gaps, virtual collection, title details |
+| watchlist with status, history, ratings, suggestions, consent to AI, chosen providers, interface language | library, gaps, wanted titles, title details |
 
 Wishes are visible to the person and to everyone who may decide about them.
 
@@ -124,7 +124,7 @@ The names are `library.view`, `sort`, `download`, `delete`, `wish` and `wish.app
 sources, scans, downloads, changes of files, tokens, exports, resets, sign-in links, and refused attempts.
 Actions of programs start with `agent.` and carry the name of the token; what only would
 have happened is marked as a preview. Names of files are not in the log but under
-**Downloads > Changes**. The log contains no API keys, tokens or names of
+**Library > File changes**. The log contains no API keys, tokens or names of
 releases.
 
 Within ten minutes, repeating the same action, such as starting a scan, is listed

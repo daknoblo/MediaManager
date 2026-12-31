@@ -28,7 +28,7 @@ page:
 | Watched | done with it | yes, new seasons still appear |
 | Dropped | not interested any more | no, not even if it is in the library |
 
-The **virtual collection** is something else: it is shared by all accounts and holds
+**Incoming > Wanted** is something else: this list is shared by all accounts and holds
 titles the library should get. They are listed as gaps until they are there. Adding
 titles to it needs the module *Manage downloads*. A title can be on both lists. Its page also takes
 the collection of another installation from the file that one saves as *Export sync state*
@@ -41,7 +41,7 @@ you have watched something since.
 A title page also asks what you think of a title: *Favorite*, *I like it* or *Not
 for me*. Ratings steer the suggestions and are as private as the list.
 
-## History
+## My history
 
 What you have watched, from two sources. No page shows it to anybody else, not even
 to administrators. They do assign the accounts on media servers, and whoever has
@@ -50,7 +50,7 @@ access to the server can read the database.
 ### Import a file
 
 MediaManager never signs in to another service for you. You download what the service has
-about you and upload that file under **Planning > History**. Then you see a preview, and
+about you and upload that file under **Planning > My history**. Then you see a preview, and
 nothing counts before you add it.
 
 | Service | What to download | How it is read |
@@ -130,22 +130,37 @@ long a title stays. Check with the service before you cancel.
 
 With the module *Wishes*, title pages let you wish for a movie, a
 series or one season, with a note. Titles the library already has and wishes you
-already made are refused. People with *Approve or reject wishes* decide under
-**Planning > Wishes** and can leave a note; you see the decision there. One decision
+already made are refused. Cards in *Discover* and *Suggestions* have a button of their own:
+**Add to watchlist** is private and starts nothing, **Wish for it** asks the others. People
+with *Approve wishes* decide under
+**Incoming > Wishes** and can leave a note; you see the decision there. One decision
 counts for everybody who asked for the same thing. Whoever may decide can also decide
 about own wishes.
 
 A wish is only a request. If [downloads](downloads.md) are set up, an approval starts a
 search; something is loaded only when somebody with the module *Manage downloads* chooses a
-release. You see how far it is. They can also add an approved title to the virtual
-collection, so that it is listed as a gap.
+release. You see how far it is. They can also add an approved title under
+**Wanted**, so that it is listed as a gap.
+
+A wish nobody has decided about ends by itself as *fulfilled* once everything is there:
+
+- a movie, when the library has it
+- a season or a whole series, when the library has every regular episode TMDB lists for it, and
+  none is announced. While a season is still running, its wish stays open, so that the rest
+  does not need a second one. Specials do not count.
+
+Files only administrators know about fulfil no wish. Approved wishes stay approved: they keep
+looking for new episodes.
+
+**Open in Jellyfin** on a title page is there for every account. It does not name the server
+or the library.
 
 ## Calendar
 
 ![Calendar with coming episodes and movies](images/calendar.webp)
 
 Coming episodes, cinema starts and digital releases for the own watchlist, the
-library and the virtual collection. Announced movies of a collection you own parts
+library and the list *Wanted*. Announced movies of a collection you own parts
 of appear as well. Episodes of one season that are released on the same day are
 combined. Release dates apply to the configured region; if TMDB has none for it,
 the first release anywhere is shown.

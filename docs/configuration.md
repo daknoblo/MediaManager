@@ -105,9 +105,9 @@ keys. A reset asks for confirmation and only runs while nothing else does:
 
 | Reset | Deletes | Keeps |
 | --- | --- | --- |
-| Metadata | title details, cached lists, scan results | sources, media folders, files and their titles, virtual collection, personal data |
-| Imported media | inventories, list of files and their titles, scan results, what the scheduled check has found | sources, media folders, virtual collection, personal data, title details, log of file changes |
-| Factory | sources, media folders, API keys, settings, virtual collection, title details, searches, results, log of file changes | accounts with their watchlists, histories and wishes, modules, tokens for programs, audit log, `master.key` |
+| Metadata | title details, cached lists, scan results | sources, media folders, files and their titles, wanted titles, personal data |
+| Imported media | inventories, list of files and their titles, scan results, what the scheduled check has found | sources, media folders, wanted titles, personal data, title details, log of file changes |
+| Factory | sources, media folders, API keys, settings, wanted titles, title details, searches, results, log of file changes | accounts with their watchlists, histories and wishes, modules, tokens for programs, audit log, `master.key` |
 
 Files on your media servers and in your media folders are never touched.
 
@@ -136,7 +136,7 @@ browsing cannot slow down everyone else. Nobody can tell from a title page wheth
 somebody else has opened or listed the title.
 
 At night, metadata nobody has used for 30 days is deleted. Titles in the library,
-in the virtual collection, on a watchlist, in a history or wished for stay.
+under *Wanted*, on a watchlist, in a history or wished for stay.
 
 ## Background tasks
 
@@ -159,4 +159,4 @@ faster.
   not own are listed.
 - With several servers, an episode counts as present if any of them has it. Files in
   [media folders](files.md#media-server-and-folders) count as well.
-- Titles in the virtual collection are compared too, but never count as owned.
+- Titles under *Wanted* are compared too, but never count as owned.

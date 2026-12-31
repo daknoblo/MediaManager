@@ -92,7 +92,7 @@ bash scripts/network-drive-test.sh   # Samba and the Linux client; needs the ker
 | `internal/history` | imports, matching, review, watched state of media servers |
 | `internal/wishes` | wishes and decisions |
 | `internal/source`, `media`, `tmdbcache` | inventory snapshots, shared types, cache for lists |
-| `internal/library` | inventory, gaps and virtual collection as the interface sees them |
+| `internal/library` | inventory, gaps and wanted titles as the interface sees them |
 | `internal/disk` | the only way to media folders, for reading |
 | `internal/naming` | what a file name says: title, episode, cut, part, extra |
 | `internal/probe` | running `ffprobe` with limits |
