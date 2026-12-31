@@ -270,10 +270,10 @@ func (t gapTurn) newest() time.Time {
 // something was found or loaded, also if that was only a part of a series.
 func (s *Service) withWishes(ctx context.Context, g library.OpenGap, wished []wishes.Wish, stages map[int64]stage) (bool, error) {
 	for _, w := range wished {
-		if w.Wish.Title.Kind != g.Kind || w.Wish.Title.TMDBID != g.TMDBID || !library.Wishes(g.Kind, w.Wish.Season, g.Season) {
+		if w.Title.Kind != g.Kind || w.Title.TMDBID != g.TMDBID || !library.Wishes(g.Kind, w.Season, g.Season) {
 			continue
 		}
-		if code := stages[w.Wish.ID].Code; code == "" || code == StageNotFound {
+		if code := stages[w.ID].Code; code == "" || code == StageNotFound {
 			return true, nil
 		}
 		one := w.Wish
