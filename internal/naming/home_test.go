@@ -151,7 +151,12 @@ func TestSeveral(t *testing.T) {
 	for file, want := range map[string]bool{
 		"Alien (1979) + Aliens (1986).mkv": true, "Alien (1979) + Aliens.mkv": true, "Kill Bill Vol. 1 (2003) & Vol. 2 (2004).mkv": true, "Death Proof (2007) - Planet Terror (2007).mkv": true,
 		"Alien [tmdbid-348] Aliens [tmdbid-679].mkv": true, "Arrow S02E08 + The Flash S01E01.mkv": true, "Arrow 2x08 - Flash 1x01.mkv": true,
-		"Alien (1979).mkv": false, "Alien (1979) - 1080p.mkv": false, "Alien (1979) [1080p] & more.mkv": false, "Blade Runner 2049 (2017).mkv": false, "Alien (1979) [tmdbid-348].mkv": false,
+		"Arrow (2012) + The Flash (2014)/Season 1/S01E01.mkv": true, "Alien (1979) 1080p + Aliens 1080p.mkv": true, "Alien (1979) 1080p DTS + AC3.mkv": false, "Alien (1979) HDR10+ 1080p.mkv": false,
+		"Alien (1979) + Aliens (1986)/CD2.mkv": true, "Eiswelten S01E08 + Neon Harbour S01E01.mkv": true,
+		"Show - S01E01 - Pilot - S01E02 - Storm.mkv": false, "Show.S02E05.German.DL.AAC5.1x264-GRP.mkv": false, "Show (2015) - S01E01 - Summer (1984).mkv": false, "Show (2015) - S01E01 [2015].mkv": false,
+		"Alien (1979) [1979].mkv": false, "Movie (1998) Remastered (2020).mkv": false, "Metropolis (1927) (2010).mkv": false, "Scream (1996) + Extras.mkv": false, "Scream (1996) & Bonus.mkv": false,
+		"Scream (1996) + Commentary.mkv": false, "Show S01E01 - Pilot (1x01).mkv": false, "Show (2015)/Season 1/S01E01.mkv": false,
+		"Alien (1979).mkv": false, "Alien (1979) - 1080p.mkv": false, "Blade Runner 2049 (2017).mkv": false, "Alien (1979) [tmdbid-348].mkv": false,
 		"Show S01E01-E02.mkv": false, "Show S01E01 - S01E02.mkv": false, "Show S01E01 und S01E02.mkv": false, "Show S01E01 Title.mkv": false, "Me & You (2012).mkv": false,
 	} {
 		if Several(file) != want {
@@ -161,6 +166,8 @@ func TestSeveral(t *testing.T) {
 	for file, want := range map[string]bool{
 		"Alien (1979).mkv": false, "Alien (1979) - 1080p.mkv": false, "Alien (1979) - Director's Cut.mkv": false, "Alien (1979) 2160p UHD BluRay REMUX HDR HEVC-GRP.mkv": false, "Alien (1979) German DL 1080p BluRay x264-GRP.mkv": false,
 		"Alien.1979.Remastered.2003.1080p.mkv": false, "Alien (1979) CD1.mkv": false, "Alien (1979) - Version 2.mkv": false, "Alien.1979.1080p.BluRay.x264-GRP.mkv": false,
+		"Alien (1979) SDTV.mkv": false, "Alien.1979.AMZN.WEB-DL.1080p.mkv": false, "Alien.1979.German.OmU.DVDRip.mkv": false, "Alien.1979.Directors.Cut.1080p.mkv": false, "Alien (1979)/movie.mkv": false,
+		"Alien.1979.and.Aliens.1080p.BluRay.x264-GRP.mkv": true, "Alien.1979.Aliens.1080p.mkv": true, "Alien 1979 + Aliens.mkv": true, "Alien (1979) Directors Cut + Aliens.mkv": true, "Alien (1979) Part 2.mkv": true,
 		"Alien (1979) - Aliens.mkv": true, "Alien.1979.Aliens.1986.mkv": true, "Alien 1979 Aliens 1986.mkv": true,
 	} {
 		if More(file, 1979, "Alien") != want {
@@ -168,7 +175,7 @@ func TestSeveral(t *testing.T) {
 		}
 	}
 	for file, want := range map[string]bool{
-		"Ashfall/Season 1/a.mkv": false, "Ashfall/Season 01 Complete German 1080p/a.mkv": false, "Ashfall/Season 1 (2018)/a.mkv": false, "Ashfall/a.mkv": false, "a.mkv": false, "Ashfall/Season 1 Embers/a.mkv": true,
+		"Ashfall/Season 1/a.mkv": false, "Ashfall/Season 01 Complete German 1080p/a.mkv": false, "Ashfall/Season 1 (2018)/a.mkv": false, "Ashfall/Staffel 1 (German)/a.mkv": false, "Ashfall/a.mkv": false, "a.mkv": false, "Ashfall/Season 1 Embers/a.mkv": true,
 	} {
 		if SeasonOfOther(file) != want {
 			t.Errorf("season of another one in %s: %v", file, !want)

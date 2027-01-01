@@ -164,7 +164,8 @@ func (s *Store) trimOffers(ctx context.Context, keep int) error {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) `+offers).Scan(&n)
 	if err == nil && n > keep {
-		_, err = s.db.ExecContext(ctx, `DELETE FROM tmdb_cache WHERE cache_key IN (SELECT cache_key `+offers+` ORDER BY fetched_at DESC LIMIT -1 OFFSET ?)`, keep*9/10)
+		// The saved times have no fixed length, so they cannot be compared as text.
+		_, err = s.db.ExecContext(ctx, `DELETE FROM tmdb_cache WHERE cache_key IN (SELECT cache_key `+offers+` ORDER BY strftime('%Y-%m-%dT%H:%M:%f', fetched_at) DESC, rowid DESC LIMIT -1 OFFSET ?)`, keep*9/10)
 	}
 	if err != nil {
 		return fmt.Errorf("store: trim cached offers: %w", err)
