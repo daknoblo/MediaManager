@@ -518,7 +518,9 @@ func (s *Service) gapByTerm(ctx context.Context, t gapTurn) (bool, error) {
 		return false, err
 	}
 	for _, q := range list {
-		if q.Origin != domain.OriginGap || q.Scope.Season != t.gap.Season || (t.scope.Episode > 0 && q.Scope.Episode != t.scope.Episode) {
+		// Only what the answer replaces counts, see store.GapDone.
+		renewed := (q.Scope.Episode == 0 && t.scope.Episode == 0) || slices.Contains(t.episodes, q.Scope.Episode)
+		if q.Origin != domain.OriginGap || q.Scope.Season != t.gap.Season || !renewed {
 			continue
 		}
 		hits, err := s.store.Hits(ctx, q.ID)

@@ -64,7 +64,7 @@ func (s *Service) searchWish(ctx context.Context, w wishes.Stored) error {
 			return err
 		}
 		if slices.ContainsFunc(list, func(q store.Search) bool {
-			return q.Origin != domain.OriginGap && q.Scope == scope && q.Purpose == domain.PurposeMissing && !q.Concealed && (q.State.Open() || s.now().Sub(q.CreatedAt) < wishAgain)
+			return q.Origin != domain.OriginGap && !q.Unsure && q.Scope == scope && q.Purpose == domain.PurposeMissing && !q.Concealed && (q.State.Open() || s.now().Sub(q.CreatedAt) < wishAgain)
 		}) {
 			continue
 		}

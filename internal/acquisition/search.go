@@ -201,8 +201,9 @@ func (s *Service) recent(ctx context.Context, actor domain.Actor, r SearchReques
 		return 0, err
 	}
 	for _, v := range list {
-		// What was found for a gap is only the part that fits.
-		if v.Origin != domain.OriginGap && v.Scope == r.Scope && v.Purpose == r.Purpose && v.FileID == r.File && v.Term == r.Term && v.Concealed == concealed && see.search(v) &&
+		// What was found for a gap is only the part that fits, and what was looked for before the
+		// title was connected with one of TMDB was looked for by another name.
+		if v.Origin != domain.OriginGap && !v.Unsure && v.Scope == r.Scope && v.Purpose == r.Purpose && v.FileID == r.File && v.Term == r.Term && v.Concealed == concealed && see.search(v) &&
 			(v.State.Open() || (v.State == domain.SearchDone && v.Problem == "" && s.now().Sub(v.FinishedAt) < searchFresh)) {
 			return v.ID, nil
 		}

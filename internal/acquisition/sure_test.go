@@ -317,6 +317,30 @@ func TestTurnsDoNotLoseResults(t *testing.T) {
 	}
 }
 
+// One episode that was found in one way does not keep the others from being found in the other.
+func TestOneResultDoesNotDecideForTheOthers(t *testing.T) {
+	f := newFixture(t, surveyIndexer())
+	f.prow.Answer = func(q url.Values) []fakes.Offer {
+		if strings.Contains(q.Get("query"), "{tvdbid") {
+			return []fakes.Offer{{Name: "Neon.Harbour.S01E01.1080p.WEB.x265-GRP", Size: 2e9}}
+		}
+		return []fakes.Offer{{Name: "Neon.Harbour.S01E02.1080p.WEB.x265-GRP", Size: 2e9}, {Name: "Neon.Harbour.S01E03.1080p.WEB.x265-GRP", Size: 2e9}}
+	}
+	f.remember(media.MediaSeries, 1, "Port of Neon")
+	f.publish(gap{kind: media.MediaSeries, id: 1, season: 1, episodes: []int{1, 2, 3}, total: 4, date: "2015-04-01"})
+	f.gapsDaily(5)
+	seen := map[int]bool{}
+	for range 100 {
+		f.pass(surveyDay)
+		for _, r := range f.results() {
+			seen[r.Scope.Episode] = true
+		}
+	}
+	if len(seen) != 3 {
+		t.Errorf("only %v were offered: %q", seen, f.asks())
+	}
+}
+
 // Another season of the title is no answer, so the real name is asked for as well.
 func TestAnotherSeasonIsNoAnswer(t *testing.T) {
 	f := newFixture(t, textIndexer())
@@ -345,6 +369,10 @@ func TestLoadingAfterConnectingIsUnsure(t *testing.T) {
 	r := f.search(f.loader, SearchRequest{Kind: media.MediaMovie, TMDBID: own.TMDBID, Purpose: domain.PurposeBetter})
 	if err := f.st.LinkOwnTitle(t.Context(), own.TMDBID, media.Title{Kind: media.MediaMovie, TMDBID: 1, Name: "Glasshouse", Year: 2015}); err != nil {
 		t.Fatal(err)
+	}
+	// It does not answer for the title of TMDB either.
+	if again := f.search(f.loader, SearchRequest{Kind: media.MediaMovie, TMDBID: 1, Purpose: r.Purpose}); again.ID == r.ID || again.Unsure {
+		t.Errorf("search %d, unsure %v", again.ID, again.Unsure)
 	}
 	receipt, err := f.Confirm(t.Context(), f.loader, r.Offers[0].ID, false, false)
 	if err != nil {

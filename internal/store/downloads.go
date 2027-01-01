@@ -161,7 +161,7 @@ func (s *Store) AddSearch(ctx context.Context, v Search, unseen []int64, task fu
 			return err
 		}
 		err = q.QueryRowContext(ctx, `SELECT id FROM searches WHERE title_id IS ? AND own_id IS ? AND season = ? AND episode = ? AND purpose = ? AND file_id = ? AND concealed = ? AND term = ?
-            AND state IN ('queued', 'running', 'waiting') AND id NOT IN (SELECT value FROM json_each(?)) ORDER BY id DESC LIMIT 1`, titleID, ownID, v.Scope.Season, v.Scope.Episode, v.Purpose, v.FileID, v.Concealed, v.Term, string(skip)).Scan(&id)
+            AND unsure = 0 AND state IN ('queued', 'running', 'waiting') AND id NOT IN (SELECT value FROM json_each(?)) ORDER BY id DESC LIMIT 1`, titleID, ownID, v.Scope.Season, v.Scope.Episode, v.Purpose, v.FileID, v.Concealed, v.Term, string(skip)).Scan(&id)
 		if err == nil {
 			return nil
 		}
