@@ -326,9 +326,27 @@ func (s *Service) parts(ctx context.Context, q store.Search) (int, error) {
 	return n, nil
 }
 
+// together reads a search and what it has found. The search can end between the two: what was
+// found would be there then, but still as if it was going on and without the names it is judged by.
+func together(search func() (store.Search, error), found func() ([]store.Hit, error)) (store.Search, []store.Hit, error) {
+	q, err := search()
+	if err != nil {
+		return q, nil, err
+	}
+	hits, err := found()
+	if err != nil || !q.State.Open() {
+		return q, hits, err
+	}
+	if q, err = search(); err != nil || q.State.Open() {
+		return q, hits, err
+	}
+	hits, err = found()
+	return q, hits, err
+}
+
 // Result judges what a search has found, by what the asking person may know.
 func (s *Service) Result(ctx context.Context, actor domain.Actor, id int64) (Result, error) {
-	q, err := s.searchFor(ctx, actor, id)
+	q, hits, err := together(func() (store.Search, error) { return s.searchFor(ctx, actor, id) }, func() ([]store.Hit, error) { return s.store.Hits(ctx, id) })
 	if err != nil {
 		return Result{}, err
 	}
@@ -359,10 +377,6 @@ func (s *Service) Result(ctx context.Context, actor domain.Actor, id int64) (Res
 		}
 	}
 	if out.Terms, err = s.terms(ctx, actor, q); err != nil {
-		return out, err
-	}
-	hits, err := s.store.Hits(ctx, id)
-	if err != nil {
 		return out, err
 	}
 	identities := make([]string, len(hits))
