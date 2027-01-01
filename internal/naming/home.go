@@ -2,6 +2,7 @@ package naming
 
 import (
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -75,29 +76,94 @@ func calledLike(title string, names []string) bool {
 	return slices.ContainsFunc(names, func(name string) bool { return Same(title, name) })
 }
 
-// besideNumber returns the own title of a movie that only has a number of TMDB because its
-// directory has one. The number counts for everything in there, also for what does not belong.
-func besideNumber(file string) (string, int) {
-	parts := strings.Split(compose.Replace(file), "/")
+// discDirs are directories of a disc. They name no title.
+var discDirs = words(`video_ts audio_ts bdmv stream certificate backup playlist clipinf`)
+
+// numbers returns the number of TMDB in the own name of a file and the one of the innermost
+// directory that has one, with the position of that directory.
+func numbers(parts []string) (own, above int64, at int) {
 	last := len(parts) - 1
-	stem := strings.TrimSuffix(parts[last], path.Ext(parts[last]))
-	if tmdbTag.MatchString(stem) {
+	if m := tmdbTag.FindStringSubmatch(parts[last]); m != nil {
+		own, _ = strconv.ParseInt(m[1], 10, 64)
+	}
+	for i, dir := range slices.Backward(parts[:last]) {
+		if m := tmdbTag.FindStringSubmatch(dir); m != nil {
+			above, _ = strconv.ParseInt(m[1], 10, 64)
+			return own, above, i
+		}
+	}
+	return own, 0, -1
+}
+
+// Numbers returns the number of TMDB in the own name of a file, and the one of its directory.
+func Numbers(file string) (own, above int64) {
+	own, above, _ = numbers(strings.Split(file, "/"))
+	return own, above
+}
+
+// besideNumber returns what a file says that it is, if it only has a number of TMDB because a
+// directory has one. The number counts for everything in there, also for what does not belong:
+// a file with another name, or a directory of another title, such as that of a spin-off.
+func besideNumber(file string, kind domain.FileKind, names []string) (string, int) {
+	parts := strings.Split(compose.Replace(file), "/")
+	own, _, at := numbers(parts)
+	if own > 0 || at < 0 {
 		return "", 0
 	}
-	title, year := Title(partDisc.ReplaceAllString(idTag.ReplaceAllString(stem, " "), " "))
-	if title == "" || generic.MatchString(strings.ToLower(title)) {
-		return "", 0
-	}
-	for _, dir := range slices.Backward(parts[:last]) {
-		if tmdbTag.MatchString(dir) {
-			if above, _ := Title(idTag.ReplaceAllString(dir, " ")); Same(above, title) {
+	above, _ := Title(beforeSeason(idTag.ReplaceAllString(parts[at], " ")))
+	meant := func(title string) bool { return Same(title, above) || calledLike(title, names) }
+	last := len(parts) - 1
+	if kind == domain.FileMovie {
+		stem := strings.TrimSuffix(parts[last], path.Ext(parts[last]))
+		title, year := Title(partDisc.ReplaceAllString(idTag.ReplaceAllString(stem, " "), " "))
+		if title != "" && !generic.MatchString(strings.ToLower(title)) {
+			if meant(title) {
 				return "", 0
 			}
 			return title, year
 		}
 	}
+	for _, dir := range slices.Backward(parts[at+1 : last]) {
+		name := strings.ToLower(strings.TrimSpace(dir))
+		_, season := Season(dir)
+		_, clips := extraDirs[name]
+		title, year := Title(beforeSeason(idTag.ReplaceAllString(dir, " ")))
+		if title == "" || generic.MatchString(strings.ToLower(title)) || meant(title) || (season && seasonDir.MatchString(dir)) || specialsDir[name] || partDirectory.MatchString(dir) || discDirs[name] || bonusDirs[name] || clips {
+			continue
+		}
+		return title, year
+	}
 	return "", 0
 }
+
+// Supports reports whether the first place a file had says that it is a title: its name or the
+// directories it was in, the innermost first. As soon as one is called like the title or has its
+// number of TMDB, it does, and as soon as one is clearly called like something else, it does not.
+// Many releases have short names of their own, or none at all, which say nothing.
+func Supports(role domain.FolderRole, first string, id int64, names ...string) bool {
+	parts := strings.Split(compose.Replace(strings.TrimSuffix(first, path.Ext(first))), "/")
+	last := len(parts) - 1
+	for i, part := range slices.Backward(parts) {
+		title := ""
+		if i == last {
+			title = Parse(role, path.Base(first)).Title
+		} else if name := strings.ToLower(strings.TrimSpace(part)); !specialsDir[name] && !partDirectory.MatchString(part) && !discDirs[name] && !seasonDir.MatchString(part) {
+			title, _ = Title(beforeSeason(idTag.ReplaceAllString(part, " ")))
+		}
+		switch m := tmdbTag.FindStringSubmatch(part); {
+		case m != nil:
+			return m[1] == strconv.FormatInt(id, 10) && (title == "" || !written.MatchString(title) || calledLike(title, names))
+		case calledLike(title, names):
+			return true
+		case written.MatchString(title) && !generic.MatchString(strings.ToLower(title)):
+			return false
+		}
+	}
+	return false
+}
+
+// written is a word as people write it, and not as a program does.
+var written = regexp.MustCompile(`(?:^|[^\p{L}\p{N}])\p{Lu}\p{Ll}{2,}(?:[^\p{L}\p{N}]|$)`)
 
 // SaysOther reports whether the own name of a file is that of another title than the one its
 // directory names. Releases often have short names of their own, so it also counts what the
@@ -108,8 +174,8 @@ func SaysOther(file string, n domain.FileName, origins []string, names ...string
 		// "Example Part 2" is not "Example", even if both can be read from the name.
 		own, year = Title(strings.TrimSuffix(path.Base(file), path.Ext(file)))
 	}
-	if own == "" && n.Kind == domain.FileMovie {
-		own, year = besideNumber(file)
+	if own == "" && n.Kind.Main() {
+		own, year = besideNumber(file, n.Kind, names)
 	}
 	if own == "" || calledLike(own, names) {
 		return false

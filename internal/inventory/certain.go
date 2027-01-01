@@ -28,13 +28,22 @@ func (s *Service) Certain(ctx context.Context, f *domain.File, names []string) (
 	if !f.Match.Assigned() || naming.Misplaced(f) || Foreign(f) || f.Unsure {
 		return false, nil
 	}
-	if f.Match == domain.FileManual || (f.Name.TMDBID > 0 && f.Name.TMDBID == f.TMDBID) {
+	if f.Match == domain.FileManual {
 		return true, nil
 	}
-	if f.Name.TMDBID > 0 {
+	own, above := naming.Numbers(f.Path)
+	if (own > 0 && own != f.TMDBID) || (above > 0 && above != f.TMDBID) {
 		return false, nil
 	}
 	names = append([]string{f.TitleName, f.TitleOriginal}, names...)
+	// The name it has now can come from what it was taken for when it was sorted, so only the
+	// first one counts.
+	if len(f.Origins) > 0 && !naming.Supports(f.Role, f.Origins[0], f.TMDBID, names...) {
+		return false, nil
+	}
+	if own > 0 {
+		return true, nil
+	}
 	called := ""
 	for _, name := range []string{f.Name.Title, f.Name.AltTitle} {
 		if name != "" && slices.ContainsFunc(names, func(n string) bool { return n != "" && naming.Same(n, name) }) {
@@ -45,8 +54,8 @@ func (s *Service) Certain(ctx context.Context, f *domain.File, names []string) (
 	if called == "" {
 		return false, nil
 	}
-	if media.Own(f.TMDBID) {
-		return true, nil // nobody else knows this title
+	if above > 0 || media.Own(f.TMDBID) {
+		return true, nil // or nobody else knows this title
 	}
 	year := 0
 	for _, y := range []int{f.Name.Year, f.Name.AltYear, f.Name.OwnYear, f.Name.AboveYear} {

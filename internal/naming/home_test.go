@@ -74,6 +74,23 @@ func TestSaysOther(t *testing.T) {
 			t.Errorf("%s from %v: %v", c.file, c.origins, got)
 		}
 	}
+	// A spin-off below its series, a second movie and a disc of it.
+	for file, want := range map[string]bool{
+		"Ashfall (2018) [tmdbid-6]/Season 1/Ashfall S01E01.mkv": false, "Ashfall (2018) [tmdbid-6]/Season 1/S01E01.mkv": false, "Ashfall [tmdbid-6]/Specials/S00E01.mkv": false,
+		"Ashfall (2018) [tmdbid-6]/Embers/Season 1/Embers S01E01.mkv": true, "Ashfall (2018) [tmdbid-6]/Embers/Season 1/S01E01.mkv": true, "Ashfall [tmdbid-6]/Ashfall S01 1080p/S01E01.mkv": false,
+	} {
+		if got := SaysOther(file, Parse(domain.RoleSeries, file), nil, "Ashfall"); got != want {
+			t.Errorf("%s: %v", file, got)
+		}
+	}
+	for file, want := range map[string]bool{
+		"The Example [tmdbid-5]/Another/movie.mkv": true, "The Example [tmdbid-5]/Another/VIDEO_TS/VTS_01_1.vob": true, "The Example [tmdbid-5]/VIDEO_TS/VTS_01_1.vob": false,
+		"The Example [tmdbid-5]/Another/0a1b2c3d4e5f6a7b.mkv": true, "The Example [tmdbid-5]/CD1/movie.mkv": false,
+	} {
+		if got := SaysOther(file, Parse(domain.RoleMovies, file), nil, "The Example"); got != want {
+			t.Errorf("%s: %v", file, got)
+		}
+	}
 	// A number of TMDB at the directory counts for everything in there, but not if a file says
 	// that it is something else.
 	for file, want := range map[string]bool{
@@ -105,6 +122,27 @@ func TestSaysOther(t *testing.T) {
 	} {
 		if got := SaysOther(file, Parse(domain.RoleSeries, file), nil, "The Example"); got != want {
 			t.Errorf("%s: %v", file, got)
+		}
+	}
+}
+
+// A title nobody has confirmed is only certain if the file said so before it was sorted.
+func TestSupports(t *testing.T) {
+	for at, want := range map[string]bool{
+		"The.Example.2001.1080p-GRP/grp-tex.mkv": true, "The.Example.2001.1080p-GRP/the.example.2001.mkv": true, "The.Example.2001.mkv": true, "x [tmdbid-5]/a1b2c3d4e5f6a7b8c9d0.mkv": true,
+		"tc-holiday-rec/movie.mkv": false, "a1b2c3d4e5f6a7b8c9d0.mkv": false, "The.Example.2001.1080p-GRP/Another.mkv": false, "The Example (2001)/Another/movie.mkv": false,
+		"The Example [tmdbid-5]/Another/movie.mkv": false, "The Example [tmdbid-5]/Another.mkv": false, "The Example [tmdbid-6]/movie.mkv": false, "": false,
+	} {
+		if got := Supports(domain.RoleMovies, at, 5, "The Example"); got != want {
+			t.Errorf("%s: %v", at, got)
+		}
+	}
+	for at, want := range map[string]bool{
+		"The.Example.S01.Complete.1080p-GRP/grp-tex-s01e01.mkv": true, "The Example/Season 1/S01E01.mkv": true, "The.Example.2001.Complete.1080p-GRP/Another.S01E01.mkv": false,
+		"The Example [tmdbid-5]/Another/S01E01.mkv": false,
+	} {
+		if got := Supports(domain.RoleSeries, at, 5, "The Example"); got != want {
+			t.Errorf("%s: %v", at, got)
 		}
 	}
 }

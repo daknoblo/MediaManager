@@ -185,7 +185,8 @@ a schedule. There is no recycle bin.
 - movies and episodes whose assignment you have confirmed, or whose name has the number of TMDB, or is that of the
   title, if TMDB knows no other title of this name, in neither language and not in the years before and after.
   Movies need the year as well. The number at a directory counts for the files in it that are called like the
-  title or say nothing, such as `movie.mkv`. That a media server says so is not enough. Everything else is
+  title or say nothing, such as `movie.mkv`, but not below a directory of something else, such as a spin-off. If
+  a file was sorted without a person, the name it was downloaded with has to say the same. That a media server says so is not enough. Everything else is
   listed as uncertain, with a link to the page where you can confirm it.
 - subtitles, `.nfo` files, pictures and trailers with exactly the name of such a file, followed by nothing but a
   language or what it is, such as `Example (2015).de.forced.srt`

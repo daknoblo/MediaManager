@@ -95,6 +95,9 @@ func TestCertain(t *testing.T) {
 		{"Ashfall [tmdbid-6]/Season 1/Ashfall S01E01.mkv", ash, domain.FileFound, true},
 		{"Ashfall [tmdbid-6]/Season 1/S01E01.mkv", ash, domain.FileFound, true},
 		{"Ashfall [tmdbid-6]/Season 1/Tidewater S01E01.mkv", ash, domain.FileFound, false},
+		{"Glasshouse [tmdbid-8]/Glasshouse [tmdbid-1].mkv", glass, domain.FileFound, false}, // which one is right?
+		{"House of Glass [tmdbid-1]/House of Glass.mkv", glass, domain.FileFound, false},    // nobody knows this name
+		{"Ashfall [tmdbid-6]/Embers/Season 1/Embers S01E01.mkv", ash, domain.FileFound, false},
 		{"Tidewater (1999).mkv", tide, domain.FileFound, true},           // the remake is from another year
 		{"Tidewater (2021).mkv", tide, domain.FileFound, false},          // this is the remake
 		{"Two of a Kind (2010).mkv", kind, domain.FileFound, false},      // nobody knows which
@@ -120,6 +123,14 @@ func TestCertain(t *testing.T) {
 		v.Unsure = true
 		if sure, _ := f.Certain(t.Context(), v, nil); sure {
 			t.Errorf("%s is certain although several titles have this name", c.path)
+		}
+	}
+	// A file that was sorted without a person has its name from what it was taken for.
+	const sorted = "Glasshouse (2015)/Glasshouse (2015).mkv"
+	for first, want := range map[string]bool{"Glasshouse.2015.1080p-GRP/grp-gh.mkv": true, "tc-holiday-rec/movie.mkv": false, "Glasshouse.2015.1080p-GRP/Tidewater.mkv": false} {
+		v := &domain.File{Path: sorted, Role: domain.RoleMovies, Name: naming.Parse(domain.RoleMovies, sorted), Match: domain.FileFound, TitleKind: media.MediaMovie, TMDBID: 1, TitleName: "Glasshouse", TitleYear: 2015, Origins: []string{first, sorted}}
+		if got, err := f.Certain(t.Context(), v, nil); err != nil || got != want {
+			t.Errorf("from %s: %v %v", first, got, err)
 		}
 	}
 	// Without an answer nothing is certain.
