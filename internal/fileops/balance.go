@@ -26,12 +26,13 @@ type Balance struct {
 	Replaced  Gained // less what the new files take
 	Versions  Gained // further versions that went
 	Downloads Gained // loaded files that were not wanted, and what came with others
+	Earlier   Gained // with enhancer, taken over from there
 	Months    []MonthBalance
 }
 
 // Total is the space gained altogether.
 func (b Balance) Total() Gained {
-	return Gained{b.Replaced.Files + b.Versions.Files + b.Downloads.Files, b.Replaced.Bytes + b.Versions.Bytes + b.Downloads.Bytes}
+	return Gained{b.Replaced.Files + b.Versions.Files + b.Downloads.Files + b.Earlier.Files, b.Replaced.Bytes + b.Versions.Bytes + b.Downloads.Bytes + b.Earlier.Bytes}
 }
 
 // MonthBalance is what happened in one month.
@@ -51,6 +52,8 @@ func balanceOf(list []store.Freed, zone *time.Location) Balance {
 	for _, v := range list {
 		bytes, to := v.Size, &out.Downloads
 		switch {
+		case v.Kind == store.FreedElsewhere:
+			to = &out.Earlier
 		case v.Kind == domain.PlanVersions:
 			to = &out.Versions
 		case v.Kind == domain.PlanSort && v.Rule == "" && v.For >= 0:

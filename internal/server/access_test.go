@@ -300,7 +300,7 @@ func TestUserRoleOpensPlanningOnly(t *testing.T) {
 			}
 		}
 	}
-	for _, path := range []string{"/settings", "/users", "/audit", "/export/settings", "/stats", "/gaps", "/files", "/files/1", "/files/review", "/versions", "/folders", "/quality"} {
+	for _, path := range []string{"/settings", "/users", "/audit", "/export/settings", "/stats", "/stats/storage", "/stats/storage/import", "/gaps", "/files", "/files/1", "/files/review", "/versions", "/folders", "/quality"} {
 		if w := f.send("GET", path, "user@example.com", nil); w.Code != http.StatusForbidden {
 			t.Errorf("%s: %d", path, w.Code)
 		}

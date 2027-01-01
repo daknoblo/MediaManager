@@ -39,6 +39,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/scheduler"
 	"github.com/daknoblo/MediaManager/internal/sorting"
 	"github.com/daknoblo/MediaManager/internal/tasks"
+	"github.com/daknoblo/MediaManager/internal/usage"
 	"github.com/daknoblo/MediaManager/internal/version"
 	"github.com/daknoblo/MediaManager/internal/web"
 	"github.com/daknoblo/MediaManager/internal/wishes"
@@ -63,6 +64,7 @@ type Server struct {
 	acquire         *acquisition.Service
 	sorting         *sorting.Service
 	changes         *fileops.Files
+	usage           *usage.Service
 	chain           *chain.Service
 	finder          *finder.Service
 	sched           *scheduler.Scheduler
@@ -85,6 +87,7 @@ type Server struct {
 type Services struct {
 	Library   *library.Service
 	Resets    *reset.Service
+	Usage     *usage.Service
 	Scheduler *scheduler.Scheduler
 	Suggest   *suggest.Service
 	Planning  *planning.Service
@@ -107,6 +110,7 @@ func New(cfg *config.Manager, services Services, logs *logbuf.Buffer, catalog *i
 		cfg:      cfg,
 		library:  services.Library,
 		resets:   services.Resets,
+		usage:    services.Usage,
 		sched:    services.Scheduler,
 		suggest:  services.Suggest,
 		planning: services.Planning,

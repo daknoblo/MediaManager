@@ -214,43 +214,63 @@ templ filesFilters(d FilesData) {
 				<a class="btn-ghost" href="/files">{ t.T("discover.reset") }</a>
 			}
 		</div>
-		<div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
-			<select class="select-filter w-full" name="folder" aria-label={ t.T("files.folder") }>
-				<option value="">{ t.T("files.allFolders") }</option>
-				for _, f := range d.List.Folders {
-					<option value={ strconv.FormatInt(f.ID, 10) } selected?={ f.ID == q.Folder }>{ f.Path }</option>
-				}
-			</select>
-			<select class="select-filter w-full" name="lines" aria-label={ t.T("files.resolution") }>
-				<option value="">{ t.T("files.resolution") }</option>
-				for _, h := range []int{2160, 1440, 1080, 720, 576, 480} {
-					<option value={ strconv.Itoa(h) } selected?={ h == q.Lines }>{ linesText(h) }</option>
-				}
-			</select>
-			<select class="select-filter w-full" name="codec" aria-label={ t.T("files.codec") }>
-				<option value="">{ t.T("files.codec") }</option>
-				for _, c := range d.List.Codecs {
-					<option value={ c } selected?={ c == q.Codec }>{ codecText(c) }</option>
-				}
-			</select>
-			<select class="select-filter w-full" name="range" aria-label={ t.T("files.range") }>
-				<option value="">{ t.T("files.range") }</option>
-				for _, r := range []string{domain.RangeSDR, domain.RangePQ, domain.RangeHLG, domain.RangeDV} {
-					<option value={ r } selected?={ r == q.Range }>{ rangeText(r) }</option>
-				}
-			</select>
-			<select class="select-filter w-full" name="language" aria-label={ t.T("files.language") }>
-				<option value="">{ t.T("files.language") }</option>
-				for _, l := range d.List.Language {
-					<option value={ l } selected?={ l == q.Language }>{ languageText(t, l) }</option>
-				}
-			</select>
-			<select class="select-filter w-full" name="sort" aria-label={ t.T("common.sortBy") }>
-				for _, s := range []string{inventory.SortName, inventory.SortSize, inventory.SortRate, inventory.SortSaved, inventory.SortNew} {
-					<option value={ s } selected?={ s == q.Sort }>{ t.T("files.sort." + s) }</option>
-				}
-			</select>
+		<div class="grid grid-cols-2 items-start gap-2 sm:grid-cols-3">
+			for _, f := range d.facets() {
+				<details class="facet open:col-span-2 sm:open:col-span-1">
+					<summary class="select-filter flex cursor-pointer items-center justify-between gap-2">
+						<span class="min-w-0 truncate">{ f.title }</span>
+						<span class="flex shrink-0 items-center gap-1">
+							if f.chosen > 0 {
+								<span class="badge bg-indigo-500/20 text-indigo-100">{ strconv.Itoa(f.chosen) }</span>
+							}
+							<span aria-hidden="true">▾</span>
+						</span>
+					</summary>
+					<fieldset class="mt-1 grid max-h-60 gap-1 overflow-y-auto rounded-lg border border-slate-800 p-2 text-sm">
+						<legend class="sr-only">{ f.title }</legend>
+						for _, o := range f.options {
+							<label class="flex items-center gap-2 py-0.5">
+								<input type="checkbox" class="checkbox" name={ f.param } value={ o.value } checked?={ o.chosen }/>
+								<span class="min-w-0 [overflow-wrap:anywhere]">{ o.label }</span>
+							</label>
+						}
+					</fieldset>
+				</details>
+			}
 		</div>
+		<div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-slate-300">
+			<span class="flex items-center gap-2">
+				<label for="files-min">{ t.T("files.sizeFrom") }</label>
+				<input id="files-min" class="input w-20" type="text" inputmode="decimal" name="min" maxlength="10" value={ gigabytes(q.Least) }/>
+				<label for="files-max">{ t.T("files.sizeTo") }</label>
+				<input id="files-max" class="input w-20" type="text" inputmode="decimal" name="max" maxlength="10" value={ gigabytes(q.Most) }/>
+				<span>GB</span>
+			</span>
+			if d.List.Better {
+				<label class="flex items-center gap-2">
+					<input type="checkbox" class="checkbox" name="better" value="1" checked?={ q.Better }/>
+					<span>{ t.T("files.better") }</span>
+				</label>
+			}
+			<span class="flex flex-wrap items-center gap-2">
+				<select class="select-filter" name="sort" aria-label={ t.T("common.sortBy") }>
+					for _, s := range []string{inventory.SortName, inventory.SortSize, inventory.SortRate, inventory.SortSaved, inventory.SortNew} {
+						<option value={ s } selected?={ s == q.Sort }>{ t.T("files.sort." + s) }</option>
+					}
+				</select>
+				<label class="flex items-center gap-2">
+					<input type="checkbox" class="checkbox" name="reverse" value="1" checked?={ q.Reverse }/>
+					<span>{ t.T("files.reverse") }</span>
+				</label>
+			</span>
+		</div>
+		if active := d.active(); len(active) > 0 {
+			<ul class="flex flex-wrap gap-2" aria-label={ t.T("files.active") }>
+				for _, o := range active {
+					<li><a class="chip chip-active" href={ templ.SafeURL(o.without) }>{ o.label } <span aria-hidden="true">✕</span><span class="sr-only">{ t.T("files.remove") }</span></a></li>
+				}
+			</ul>
+		}
 	</form>
 }
 

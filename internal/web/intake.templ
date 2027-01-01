@@ -750,6 +750,9 @@ templ spaceGained(t *i18n.Translator, b fileops.Balance) {
 			@comparisonNumber(t.T("balance.replaced"), signedSize(t, b.Replaced.Bytes), t.T("balance.replacedHint", b.Replaced.Files))
 			@comparisonNumber(t.T("balance.versions"), signedSize(t, b.Versions.Bytes), plural(t, "files.amount", b.Versions.Files))
 			@comparisonNumber(t.T("balance.downloads"), signedSize(t, b.Downloads.Bytes), plural(t, "files.amount", b.Downloads.Files))
+			if b.Earlier.Files > 0 {
+				@comparisonNumber(t.T("balance.earlier"), signedSize(t, b.Earlier.Bytes), plural(t, "files.amount", b.Earlier.Files))
+			}
 		</dl>
 		<details open?={ len(b.Months) > 1 }>
 			<summary class="cursor-pointer text-sm text-slate-300">{ t.T("balance.months") }</summary>

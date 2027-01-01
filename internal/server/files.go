@@ -2,8 +2,10 @@ package server
 
 import (
 	"errors"
+	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -117,9 +119,36 @@ func feedback(q url.Values) web.Feedback {
 }
 
 func fileQuery(q url.Values) inventory.FileQuery {
-	folder, _ := strconv.ParseInt(q.Get("folder"), 10, 64)
-	lines, _ := strconv.Atoi(q.Get("lines"))
-	return inventory.FileQuery{Query: q.Get("q"), Folder: folder, Show: q.Get("show"), Lines: lines, Codec: q.Get("codec"), Range: q.Get("range"), Language: q.Get("language"), Sort: q.Get("sort"), Page: pageNumber(q)}
+	out := inventory.FileQuery{Query: q.Get("q"), Show: q.Get("show"), Lines: wanted(q["lines"]), Codecs: wanted(q["codec"]), Ranges: wanted(q["range"]), Languages: wanted(q["language"]), Formats: wanted(q["format"]),
+		Least: gigabytes(q.Get("min")), Most: gigabytes(q.Get("max")), Better: q.Get("better") == "1", Sort: q.Get("sort"), Reverse: q.Get("reverse") == "1", Page: pageNumber(q)}
+	for _, v := range wanted(q["folder"]) {
+		if v == web.LibraryFolders {
+			out.Library = true
+		} else if id, err := strconv.ParseInt(v, 10, 64); err == nil && id > 0 {
+			out.Folders = append(out.Folders, id)
+		}
+	}
+	return out
+}
+
+// wanted returns the values of a filter, each once.
+func wanted(list []string) []string {
+	var out []string
+	for _, v := range list {
+		if v = strings.TrimSpace(v); v != "" && len(v) <= 100 && len(out) < 100 && !slices.Contains(out, v) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// gigabytes reads a size somebody has typed, with a comma or a point.
+func gigabytes(text string) int64 {
+	v, err := strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(text), ",", "."), 64)
+	if err != nil || !(v > 0) || v > 1e6 {
+		return 0
+	}
+	return int64(math.Round(v * 1e9))
 }
 
 func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {

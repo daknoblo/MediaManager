@@ -146,6 +146,12 @@ func (s *Store) RemoveFolder(ctx context.Context, id int64) error {
 			if _, err := q.ExecContext(ctx, `DELETE FROM folder_notes WHERE mm_inside(path || '/', ?1)`, path); err != nil {
 				return fmt.Errorf("store: remove notes: %w", err)
 			}
+			if _, err := q.ExecContext(ctx, `DELETE FROM size_points WHERE place = ?`, path); err != nil {
+				return fmt.Errorf("store: remove sizes: %w", err)
+			}
+			if _, err := q.ExecContext(ctx, `UPDATE imported_savings SET concealed = 1 WHERE place = ?1 OR instead = ?1`, path); err != nil {
+				return fmt.Errorf("store: conceal savings: %w", err)
+			}
 		}
 		// Nothing is to go there any more.
 		if _, err := q.ExecContext(ctx, `UPDATE intake_items SET proposal = '{}', signature = CASE WHEN state IN ('done', 'kept') THEN signature ELSE '' END, state = CASE WHEN state IN ('review', 'certain') THEN 'waiting' ELSE state END
@@ -466,6 +472,14 @@ func (s *Store) FileGone(ctx context.Context, folder int64, path string) error {
 	return nil
 }
 
+// BeginScan notes that the files of a folder are being listed, until ConcludeScan.
+func (s *Store) BeginScan(ctx context.Context, folder int64) error {
+	if _, err := s.db.ExecContext(ctx, `UPDATE folders SET unfinished = 1 WHERE id = ?`, folder); err != nil {
+		return fmt.Errorf("store: begin scan: %w", err)
+	}
+	return nil
+}
+
 // ConcludeScan records what a scan says about files it did not come across, and
 // how it went. Only a complete scan moves the date of the folder.
 func (s *Store) ConcludeScan(ctx context.Context, folder int64, gone, doubtful []int64, problem string) error {
@@ -482,7 +496,7 @@ func (s *Store) ConcludeScan(ctx context.Context, folder int64, gone, doubtful [
 				return fmt.Errorf("store: mark missing files: %w", err)
 			}
 		}
-		if _, err := q.ExecContext(ctx, `UPDATE folders SET attempted_at = ?1, problem = ?2, scanned_at = CASE WHEN ?2 = '' THEN ?1 ELSE scanned_at END WHERE id = ?3`, now, problem, folder); err != nil {
+		if _, err := q.ExecContext(ctx, `UPDATE folders SET attempted_at = ?1, problem = ?2, unfinished = 0, scanned_at = CASE WHEN ?2 = '' THEN ?1 ELSE scanned_at END WHERE id = ?3`, now, problem, folder); err != nil {
 			return fmt.Errorf("store: conclude scan: %w", err)
 		}
 		return nil

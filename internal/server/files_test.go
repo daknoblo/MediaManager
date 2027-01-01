@@ -112,7 +112,7 @@ func TestHiddenFoldersNeverReachOtherPeople(t *testing.T) {
 		t.Fatalf("%d files, %v", len(files), err)
 	}
 	pages := []string{"/", "/library", "/library?q=pale", "/library?q=geheimnis", "/files", "/files?q=geheimnis", "/files?q=Tresor", "/files?folder=2", "/files?folder=3", "/files?show=pending", "/files/review", "/files/differences", "/versions", "/partials/files",
-		"/title/movie/1", "/title/movie/4", "/progress", "/partials/progress", "/partials/start", "/partials/title/movie/1", "/partials/title/movie/4", "/gaps", "/stats", "/logs", "/partials/activity", "/partials/diagnostics", "/settings?tab=media", "/settings?tab=other", "/quality", "/audit", "/partials/log", "/export/sync", "/collection", "/discover", "/suggestions"}
+		"/title/movie/1", "/title/movie/4", "/progress", "/partials/progress", "/partials/start", "/partials/title/movie/1", "/partials/title/movie/4", "/gaps", "/stats", "/stats/storage", "/stats/storage?library=2&period=all", "/stats/storage?library=3", "/logs", "/partials/activity", "/partials/diagnostics", "/settings?tab=media", "/settings?tab=other", "/quality", "/audit", "/partials/log", "/export/sync", "/collection", "/discover", "/suggestions"}
 	for _, file := range files {
 		pages = append(pages, "/files/"+strconv.FormatInt(file.ID, 10), "/files/"+strconv.FormatInt(file.ID, 10)+"/assign")
 	}
@@ -216,7 +216,7 @@ func TestPagesWithoutMediaDirectory(t *testing.T) {
 	if !strings.Contains(body, "volumes:") || !strings.Contains(body, f.files.Root()+":ro") {
 		t.Error("the page does not explain what belongs into the Compose file")
 	}
-	for _, page := range []string{"/", "/library", "/files", "/versions", "/gaps", "/stats", "/files/review", "/files/differences"} {
+	for _, page := range []string{"/", "/library", "/files", "/versions", "/gaps", "/stats", "/stats/storage", "/files/review", "/files/differences"} {
 		if w := f.send("GET", page, testAdmin, nil); w.Code != http.StatusOK {
 			t.Errorf("%s: %d", page, w.Code)
 		}

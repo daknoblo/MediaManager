@@ -15,12 +15,14 @@ import (
 // uploads are the requests that take files, which are larger than all others, with the page
 // that says what went wrong.
 var uploads = map[string]struct {
-	limit int64
-	back  string
+	limit  int64
+	back   string
+	memory int64 // what is larger waits in a file, 0 for everything in memory
 }{
-	importPath:     {maxUpload, "/history?error=%s#import"},
-	takeoverPath:   {maxUpload, takeoverPath + "?error=%s"},
-	collectionPath: {32 << 20, "/collection?error=%s#import"}, // with the whole inventory
+	importPath:        {maxUpload, "/history?error=%s#import", 0},
+	takeoverPath:      {maxUpload, takeoverPath + "?error=%s", 0},
+	collectionPath:    {32 << 20, "/collection?error=%s#import", 0}, // with the whole inventory
+	storageImportPath: {maxDatabase, storageImportPath + "?error=%s", 8 << 20},
 }
 
 // Readers also hold admission, so an export cannot straddle config/database
@@ -59,10 +61,20 @@ func (s *Server) admission(next http.Handler) http.Handler {
 			}
 		}
 		if r.Method == http.MethodPost {
-			// Files stay in memory: the limit of the request is lower.
+			// Files stay in memory if the limit of the request is lower.
+			defer func() {
+				// The server would only do that for its own copy of the request.
+				if r.MultipartForm != nil {
+					_ = r.MultipartForm.RemoveAll()
+				}
+			}()
 			err := r.ParseForm()
 			if err == nil && strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
-				err = r.ParseMultipartForm(max(maxUpload, upload.limit))
+				memory := upload.memory
+				if memory == 0 {
+					memory = max(maxUpload, upload.limit)
+				}
+				err = r.ParseMultipartForm(memory)
 			}
 			var tooLarge *http.MaxBytesError
 			if errors.As(err, &tooLarge) && back != "" {
@@ -107,6 +119,9 @@ func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
 		}
 		if s.sorting != nil {
 			s.sorting.AfterReset(r.Context())
+		}
+		if s.usage != nil {
+			s.usage.AfterReset()
 		}
 		s.activities.Clear()
 		s.diagnosticCache.mu.Lock()

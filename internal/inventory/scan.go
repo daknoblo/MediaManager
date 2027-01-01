@@ -62,6 +62,9 @@ func (s *Service) scan(ctx context.Context, p scanPayload) error {
 	if err != nil {
 		return err
 	}
+	if code == "" && s.read != nil {
+		s.read(ctx, folder.ID)
+	}
 	if p.Manual {
 		if err := s.store.RetryDoubtful(ctx, folder.ID); err != nil {
 			return err
@@ -96,6 +99,9 @@ func (s *Service) scan(ctx context.Context, p scanPayload) error {
 // incomplete, if it is. A file only counts as gone if its directory could be read,
 // is not empty and does not mention it.
 func (s *Service) list(ctx context.Context, folder domain.Folder) (string, error) {
+	if err := s.store.BeginScan(ctx, folder.ID); err != nil {
+		return "", err
+	}
 	known, err := s.store.KnownFiles(ctx, folder.ID)
 	if err != nil {
 		return "", err

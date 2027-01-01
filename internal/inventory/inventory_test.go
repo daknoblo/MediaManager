@@ -732,7 +732,7 @@ func TestHiddenFoldersExistForAdministratorsOnly(t *testing.T) {
 		if l.Total != 1 || l.Totals.Files != 1 || l.Totals.Review != 0 || l.Totals.Groups != 0 || l.Totals.Titles != 1 || len(l.Folders) != 1 || slices.Contains(l.Codecs, "hevc") {
 			t.Errorf("%s sees %+v, %+v", who.Label, l.Totals, l.Folders)
 		}
-		if n := f.list(who, FileQuery{Query: "Horizon"}).Total + f.list(who, FileQuery{Folder: hidden}).Total; n != 0 {
+		if n := f.list(who, FileQuery{Query: "Horizon"}).Total + f.list(who, FileQuery{Folders: []int64{hidden}}).Total; n != 0 {
 			t.Errorf("%s finds %d hidden files", who.Label, n)
 		}
 		if v, err := f.Versions(t.Context(), who, 1); err != nil || len(v.Groups) != 0 || v.Totals.Saving != 0 {

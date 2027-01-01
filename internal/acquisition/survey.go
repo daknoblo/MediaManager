@@ -477,6 +477,18 @@ func (s *Service) Improvements(ctx context.Context, actor domain.Actor) (Improve
 	return out, nil
 }
 
+// Alternatives returns the files something smaller or better was found for.
+func (s *Service) Alternatives(ctx context.Context, actor domain.Actor) (map[int64]bool, error) {
+	list, err := s.Improvements(ctx, actor)
+	out := map[int64]bool{}
+	for _, v := range list.List {
+		for _, f := range v.Have {
+			out[f.ID] = true
+		}
+	}
+	return out, err
+}
+
 // improvements judges what was found by what is there now: a file can have been replaced and
 // the profile changed since. The result is kept until one of them is different.
 func (s *Service) improvements(ctx context.Context, known []store.Surveyed, there map[surveyKey]bool) ([]Improvement, error) {

@@ -3,6 +3,7 @@ package inventory
 import (
 	"cmp"
 	"context"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -379,16 +380,23 @@ const (
 
 // FileQuery selects files.
 type FileQuery struct {
-	Query    string
-	Folder   int64
-	Show     string
-	Lines    int // class of resolution, 0 for all
-	Codec    string
-	Range    string
-	Language string
-	Sort     string
-	Page     int
-	Size     int // files per page, 0 for the usual number
+	Query   string
+	Folders []int64
+	Library bool // no downloads and nothing else
+	Show    string
+	// One of several values is enough. None is what is not known.
+	Lines     []string // classes of resolution
+	Codecs    []string
+	Ranges    []string
+	Languages []string
+	Formats   []string // ends of names
+	Least     int64    // bytes
+	Most      int64    // 0 for no limit
+	Better    bool     // the indexers have something smaller or better
+	Sort      string
+	Reverse   bool
+	Page      int
+	Size      int // files per page, 0 for the usual number
 }
 
 const filesPerPage = 50
@@ -422,8 +430,12 @@ type FileList struct {
 	Pages    int
 	Totals   Totals
 	Folders  []FolderState
+	Lines    []string
 	Codecs   []string
+	Ranges   []string
 	Language []string
+	Formats  []string
+	Better   bool // somebody may ask for what the indexers have
 	Progress *Progress
 	Failed   int // files that could not be examined
 }
@@ -472,22 +484,24 @@ func (s *Service) Files(ctx context.Context, actor domain.Actor, q FileQuery) (F
 	q.Query = strings.TrimSpace(q.Query)
 	out := FileList{Totals: v.totals, Folders: folders, Progress: s.Progress(actor)}
 	needle := strings.ToLower(q.Query)
-	codecs, languages := map[string]bool{}, map[string]bool{}
+	lines, codecs, ranges, languages, formats := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+	var better map[int64]bool
+	out.Better = s.alternatives != nil && actor.Can(domain.Download)
+	if q.Better = q.Better && out.Better; q.Better {
+		if better, err = s.alternatives(ctx, actor); err != nil {
+			return FileList{}, err
+		}
+	}
 	var rows []Row
 	for _, f := range v.files {
-		if f.Tech.Codec != "" {
-			codecs[f.Tech.Codec] = true
-		}
-		for _, a := range f.Tech.Audio {
-			if a.Language != "" {
-				languages[a.Language] = true
-			}
+		lines[linesOf(f)], codecs[cmp.Or(f.Tech.Codec, None)], ranges[cmp.Or(f.Tech.Range, None)], formats[Format(f)] = true, true, true, true
+		for _, l := range languagesOf(f) {
+			languages[l] = true
 		}
 		if f.Probe == domain.ProbeFailed || f.Probe == domain.ProbeRetry {
 			out.Failed++
 		}
-		if (q.Folder != 0 && f.FolderID != q.Folder) || (q.Codec != "" && f.Tech.Codec != q.Codec) || (q.Lines != 0 && Class(f.Tech.Lines()) != q.Lines) || (q.Range != "" && f.Tech.Range != q.Range) ||
-			(q.Language != "" && !slices.ContainsFunc(f.Tech.Audio, func(a domain.Track) bool { return a.Language == q.Language })) ||
+		if !q.matches(f) || (q.Better && !better[f.ID]) ||
 			(needle != "" && !strings.Contains(strings.ToLower(f.Folder+"/"+f.Path), needle) && !strings.Contains(strings.ToLower(f.TitleName), needle)) {
 			continue
 		}
@@ -512,6 +526,9 @@ func (s *Service) Files(ctx context.Context, actor domain.Actor, q FileQuery) (F
 		q.Sort = SortName
 	}
 	slices.SortStableFunc(rows, by)
+	if q.Reverse {
+		slices.Reverse(rows)
+	}
 	size := filesPerPage
 	if q.Size > 0 {
 		size = q.Size
@@ -521,15 +538,28 @@ func (s *Service) Files(ctx context.Context, actor domain.Actor, q FileQuery) (F
 	out.Query = q
 	from := (q.Page - 1) * size
 	out.Rows = rows[from:min(len(rows), from+size)]
-	for c := range codecs {
-		out.Codecs = append(out.Codecs, c)
-	}
-	for l := range languages {
-		out.Language = append(out.Language, l)
-	}
-	slices.Sort(out.Codecs)
-	slices.Sort(out.Language)
+	out.Lines, out.Codecs, out.Ranges, out.Language, out.Formats = values(lines), values(codecs), values(ranges), values(languages), values(formats)
+	slices.SortStableFunc(out.Lines, func(a, b string) int { return cmp.Compare(numeric(b), numeric(a)) })
 	return out, nil
+}
+
+// values returns what there is, with what is not known at the end.
+func values(set map[string]bool) []string {
+	unknown := set[None]
+	delete(set, None)
+	out := slices.Sorted(maps.Keys(set))
+	if unknown {
+		out = append(out, None)
+	}
+	return out
+}
+
+func numeric(text string) int {
+	n, err := strconv.Atoi(text)
+	if err != nil {
+		return 0
+	}
+	return n
 }
 
 // unclear reports whether a person has to say what a file is. Downloads are asked about

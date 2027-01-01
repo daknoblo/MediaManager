@@ -10,6 +10,7 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/acquisition/fakes"
 	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/inventory"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/store"
 )
@@ -390,5 +391,46 @@ func TestLoadingAfterConnectingIsUnsure(t *testing.T) {
 	}
 	if d := f.download(id); !d.Unsure {
 		t.Error("the mark is missing")
+	}
+}
+
+// The list of files can be reduced to those something was found for.
+func TestFilesWithAnAlternative(t *testing.T) {
+	f := newFixture(t, surveyIndexer())
+	f.files.WithAlternatives(f.Alternatives)
+	found := f.file("movies", domain.RoleMovies, false, "Glasshouse (2015).mkv", media.MediaMovie, 1, 30, 1080, "de", "en")
+	f.file("movies", domain.RoleMovies, false, "Concealed (2015).mkv", media.MediaMovie, 2, 30, 1080, "de", "en")
+	f.prow.Answer = func(q url.Values) []fakes.Offer {
+		if strings.Contains(q.Get("query"), "{tmdbid:1}") {
+			return []fakes.Offer{{Name: "Glasshouse.2015.German.DL.1080p.WEB.x265-GRP", Size: 5e9}}
+		}
+		return nil
+	}
+	f.surveyDaily(5)
+	for range 3 {
+		f.tick(surveyDay)
+	}
+	for who, want := range map[string][]int64{"loader": {found}, "viewer": nil} {
+		actor := f.loader
+		if who == "viewer" {
+			actor = f.viewer
+		}
+		l, err := f.files.Files(t.Context(), actor, inventory.FileQuery{Better: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if who == "viewer" { // for them it is no filter at all
+			if l.Total != 2 || l.Better {
+				t.Errorf("%d files", l.Total)
+			}
+			continue
+		}
+		var got []int64
+		for _, r := range l.Rows {
+			got = append(got, r.ID)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%v, want %v, asked %q", got, want, f.asks())
+		}
 	}
 }

@@ -99,6 +99,9 @@ type Service struct {
 	now     func() time.Time
 	// concealed is known by whoever loads files, see Conceal.
 	concealed func(ctx context.Context) (of func(at string, since time.Time) bool, mark string, err error)
+	// alternatives is known by whoever asks indexers, see WithAlternatives.
+	alternatives func(ctx context.Context, actor domain.Actor) (map[int64]bool, error)
+	read         func(ctx context.Context, folder int64)
 
 	publishing sync.Mutex // one snapshot after the other, so that the newest stays
 	naming     sync.Mutex // so that the same title is not stored twice
