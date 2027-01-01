@@ -97,6 +97,7 @@ bash scripts/network-drive-test.sh   # Samba and the Linux client; needs the ker
 | `internal/naming` | what a file name says: title, episode, cut, part, extra |
 | `internal/probe` | running `ffprobe` with limits |
 | `internal/quality` | comparing versions with the profile |
+| `internal/usage` | size of the libraries: daily measurement, sums, increase, estimate, import from enhancer |
 | `internal/inventory` | media folders, scan, titles of files, versions, who may see what |
 | `internal/gaps` | comparison of the inventory with the title model |
 | `internal/planning` | watchlists, calendar, providers, Discover, personal suggestions, cancellation check |

@@ -82,6 +82,7 @@ the port to them.
 | From | What you can take over |
 | --- | --- |
 | [AutoFileMover](https://github.com/daknoblo/AutoFileMover) | folder notes, patterns, threshold and AI hint from a copy of its database, see [sorting](sorting.md#take-over-from-autofilemover). Let it run beside the preview first |
+| enhancer | the history of sizes and confirmed savings from a copy of its database, see [files](files.md#take-over-the-history-from-enhancer) |
 | [waim](https://github.com/daknoblo/waim) or another MediaManager | the list of wanted titles, called *virtual collection* in waim: save *Export sync state* there under **Settings > Other** and choose the file under **Incoming > Wanted**. Titles are only added |
 | Netflix, Trakt, Prime Video, Disney+ and others | what each person has watched, see [history](planning.md#history) |
 
@@ -118,7 +119,7 @@ before the update still fits:
    `sha-…` tag, and run `docker compose up -d`.
 
 What happened after the update is missing then: wishes, decisions, hidden gaps, remembered search
-terms, comparisons, settings
+terms, measured sizes, comparisons, settings
 and what was found by searches. Files stay where they are. Loads that were handed over since then are known to
 SABnzbd, but no longer to MediaManager. You can update again at any time.
 

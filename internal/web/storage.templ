@@ -1,0 +1,483 @@
+package web
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/daknoblo/MediaManager/internal/i18n"
+	"github.com/daknoblo/MediaManager/internal/inventory"
+	"github.com/daknoblo/MediaManager/internal/media"
+	"github.com/daknoblo/MediaManager/internal/usage"
+)
+
+// statsTabs leads to the two parts of the statistics.
+templ statsTabs(t *i18n.Translator, storage bool) {
+	<nav class="flex flex-wrap gap-2" aria-label={ t.T("nav.stats") }>
+		<a class={ "chip", templ.KV("chip-active", !storage) } href="/stats"
+					if !storage {
+						aria-current="page"
+					}
+				>{ t.T("storage.tab.titles") }</a>
+		<a class={ "chip", templ.KV("chip-active", storage) } href="/stats/storage"
+					if storage {
+						aria-current="page"
+					}
+				>{ t.T("storage.tab.storage") }</a>
+	</nav>
+}
+
+templ Storage(d StorageData) {
+	@Page(d.Layout, storageBody(d))
+}
+
+templ storageBody(d StorageData) {
+	{{ t := d.Layout.T }}
+	<div class="grid gap-4">
+		<h1 class="text-lg font-semibold">{ t.T("storage.title") }</h1>
+		@statsTabs(t, true)
+		if d.Done {
+			<div role="status" class="alert-ok rounded-lg px-4 py-3 text-sm">{ t.T("storage.imported", d.Days, d.Events) }</div>
+		}
+		if len(d.Libraries) == 0 {
+			<div class="card grid justify-items-start gap-3 text-sm text-slate-300">
+				<p>{ t.T("storage.noLibraries") }</p>
+				if Administrator(ctx) {
+					<a class="btn-primary" href="/folders">{ t.T("files.chooseFolders") }</a>
+				}
+			</div>
+		} else {
+			@storageTotals(d)
+			@storageLibraries(d)
+			@storageHistory(d)
+			<div class="grid items-start gap-4 lg:grid-cols-2">
+				@storageMonths(d)
+				@storageTitles(d)
+			</div>
+			<section class="grid gap-3" aria-labelledby="storage-parts">
+				<div>
+					<h2 id="storage-parts" class="font-semibold">{ t.T("storage.parts") }</h2>
+					<p class="text-xs text-slate-500">{ t.T("storage.partsHint") }</p>
+				</div>
+				<div class="grid items-start gap-4 lg:grid-cols-2">
+					for _, g := range d.groups() {
+						@storageShares(t, g, int64(d.Files), d.Bytes)
+					}
+				</div>
+			</section>
+		}
+		if Administrator(ctx) {
+			<p class="text-sm text-slate-400">
+				{ t.T("storage.importHint") }
+				<a class="text-indigo-300 hover:underline" href="/stats/storage/import">{ t.T("storage.importOpen") }</a>
+			</p>
+		}
+	</div>
+}
+
+templ storageTotals(d StorageData) {
+	{{ t := d.Layout.T }}
+	<section class="card grid gap-4" aria-label={ t.T("storage.total") }>
+		<dl class="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+			@filesNumber(storageLink("sort", "size"), t.T("storage.total"), sizeText(t, d.Bytes), plural(t, "files.amount", d.Files))
+			@filesNumber("/changes", t.T("balance.title"), signedSize(t, d.Gained.Total().Bytes), t.T("storage.gainedHint"))
+			for _, v := range d.Drives {
+				<div class="rounded-lg bg-slate-900/60 p-3" data-drive>
+					<dt class="text-xs text-slate-400">{ t.T("storage.free") }</dt>
+					<dd class="text-xl font-semibold">{ sizeText(t, v.Free) }</dd>
+					<dd class="text-xs text-slate-500">{ t.T("storage.freeOf", sizeText(t, v.Capacity), portion(t, v.Free, v.Capacity)) }</dd>
+					if len(d.Drives) > 1 {
+						<dd class="text-xs text-slate-500 [overflow-wrap:anywhere]">{ strings.Join(v.Names, ", ") }</dd>
+					}
+					if v.Shared {
+						<dd class="text-xs text-slate-500">{ t.T("storage.shared") }</dd>
+					}
+				</div>
+				<div class="rounded-lg bg-slate-900/60 p-3" data-outlook>
+					<dt class="text-xs text-slate-400">{ t.T("storage.outlook") }</dt>
+					<dd class="font-semibold">{ outlook(t, v.Outlook) }</dd>
+					if v.Outlook.Enough {
+						<dd class="text-xs text-slate-500">{ t.T("storage.outlook.hint", signedChange(t, v.Outlook.Daily*30)) }</dd>
+					}
+				</div>
+			}
+		</dl>
+		if len(d.Drives) > 0 {
+			<p class="text-xs text-slate-500">{ t.T("storage.freeHint") }</p>
+		}
+	</section>
+}
+
+templ storageLibraries(d StorageData) {
+	{{ t := d.Layout.T }}
+	<section class="card grid gap-3" aria-labelledby="storage-libraries">
+		<h2 id="storage-libraries" class="font-semibold">{ t.T("storage.libraries") }</h2>
+		<ul class="grid gap-3 text-sm">
+			for _, l := range d.Libraries {
+				<li class="grid gap-1" data-library={ strconv.FormatInt(l.ID, 10) } data-bytes={ strconv.FormatInt(l.Size, 10) }>
+					<div class="flex flex-wrap items-baseline justify-between gap-x-3">
+						<span class="flex min-w-0 flex-wrap items-center gap-2">
+							<a class="font-medium text-slate-100 [overflow-wrap:anywhere] hover:underline" href={ templ.SafeURL("/files?folder=" + strconv.FormatInt(l.ID, 10)) }>{ l.Path }</a>
+							<span class="text-xs text-slate-500">{ t.T("folder.role." + string(l.Role)) }</span>
+							if l.AdminOnly {
+								@hiddenBadge(t)
+							}
+						</span>
+						<span><strong>{ sizeText(t, l.Size) }</strong> <span class="text-slate-400">{ portion(t, l.Size, d.Bytes) }</span></span>
+					</div>
+					@meterBar(width(l.Size, d.Bytes), "fill-indigo-500", "h-2 w-full")
+					<p class="flex flex-wrap gap-x-3 text-xs text-slate-500">
+						<span>{ plural(t, "files.amount", l.Files) }</span>
+						if l.Changed {
+							<span>{ t.T("storage.thisMonth", signedChange(t, l.Month)) }</span>
+						}
+						if l.Problem != "" {
+							<span class="text-amber-200">{ t.T("folder.problem." + l.Problem) }</span>
+						}
+					</p>
+				</li>
+			}
+		</ul>
+	</section>
+}
+
+templ storageHistory(d StorageData) {
+	{{ t := d.Layout.T }}
+	{{ c := d.chart() }}
+	<section id="history" class="card grid scroll-mt-24 gap-3" aria-labelledby="storage-history">
+		<h2 id="storage-history" class="font-semibold">{ t.T("storage.history", d.chosen()) }</h2>
+		if len(d.Libraries) > 1 {
+			<nav class="flex flex-wrap gap-2" aria-label={ t.T("files.folder") }>
+				<a class={ "chip", templ.KV("chip-active", d.Query.Folder == 0) } href={ templ.SafeURL(d.url(0, d.Query.Period)) }
+					if d.Query.Folder == 0 {
+						aria-current="page"
+					}
+				>{ t.T("storage.all") }</a>
+				for _, l := range d.Libraries {
+					<a class={ "chip", templ.KV("chip-active", d.Query.Folder == l.ID) } href={ templ.SafeURL(d.url(l.ID, d.Query.Period)) }
+					if d.Query.Folder == l.ID {
+						aria-current="page"
+					}
+				>{ l.Path }</a>
+				}
+			</nav>
+		}
+		if c.known == 0 {
+			<p class="text-sm text-slate-400">{ t.T("storage.noHistory") }</p>
+		} else {
+			<nav class="flex flex-wrap gap-2" aria-label={ t.T("storage.period") }>
+				for _, p := range []string{usage.PeriodQuarter, usage.PeriodYear, usage.PeriodAll} {
+					<a class={ "chip", templ.KV("chip-active", d.Query.Period == p) } href={ templ.SafeURL(d.url(d.Query.Folder, p)) }
+					if d.Query.Period == p {
+						aria-current="page"
+					}
+				>{ t.T("storage.period." + p) }</a>
+				}
+			</nav>
+			<figure class="grid gap-1">
+				<div class="flex justify-between text-xs text-slate-400"><span>{ sizeText(t, c.high) }</span><span>{ t.T("storage.now", sizeText(t, c.last.Bytes)) }</span></div>
+				<svg viewBox="0 0 1000 240" preserveAspectRatio="none" class="h-48 w-full rounded bg-slate-900/60 sm:h-60" role="img" aria-label={ d.summary(c) }>
+					for _, g := range c.gaps {
+						<rect class="chart-gap" x={ g.x } y="0" width={ g.width } height="240"></rect>
+					}
+					for _, y := range []string{"60", "120", "180"} {
+						<line class="chart-grid" x1="0" x2="1000" y1={ y } y2={ y }></line>
+					}
+					for _, l := range c.lines {
+						<path class={ "chart-line", templ.KV("chart-line-other", l.imported) } d={ l.path }></path>
+					}
+					for _, s := range c.spots {
+						<rect class="chart-spot" x={ s.x } y="0" width={ s.width } height="240"><title>{ s.text }</title></rect>
+					}
+				</svg>
+				<p class="text-xs text-slate-400">{ sizeText(t, c.low) }</p>
+				<div class="flex justify-between text-xs text-slate-400"><span>{ dayName(t, d.Chart[0].Day) }</span><span>{ dayName(t, d.Chart[len(d.Chart)-1].Day) }</span></div>
+				<figcaption class="text-sm text-slate-300">{ d.summary(c) }</figcaption>
+			</figure>
+			<ul class="grid gap-1 text-xs text-slate-500">
+				if c.low > 0 {
+					<li>{ t.T("storage.axis", sizeText(t, c.low)) }</li>
+				}
+				if len(c.gaps) > 0 {
+					<li>{ t.T("storage.gapHint") }</li>
+				}
+				if c.hasImported() {
+					<li>{ t.T("storage.importedLine") }</li>
+				}
+				for _, s := range d.Starts {
+					<li>
+						if s.Other {
+							{ t.T("storage.switched", dayName(t, s.Day), strings.Join(s.Names, ", ")) }
+						} else {
+							{ t.T("storage.started", dayName(t, s.Day), strings.Join(s.Names, ", ")) }
+						}
+					</li>
+				}
+				if late := d.unmeasured(); len(late) > 0 {
+					<li class="text-amber-200">{ t.T("storage.unmeasured", strings.Join(late, ", ")) }</li>
+				}
+			</ul>
+			<details>
+				<summary class="cursor-pointer text-sm text-slate-300">{ t.T("storage.table") }</summary>
+				<div class="mt-2 max-h-80 overflow-y-auto">
+					<table class="w-full text-left text-sm">
+						<thead class="text-xs uppercase tracking-wide text-slate-500">
+							<tr><th class="py-1 pr-3" scope="col">{ t.T("storage.day") }</th><th class="py-1 text-right" scope="col">{ t.T("files.size") }</th></tr>
+						</thead>
+						<tbody>
+							for i := len(d.Chart) - 1; i >= 0; i-- {
+								<tr>
+									<td class="py-0.5 pr-3 text-slate-400">{ dayName(t, d.Chart[i].Day) }</td>
+									<td class="py-0.5 text-right">
+										if d.Chart[i].Known {
+											{ sizeText(t, d.Chart[i].Bytes) }
+										} else {
+											<span class="text-slate-500">{ t.T("storage.gap") }</span>
+										}
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			</details>
+		}
+	</section>
+}
+
+templ storageMonths(d StorageData) {
+	{{ t := d.Layout.T }}
+	<section class="card grid gap-3" aria-labelledby="storage-months">
+		<div>
+			<h2 id="storage-months" class="font-semibold">{ t.T("storage.months", d.chosen()) }</h2>
+			<p class="text-xs text-slate-500">{ t.T("storage.monthsHint") }</p>
+		</div>
+		if len(d.Months) == 0 {
+			<p class="text-sm text-slate-400">{ t.T("storage.noMonths") }</p>
+		} else {
+			<table class="w-full text-left text-sm">
+				<thead class="sr-only">
+					<tr><th scope="col">{ t.T("balance.month") }</th><th scope="col">{ t.T("storage.change") }</th><td></td></tr>
+				</thead>
+				<tbody>
+					for _, m := range d.grown() {
+						<tr data-month={ m.Month.Month.Format("2006-01") } data-change={ strconv.FormatInt(m.Bytes, 10) }>
+							<td class="py-1 pr-3 align-top text-slate-400">
+								<span class="whitespace-nowrap">{ monthOfYear(t, m.Month.Month) }</span>
+								if m.current {
+									<span class="block text-xs text-slate-500">{ t.T("storage.soFar") }</span>
+								}
+							</td>
+							if m.Known {
+								<td class="whitespace-nowrap py-1 pr-3 text-right align-top font-medium">{ signedChange(t, m.Bytes) }</td>
+								<td class="w-full py-1 align-top">
+									<span class="mt-1.5 block">
+										if m.Bytes < 0 {
+											@meterBar(m.share, "fill-emerald-500", "h-2 w-full")
+										} else {
+											@meterBar(m.share, "fill-indigo-500", "h-2 w-full")
+										}
+									</span>
+									@monthNotes(t, m)
+								</td>
+							} else {
+								<td class="py-1 text-slate-500" colspan="2">{ t.T("storage.gap") }</td>
+							}
+						</tr>
+					}
+				</tbody>
+			</table>
+		}
+	</section>
+}
+
+templ monthNotes(t *i18n.Translator, m grownMonth) {
+	if !m.Since.IsZero() {
+		<span class="mt-1 block text-xs text-slate-500">{ t.T("storage.since", dayName(t, m.Since)) }</span>
+	}
+	if len(m.Missing) > 0 {
+		<span class="mt-1 block text-xs text-amber-200 [overflow-wrap:anywhere]">{ t.T("storage.without", strings.Join(m.Missing, ", ")) }</span>
+	}
+}
+
+templ storageTitles(d StorageData) {
+	{{ t := d.Layout.T }}
+	<section class="card grid gap-3" aria-labelledby="storage-titles">
+		<h2 id="storage-titles" class="font-semibold">{ t.T("storage.titles") }</h2>
+		if len(d.Titles) == 0 {
+			<p class="text-sm text-slate-400">{ t.T("storage.noTitles") }</p>
+		} else {
+			<ol class="grid gap-3 text-sm">
+				for _, v := range d.Titles {
+					<li class="grid gap-1" data-title-bytes={ strconv.FormatInt(v.Bytes, 10) }>
+						<div class="flex flex-wrap items-baseline justify-between gap-x-3">
+							<span class="min-w-0">
+								<a class="font-medium text-slate-100 [overflow-wrap:anywhere] hover:underline" href={ templ.SafeURL(media.TitlePath(v.Kind, v.TMDBID)) }>{ v.Name }</a>
+								if v.Year > 0 {
+									<span class="text-slate-400">({ strconv.Itoa(v.Year) })</span>
+								}
+								if v.Hidden {
+									@hiddenBadge(t)
+								}
+							</span>
+							<span><strong>{ sizeText(t, v.Bytes) }</strong> <span class="text-xs text-slate-500">{ plural(t, "files.amount", v.Files) }</span></span>
+						</div>
+						@meterBar(width(v.Bytes, d.Titles[0].Bytes), "fill-indigo-500", "h-1.5 w-full")
+					</li>
+				}
+			</ol>
+			<a class="btn-ghost justify-self-start" href={ templ.SafeURL(storageLink("sort", inventory.SortSize)) }>{ t.T("storage.largestFiles") }</a>
+		}
+	</section>
+}
+
+// storageShares shows one way to divide the files, by size and by number. Every line leads to
+// its files.
+templ storageShares(t *i18n.Translator, g shareGroup, files, bytes int64) {
+	<section class="card grid gap-3 text-sm" data-shares={ g.param }>
+		<div>
+			<h3 class="font-semibold">{ g.title }</h3>
+			if g.hint != "" {
+				<p class="text-xs text-slate-500">{ g.hint }</p>
+			}
+		</div>
+		if len(g.shares) == 0 {
+			<p class="text-slate-400">{ t.T("files.empty") }</p>
+		} else {
+			<ul class="grid gap-3">
+				for _, s := range g.shares {
+					<li data-share={ s.Value } data-files={ strconv.Itoa(s.Files) } data-bytes={ strconv.FormatInt(s.Bytes, 10) }>
+						<a class="group grid gap-1 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-400" href={ templ.SafeURL(storageLink(g.param, s.Value)) }>
+							<span class="font-medium text-slate-100 group-hover:underline">{ g.name(s.Value) }</span>
+							<span class="grid grid-cols-[3rem_minmax(0,1fr)_8.5rem] items-center gap-x-2 gap-y-1 text-xs">
+								<span class="text-slate-500">{ t.T("storage.bySize") }</span>
+								@meterBar(width(s.Bytes, bytes), "fill-indigo-500", "h-2 w-full")
+								<span class="text-right text-slate-300">{ sizeText(t, s.Bytes) } · { portion(t, s.Bytes, bytes) }</span>
+								<span class="text-slate-500">{ t.T("storage.byCount") }</span>
+								@meterBar(width(int64(s.Files), files), "fill-slate-400", "h-1 w-full")
+								<span class="text-right text-slate-400">{ strconv.Itoa(s.Files) } · { portion(t, int64(s.Files), files) }</span>
+							</span>
+						</a>
+					</li>
+				}
+			</ul>
+		}
+	</section>
+}
+
+templ StorageImport(d StorageImportData) {
+	@Page(d.Layout, storageImportBody(d))
+}
+
+templ storageImportBody(d StorageImportData) {
+	{{ t := d.Layout.T }}
+	<div class="grid gap-4">
+		<a class="justify-self-start text-sm text-slate-400 hover:text-slate-200" href="/stats/storage">← { t.T("storage.tab.storage") }</a>
+		<div>
+			<h1 class="text-2xl font-semibold">{ t.T("storage.import.title") }</h1>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("storage.import.hint") }</p>
+		</div>
+		if d.Error != "" {
+			<div role="alert" class="alert-error rounded-lg px-4 py-3 text-sm">{ t.T("storage.import.error." + d.Error) }</div>
+		}
+		if d.Changed {
+			<div role="status" class="alert-ok rounded-lg px-4 py-3 text-sm">{ t.T("storage.import.changed") }</div>
+		}
+		if d.Forgotten {
+			<div role="status" class="alert-ok rounded-lg px-4 py-3 text-sm">{ t.T("storage.import.forgotten") }</div>
+		}
+		if d.Found == nil {
+			<form method="post" action="/stats/storage/import" enctype="multipart/form-data" class="card grid gap-3 text-sm">
+				@MutationEpoch()
+				<label class="grid gap-1">
+					<span class="text-slate-300">{ t.T("storage.import.file") }</span>
+					<input class="input input-file" type="file" name="file" accept=".db,.sqlite,.sqlite3" required/>
+				</label>
+				<label class="grid gap-1">
+					<span class="text-slate-300">{ t.T("storage.import.wal") }</span>
+					<input class="input input-file" type="file" name="wal"/>
+					<span class="text-xs text-slate-500">{ t.T("storage.import.walHint") }</span>
+				</label>
+				<button class="btn-primary justify-self-start" type="submit">{ t.T("takeover.read") }</button>
+				<p class="text-xs text-slate-500">{ t.T("storage.import.private") }</p>
+			</form>
+			if d.Taken {
+				<form method="post" action="/stats/storage/import/forget" class="card grid justify-items-start gap-3 text-sm">
+					@MutationEpoch()
+					<p class="text-slate-300">{ t.T("storage.import.forgetHint") }</p>
+					<label class="flex items-center gap-2">
+						<input type="checkbox" class="checkbox" required/>
+						<span>{ t.T("storage.import.forgetSure") }</span>
+					</label>
+					<button class="btn-ghost" type="submit">{ t.T("storage.import.forget") }</button>
+				</form>
+			}
+		} else {
+			@storagePreview(t, *d.Found)
+		}
+	</div>
+}
+
+templ storagePreview(t *i18n.Translator, f usage.Import) {
+	<form method="post" action="/stats/storage/import/apply" class="grid gap-4">
+		@MutationEpoch()
+		<input type="hidden" name="id" value={ f.ID }/>
+		if f.Broken > 0 {
+			<p class="text-sm text-amber-200">{ plural(t, "storage.import.broken", f.Broken) }</p>
+		}
+		for _, v := range f.Folders {
+			<section class="card grid gap-3 text-sm" data-import={ strconv.FormatInt(v.ID, 10) }>
+				<div>
+					<h2 class="font-semibold [overflow-wrap:anywhere]">{ v.Name }</h2>
+					<p class="text-slate-400">
+						if v.Days > v.Empty {
+							{ t.T("storage.import.measured", v.Days, dayName(t, v.First), dayName(t, v.Last), sizeText(t, v.Bytes)) }
+						} else {
+							{ t.T("storage.import.noDays") }
+						}
+						if v.Savings > 0 {
+							{ t.T("storage.import.saved", v.Savings, signedSize(t, v.Gained)) }
+						}
+					</p>
+				</div>
+				<label class="grid gap-1">
+					<span class="text-slate-300">{ t.T("storage.import.target") }</span>
+					<select class="select-filter w-full" name={ targetName(v.ID) }>
+						<option value="0">{ t.T("storage.import.leave") }</option>
+						for _, g := range f.Targets {
+							<option value={ strconv.FormatInt(g.ID, 10) } selected?={ g.ID == v.Target }>{ g.Path } ({ sizeText(t, g.Bytes) })</option>
+						}
+					</select>
+				</label>
+				if v.Target > 0 {
+					<ul class="grid gap-1 text-slate-300">
+						<li data-new={ strconv.Itoa(v.New) }>{ t.T("storage.import.new", v.New) }</li>
+						if v.Later > 0 {
+							<li class="text-slate-400">{ t.T("storage.import.later", v.Later) }</li>
+						}
+						if v.Present > 0 {
+							<li class="text-slate-400">{ t.T("storage.import.present", v.Present) }</li>
+						}
+						if v.Empty > 0 {
+							<li class="text-slate-400">{ t.T("storage.import.empty", v.Empty) }</li>
+						}
+						if v.Savings > 0 {
+							<li data-savings={ strconv.Itoa(v.NewSave) }>{ t.T("storage.import.newSaved", v.NewSave, signedSize(t, v.NewGain)) }</li>
+						}
+						if v.Counted > 0 {
+							<li class="text-slate-400">{ t.T("storage.import.counted", v.Counted) }</li>
+						}
+						if v.Differs {
+							<li class="text-amber-200">{ t.T("storage.import.differs") }</li>
+						}
+					</ul>
+				}
+			</section>
+		}
+		<p class="text-sm text-slate-400">{ t.T("storage.import.only") }</p>
+		<div class="flex flex-wrap gap-2">
+			<button class="btn-primary" type="submit">{ t.T("takeover.apply") }</button>
+			<button class="btn-ghost" type="submit" name="show" value="1">{ t.T("storage.import.show") }</button>
+			<a class="btn-ghost" href="/stats/storage">{ t.T("plan.cancel") }</a>
+		</div>
+	</form>
+}

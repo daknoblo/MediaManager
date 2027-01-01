@@ -131,6 +131,54 @@ If an [AI](configuration.md#ai) is set up and allowed here, people with the modu
 *Sort* can ask for its opinion on a title. It receives technical data only, no
 titles, file names or folders, and only when somebody presses the button.
 
+## Storage statistics
+
+**Library > Statistics > Storage** shows how much space the libraries take, how that changed, which
+titles are the largest and what the files consist of: resolution, codec, HDR and languages, each
+by size and by number. Every line leads to its files. Download folders and *Other* do not count. Space
+gained by replacing and deleting is the same number as under **Library > File changes**. The page needs the
+module *View the library*, and nobody sees a sum that contains a folder for administrators without
+being one.
+
+- **Measured once a day**, whether somebody opens the page or not. A day belongs to the time zone of the
+  container (`TZ`).
+- **Gaps instead of wrong numbers.** If a folder was not mounted or could not be read completely, or
+  the last reading is overdue, there is no measurement. The sum of all libraries has a gap then as well. If you
+  start the reading by hand only, there is a measurement for the day of a reading and the one after.
+- **Increase per month** compares measurements of the same library. A new library is no increase. If
+  nothing was measured for more than a month, the change says since when it counts.
+- **Kept:** every day for half a year, then one measurement a week up to two years, then one a month.
+  That never changes the increase of a month. Removing a folder keeps its history for the case that it comes
+  back, unless it was for administrators only.
+- **Free space and how long it lasts** are for administrators: together with the sizes they would tell
+  others what hidden folders take. They come from the file system and are missing if it cannot be
+  trusted, such as on network drives that always say the same. The estimate goes on with the increase
+  of the last half year and needs two months of measurements of every library on that drive.
+
+### Take over the history from enhancer
+
+**Library > Statistics > Storage > Take over the history from enhancer** reads the sizes and the confirmed
+savings from a copy of its database. Only administrators can do that.
+
+1. Stop enhancer, or copy both files at once while it runs.
+2. Take `enhancer.db` from its `appdata`, and `enhancer.db-wal` if it exists. Together they can
+   have 256 MB.
+3. Choose them and check the preview: which library belongs to which media folder, how many days are new and
+   what is left out. Nothing is stored before you confirm.
+
+Days on which MediaManager measured itself stay as they are, and so do files it has deleted and
+counted itself. A second import only adds what is missing, and the same page removes everything
+that was taken over. enhancer and MediaManager may count different files. The jump between them is
+therefore no increase. Keys, orders and ratings in the copy are not read, and the copy is deleted
+after reading.
+
+## Filters
+
+Several values of a filter are alternatives: *4K* and *1080p* show both. Different filters apply
+together. *Unknown* finds files that could not be examined. **With an alternative found** shows
+files the [scheduled check](downloads.md#scheduled-check) has something smaller or better for, and
+needs the module *Manage downloads*.
+
 ## Media server and folders
 
 A title or episode counts as available if a media server or a visible media folder has

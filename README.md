@@ -44,6 +44,8 @@ administrator decides when that is more than a preview.
 - **One search for everything:** at the top of every page, with typing errors, original titles,
   years and episodes. It says at once what is there, on its way, incomplete or wished for, and
   what to do next.
+- **Storage statistics:** size of each library and its history, increase per month, largest titles,
+  and what the files consist of. Gaps instead of wrong numbers if a drive was missing.
 - **Search and downloads:** finds releases through Prowlarr for gaps, wishes and titles
   that could be smaller or better, explains which ones fit your quality profile, and hands
   the one you confirm over to SABnzbd. The words it searches for can be changed and kept for a

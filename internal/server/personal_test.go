@@ -31,6 +31,11 @@ func (f *accessFixture) upload(t *testing.T, email string, file []byte) (code in
 // uploadWith hands in a file with further fields of the form.
 func (f *accessFixture) uploadWith(t *testing.T, email string, file []byte, fields ...string) *httptest.ResponseRecorder {
 	t.Helper()
+	return f.uploadTo(t, importPath, email, file, fields...)
+}
+
+func (f *accessFixture) uploadTo(t *testing.T, path, email string, file []byte, fields ...string) *httptest.ResponseRecorder {
+	t.Helper()
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	_ = form.WriteField("_epoch", f.cfg.Gate().Token())
@@ -43,7 +48,7 @@ func (f *accessFixture) uploadWith(t *testing.T, email string, file []byte, fiel
 	}
 	_, _ = part.Write(file)
 	_ = form.Close()
-	return f.send("POST", importPath, email, nil, func(r *http.Request) {
+	return f.send("POST", path, email, nil, func(r *http.Request) {
 		r.Body, r.ContentLength = io.NopCloser(&body), int64(body.Len())
 		r.Header.Set("Content-Type", form.FormDataContentType())
 	})

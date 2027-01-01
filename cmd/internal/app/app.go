@@ -37,6 +37,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/store"
 	"github.com/daknoblo/MediaManager/internal/tasks"
 	"github.com/daknoblo/MediaManager/internal/titles"
+	"github.com/daknoblo/MediaManager/internal/usage"
 	"github.com/daknoblo/MediaManager/internal/wishes"
 )
 
@@ -150,9 +151,12 @@ func New(o Options) (_ *App, err error) {
 		return nil, err
 	}
 
+	files.WithAlternatives(acquire.Alternatives)
+
 	ways := chain.New(chain.Parts{Acquisition: acquire, Sorting: sorter, Files: files, Library: lib, Titles: model, Wishes: wish, Changes: changes})
 
 	services := server.Services{
+		Usage:       usage.New(st, files, changes, reader, queue, logger),
 		Files:       files,
 		Library:     lib,
 		Planning:    plan,

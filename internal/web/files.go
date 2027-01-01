@@ -40,15 +40,154 @@ func (d FilesData) url(change func(*inventory.FileQuery)) string {
 	q := d.List.Query
 	q.Page = 0
 	change(&q)
-	sorting := q.Sort
-	if sorting == inventory.SortName {
-		sorting = ""
+	return filesURL(q)
+}
+
+// LibraryFolders is the value of the filter for folders that means every library.
+const LibraryFolders = "library"
+
+func filesURL(q inventory.FileQuery) string {
+	out := url.Values{}
+	set := func(name string, values ...string) {
+		for _, v := range values {
+			if v != "" {
+				out.Add(name, v)
+			}
+		}
 	}
-	folder := ""
-	if q.Folder > 0 {
-		folder = strconv.FormatInt(q.Folder, 10)
+	set("q", q.Query)
+	if q.Library {
+		set("folder", LibraryFolders)
 	}
-	return link("/files", "q", q.Query, "folder", folder, "show", q.Show, "lines", number(q.Lines), "codec", q.Codec, "range", q.Range, "language", q.Language, "sort", sorting, "page", number(q.Page))
+	for _, id := range q.Folders {
+		set("folder", strconv.FormatInt(id, 10))
+	}
+	set("show", q.Show)
+	set("lines", q.Lines...)
+	set("codec", q.Codecs...)
+	set("range", q.Ranges...)
+	set("language", q.Languages...)
+	set("format", q.Formats...)
+	set("min", gigabytes(q.Least))
+	set("max", gigabytes(q.Most))
+	if q.Better {
+		set("better", "1")
+	}
+	if q.Sort != inventory.SortName {
+		set("sort", q.Sort)
+	}
+	if q.Reverse {
+		set("reverse", "1")
+	}
+	set("page", number(q.Page))
+	if len(out) == 0 {
+		return "/files"
+	}
+	return "/files?" + out.Encode()
+}
+
+// gigabytes is a size the way the filter takes it.
+func gigabytes(bytes int64) string {
+	if bytes <= 0 {
+		return ""
+	}
+	return strconv.FormatFloat(float64(bytes)/1e9, 'f', -1, 64)
+}
+
+// facet is a filter with several values of which one is enough.
+type facet struct {
+	param   string
+	title   string
+	options []facetOption
+	chosen  int
+}
+
+type facetOption struct {
+	value, label string
+	chosen       bool
+	without      string // the address without this value
+}
+
+func (d FilesData) facets() []facet {
+	t, q := d.Layout.T, d.List.Query
+	var out []facet
+	add := func(param, title string, values, chosen []string, name func(string) string, set func(*inventory.FileQuery, []string)) {
+		f := facet{param: param, title: title}
+		for _, v := range chosen {
+			if !slices.Contains(values, v) {
+				values = append(slices.Clone(values), v) // nothing has it any more, but it still filters
+			}
+		}
+		for _, v := range values {
+			o := facetOption{value: v, label: name(v), chosen: slices.Contains(chosen, v)}
+			if v == inventory.None {
+				o.label = t.T("storage.unknown")
+			}
+			if o.chosen {
+				f.chosen++
+				o.without = d.url(func(q *inventory.FileQuery) {
+					set(q, slices.DeleteFunc(slices.Clone(chosen), func(c string) bool { return c == v }))
+				})
+			}
+			f.options = append(f.options, o)
+		}
+		if len(f.options) > 0 {
+			out = append(out, f)
+		}
+	}
+	names := map[string]string{LibraryFolders: t.T("files.onlyLibraries")}
+	folders := []string{LibraryFolders}
+	for _, f := range d.List.Folders {
+		id := strconv.FormatInt(f.ID, 10)
+		names[id] = f.Path
+		folders = append(folders, id)
+	}
+	var in []string
+	if q.Library {
+		in = append(in, LibraryFolders)
+	}
+	for _, id := range q.Folders {
+		if v := strconv.FormatInt(id, 10); names[v] != "" {
+			in = append(in, v)
+		}
+	}
+	add("folder", t.T("files.folder"), folders, in, func(v string) string { return names[v] }, func(q *inventory.FileQuery, list []string) {
+		q.Library, q.Folders = slices.Contains(list, LibraryFolders), nil
+		for _, v := range list {
+			if id, err := strconv.ParseInt(v, 10, 64); err == nil {
+				q.Folders = append(q.Folders, id)
+			}
+		}
+	})
+	add("lines", t.T("files.resolution"), d.List.Lines, q.Lines, linesName, func(q *inventory.FileQuery, list []string) { q.Lines = list })
+	add("codec", t.T("files.codec"), d.List.Codecs, q.Codecs, codecText, func(q *inventory.FileQuery, list []string) { q.Codecs = list })
+	add("range", t.T("files.range"), d.List.Ranges, q.Ranges, rangeText, func(q *inventory.FileQuery, list []string) { q.Ranges = list })
+	add("language", t.T("files.language"), d.List.Language, q.Languages, func(v string) string { return languageText(t, v) }, func(q *inventory.FileQuery, list []string) { q.Languages = list })
+	add("format", t.T("files.format"), d.List.Formats, q.Formats, strings.ToUpper, func(q *inventory.FileQuery, list []string) { q.Formats = list })
+	return out
+}
+
+// active are the filters in force, each with the address without it.
+func (d FilesData) active() []facetOption {
+	t, q := d.Layout.T, d.List.Query
+	var out []facetOption
+	for _, f := range d.facets() {
+		for _, o := range f.options {
+			if o.chosen {
+				out = append(out, o)
+			}
+		}
+	}
+	if q.Least > 0 {
+		out = append(out, facetOption{label: t.T("files.from", sizeText(t, q.Least)), without: d.url(func(q *inventory.FileQuery) { q.Least = 0 })})
+	}
+	if q.Most > 0 {
+		out = append(out, facetOption{label: t.T("files.upTo", sizeText(t, q.Most)), without: d.url(func(q *inventory.FileQuery) { q.Most = 0 })})
+	}
+	if q.Better {
+		out = append(out, facetOption{label: t.T("files.better"), without: d.url(func(q *inventory.FileQuery) { q.Better = false })})
+	}
+	return out
 }
 
 func (d FilesData) page(n int) string {
@@ -57,7 +196,7 @@ func (d FilesData) page(n int) string {
 
 func (d FilesData) filtered() bool {
 	q := d.List.Query
-	return q.Query != "" || q.Folder != 0 || q.Show != "" || q.Lines != 0 || q.Codec != "" || q.Range != "" || q.Language != ""
+	return q.Query != "" || q.Show != "" || len(d.active()) > 0
 }
 
 // FileData is the model of one file.

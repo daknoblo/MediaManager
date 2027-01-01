@@ -146,6 +146,12 @@ func (s *Store) RemoveFolder(ctx context.Context, id int64) error {
 			if _, err := q.ExecContext(ctx, `DELETE FROM folder_notes WHERE mm_inside(path || '/', ?1)`, path); err != nil {
 				return fmt.Errorf("store: remove notes: %w", err)
 			}
+			if _, err := q.ExecContext(ctx, `DELETE FROM size_points WHERE place = ?`, path); err != nil {
+				return fmt.Errorf("store: remove sizes: %w", err)
+			}
+			if _, err := q.ExecContext(ctx, `UPDATE imported_savings SET concealed = 1 WHERE place = ?`, path); err != nil {
+				return fmt.Errorf("store: conceal savings: %w", err)
+			}
 		}
 		// Nothing is to go there any more.
 		if _, err := q.ExecContext(ctx, `UPDATE intake_items SET proposal = '{}', signature = CASE WHEN state IN ('done', 'kept') THEN signature ELSE '' END, state = CASE WHEN state IN ('review', 'certain') THEN 'waiting' ELSE state END

@@ -62,6 +62,9 @@ func (s *Service) scan(ctx context.Context, p scanPayload) error {
 	if err != nil {
 		return err
 	}
+	if code == "" && s.read != nil {
+		s.read(ctx, folder.ID)
+	}
 	if p.Manual {
 		if err := s.store.RetryDoubtful(ctx, folder.ID); err != nil {
 			return err

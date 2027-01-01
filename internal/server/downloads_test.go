@@ -92,7 +92,7 @@ func (f *downloadsFixture) save(t *testing.T, service string, form url.Values) {
 	}
 }
 
-func (f *downloadsFixture) page(t *testing.T, path, user string) string {
+func (f *accessFixture) page(t *testing.T, path, user string) string {
 	t.Helper()
 	w := f.send("GET", path, user, nil)
 	if w.Code != http.StatusOK {

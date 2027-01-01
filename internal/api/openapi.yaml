@@ -175,6 +175,9 @@ paths:
                         type: "integer"
                       downloads_bytes:
                         type: "integer"
+                      earlier_bytes:
+                        description: "with enhancer, taken over from there"
+                        type: "integer"
                       files:
                         description: "deleted so far"
                         type: "integer"
@@ -188,6 +191,7 @@ paths:
                       - "replaced_bytes"
                       - "versions_bytes"
                       - "downloads_bytes"
+                      - "earlier_bytes"
                     type: "object"
                 required:
                   - "library"
@@ -1343,15 +1347,65 @@ paths:
       description: "Video files of the media folders with resolution, codec, dynamic range, audio and size. Needs library.view."
       parameters:
         -
+          name: "codecs"
+          in: "query"
+          description: "such as hevc, h264 or av1; - for unknown"
+          schema:
+            items:
+              type: "string"
+            type:
+              - "null"
+              - "array"
+        -
           name: "cursor"
           in: "query"
           description: "next_cursor of the previous answer, to continue a list"
           schema:
             type: "string"
         -
+          name: "dynamic_ranges"
+          in: "query"
+          description: "as in the answer; - for unknown"
+          schema:
+            items:
+              type: "string"
+            type:
+              - "null"
+              - "array"
+        -
+          name: "formats"
+          in: "query"
+          description: "end of the file name, such as mkv"
+          schema:
+            items:
+              type: "string"
+            type:
+              - "null"
+              - "array"
+        -
+          name: "languages"
+          in: "query"
+          description: "of the sound, such as de or en; - for unknown"
+          schema:
+            items:
+              type: "string"
+            type:
+              - "null"
+              - "array"
+        -
           name: "limit"
           in: "query"
           description: "at most so many entries, 200 by default and 5000 at most"
+          schema:
+            type: "integer"
+        -
+          name: "max_bytes"
+          in: "query"
+          schema:
+            type: "integer"
+        -
+          name: "min_bytes"
+          in: "query"
           schema:
             type: "integer"
         -
@@ -1360,6 +1414,22 @@ paths:
           description: "part of the path or title"
           schema:
             type: "string"
+        -
+          name: "resolutions"
+          in: "query"
+          description: "2160, 1440, 1080, 720, 576 or 480; - for unknown. Of several values one is enough, here and below"
+          schema:
+            items:
+              type: "string"
+            type:
+              - "null"
+              - "array"
+        -
+          name: "reverse"
+          in: "query"
+          description: "the other way round"
+          schema:
+            type: "boolean"
         -
           name: "show"
           in: "query"
@@ -1387,6 +1457,12 @@ paths:
               - "saving"
               - "new"
             type: "string"
+        -
+          name: "with_alternative"
+          in: "query"
+          description: "only files list_improvements has something for; needs downloads"
+          schema:
+            type: "boolean"
       responses:
         "200":
           description: "OK"

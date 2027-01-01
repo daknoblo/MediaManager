@@ -16,6 +16,7 @@ templ statsBody(d StatsData) {
 				<p class="text-sm text-slate-400">{ d.Layout.T.T("stats.asOf", d.LastScan) }</p>
 			}
 		</div>
+		@statsTabs(d.Layout.T, false)
 		<p class="text-sm text-slate-400">{ d.Layout.T.T("sources.metrics") }</p>
 		if !d.HasData {
 			if d.DataState != DataUnconfigured {

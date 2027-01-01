@@ -86,6 +86,7 @@ type Overview struct {
 		Replaced  int64 `json:"replaced_bytes"`
 		Versions  int64 `json:"versions_bytes"`
 		Downloads int64 `json:"downloads_bytes"`
+		Earlier   int64 `json:"earlier_bytes" jsonschema:"with enhancer, taken over from there"`
 	} `json:"space_gained"`
 	Services struct {
 		SABnzbd  ServiceState `json:"sabnzbd"`
@@ -120,7 +121,7 @@ func (a *Service) overview(ctx context.Context, actor domain.Actor, _ *call, _ e
 		return out, err
 	}
 	g := &out.Gained
-	g.Files, g.Bytes, g.Replaced, g.Versions, g.Downloads = b.Total().Files, b.Total().Bytes, b.Replaced.Bytes, b.Versions.Bytes, b.Downloads.Bytes
+	g.Files, g.Bytes, g.Replaced, g.Versions, g.Downloads, g.Earlier = b.Total().Files, b.Total().Bytes, b.Replaced.Bytes, b.Versions.Bytes, b.Downloads.Bytes, b.Earlier.Bytes
 	d, err := a.Acquisition.Totals(ctx, actor)
 	if err != nil {
 		return out, err
@@ -516,6 +517,16 @@ type filesInput struct {
 	Query string `json:"query,omitempty" jsonschema:"part of the path or title"`
 	Show  string `json:"show,omitempty" jsonschema:"empty for all, versions, profile (does not fit the quality profile), review (unclear), extras, pending (not examined) or missing"`
 	Sort  string `json:"sort,omitempty" jsonschema:"name (default), size, rate (size per hour), saving or new"`
+
+	Reverse     bool     `json:"reverse,omitempty" jsonschema:"the other way round"`
+	Resolutions []string `json:"resolutions,omitempty" jsonschema:"2160, 1440, 1080, 720, 576 or 480; - for unknown. Of several values one is enough, here and below"`
+	Codecs      []string `json:"codecs,omitempty" jsonschema:"such as hevc, h264 or av1; - for unknown"`
+	Ranges      []string `json:"dynamic_ranges,omitempty" jsonschema:"as in the answer; - for unknown"`
+	Languages   []string `json:"languages,omitempty" jsonschema:"of the sound, such as de or en; - for unknown"`
+	Formats     []string `json:"formats,omitempty" jsonschema:"end of the file name, such as mkv"`
+	Least       int64    `json:"min_bytes,omitempty"`
+	Most        int64    `json:"max_bytes,omitempty"`
+	Better      bool     `json:"with_alternative,omitempty" jsonschema:"only files list_improvements has something for; needs downloads"`
 	Listing
 }
 
@@ -526,7 +537,8 @@ type fileList struct {
 }
 
 func (a *Service) listFiles(ctx context.Context, actor domain.Actor, _ *call, in filesInput) (fileList, error) {
-	list, err := a.Files.Files(ctx, actor, inventory.FileQuery{Query: in.Query, Show: in.Show, Sort: in.Sort, Size: 1 << 30})
+	list, err := a.Files.Files(ctx, actor, inventory.FileQuery{Query: in.Query, Show: in.Show, Sort: in.Sort, Size: 1 << 30,
+		Reverse: in.Reverse, Lines: in.Resolutions, Codecs: in.Codecs, Ranges: in.Ranges, Languages: in.Languages, Formats: in.Formats, Least: in.Least, Most: in.Most, Better: in.Better})
 	if err != nil {
 		return fileList{}, err
 	}

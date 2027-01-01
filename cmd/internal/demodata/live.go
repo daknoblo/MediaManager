@@ -2,6 +2,7 @@ package demodata
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -109,7 +110,7 @@ func Live(ctx context.Context, st *store.Store, dataDir, mediaDir string, sabnzb
 			return err
 		}
 	}
-	for _, step := range []func(context.Context, *store.Store) error{drawSuggestions, compared, changed, surveyed, gaps} {
+	for _, step := range []func(context.Context, *store.Store) error{drawSuggestions, compared, changed, surveyed, gaps, measured} {
 		if err := step(ctx, st); err != nil {
 			return err
 		}
@@ -325,4 +326,53 @@ func gaps(ctx context.Context, st *store.Store) error {
 		}
 	}
 	return nil
+}
+
+// measured is how the libraries grew: first as enhancer saw it, then measured by this application,
+// with some days on which a drive was missing.
+func measured(ctx context.Context, st *store.Store) error {
+	folders, err := st.Folders(ctx)
+	if err != nil {
+		return err
+	}
+	today := time.Now()
+	var before, own []store.SizePoint
+	for _, f := range folders {
+		if !f.Role.Library() {
+			continue
+		}
+		size, err := st.FolderSize(ctx, f.ID)
+		if err != nil {
+			return err
+		}
+		age, switched := 430, 210 // days
+		if f.AdminOnly {
+			age, switched = 80, 80
+		}
+		for ago := age; ago >= 0; ago-- {
+			if f.Role == domain.RoleSeries && ago > 41 && ago < 63 {
+				continue // the drive was missing
+			}
+			// A little more every day, and much more once in a while.
+			steps := float64(age-ago)*0.5 + float64((age-ago)/23*23)*0.5
+			share := 0.55 + 0.45*steps/(float64(age)*0.5+float64(age/23*23)*0.5)
+			p := store.SizePoint{Place: f.Path, Day: today.AddDate(0, 0, -ago).Format(time.DateOnly), Bytes: int64(share * float64(size.Bytes)), Files: size.Files}
+			if ago > switched {
+				p.Bytes = p.Bytes * 97 / 100 // it counts fewer kinds of files
+				before = append(before, p)
+				continue
+			}
+			p.Drive = "1:demo"
+			p.Free, p.Capacity = sql.NullInt64{Int64: int64(38*gigabyte) + int64(1-share)*size.Bytes, Valid: true}, sql.NullInt64{Int64: 250 * gigabyte, Valid: true}
+			own = append(own, p)
+		}
+	}
+	saved := []store.ImportedSaving{
+		{Key: "demo1", Place: "movies", Bytes: 7_730_000_000, At: today.AddDate(0, 0, -260)},
+		{Key: "demo2", Place: "movies", Bytes: 4_190_000_000, At: today.AddDate(0, 0, -228)},
+	}
+	if _, _, err := st.ImportSizes(ctx, before, saved); err != nil {
+		return err
+	}
+	return st.SaveSizes(ctx, own)
 }

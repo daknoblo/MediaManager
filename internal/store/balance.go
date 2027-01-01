@@ -3,7 +3,9 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/daknoblo/MediaManager/internal/domain"
@@ -19,6 +21,9 @@ type Freed struct {
 	For     int   // step that brought what is there instead, or -1
 	Instead int64 // its size
 }
+
+// FreedElsewhere is the kind of what was gained with another program and taken over.
+const FreedElsewhere domain.PlanKind = "elsewhere"
 
 // Freed returns every file that was really deleted, without what only administrators may
 // know about if all is not set.
@@ -36,6 +41,32 @@ func (s *Store) Freed(ctx context.Context, all bool) ([]Freed, error) {
 		var at sql.NullString
 		if err := rows.Scan(&v.Plan, &v.Kind, &v.Size, &v.Rule, &at, &v.For, &v.Instead); err != nil {
 			return nil, fmt.Errorf("store: read deleted files: %w", err)
+		}
+		v.At = parseStamp(at)
+		out = append(out, v)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, fmt.Errorf("store: read deleted files: %w", err)
+	}
+	more, err := s.freedElsewhere(ctx, all)
+	out = append(out, more...)
+	slices.SortStableFunc(out, func(a, b Freed) int { return a.At.Compare(b.At) })
+	return out, err
+}
+
+// freedElsewhere returns what was taken over. Others only see what belongs to folders they see.
+func (s *Store) freedElsewhere(ctx context.Context, all bool) ([]Freed, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT v.bytes, v.at FROM imported_savings v WHERE ?1 OR (v.concealed = 0 AND EXISTS (SELECT 1 FROM folders d WHERE d.path = v.place AND d.admin_only = 0))`, all)
+	if err != nil {
+		return nil, fmt.Errorf("store: read savings: %w", err)
+	}
+	defer rows.Close()
+	var out []Freed
+	for rows.Next() {
+		v := Freed{Kind: FreedElsewhere, For: -1}
+		var at sql.NullString
+		if err := rows.Scan(&v.Size, &at); err != nil {
+			return nil, fmt.Errorf("store: read savings: %w", err)
 		}
 		v.At = parseStamp(at)
 		out = append(out, v)
