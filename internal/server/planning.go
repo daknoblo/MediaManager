@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/daknoblo/MediaManager/internal/auth"
 	"github.com/daknoblo/MediaManager/internal/chain"
@@ -326,13 +327,18 @@ func discoverFilter(q url.Values) planning.Filter {
 	first := q.Get("f") == ""
 	flag := func(key string) bool { return first || q.Get(key) == "1" }
 	return planning.Filter{
-		Query: q.Get("q"), Kind: mediaKind(q.Get("kind")), Genre: max(0, num("genre")), YearFrom: num("from"), YearTo: num("to"), MinRating: rating,
+		Kind: mediaKind(q.Get("kind")), Genre: max(0, num("genre")), YearFrom: num("from"), YearTo: num("to"), MinRating: rating,
 		Provider: q.Get("provider"), Subscribed: q.Get("subscribed") == "1", New: q.Get("new") == "1", Sort: q.Get("sort"), Page: num("page"),
 		HideOwned: flag("owned"), HideWatched: flag("watched"), HideAbandoned: flag("dropped"),
 	}
 }
 
 func (s *Server) handleDiscover(w http.ResponseWriter, r *http.Request) {
+	if q := strings.TrimSpace(r.URL.Query().Get("q")); q != "" {
+		// Looking for a title is the same everywhere, see handleSearch.
+		http.Redirect(w, r, "/search?"+url.Values{"q": {q}}.Encode(), http.StatusSeeOther)
+		return
+	}
 	d := web.DiscoverData{Layout: s.layout(r, web.NavDiscover), Configured: s.planning.Configured()}
 	var err error
 	d.Result, err = s.planning.Discover(r.Context(), auth.ActorFrom(r.Context()), discoverFilter(r.URL.Query()))
@@ -373,6 +379,7 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(web.WithChains(ctx, d.Progress.Chains))
 	d.Feedback, d.Hiding = downloadsFeedback(r.URL.Query()), gapsFeedback(r.URL.Query())
 	d.Loading, d.Linked = s.searchable(r), r.URL.Query().Has("linked")
+	d.Term = s.rememberedTerm(r, d.Loading, kind, id)
 	if back := safeReturnPath(r); back != "/" && back != media.TitlePath(kind, id) {
 		d.Back = back
 	}

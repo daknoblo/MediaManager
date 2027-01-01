@@ -77,7 +77,8 @@ type Service struct {
 	mu      sync.Mutex
 	opened  map[int64]map[string]time.Time
 	fetch   int
-	askedAI map[int64]time.Time // when somebody last caused a request to a model
+	askedAI map[int64]time.Time  // when somebody last caused a request to a model
+	looked  map[int64][]lookedUp // what somebody has looked for a moment ago
 }
 
 type followPayload struct {

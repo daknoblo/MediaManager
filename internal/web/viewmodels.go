@@ -64,6 +64,7 @@ type Layout struct {
 	Repo           string
 	KeysUnreadable bool
 	Languages      []LangOption
+	Query          string // what the page shows results for
 }
 
 type SetupNotice struct {

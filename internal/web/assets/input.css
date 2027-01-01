@@ -50,10 +50,26 @@ html {
 @layer components {
   /* It only shows once something is chosen, and stays in sight while somebody scrolls. */
   .hide-bar {
-    @apply sticky bottom-2 z-10 hidden gap-2 rounded-lg border border-indigo-500/50 bg-slate-900 p-3 shadow-lg shadow-black/40;
+    @apply sticky bottom-2 z-10 mt-2 hidden items-center gap-x-2 gap-y-1 rounded-lg border border-indigo-500/50 bg-slate-900 p-1.5 pl-3 text-sm shadow-lg shadow-black/40;
+  }
+  .hide-bar .input {
+    @apply min-h-0 min-w-0 flex-1 px-2 py-1 sm:text-sm;
+  }
+  .hide-bar .btn-primary {
+    @apply min-h-0 shrink-0 px-3 py-1;
+  }
+  .hide-bar-hint {
+    @apply hidden basis-full pb-0.5 text-xs text-slate-400;
   }
   body:has(input[name="gap"]:checked) .hide-bar {
-    @apply grid;
+    @apply flex flex-wrap;
+  }
+  body:has(input[name="gap"][data-future]:checked) .hide-bar-hint {
+    @apply block;
+  }
+  /* Whatever gets the focus is not covered by it. */
+  html:has(input[name="gap"]:checked) {
+    scroll-padding-bottom: 6rem;
   }
   .activity-card {
     @apply min-w-0 rounded-xl border border-slate-800 bg-slate-900/70 p-4 shadow-lg shadow-black/10;
@@ -132,6 +148,57 @@ html {
     @apply inline-flex h-5 min-w-[1.25rem] items-center justify-center px-1.5 py-0 text-[0.6875rem] tabular-nums;
   }
 
+  /* The search in the header. On phones it opens below the header, from tablets on it stands
+     between the name and the ring, as high as they are. */
+  .tagline {
+    @apply hidden text-sm text-slate-400 sm:inline md:hidden lg:inline;
+  }
+  /* On small phones the name makes room for the symbols beside it, which need 13.25rem. */
+  .site-title {
+    @apply whitespace-nowrap leading-8;
+    font-size: clamp(0.875rem, calc((100vw - 13.25rem) / 8.2), 1.5rem);
+  }
+  .site-search {
+    @apply absolute inset-x-0 top-full z-40 hidden border-y border-slate-800 bg-slate-950 px-4 py-3 shadow-xl shadow-black/40 sm:px-6 md:relative md:inset-auto md:block md:min-w-0 md:max-w-[30rem] md:flex-1 md:border-0 md:bg-transparent md:p-0 md:shadow-none;
+  }
+  .site-search[data-open] {
+    @apply block;
+  }
+  .site-search-field {
+    @apply relative;
+  }
+  .site-search-icon {
+    @apply pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500;
+  }
+  .site-search-input {
+    @apply h-11 w-full min-w-0 appearance-none rounded-full border border-slate-800 bg-slate-900/60 pl-9 pr-3 text-base text-slate-100 outline-none transition-colors placeholder:text-slate-500 hover:border-slate-700 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 motion-reduce:transition-none md:h-8 md:text-sm;
+  }
+  .site-search-key {
+    @apply pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded border border-slate-700 px-1.5 font-sans text-[0.6875rem] leading-4 text-slate-500 lg:block;
+  }
+  .site-search-input:focus + .site-search-key,
+  .site-search-input:not(:placeholder-shown) + .site-search-key {
+    display: none;
+  }
+  .site-search-panel {
+    @apply mt-2 max-h-[60dvh] overflow-y-auto overscroll-contain rounded-xl border border-slate-700 bg-slate-950 p-1.5 text-sm shadow-xl shadow-black/50 md:absolute md:left-0 md:top-full md:mt-1.5 md:max-h-[min(70dvh,36rem)] md:w-full md:min-w-[26rem];
+  }
+  .site-search-heading {
+    @apply px-2.5 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-slate-500;
+  }
+  .site-search-hint {
+    @apply px-2.5 py-2 text-xs text-slate-400;
+  }
+  .search-option {
+    @apply flex items-center gap-3 rounded-lg px-2.5 py-2;
+  }
+  .search-option:hover,
+  .search-option[aria-selected="true"] {
+    @apply bg-indigo-400/20;
+  }
+  .search-option-next {
+    @apply shrink-0 whitespace-nowrap text-xs text-indigo-300;
+  }
   /* Pages of the open area. Scrolls sideways on phones. */
   .sub-nav {
     @apply -mx-4 flex gap-1 overflow-x-auto border-b border-slate-800 px-4 py-1.5 text-sm sm:-mx-6 sm:px-6;
@@ -168,6 +235,9 @@ html {
   }
   .nav-toggle {
     @apply inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border border-slate-800 text-slate-300 transition-colors duration-150 hover:bg-slate-400/10 hover:text-slate-100 motion-reduce:transition-none;
+  }
+  .search-toggle {
+    @apply md:hidden;
   }
 
   /* Choices that work as links or submit buttons. */

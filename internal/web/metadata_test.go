@@ -51,7 +51,8 @@ func TestMetadataProvidersKeepTMDBFieldsInOneDialog(t *testing.T) {
 		if strings.Contains(html, `metadata-imdb-dialog`) || !strings.Contains(html, tr.T("metadata.imdbDescription")) {
 			t.Fatal("IMDb must remain an explicit unavailable placeholder")
 		}
-		if strings.Count(html, `<form`) != 1 || strings.Contains(dialog, `<form`) {
+		if strings.Count(html, `<form`) != 2 || // with the search in the header
+			strings.Contains(dialog, `<form`) {
 			t.Fatal("provider dialog must reuse the tab form without nested/duplicate forms")
 		}
 	}

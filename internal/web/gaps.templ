@@ -37,6 +37,9 @@ templ gapTabs(t *i18n.Translator, hidden bool, n int) {
 templ gapBox(t *i18n.Translator, c HideChoice, labelled bool) {
 	<label class="inline-flex items-center gap-2">
 		<input type="checkbox" class="checkbox" name="gap" value={ c.Ref } form="hide-gaps" title={ t.T("gaps.choose", c.Label) }
+			if c.future() {
+				data-future
+			}
 			if !labelled {
 				aria-label={ t.T("gaps.choose", c.Label) }
 			}
@@ -65,14 +68,10 @@ templ hideBar(t *i18n.Translator, back string) {
 	<form id="hide-gaps" method="post" action="/gaps/hide" class="hide-bar">
 		@MutationEpoch()
 		<input type="hidden" name="back" value={ back }/>
-		<p class="text-sm"><span class="font-semibold" data-hide-count></span> <span class="text-slate-300">{ t.T("gaps.hideHint") }</span></p>
-		<div class="flex flex-wrap items-end gap-2">
-			<label class="grid min-w-0 flex-1 basis-48 gap-1 text-sm">
-				<span class="sr-only">{ t.T("gaps.reason") }</span>
-				<input class="input" type="text" name="reason" maxlength="200" autocomplete="off" placeholder={ t.T("gaps.reason") }/>
-			</label>
-			<button class="btn-primary" type="submit">{ t.T("gaps.hide") }</button>
-		</div>
+		<span class="shrink-0"><span class="font-semibold" data-hide-count></span> { t.T("gaps.chosen") }</span>
+		<input class="input" type="text" name="reason" maxlength="200" autocomplete="off" placeholder={ t.T("gaps.reasonShort") } aria-label={ t.T("gaps.reason") } title={ t.T("gaps.reason") }/>
+		<button class="btn-primary" type="submit">{ t.T("gaps.hide") }</button>
+		<p class="hide-bar-hint">{ t.T("gaps.hideHint") }</p>
 	</form>
 }
 

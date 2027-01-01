@@ -64,7 +64,7 @@ func (s *Service) searchWish(ctx context.Context, w wishes.Stored) error {
 			return err
 		}
 		if slices.ContainsFunc(list, func(q store.Search) bool {
-			return q.Origin != domain.OriginGap && q.Scope == scope && q.Purpose == domain.PurposeMissing && !q.Concealed && (q.State.Open() || s.now().Sub(q.CreatedAt) < wishAgain)
+			return q.Origin != domain.OriginGap && !q.Unsure && q.Scope == scope && q.Purpose == domain.PurposeMissing && !q.Concealed && (q.State.Open() || s.now().Sub(q.CreatedAt) < wishAgain)
 		}) {
 			continue
 		}
@@ -197,7 +197,7 @@ func (s *Service) stages(ctx context.Context, list []wishes.Stored) (map[int64]s
 					return nil, err
 				}
 				goal := s.goal(ctx, q, profile, nil)
-				if slices.ContainsFunc(hits, func(h store.Hit) bool { return goal.Assess(h.Name, h.Size, h.ByID).Fits }) {
+				if slices.ContainsFunc(hits, func(h store.Hit) bool { return judge(goal, h.Name, h.Size, h.ByID, h.ByTerm).Fits }) {
 					found.Code, found.Search = StageFound, q.ID
 				}
 			}

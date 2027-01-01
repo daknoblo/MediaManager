@@ -4,11 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/media"
 )
 
@@ -47,6 +49,23 @@ const titleColumns = `t.id, t.kind, t.tmdb_id, t.imdb_id, t.tvdb_id, t.name, t.n
     COALESCE(t.collection_id, 0), COALESCE(c.name, ''), t.next_episode, t.monitored, t.language, t.region, t.fetched_at, t.expires_at`
 
 const titleFrom = ` FROM titles t LEFT JOIN collections c ON c.tmdb_id = t.collection_id `
+
+// anyTitleColumns are the same for tables that can also refer to a title TMDB does not know.
+// Those have negative numbers.
+const anyTitleColumns = `COALESCE(t.id, -o.id), COALESCE(t.kind, o.kind), COALESCE(t.tmdb_id, -o.id), COALESCE(t.imdb_id, ''), COALESCE(t.tvdb_id, 0), COALESCE(t.name, o.name), COALESCE(t.name_original, ''),
+    COALESCE(t.year, o.year), COALESCE(t.release_date, ''), COALESCE(t.last_air_date, ''), COALESCE(t.status, ''), COALESCE(t.in_production, 0), COALESCE(t.poster, ''), COALESCE(t.overview, ''),
+    COALESCE(t.runtime, 0), COALESCE(t.rating, 0), COALESCE(t.votes, 0), COALESCE(t.genres, '[]'), COALESCE(t.original_language, ''), COALESCE(t.country, ''),
+    COALESCE(t.collection_id, 0), COALESCE(c.name, ''), t.next_episode, COALESCE(t.monitored, 0), COALESCE(t.language, ''), COALESCE(t.region, ''), t.fetched_at, t.expires_at`
+
+// anyTitleJoin belongs behind a table x with title_id and own_id.
+func anyTitleJoin(x string) string {
+	return ` LEFT JOIN titles t ON t.id = ` + x + `.title_id LEFT JOIN own_titles o ON o.id = ` + x + `.own_id LEFT JOIN collections c ON c.tmdb_id = t.collection_id `
+}
+
+// ofTitle selects the rows of one title, with its kind and number as arguments.
+func ofTitle(x string) string {
+	return x + `.title_id = (SELECT id FROM titles WHERE kind = ?1 AND tmdb_id = ?2) OR ` + x + `.own_id = (SELECT id FROM own_titles WHERE kind = ?1 AND id = -?2) `
+}
 
 func scanTitle(row rowScanner) (media.Title, error) {
 	var t media.Title
@@ -123,6 +142,30 @@ func (s *Store) Title(ctx context.Context, kind string, id int64, use TitleUse) 
 }
 
 const seasonColumns = `id, number, tmdb_id, name, air_date, poster, episode_count, language, fetched_at, expires_at`
+
+// OtherNames returns further names of stored titles by their keys. Whoever asks only looks up
+// titles somebody may know about: that one is stored can come from what people do in private.
+func (s *Store) OtherNames(ctx context.Context) (map[string][]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT kind, tmdb_id, name, name_original FROM titles WHERE name <> ''`)
+	if err != nil {
+		return nil, fmt.Errorf("store: read names: %w", err)
+	}
+	defer rows.Close()
+	out := map[string][]string{}
+	for rows.Next() {
+		var kind, name, original string
+		var id int64
+		if err := rows.Scan(&kind, &id, &name, &original); err != nil {
+			return nil, fmt.Errorf("store: read names: %w", err)
+		}
+		list := []string{name}
+		if original != "" && original != name {
+			list = append(list, original)
+		}
+		out[media.Key(kind, id)] = list
+	}
+	return out, rows.Err()
+}
 
 // Outlines returns what is stored about many titles by their keys. Seasons only have their
 // number and size, releases and offers are left out.
@@ -256,6 +299,26 @@ func ensureTitle(ctx context.Context, q querier, t media.Title) (int64, error) {
 		return 0, fmt.Errorf("store: find title: %w", err)
 	}
 	return id, nil
+}
+
+// anyTitle returns the row of a title for a table that can refer to both kinds. One of the two
+// is nil.
+func anyTitle(ctx context.Context, q querier, t media.Title) (title, own any, err error) {
+	if !media.Own(t.TMDBID) {
+		id, err := ensureTitle(ctx, q, t)
+		return id, nil, err
+	}
+	var linked sql.NullInt64
+	err = q.QueryRowContext(ctx, `SELECT title_id FROM own_titles WHERE id = ?`, -t.TMDBID).Scan(&linked)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil, nil, domain.ErrNotFound
+	case err != nil:
+		return nil, nil, fmt.Errorf("store: find title: %w", err)
+	case linked.Valid:
+		return linked.Int64, nil, nil // it turned out to be this one in the meantime
+	}
+	return nil, -t.TMDBID, nil
 }
 
 // SaveTitle replaces everything known about a title except its episodes.

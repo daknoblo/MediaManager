@@ -1,0 +1,260 @@
+package web
+
+import (
+	"strconv"
+
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/finder"
+	"github.com/daknoblo/MediaManager/internal/i18n"
+	"github.com/daknoblo/MediaManager/internal/media"
+)
+
+templ searchIcon(class string) {
+	<svg class={ class } viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+		<circle cx="11" cy="11" r="6.5"></circle>
+		<path d="M16 16l4.5 4.5"></path>
+	</svg>
+}
+
+// siteSearch is the search in the header of every page. Without scripts it is a plain form. On
+// phones it opens below the header.
+templ siteSearch(l Layout) {
+	<form id="site-search" class="site-search" method="get" action="/search" role="search" aria-label={ l.T.T("find.label") } data-own="/partials/search" data-more="/partials/search/more" data-one={ l.T.T("find.count.one") } data-many={ l.T.T("find.count") } data-none={ l.T.T("find.nothing") }>
+		<div class="site-search-field">
+			@searchIcon("site-search-icon")
+			<input
+				id="search-input"
+				class="site-search-input"
+				type="search"
+				name="q"
+				value={ l.Query }
+				maxlength={ strconv.Itoa(finder.MostQuery) }
+				placeholder={ l.T.T("find.placeholder") }
+				aria-label={ l.T.T("find.label") }
+				role="combobox"
+				aria-autocomplete="list"
+				aria-expanded="false"
+				aria-controls="search-list"
+				aria-keyshortcuts="/"
+				autocomplete="off"
+				autocapitalize="off"
+				spellcheck="false"
+				enterkeyhint="search"
+			/>
+			<kbd class="site-search-key" aria-hidden="true">/</kbd>
+		</div>
+		<div id="search-panel" class="site-search-panel" hidden>
+			<div id="search-list" role="listbox" aria-label={ l.T.T("find.results") }>
+				<div data-search-own></div>
+				<div data-search-more></div>
+			</div>
+			<p class="site-search-hint" data-search-busy hidden>{ l.T.T("find.asking") }</p>
+		</div>
+		<p class="sr-only" role="status" data-search-status></p>
+	</form>
+}
+
+templ searchToggle(l Layout) {
+	<a class="nav-toggle search-toggle" href="/search" aria-label={ l.T.T("find.label") } aria-controls="site-search" aria-expanded="false" data-search-toggle>
+		@searchIcon("h-5 w-5")
+	</a>
+}
+
+// hitBadges say what is there of a title and how far it is.
+templ hitBadges(t *i18n.Translator, h finder.Hit) {
+	if h.Has != nil {
+		if *h.Has {
+			<span class="badge bg-emerald-500/20 text-emerald-200" data-has="yes">{ t.T("find.partThere", partName(t, h)) }</span>
+		} else {
+			<span class="badge bg-amber-500/20 text-amber-200" data-has="no">{ t.T("find.partMissing", partName(t, h)) }</span>
+		}
+	}
+	switch h.State {
+		case finder.There:
+			if h.Has == nil || !*h.Has {
+				<span class="badge bg-emerald-500/20 text-emerald-200">{ t.T("find.there") }</span>
+			}
+		case finder.Partly:
+			<span class="badge bg-amber-500/20 text-amber-200">{ t.T("find.partly") }</span>
+		case finder.Wanted:
+			<span class="badge bg-sky-500/20 text-sky-200">{ t.T("find.wanted") }</span>
+		default:
+			if h.Way == nil && !h.Wished {
+				<span class="badge">{ t.T("find.none") }</span>
+			}
+	}
+	if h.Way != nil {
+		<span class="flex" title={ t.T("nav.progress") }>
+			@chainBadge(t, *h.Way)
+		</span>
+	} else if h.Wished {
+		<span class="badge bg-fuchsia-500/20 text-fuchsia-100">{ t.T("wish.wished") }</span>
+	}
+	if media.Own(h.TMDBID) {
+		@ownBadge(t)
+	}
+	if h.Hidden {
+		@hiddenBadge(t)
+	}
+}
+
+templ hitName(t *i18n.Translator, h finder.Hit) {
+	<span class="font-medium text-slate-100 [overflow-wrap:anywhere]">{ h.Name }</span>
+	<span class="text-xs text-slate-400">
+		if h.Year > 0 {
+			{ strconv.Itoa(h.Year) } ·
+		}
+		{ kindLabel(t, h.Kind) }
+		if part := partName(t, h); part != "" {
+			· { part }
+		}
+	</span>
+	if h.Original != "" && h.Original != h.Name {
+		<span class="block text-xs text-slate-500 [overflow-wrap:anywhere]">{ h.Original }</span>
+	}
+}
+
+// searchOption is one suggestion while somebody types. It leads to the title, at the place of
+// the next step: nothing happens by pressing Enter too early.
+templ searchOption(t *i18n.Translator, h finder.Hit, loading bool) {
+	{{ next := nextStep(ctx, h, loading) }}
+	<a class="search-option" role="option" tabindex="-1" aria-selected="false" id={ "find-" + h.Kind + "-" + strconv.FormatInt(h.TMDBID, 10) } href={ templ.SafeURL(hitPath(h, next)) } data-hit={ h.State } data-next={ next }>
+		<span class="w-8 shrink-0" aria-hidden="true">
+			@poster(h.Poster, h.Kind, "rounded text-sm")
+		</span>
+		<span class="min-w-0 flex-1">
+			<span class="block">
+				@hitName(t, h)
+			</span>
+			<span class="mt-1 flex flex-wrap gap-1">
+				@hitBadges(t, h)
+			</span>
+		</span>
+		<span class="search-option-next">{ t.T("find.next." + next) } →</span>
+	</a>
+}
+
+// SearchOwn are the suggestions out of what is known here.
+templ SearchOwn(d SearchData) {
+	{{ t := d.Layout.T }}
+	if d.Failed {
+		<p class="site-search-hint" role="presentation">{ t.T("find.failed") }</p>
+	}
+	if len(d.Own.Hits) > 0 {
+		<div role="group" aria-label={ t.T("find.own") }>
+			<p class="site-search-heading" role="presentation">{ t.T("find.own") }</p>
+			for _, h := range d.Own.Hits {
+				@searchOption(t, h, d.Loading)
+			}
+		</div>
+	}
+}
+
+// SearchMore are the suggestions of TMDB and the way to all results.
+templ SearchMore(d SearchData) {
+	{{ t := d.Layout.T }}
+	if len(d.More.Hits) > 0 {
+		<div role="group" aria-label={ t.T("find.elsewhere") }>
+			<p class="site-search-heading" role="presentation">{ t.T("find.elsewhere") }</p>
+			for _, h := range d.More.Hits {
+				@searchOption(t, h, d.Loading)
+			}
+		</div>
+	}
+	if d.Problem != "" {
+		<p class="site-search-hint" role="presentation">{ t.T("find.problem." + d.Problem) }</p>
+	} else if d.Asked && d.empty() {
+		<p class="site-search-hint" role="presentation">{ t.T("find.nothing") }</p>
+	}
+	if !d.empty() {
+		<a class="search-option justify-center text-indigo-300" role="option" tabindex="-1" aria-selected="false" id="find-all" href={ templ.SafeURL(findURL(d.Text)) }>{ t.T("find.all") }</a>
+	}
+}
+
+templ Search(d SearchData) {
+	@Page(d.Layout, searchBody(d))
+}
+
+templ searchBody(d SearchData) {
+	{{ t := d.Layout.T }}
+	<div class="grid gap-4">
+		<div>
+			<h1 class="text-2xl font-semibold">{ t.T("find.title") }</h1>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("find.hint") }</p>
+		</div>
+		<form method="get" action="/search" role="search" aria-label={ t.T("find.title") } class="flex gap-2 md:hidden">
+			<input class="input min-w-0 flex-1" type="search" name="q" maxlength={ strconv.Itoa(finder.MostQuery) } value={ d.Text } placeholder={ t.T("find.placeholder") } aria-label={ t.T("find.label") }/>
+			<button class="btn-primary" type="submit">{ t.T("discover.searchAction") }</button>
+		</form>
+		if d.Failed {
+			<p role="alert" class="alert-error rounded-lg px-4 py-3 text-sm">{ t.T("find.failed") }</p>
+		}
+		if d.Text == "" {
+			<div class="card grid gap-2 text-sm text-slate-300">
+				<p>{ t.T("find.start") }</p>
+				<p class="text-slate-400">{ t.T("find.examples") }</p>
+			</div>
+		} else {
+			@hitList(d, t.T("find.own"), "own", d.Own)
+			@hitList(d, t.T("find.elsewhere"), "elsewhere", d.More)
+			if d.Problem != "" {
+				<p class="card text-sm text-amber-200" role="status">{ t.T("find.problem." + d.Problem) }</p>
+			}
+			if d.empty() && d.Problem == "" && !d.Failed {
+				<p class="card text-sm text-slate-300" role="status">{ t.T("find.nothing") }</p>
+			}
+		}
+	</div>
+}
+
+templ hitList(d SearchData, heading, id string, r finder.Result) {
+	{{ t := d.Layout.T }}
+	if len(r.Hits) > 0 {
+		<section class="grid gap-2" aria-labelledby={ "found-" + id }>
+			<h2 id={ "found-" + id } class="text-lg font-semibold">{ heading }</h2>
+			<ul class="grid gap-2">
+				for _, h := range r.Hits {
+					@hitRow(t, h, d.Loading)
+				}
+			</ul>
+			if r.More {
+				<p class="text-sm text-slate-400">{ t.T("find.more") }</p>
+			}
+		</section>
+	}
+}
+
+// hitRow is a result with everything somebody can do about it.
+templ hitRow(t *i18n.Translator, h finder.Hit, loading bool) {
+	{{ next := nextStep(ctx, h, loading) }}
+	<li class="card flex flex-wrap items-start gap-3 p-3 sm:flex-nowrap sm:p-4" data-found-title={ h.Key() } data-hit={ h.State } data-next={ next }>
+		<a class="w-14 shrink-0" href={ templ.SafeURL(hitPath(h, nextOpen)) } tabindex="-1" aria-hidden="true">
+			@poster(h.Poster, h.Kind, "rounded text-xl")
+		</a>
+		<div class="grid min-w-0 flex-1 basis-40 gap-1.5">
+			<h3><a class="hover:underline" href={ templ.SafeURL(hitPath(h, nextOpen)) }>@hitName(t, h)</a></h3>
+			<div class="flex flex-wrap gap-1">
+				@hitBadges(t, h)
+			</div>
+		</div>
+		<div class="flex w-full flex-wrap items-center gap-2 sm:w-52 sm:flex-col sm:items-stretch">
+			switch next {
+				case nextFollow:
+					<a class="btn-primary text-center" href={ templ.SafeURL(hitPath(h, next)) }>{ t.T("find.next.follow") }</a>
+				case nextSearch:
+					@searchForm(t, h.Kind, h.TMDBID, h.Scope, domain.PurposeMissing, 0, t.T("find.next.search"), "btn-primary w-full")
+				case nextWish:
+					if h.Scope.All() {
+						@quickWish(t, h.Kind, h.TMDBID)
+					} else {
+						<a class="btn-wish" href={ templ.SafeURL(hitPath(h, next)) }>{ t.T("wish.make") } …</a>
+					}
+				default:
+					<a class="btn-ghost text-center" href={ templ.SafeURL(hitPath(h, next)) }>{ t.T("find.next.open") }</a>
+			}
+			if h.TMDBID > 0 && h.State != finder.There {
+				@QuickStatus(t, h.Kind, h.TMDBID, h.Status)
+			}
+		</div>
+	</li>
+}

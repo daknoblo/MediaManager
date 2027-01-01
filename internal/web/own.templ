@@ -215,7 +215,10 @@ templ ownTitleBody(d OwnTitleData) {
 			</div>
 		</section>
 		@feedbackBox(t, d.Feedback)
+		@downloadsFeedback(t, d.Loaded)
+		@TitleProgress(d.Progress)
 		@titleFiles(t, d.Files)
+		@ownSearch(d)
 		if Can(ctx, domain.Sort) {
 			<section class="card grid gap-3" id="link" aria-labelledby="link-title">
 				<h2 id="link-title" class="font-semibold">{ t.T("own.link") }</h2>

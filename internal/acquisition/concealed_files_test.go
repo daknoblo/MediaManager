@@ -19,7 +19,7 @@ func ordered(t *testing.T, f *fixture, who domain.Actor, r SearchRequest) Downlo
 	if len(res.Offers) == 0 {
 		t.Fatalf("nothing found %+v", res.Search)
 	}
-	receipt, err := f.Confirm(t.Context(), who, res.Offers[0].ID, false)
+	receipt, err := f.Confirm(t.Context(), who, res.Offers[0].ID, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}

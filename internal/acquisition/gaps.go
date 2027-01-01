@@ -38,6 +38,7 @@ type gapTurn struct {
 	fresh    bool
 	first    bool // it was never looked for
 	ahead    int  // see store.GapSearch
+	rounds   int  // in which every part had its turn
 	settled  bool // somebody has to choose already, or it is being loaded
 	asked    time.Time
 	due      time.Time
@@ -102,6 +103,7 @@ func turnOf(g library.OpenGap, v store.GapSearch, done decided, now time.Time) g
 			out.scope.Episode, out.episodes = one, []int{one}
 		}
 	}
+	out.rounds = v.Asks / round
 	if !waits && !out.first {
 		switch {
 		case out.fresh || v.Open() || (g.Season == 0 && g.Kind == media.MediaSeries && v.Tries < round):
@@ -473,7 +475,11 @@ func (s *Service) searchGap(ctx context.Context, t gapTurn) (pause string, err e
 	if at, ok := g.Released(0); ok && g.Kind == media.MediaMovie {
 		title.Year = at.Year()
 	}
-	run, pause, err := s.askOnce(ctx, title, t.scope, func() error { return s.store.GapAsked(ctx, g.Kind, g.TMDBID, g.Season, t.ahead, s.now()) })
+	byTerm, err := s.gapByTerm(ctx, t)
+	if err != nil {
+		return "", err
+	}
+	run, pause, err := s.askOnce(ctx, title, t.scope, byTerm, func() error { return s.store.GapAsked(ctx, g.Kind, g.TMDBID, g.Season, t.ahead, s.now()) })
 	if err != nil || pause != "" {
 		return pause, err
 	}
@@ -504,6 +510,30 @@ func (s *Service) searchGap(ctx context.Context, t gapTurn) (pause string, err e
 	return "", s.library.DropHidden(ctx) // it may have been hidden while indexers were asked
 }
 
+// gapByTerm reports whether it is the turn of the term somebody has chosen. What was found before
+// is looked for again in the same way: otherwise nobody would know whether it is still offered.
+func (s *Service) gapByTerm(ctx context.Context, t gapTurn) (bool, error) {
+	list, err := s.store.SearchesOf(ctx, t.gap.Kind, t.gap.TMDBID)
+	if err != nil {
+		return false, err
+	}
+	for _, q := range list {
+		// Only what the answer replaces counts, see store.GapDone.
+		renewed := (q.Scope.Episode == 0 && t.scope.Episode == 0) || slices.Contains(t.episodes, q.Scope.Episode)
+		if q.Origin != domain.OriginGap || q.Scope.Season != t.gap.Season || !renewed {
+			continue
+		}
+		hits, err := s.store.Hits(ctx, q.ID)
+		if err != nil {
+			return false, err
+		}
+		if len(hits) > 0 {
+			return !slices.ContainsFunc(hits, func(h store.Hit) bool { return !h.ByTerm }), nil
+		}
+	}
+	return t.rounds%2 == 1, nil
+}
+
 // choices returns what somebody could choose from: a release of the whole season if much of it
 // is missing, or else one for each episode. What was turned down is left out.
 func (s *Service) choices(ctx context.Context, run *searchRun, t gapTurn, dismissed []string) ([]store.FoundGap, error) {
@@ -514,10 +544,11 @@ func (s *Service) choices(ctx context.Context, run *searchRun, t gapTurn, dismis
 	fit := func(scope domain.Scope) *store.FoundGap {
 		q := run.search
 		q.Scope, q.Names, q.Report = scope, run.names, run.report
+		q.Asked = run.texts
 		goal := s.goal(ctx, q, profile, nil)
 		var fits []weighedHit
 		for _, h := range run.hits {
-			if v := goal.Assess(h.Name, h.Size, h.ByID); v.Fits && !slices.Contains(dismissed, store.ReleaseKey(h.Name)) {
+			if v := judge(goal, h.Name, h.Size, h.ByID, h.ByTerm); v.Fits && !slices.Contains(dismissed, store.ReleaseKey(h.Name)) {
 				fits = append(fits, weighedHit{h, v})
 			}
 		}

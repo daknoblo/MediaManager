@@ -25,6 +25,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/fileops"
+	"github.com/daknoblo/MediaManager/internal/finder"
 	"github.com/daknoblo/MediaManager/internal/foundry"
 	"github.com/daknoblo/MediaManager/internal/history"
 	"github.com/daknoblo/MediaManager/internal/i18n"
@@ -63,6 +64,7 @@ type Server struct {
 	sorting         *sorting.Service
 	changes         *fileops.Files
 	chain           *chain.Service
+	finder          *finder.Service
 	sched           *scheduler.Scheduler
 	suggest         *suggest.Service
 	refresher       *refresher.Refresher
@@ -131,7 +133,12 @@ func New(cfg *config.Manager, services Services, logs *logbuf.Buffer, catalog *i
 	if s.ai == nil {
 		s.ai = ai.New(cfg, foundry.Identity{}, log)
 	}
+	s.finder = s.newFinder()
 	return s
+}
+
+func (s *Server) newFinder() *finder.Service {
+	return finder.New(finder.Parts{Library: s.library, Files: s.files, Names: s.library.Names, Planning: s.planning, Wishes: s.wishes, Chain: s.chain})
 }
 
 // WithRefresher connects manual cache actions to the managed worker.

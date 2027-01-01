@@ -1,6 +1,7 @@
 package acquisition
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -16,6 +17,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/naming"
+	"github.com/daknoblo/MediaManager/internal/releases"
 	"github.com/daknoblo/MediaManager/internal/store"
 	"github.com/daknoblo/MediaManager/internal/tasks"
 	"github.com/daknoblo/MediaManager/internal/titles"
@@ -31,6 +33,8 @@ type SearchRequest struct {
 	Scope   domain.Scope
 	Purpose domain.Purpose // empty for what fits: missing, or better if it is there
 	File    int64          // the file a better or smaller one is wanted for
+	Term    string         // ask for this instead of the name
+	Keep    bool           // and remember it for the title
 	Again   bool           // ask the indexers even if somebody just did
 }
 
@@ -39,11 +43,24 @@ func (s *Service) StartSearch(ctx context.Context, actor domain.Actor, r SearchR
 	if !actor.Can(domain.Download) {
 		return 0, domain.ErrForbidden
 	}
-	if (r.Kind != media.MediaMovie && r.Kind != media.MediaSeries) || r.TMDBID <= 0 || !r.Scope.Valid() || (r.Kind == media.MediaMovie && !r.Scope.All()) || (r.Purpose != "" && !r.Purpose.Valid()) {
+	if (r.Kind != media.MediaMovie && r.Kind != media.MediaSeries) || r.TMDBID == 0 || !r.Scope.Valid() || (r.Kind == media.MediaMovie && !r.Scope.All()) || (r.Purpose != "" && !r.Purpose.Valid()) {
 		return 0, ErrInvalid
 	}
 	if _, ok := s.Configured(); !ok {
 		return 0, ErrNotConfigured
+	}
+	var own *media.Title
+	if media.Own(r.TMDBID) {
+		// It only exists for those who may see one of its files. If it was connected with a title
+		// of TMDB since, that one is looked for.
+		var err error
+		if own, err = s.files.OwnTitle(ctx, actor, r.TMDBID); err != nil {
+			return 0, err
+		}
+		r.Kind, r.TMDBID = own.Kind, own.TMDBID
+		if r.Kind == media.MediaMovie {
+			r.Scope = domain.Scope{}
+		}
 	}
 	// A search for a wish is for the person who made it, so it knows no more either.
 	wished, err := s.wished(ctx, r.Kind, r.TMDBID, r.Scope)
@@ -51,6 +68,15 @@ func (s *Service) StartSearch(ctx context.Context, actor domain.Actor, r SearchR
 		return 0, err
 	}
 	wished = wished && r.File == 0
+	if wished && strings.TrimSpace(r.Term) != "" {
+		// Everybody can see what was asked for a wish. What an administrator chooses for something
+		// hidden is not for a wish.
+		secret, err := s.secretly(ctx, actor, media.Title{Kind: r.Kind, TMDBID: r.TMDBID})
+		if err != nil {
+			return 0, err
+		}
+		wished = !secret
+	}
 	view := actor
 	if wished {
 		view = domain.AnyoneActor()
@@ -81,12 +107,15 @@ func (s *Service) StartSearch(ctx context.Context, actor domain.Actor, r SearchR
 	if err != nil {
 		return 0, err
 	}
+	if r.Term, err = s.chosenTerm(ctx, actor, title, r); err != nil {
+		return 0, err
+	}
 	if !r.Again {
 		if id, err := s.recent(ctx, actor, r, concealed); err != nil || id != 0 {
 			return id, errors.Join(err, s.takeOver(ctx, id, actor))
 		}
 	}
-	v := store.Search{Title: title, Scope: r.Scope, Purpose: r.Purpose, FileID: r.File, Origin: domain.OriginPerson, UserID: actor.UserID, Agent: actor.Agent(), Concealed: concealed}
+	v := store.Search{Title: title, Scope: r.Scope, Purpose: r.Purpose, FileID: r.File, Term: r.Term, Origin: domain.OriginPerson, UserID: actor.UserID, Agent: actor.Agent(), Concealed: concealed}
 	switch {
 	case wished:
 		v.Origin = domain.OriginWish
@@ -137,6 +166,13 @@ func (s *Service) takeOver(ctx context.Context, id int64, actor domain.Actor) er
 
 // confirmed returns a title that exists.
 func (s *Service) confirmed(ctx context.Context, actor domain.Actor, kind string, id int64) (media.Title, error) {
+	if media.Own(id) {
+		t, err := s.files.OwnTitle(ctx, actor, id)
+		if err != nil {
+			return media.Title{}, err
+		}
+		return *t, nil
+	}
 	ctx, done, err := s.titles.Personal(ctx, actor.UserID, 1)
 	if err != nil {
 		return media.Title{}, err
@@ -165,8 +201,9 @@ func (s *Service) recent(ctx context.Context, actor domain.Actor, r SearchReques
 		return 0, err
 	}
 	for _, v := range list {
-		// What was found for a gap is only the part that fits.
-		if v.Origin != domain.OriginGap && v.Scope == r.Scope && v.Purpose == r.Purpose && v.FileID == r.File && v.Concealed == concealed && see.search(v) &&
+		// What was found for a gap is only the part that fits, and what was looked for before the
+		// title was connected with one of TMDB was looked for by another name.
+		if v.Origin != domain.OriginGap && !v.Unsure && v.Scope == r.Scope && v.Purpose == r.Purpose && v.FileID == r.File && v.Term == r.Term && v.Concealed == concealed && see.search(v) &&
 			(v.State.Open() || (v.State == domain.SearchDone && v.Problem == "" && s.now().Sub(v.FinishedAt) < searchFresh)) {
 			return v.ID, nil
 		}
@@ -232,7 +269,31 @@ func (s *Service) searchTask(ctx context.Context, t domain.Task) error {
 	if err != nil {
 		return wait(problemOf(err))
 	}
-	run := searchRun{s: s, p: s.indexers(settings.Downloads.Prowlarr), search: v, title: title, names: names, background: v.UserID == 0, reserve: settings.Downloads.ReservePercent, all: ixs}
+	secret := v.Concealed
+	if secret {
+		// The title may not be hidden any more, only one of its files.
+		if secret, err = s.concealed(ctx, v.Title.Key()); err != nil {
+			return err
+		}
+	}
+	run := searchRun{s: s, p: s.indexers(settings.Downloads.Prowlarr), search: v, title: title, names: names, term: v.Term, byName: v.Term != "", background: v.UserID == 0, reserve: settings.Downloads.ReservePercent, all: ixs}
+	if run.term == "" {
+		if run.term, err = s.remembered(ctx, secret, v.Title); err != nil {
+			return err
+		}
+		if run.term != "" && run.background {
+			usual := run
+			usual.term = ""
+			run.most = len(usual.questions())
+			asked, err := s.askedLast(ctx, v, withNumberOf(run.term, title, names, v.Scope))
+			if err != nil {
+				return err
+			}
+			if asked {
+				run.term = ""
+			}
+		}
+	}
 	if err := run.do(ctx); err != nil {
 		return wait(problemOf(err))
 	}
@@ -244,12 +305,32 @@ func (s *Service) searchTask(ctx context.Context, t domain.Task) error {
 		}
 		return tasks.Later(errors.New(domain.ProblemReserve), time.Hour)
 	}
-	return s.store.FinishSearch(ctx, id, run.problem(ctx), names, run.report, run.hits)
+	return s.store.FinishSearch(ctx, id, run.problem(ctx), names, run.texts, run.report, run.hits)
+}
+
+// askedLast reports whether the search before this one has asked for a text. What nobody has
+// started asks for the term of a title and for its names in turn, so that the term costs nothing
+// more and the names are not forgotten.
+func (s *Service) askedLast(ctx context.Context, v store.Search, text string) (bool, error) {
+	list, err := s.store.SearchesOf(ctx, v.Title.Kind, v.Title.TMDBID)
+	if err != nil {
+		return false, err
+	}
+	var last store.Search
+	for _, q := range list {
+		if q.ID > last.ID && q.ID < v.ID && q.Scope == v.Scope && q.Origin == v.Origin && len(q.Asked) > 0 {
+			last = q
+		}
+	}
+	return slices.Contains(last.Asked, text), nil
 }
 
 // searchTitle returns the title with its IDs and the names releases can have.
 func (s *Service) searchTitle(ctx context.Context, settings config.Settings, v store.Search) (media.Title, []string, error) {
 	t := v.Title
+	if media.Own(t.TMDBID) {
+		return t, []string{t.Name}, nil
+	}
 	missing := t.IMDbID == "" && (t.Kind == media.MediaMovie || t.TVDBID == 0)
 	if (missing || s.titles.NeedsRequest(&t)) && settings.TMDB.APIKey != "" {
 		if err := s.titles.Load(ctx, t.Kind, t.TMDBID); err != nil && t.Name == "" {
@@ -305,6 +386,9 @@ type searchRun struct {
 	search     store.Search
 	title      media.Title
 	names      []string
+	term       string // chosen by somebody, comes before the names
+	byName     bool   // nobody is asked by ID
+	most       int    // questions by name, 0 for two
 	background bool
 	reserve    int
 	once       bool // one question for each indexer, even if there is no answer to it
@@ -314,7 +398,8 @@ type searchRun struct {
 	asked  int
 	report []store.SearchStep
 	hits   []store.Hit
-	seen   map[string]bool
+	texts  []string       // that were asked for
+	seen   map[string]int // where a release is in hits
 	// answered are the indexers that were asked with success.
 	answered map[int64]bool
 }
@@ -322,7 +407,7 @@ type searchRun struct {
 // do asks by ID first and by name only where that gave nothing. Every request counts,
 // so nothing is asked twice.
 func (r *searchRun) do(ctx context.Context) error {
-	r.seen = map[string]bool{}
+	r.seen = map[string]int{}
 	steps := map[int64]*store.SearchStep{}
 	r.steps, r.answered = steps, map[int64]bool{}
 	var byID, byName []*IndexerState
@@ -337,7 +422,7 @@ func (r *searchRun) do(ctx context.Context) error {
 		if step.Skipped = skip(*ix, r.background, r.reserve, now); step.Skipped != "" {
 			continue
 		}
-		if r.knows(ix) {
+		if !r.byName && r.knows(ix) {
 			byID = append(byID, ix)
 		} else {
 			byName = append(byName, ix)
@@ -359,7 +444,7 @@ func (r *searchRun) do(ctx context.Context) error {
 		if !series {
 			q.TVDBID = 0
 		}
-		found, err := r.ask(ctx, q, byID)
+		found, err := r.ask(ctx, q, false, byID)
 		if err != nil {
 			return err
 		}
@@ -373,30 +458,43 @@ func (r *searchRun) do(ctx context.Context) error {
 			}
 		}
 	}
-	for i, text := range r.texts() {
+	served := map[int64]bool{} // that had something by name
+	for i, q := range r.questions() {
 		if r.once && i > 0 {
 			break
 		}
 		var open []*IndexerState
 		for _, ix := range byName {
-			if steps[ix.ID].Found == 0 && steps[ix.ID].Skipped == "" {
+			if !served[ix.ID] && steps[ix.ID].Skipped == "" {
 				open = append(open, ix)
 			}
 		}
 		if len(open) == 0 {
 			break
 		}
-		found, err := r.ask(ctx, prowlarr.Query{Series: series, Text: text, Season: -1}, open)
+		before := len(r.hits)
+		found, err := r.ask(ctx, prowlarr.Query{Series: series, Text: q.text, Season: -1}, q.chosen, open)
+		r.texts = append(r.texts, q.text)
 		if err != nil {
 			return err
 		}
+		// A term can bring up anything. That is no reason not to ask for the real name.
+		for _, h := range r.hits[before:] {
+			served[h.IndexerID] = served[h.IndexerID] || r.goal().Answers(h.Name)
+		}
 		for _, ix := range open {
 			if found[ix.ID] > 0 {
-				steps[ix.ID].ByID, steps[ix.ID].Found = false, found[ix.ID]
+				served[ix.ID] = served[ix.ID] || !q.chosen
+				steps[ix.ID].ByID = false
+				steps[ix.ID].Found += found[ix.ID]
 			}
 		}
 	}
 	return nil
+}
+
+func (r *searchRun) goal() releases.Goal {
+	return releases.Goal{Series: r.title.Kind == media.MediaSeries, Scope: r.search.Scope, Names: r.names, Year: r.title.Year}
 }
 
 func (r *searchRun) knows(ix *IndexerState) bool {
@@ -404,12 +502,12 @@ func (r *searchRun) knows(ix *IndexerState) bool {
 	if r.title.Kind == media.MediaSeries {
 		ids = ix.SeriesIDs
 	}
-	return (r.title.IMDbID != "" && slices.Contains(ids, "imdbid")) || slices.Contains(ids, "tmdbid") || (r.title.TVDBID > 0 && slices.Contains(ids, "tvdbid"))
+	return (r.title.IMDbID != "" && slices.Contains(ids, "imdbid")) || (r.title.TMDBID > 0 && slices.Contains(ids, "tmdbid")) || (r.title.TVDBID > 0 && slices.Contains(ids, "tvdbid"))
 }
 
 // ask puts one question to those of the indexers that still allow it. The others are noted
 // as skipped, unless they have answered something before.
-func (r *searchRun) ask(ctx context.Context, q prowlarr.Query, ixs []*IndexerState) (map[int64]int, error) {
+func (r *searchRun) ask(ctx context.Context, q prowlarr.Query, chosen bool, ixs []*IndexerState) (map[int64]int, error) {
 	if r.once && r.asked > 0 {
 		// The first question can have taken minutes, and others use the same limits.
 		if _, err := r.s.budgets(ctx, 0); err != nil {
@@ -444,12 +542,14 @@ func (r *searchRun) ask(ctx context.Context, q prowlarr.Query, ixs []*IndexerSta
 		if v.Link == "" || !hosts[v.IndexerID] || len(v.Title) > 500 {
 			continue
 		}
-		found[v.IndexerID]++
-		h := store.Hit{Identity: identity(v), Name: v.Title, IndexerID: v.IndexerID, Indexer: v.Indexer, Size: v.Size, Grabs: v.Grabs, Published: v.Published, Link: v.Link, ByID: q.Text == ""}
-		if !r.seen[h.Identity] {
-			r.seen[h.Identity] = true
-			r.hits = append(r.hits, h)
+		h := store.Hit{Identity: identity(v), Name: v.Title, IndexerID: v.IndexerID, Indexer: v.Indexer, Size: v.Size, Grabs: v.Grabs, Published: v.Published, Link: v.Link, ByID: q.Text == "", ByTerm: chosen || media.Own(r.title.TMDBID)}
+		if at, ok := r.seen[h.Identity]; ok {
+			r.hits[at].ByTerm = r.hits[at].ByTerm && h.ByTerm // it also comes up by its real name
+			continue
 		}
+		found[v.IndexerID]++
+		r.seen[h.Identity] = len(r.hits)
+		r.hits = append(r.hits, h)
 	}
 	return found, nil
 }
@@ -468,28 +568,44 @@ var (
 	noWords = regexp.MustCompile(`[^\pL\pN]+`)
 )
 
-// texts returns what to look for by name, at most two questions.
-func (r *searchRun) texts() []string {
-	suffix := ""
-	switch scope := r.search.Scope; {
-	case r.title.Kind == media.MediaMovie:
-		if r.title.Year > 0 {
-			suffix = fmt.Sprintf(" %d", r.title.Year)
+// question is something to ask for by name.
+type question struct {
+	text   string
+	chosen bool // by somebody, and nobody would ask for it otherwise
+}
+
+// questions returns what to ask for by name, at most two. A term somebody has chosen just now is
+// the only one; one that is remembered comes first.
+func (r *searchRun) questions() []question {
+	var out []question
+	add := func(text string, chosen bool) {
+		if len(out) < cmp.Or(r.most, 2) && !slices.ContainsFunc(out, func(q question) bool { return strings.EqualFold(q.text, text) }) {
+			out = append(out, question{text, chosen})
 		}
-	case scope.All():
-	case scope.Episode == 0:
-		suffix = fmt.Sprintf(" S%02d", scope.Season)
-	default:
-		suffix = fmt.Sprintf(" S%02dE%02d", scope.Season, scope.Episode)
 	}
-	var out []string
+	usual := func(text string) bool {
+		return slices.ContainsFunc(r.names, func(n string) bool { return strings.EqualFold(withYear(plainTerm(n), r.title), plainTerm(text)) })
+	}
+	if r.term != "" {
+		add(withNumberOf(r.term, r.title, r.names, r.search.Scope), !usual(r.term))
+		if r.search.Term != "" {
+			return out
+		}
+	}
 	for _, name := range r.names {
-		text := strings.TrimSpace(noWords.ReplaceAllString(german.Replace(name), " "))
-		if text != "" && !slices.Contains(out, text+suffix) && len(out) < 2 {
-			out = append(out, text+suffix)
+		if text := plainTerm(name); text != "" {
+			add(withNumber(withYear(text, r.title), r.title.Kind, r.search.Scope), false)
 		}
 	}
 	return out
+}
+
+// withNumberOf adds season and episode to a term, unless somebody has written them already.
+func withNumberOf(term string, t media.Title, names []string, scope domain.Scope) string {
+	if hasNumber(term, append([]string{t.Name, t.OriginalName}, names...)...) {
+		return term
+	}
+	return withNumber(term, t.Kind, scope)
 }
 
 // problem explains an empty result: Prowlarr returns the same for "nothing there" and

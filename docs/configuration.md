@@ -126,7 +126,8 @@ they are outdated:
 
 Every 15 minutes, a task renews outdated entries, at most 1 % of all and never more
 than 500 per run. Interval and percentage can be changed. Titles somebody only
-opened are renewed when they are opened again. Search terms are not stored. Scans
+opened are renewed when they are opened again. What people type into the search is not
+stored. Scans
 use what is stored and only request titles they do not know yet. Long lists are
 loaded when somebody opens them.
 

@@ -17,7 +17,6 @@ templ Discover(d DiscoverData) {
 
 templ discoverBody(d DiscoverData) {
 	{{ t := d.Layout.T }}
-	{{ f := d.Result.Filter }}
 	<div class="grid gap-4">
 		<div>
 			<h1 class="text-2xl font-semibold">{ t.T("nav.discover") }</h1>
@@ -26,14 +25,6 @@ templ discoverBody(d DiscoverData) {
 		if !d.Configured {
 			@needsTMDB(t)
 		} else {
-			<form method="get" action="/discover" role="search" class="flex flex-wrap gap-2">
-				<input class="input min-w-0 flex-1" type="search" name="q" maxlength="200" value={ f.Query } placeholder={ t.T("discover.search") } aria-label={ t.T("discover.search") }/>
-				<button class="btn-primary" type="submit">{ t.T("discover.searchAction") }</button>
-				if f.Query != "" {
-					<a class="btn-ghost" href="/discover">{ t.T("discover.back") }</a>
-				}
-			</form>
-			if f.Query == "" {
 				if len(d.Result.Providers) == 0 {
 					<div class="card grid justify-items-start gap-3 text-sm text-slate-300">
 						if d.Result.Loading {
@@ -46,16 +37,13 @@ templ discoverBody(d DiscoverData) {
 				} else {
 					@discoverFilters(d)
 				}
-			}
 			if d.ErrorKey != "" {
 				<p role="alert" class="alert-error rounded-lg px-4 py-3 text-sm">{ t.T(d.ErrorKey) }</p>
-			} else if f.Query != "" || len(d.Result.Providers) > 0 {
+			} else if len(d.Result.Providers) > 0 {
 				@discoverResults(d)
 			}
 		}
-		if f.Query == "" {
-			@justWatch(t)
-		}
+		@justWatch(t)
 	</div>
 }
 
@@ -161,8 +149,6 @@ templ discoverResults(d DiscoverData) {
 		<p class="text-sm text-slate-400" role="status">
 			if r.Total == 0 {
 				{ t.T("discover.none") }
-			} else if r.Filter.Query != "" {
-				{ t.T("discover.found", r.Total) }
 			} else {
 				{ t.T("discover.total", r.Total, r.Filter.Page, r.Pages) }
 			}
@@ -238,7 +224,7 @@ templ titlesBody(d TitlesData) {
 					<p>{ t.T("library.empty") }</p>
 				}
 				if q.Query != "" {
-					<a class="btn-ghost" href={ templ.SafeURL(link("/discover", "q", q.Query)) }>{ t.T("library.searchEverywhere") }</a>
+					<a class="btn-ghost" href={ templ.SafeURL(findURL(q.Query)) }>{ t.T("library.searchEverywhere") }</a>
 				}
 			</div>
 		} else {

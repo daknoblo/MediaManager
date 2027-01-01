@@ -41,9 +41,13 @@ administrator decides when that is more than a preview.
 - **One chain from gap to library:** missing or wished for, search, choice, loading,
   sorting, available. Every page shows the same state, the next step and, if it is stuck,
   the reason. The start page collects what waits for you.
+- **One search for everything:** at the top of every page, with typing errors, original titles,
+  years and episodes. It says at once what is there, on its way, incomplete or wished for, and
+  what to do next.
 - **Search and downloads:** finds releases through Prowlarr for gaps, wishes and titles
   that could be smaller or better, explains which ones fit your quality profile, and hands
-  the one you confirm over to SABnzbd. Shows and controls its queue.
+  the one you confirm over to SABnzbd. The words it searches for can be changed and kept for a
+  title. Shows and controls its queue.
 - **Regular search for gaps:** looks for some of the gaps every day, new episodes first and
   within the limits of your indexers, and presents what fits. You choose and confirm.
 - **Scheduled check:** if you turn it on, looks at a few titles a day whether something smaller

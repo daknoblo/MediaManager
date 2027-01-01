@@ -95,6 +95,17 @@ func (o *Offline) answer(path []string, query string) map[string]any {
 		}
 		return map[string]any{"results": list}
 	case "search", "trending", "discover":
+		if len(path) > 1 && path[1] == "multi" {
+			both := o.page(media.MediaMovie, query)["results"].([]map[string]any)
+			for _, r := range both {
+				r["media_type"] = "movie"
+			}
+			for _, r := range o.page(media.MediaSeries, query)["results"].([]map[string]any) {
+				r["media_type"] = "tv"
+				both = append(both, r)
+			}
+			return map[string]any{"page": 1, "results": both}
+		}
 		return o.page(kind, query)
 	}
 	if len(path) < 2 {
@@ -110,6 +121,10 @@ func (o *Offline) answer(path []string, query string) map[string]any {
 		}
 		if len(path) == 4 && path[2] == "season" {
 			return season(t, path[3])
+		}
+		if len(path) == 3 && path[2] == "alternative_titles" {
+			names := []map[string]any{{"iso_3166_1": "DE", "title": t.Name + ": Der lange Weg"}, {"iso_3166_1": "US", "title": "The " + t.Name + " Story"}}
+			return map[string]any{"titles": names}
 		}
 		return details(t)
 	}

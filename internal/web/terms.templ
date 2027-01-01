@@ -1,0 +1,147 @@
+package web
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/daknoblo/MediaManager/internal/acquisition"
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/i18n"
+	"github.com/daknoblo/MediaManager/internal/media"
+)
+
+// termForm shows what was asked for and searches again, by another term if somebody wants.
+templ termForm(d ReleaseData) {
+	{{ t, r := d.Layout.T, d.Result }}
+	{{ v := r.Terms }}
+	<section id="term" class="card grid scroll-mt-24 gap-3 text-sm" aria-labelledby="term-title">
+		<div>
+			<h2 id="term-title" class="text-base font-semibold">{ t.T("term.title") }</h2>
+			<p class="mt-0.5 text-xs text-slate-400" data-asked>{ askedText(t, r.Search) }</p>
+		</div>
+		<form method="post" action="/releases" class="grid gap-3" data-term-form>
+			@MutationEpoch()
+			<input type="hidden" name="kind" value={ kindParam(r.Title.Kind) }/>
+			<input type="hidden" name="id" value={ strconv.FormatInt(r.Title.TMDBID, 10) }/>
+			<input type="hidden" name="season" value={ strconv.Itoa(r.Scope.Season) }/>
+			<input type="hidden" name="episode" value={ strconv.Itoa(r.Scope.Episode) }/>
+			<input type="hidden" name="file" value={ strconv.FormatInt(r.FileID, 10) }/>
+			<input type="hidden" name="purpose" value={ string(r.Purpose) }/>
+			<input type="hidden" name="from" value={ strconv.FormatInt(r.ID, 10) }/>
+			<input type="hidden" name="again" value="1"/>
+			if r.Term == "" {
+				<input type="hidden" name="plain" value={ v.Current }/>
+				if v.Remembered != "" && strings.EqualFold(v.Remembered, v.Current) {
+					<input type="hidden" name="kept" value="1"/>
+				}
+			}
+			<div class="flex flex-wrap items-center gap-2">
+				<label class="sr-only" for="term-text">{ t.T("term.label") }</label>
+				<input id="term-text" class="input min-w-0 flex-1 basis-60" type="text" name="term" maxlength={ strconv.Itoa(acquisition.MostTerm) } required autocomplete="off" spellcheck="false" value={ v.Current } aria-describedby="term-hint"/>
+				if v.Number != "" {
+					<span class="shrink-0 text-slate-400" title={ t.T("term.numberHint") }>{ v.Number }</span>
+				}
+				<button class="btn-primary" type="submit">{ t.T("rel.again") }</button>
+			</div>
+			<label class="flex items-start gap-2">
+				<input type="checkbox" class="checkbox mt-0.5" name="keep" value="1" checked?={ v.Remembered != "" && strings.EqualFold(v.Remembered, v.Current) }/>
+				<span>
+					{ t.T("term.keep") }
+					<span class="block text-xs text-slate-500">
+						if media.Own(r.Title.TMDBID) {
+							{ t.T("term.keepOwnHint") }
+						} else {
+							{ t.T("term.keepHint") }
+						}
+					</span>
+				</span>
+			</label>
+			<div id="term-names">
+				@termNames(d)
+			</div>
+			<p id="term-hint" class="text-xs text-slate-500">{ t.T("term.hint") }</p>
+		</form>
+		@rememberedTerm(t, r.Title.Kind, r.Title.TMDBID, r.ID, v.Remembered)
+	</section>
+}
+
+// TermNames are the suggestions alone, for whoever asks for more of them.
+templ TermNames(d ReleaseData) {
+	@termNames(d)
+}
+
+// termNames puts a suggestion into the field. Without scripts it searches for it at once.
+templ termNames(d ReleaseData) {
+	{{ t, r := d.Layout.T, d.Result }}
+	<div class="grid gap-2">
+		if list := d.names(); len(list) > 0 {
+			<div class="flex flex-wrap items-center gap-2" role="group" aria-label={ t.T("term.suggested") }>
+				<span class="text-xs text-slate-400">{ t.T("term.suggested") }</span>
+				for _, name := range list {
+					<button class="chip" type="submit" name="term" value={ name } formnovalidate data-term={ name }>{ name }</button>
+				}
+			</div>
+		}
+		if d.Names.Problem {
+			<p role="alert" class="text-xs text-amber-200">{ t.T("term.problem." + d.Names.Asked) }</p>
+		} else if d.Names.Asked != "" && len(d.Names.List) == 0 {
+			<p role="status" class="text-xs text-slate-400">{ t.T("term.nothing") }</p>
+		} else if d.Names.Asked == "ai" {
+			<p role="status" class="text-xs text-indigo-200">{ t.T("term.fromAI") }</p>
+		}
+		<div class="flex flex-wrap gap-2">
+			if !media.Own(r.Title.TMDBID) && d.Names.Asked != "tmdb" {
+				<a class="btn-ghost text-xs" href={ templ.SafeURL(releasePath(r.ID) + "/names#term") } hx-get={ releasePath(r.ID) + "/names" } hx-target="#term-names" hx-swap="innerHTML">{ t.T("term.more") }</a>
+			}
+			if d.Asks && d.Names.Asked != "ai" {
+				<button class="btn-ghost text-xs" type="submit" formnovalidate formaction={ templ.SafeURL(releasePath(r.ID) + "/ask") } hx-post={ releasePath(r.ID) + "/ask" } hx-target="#term-names" hx-swap="innerHTML" hx-disabled-elt="this" title={ t.T("term.askHint") }>{ t.T("term.ask") }</button>
+			}
+		</div>
+	</div>
+}
+
+// rememberedTerm says that a title is searched for by something else than its name.
+templ rememberedTerm(t *i18n.Translator, kind string, id, from int64, term string) {
+	if term != "" {
+		<form method="post" action="/releases/forget" class="flex flex-wrap items-center gap-2 text-sm text-slate-300" data-remembered-term>
+			@MutationEpoch()
+			<input type="hidden" name="kind" value={ kindParam(kind) }/>
+			<input type="hidden" name="id" value={ strconv.FormatInt(id, 10) }/>
+			if from > 0 {
+				<input type="hidden" name="from" value={ strconv.FormatInt(from, 10) }/>
+			}
+			<span class="min-w-0 [overflow-wrap:anywhere]">{ t.T("term.remembered", term) }</span>
+			<button class="btn-ghost text-xs" type="submit">{ t.T("term.forget") }</button>
+		</form>
+	}
+}
+
+// ownSearch looks for releases of a title TMDB does not know. Nobody else ever does that.
+templ ownSearch(d OwnTitleData) {
+	{{ t, v := d.Layout.T, d.Title }}
+	if d.Loading && Can(ctx, domain.Download) {
+		<section id="search" class="card grid scroll-mt-24 gap-3" aria-labelledby="own-search">
+			<h2 id="own-search" class="font-semibold">{ t.T("title.search") }</h2>
+			<form method="post" action="/releases" class="flex flex-wrap items-end gap-2 text-sm">
+				@MutationEpoch()
+				<input type="hidden" name="kind" value={ kindParam(v.Kind) }/>
+				<input type="hidden" name="id" value={ strconv.FormatInt(v.TMDBID, 10) }/>
+				if v.Kind == media.MediaSeries {
+					<label class="grid gap-1">
+						<span class="text-xs text-slate-400">{ t.T("file.season") }</span>
+						<input class="input w-20" type="number" name="season" min="0" max="999" value="1"/>
+					</label>
+					<label class="grid gap-1">
+						<span class="text-xs text-slate-400">{ t.T("term.episode") }</span>
+						<input class="input w-24" type="number" name="episode" min="0" max="9999"/>
+					</label>
+					<button class="btn-ghost" type="submit" name="purpose" value="missing">{ t.T("rel.search.missing") }</button>
+				}
+				<button class="btn-ghost" type="submit" name="purpose" value="smaller">{ t.T("rel.search.smaller") }</button>
+				<button class="btn-ghost" type="submit" name="purpose" value="better">{ t.T("rel.search.better") }</button>
+			</form>
+			<p class="text-xs text-slate-500">{ t.T("term.ownHint") }</p>
+			@rememberedTerm(t, v.Kind, v.TMDBID, 0, d.Term)
+		</section>
+	}
+}

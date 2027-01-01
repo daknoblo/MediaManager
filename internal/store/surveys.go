@@ -15,6 +15,7 @@ type Surveyed struct {
 	TMDBID int64
 	Season int // 0 for movies
 
+	Asks      int // questions so far
 	AskedAt   time.Time
 	DoneAt    time.Time // of the last answer
 	Names     []string  // the title can have in releases
@@ -32,12 +33,13 @@ type SurveyHit struct {
 	Indexer   string    `json:"indexer"`
 	Size      int64     `json:"size"`
 	ByID      bool      `json:"byId,omitempty"`
+	ByTerm    bool      `json:"byTerm,omitempty"` // it only came up because of a term somebody has chosen
 	Published time.Time `json:"published,omitzero"`
 }
 
 // Surveys returns everything that was asked for.
 func (s *Store) Surveys(ctx context.Context) ([]Surveyed, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT kind, tmdb_id, season, asked_at, done_at, names, hits, dismissed FROM surveys ORDER BY kind, tmdb_id, season`)
+	rows, err := s.db.QueryContext(ctx, `SELECT kind, tmdb_id, season, asked_at, done_at, names, hits, dismissed, asks FROM surveys ORDER BY kind, tmdb_id, season`)
 	if err != nil {
 		return nil, fmt.Errorf("store: read surveys: %w", err)
 	}
@@ -47,7 +49,7 @@ func (s *Store) Surveys(ctx context.Context) ([]Surveyed, error) {
 		var v Surveyed
 		var asked, done sql.NullString
 		var names, hits, dismissed []byte
-		if err := rows.Scan(&v.Kind, &v.TMDBID, &v.Season, &asked, &done, &names, &hits, &dismissed); err != nil {
+		if err := rows.Scan(&v.Kind, &v.TMDBID, &v.Season, &asked, &done, &names, &hits, &dismissed, &v.Asks); err != nil {
 			return nil, fmt.Errorf("store: read surveys: %w", err)
 		}
 		if err := errors.Join(json.Unmarshal(names, &v.Names), json.Unmarshal(hits, &v.Hits), json.Unmarshal(dismissed, &v.Dismissed)); err != nil {
@@ -61,8 +63,8 @@ func (s *Store) Surveys(ctx context.Context) ([]Surveyed, error) {
 
 // SurveyAsked notes that indexers are asked now. It counts even if the answer gets lost.
 func (s *Store) SurveyAsked(ctx context.Context, kind string, id int64, season int, at time.Time) error {
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO surveys(kind, tmdb_id, season, asked_at) VALUES(?, ?, ?, ?)
-        ON CONFLICT(kind, tmdb_id, season) DO UPDATE SET asked_at = excluded.asked_at`, kind, id, season, stamp(at)); err != nil {
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO surveys(kind, tmdb_id, season, asked_at, asks) VALUES(?, ?, ?, ?, 1)
+        ON CONFLICT(kind, tmdb_id, season) DO UPDATE SET asked_at = excluded.asked_at, asks = asks + 1`, kind, id, season, stamp(at)); err != nil {
 		return fmt.Errorf("store: save survey: %w", err)
 	}
 	return nil

@@ -29,10 +29,13 @@ type Search struct {
 	Concealed  bool
 	State      domain.SearchState
 	Problem    string
-	Names      []string
+	Term       string   // asked for this time instead of the name, as somebody typed it
+	Names      []string // of the title
+	Asked      []string // what was asked for by name
 	Report     []SearchStep
 	CreatedAt  time.Time
 	FinishedAt time.Time
+	Unsure     bool // asked for before its title was connected with one of TMDB
 	Found      int
 }
 
@@ -56,6 +59,7 @@ type Hit struct {
 	Size      int64
 	Grabs     int
 	ByID      bool
+	ByTerm    bool // it only came up because of a term somebody has chosen
 	Published time.Time
 	Link      string // secret
 }
@@ -79,6 +83,7 @@ type Download struct {
 	Agent       string
 	Confirmed   Confirmer
 	Concealed   bool
+	Unsure      bool // asked for before its title was connected with one of TMDB
 	State       domain.DownloadState
 	Problem     string
 	Message     string
@@ -151,20 +156,20 @@ func (s *Store) AddSearch(ctx context.Context, v Search, unseen []int64, task fu
 		return 0, false, err
 	}
 	err = s.tx(ctx, func(q querier) error {
-		titleID, err := ensureTitle(ctx, q, v.Title)
+		titleID, ownID, err := anyTitle(ctx, q, v.Title)
 		if err != nil {
 			return err
 		}
-		err = q.QueryRowContext(ctx, `SELECT id FROM searches WHERE title_id = ? AND season = ? AND episode = ? AND purpose = ? AND file_id = ? AND concealed = ?
-            AND state IN ('queued', 'running', 'waiting') AND id NOT IN (SELECT value FROM json_each(?)) ORDER BY id DESC LIMIT 1`, titleID, v.Scope.Season, v.Scope.Episode, v.Purpose, v.FileID, v.Concealed, string(skip)).Scan(&id)
+		err = q.QueryRowContext(ctx, `SELECT id FROM searches WHERE title_id IS ? AND own_id IS ? AND season = ? AND episode = ? AND purpose = ? AND file_id = ? AND concealed = ? AND term = ?
+            AND unsure = 0 AND state IN ('queued', 'running', 'waiting') AND id NOT IN (SELECT value FROM json_each(?)) ORDER BY id DESC LIMIT 1`, titleID, ownID, v.Scope.Season, v.Scope.Episode, v.Purpose, v.FileID, v.Concealed, v.Term, string(skip)).Scan(&id)
 		if err == nil {
 			return nil
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("store: find search: %w", err)
 		}
-		res, err := q.ExecContext(ctx, `INSERT INTO searches(title_id, season, episode, purpose, file_id, origin, user_id, agent, concealed, state, created_at)
-            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)`, titleID, v.Scope.Season, v.Scope.Episode, v.Purpose, v.FileID, v.Origin, nullID(v.UserID), v.Agent, v.Concealed, stamp(time.Now()))
+		res, err := q.ExecContext(ctx, `INSERT INTO searches(title_id, own_id, season, episode, purpose, file_id, origin, user_id, agent, concealed, term, state, created_at)
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)`, titleID, ownID, v.Scope.Season, v.Scope.Episode, v.Purpose, v.FileID, v.Origin, nullID(v.UserID), v.Agent, v.Concealed, v.Term, stamp(time.Now()))
 		if err != nil {
 			return fmt.Errorf("store: save search: %w", err)
 		}
@@ -182,11 +187,11 @@ func (s *Store) AddSearch(ctx context.Context, v Search, unseen []int64, task fu
 	return id, fresh, err
 }
 
-const searchColumns = `q.id, q.season, q.episode, q.purpose, q.file_id, q.origin, COALESCE(q.user_id, 0), q.agent, q.concealed, q.state, q.problem, q.names, q.report, q.created_at, q.finished_at,
+const searchColumns = `q.id, q.season, q.episode, q.purpose, q.file_id, q.origin, COALESCE(q.user_id, 0), q.agent, q.concealed, q.state, q.problem, q.term, q.names, q.asked, q.report, q.created_at, q.finished_at, q.unsure,
     (SELECT COUNT(*) FROM releases r WHERE r.search_id = q.id), `
 
 func (s *Store) searches(ctx context.Context, tail string, args ...any) ([]Search, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+searchColumns+titleColumns+titleFrom+`JOIN searches q ON q.title_id = t.id `+tail, args...)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+searchColumns+anyTitleColumns+` FROM searches q`+anyTitleJoin("q")+tail, args...)
 	if err != nil {
 		return nil, fmt.Errorf("store: read searches: %w", err)
 	}
@@ -194,13 +199,13 @@ func (s *Store) searches(ctx context.Context, tail string, args ...any) ([]Searc
 	var out []Search
 	for rows.Next() {
 		var v Search
-		var names, report, created string
+		var names, asked, report, created string
 		var finished sql.NullString
 		if v.Title, err = scanTitle(prefixedRow{rows, []any{&v.ID, &v.Scope.Season, &v.Scope.Episode, &v.Purpose, &v.FileID, &v.Origin, &v.UserID, &v.Agent, &v.Concealed,
-			&v.State, &v.Problem, &names, &report, &created, &finished, &v.Found}}); err != nil {
+			&v.State, &v.Problem, &v.Term, &names, &asked, &report, &created, &finished, &v.Unsure, &v.Found}}); err != nil {
 			return nil, fmt.Errorf("store: read searches: %w", err)
 		}
-		if err := errors.Join(json.Unmarshal([]byte(report), &v.Report), json.Unmarshal([]byte(names), &v.Names)); err != nil {
+		if err := errors.Join(json.Unmarshal([]byte(report), &v.Report), json.Unmarshal([]byte(names), &v.Names), json.Unmarshal([]byte(asked), &v.Asked)); err != nil {
 			return nil, fmt.Errorf("store: read searches: %w", err)
 		}
 		v.CreatedAt, _ = time.Parse(expiryLayout, created)
@@ -234,7 +239,7 @@ func (s *Store) OpenSearches(ctx context.Context) ([]Search, error) {
 
 // SearchesOf returns the searches for one title, newest first.
 func (s *Store) SearchesOf(ctx context.Context, kind string, tmdbID int64) ([]Search, error) {
-	return s.searches(ctx, `WHERE t.kind = ? AND t.tmdb_id = ? ORDER BY q.id DESC LIMIT 100`, kind, tmdbID)
+	return s.searches(ctx, `WHERE `+ofTitle("q")+`ORDER BY q.id DESC LIMIT 100`, kind, tmdbID)
 }
 
 // SetSearch changes the state of a search that is not over yet.
@@ -261,7 +266,7 @@ func (s *Store) TakeOverSearch(ctx context.Context, id, userID int64) (bool, err
 }
 
 // FinishSearch stores the result of a search.
-func (s *Store) FinishSearch(ctx context.Context, id int64, problem string, names []string, report []SearchStep, hits []Hit) error {
+func (s *Store) FinishSearch(ctx context.Context, id int64, problem string, names, asked []string, report []SearchStep, hits []Hit) error {
 	raw, err := json.Marshal(append([]SearchStep{}, report...))
 	if err != nil {
 		return err
@@ -270,9 +275,13 @@ func (s *Store) FinishSearch(ctx context.Context, id int64, problem string, name
 	if err != nil {
 		return err
 	}
+	rawAsked, err := json.Marshal(append([]string{}, asked...))
+	if err != nil {
+		return err
+	}
 	return s.tx(ctx, func(q querier) error {
-		res, err := q.ExecContext(ctx, `UPDATE searches SET state = 'done', problem = ?, names = ?, report = ?, finished_at = ? WHERE id = ? AND state IN ('queued', 'running', 'waiting')`,
-			problem, string(rawNames), string(raw), stamp(time.Now()), id)
+		res, err := q.ExecContext(ctx, `UPDATE searches SET state = 'done', problem = ?, names = ?, asked = ?, report = ?, finished_at = ? WHERE id = ? AND state IN ('queued', 'running', 'waiting')`,
+			problem, string(rawNames), string(rawAsked), string(raw), stamp(time.Now()), id)
 		if err != nil {
 			return fmt.Errorf("store: finish search: %w", err)
 		}
@@ -288,16 +297,16 @@ func (s *Store) FinishSearch(ctx context.Context, id int64, problem string, name
 
 func saveHits(ctx context.Context, q querier, search int64, hits []Hit) error {
 	for _, r := range hits {
-		if _, err := q.ExecContext(ctx, `INSERT INTO releases(search_id, identity, name, indexer_id, indexer, size, grabs, by_id, published, link)
-            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-			search, r.Identity, r.Name, r.IndexerID, r.Indexer, r.Size, r.Grabs, r.ByID, stampOrNull(r.Published), r.Link); err != nil {
+		if _, err := q.ExecContext(ctx, `INSERT INTO releases(search_id, identity, name, indexer_id, indexer, size, grabs, by_id, by_term, published, link)
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+			search, r.Identity, r.Name, r.IndexerID, r.Indexer, r.Size, r.Grabs, r.ByID, r.ByTerm, stampOrNull(r.Published), r.Link); err != nil {
 			return fmt.Errorf("store: save release: %w", err)
 		}
 	}
 	return nil
 }
 
-const hitColumns = `id, search_id, identity, name, indexer_id, indexer, size, grabs, by_id, published, link`
+const hitColumns = `id, search_id, identity, name, indexer_id, indexer, size, grabs, by_id, by_term, published, link`
 
 func (s *Store) hits(ctx context.Context, tail string, args ...any) ([]Hit, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+hitColumns+` FROM releases `+tail, args...)
@@ -309,7 +318,7 @@ func (s *Store) hits(ctx context.Context, tail string, args ...any) ([]Hit, erro
 	for rows.Next() {
 		var r Hit
 		var published sql.NullString
-		if err := rows.Scan(&r.ID, &r.SearchID, &r.Identity, &r.Name, &r.IndexerID, &r.Indexer, &r.Size, &r.Grabs, &r.ByID, &published, &r.Link); err != nil {
+		if err := rows.Scan(&r.ID, &r.SearchID, &r.Identity, &r.Name, &r.IndexerID, &r.Indexer, &r.Size, &r.Grabs, &r.ByID, &r.ByTerm, &published, &r.Link); err != nil {
 			return nil, fmt.Errorf("store: read releases: %w", err)
 		}
 		r.Published = parseStamp(published)
@@ -357,7 +366,7 @@ var activeStates = func() string {
 
 // overlaps selects downloads that cover at least a part of season ?2 and episode ?3
 // of title ?1.
-const overlaps = `d.title_id = ?1 AND ((d.season = 0 AND d.episode = 0) OR (?2 = 0 AND ?3 = 0) OR (d.season = ?2 AND (d.episode = 0 OR ?3 = 0 OR d.episode = ?3)))`
+const overlaps = `d.title_id IS ?1 AND d.own_id IS ?5 AND ((d.season = 0 AND d.episode = 0) OR (?2 = 0 AND ?3 = 0) OR (d.season = ?2 AND (d.episode = 0 OR ?3 = 0 OR d.episode = ?3)))`
 
 // AddDownload stores a confirmed release together with the task that hands it over.
 // If exactly this release is on its way already, it returns that download and
@@ -370,7 +379,7 @@ func (s *Store) AddDownload(ctx context.Context, v Download, unseen []int64, tas
 		return 0, false, err
 	}
 	err = s.tx(ctx, func(q querier) error {
-		titleID, err := ensureTitle(ctx, q, v.Title)
+		titleID, ownID, err := anyTitle(ctx, q, v.Title)
 		if err != nil {
 			return err
 		}
@@ -381,7 +390,7 @@ func (s *Store) AddDownload(ctx context.Context, v Download, unseen []int64, tas
 		if !errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("store: find download: %w", err)
 		}
-		err = q.QueryRowContext(ctx, `SELECT d.id FROM downloads d WHERE `+overlaps+` AND d.id NOT IN (SELECT value FROM json_each(?4)) AND d.state IN `+activeStates+` ORDER BY d.id LIMIT 1`, titleID, v.Scope.Season, v.Scope.Episode, string(skip)).Scan(&id)
+		err = q.QueryRowContext(ctx, `SELECT d.id FROM downloads d WHERE `+overlaps+` AND d.id NOT IN (SELECT value FROM json_each(?4)) AND d.state IN `+activeStates+` ORDER BY d.id LIMIT 1`, titleID, v.Scope.Season, v.Scope.Episode, string(skip), ownID).Scan(&id)
 		if err == nil {
 			return ErrActive
 		}
@@ -389,9 +398,9 @@ func (s *Store) AddDownload(ctx context.Context, v Download, unseen []int64, tas
 			return fmt.Errorf("store: find download: %w", err)
 		}
 		now := stamp(time.Now())
-		res, err := q.ExecContext(ctx, `INSERT INTO downloads(title_id, season, episode, purpose, file_id, identity, release, indexer_id, indexer, size, link, origin, user_id, agent, confirmed_type, confirmed_user, confirmed_token, concealed, state, created_at, updated_at)
-            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?)`,
-			titleID, v.Scope.Season, v.Scope.Episode, v.Purpose, v.FileID, v.Identity, v.Release, v.IndexerID, v.Indexer, v.Size, v.Link, v.Origin, nullID(v.UserID), v.Agent, v.Confirmed.Type, v.Confirmed.User, v.Confirmed.TokenID, v.Concealed, now, now)
+		res, err := q.ExecContext(ctx, `INSERT INTO downloads(title_id, own_id, season, episode, purpose, file_id, identity, release, indexer_id, indexer, size, link, origin, user_id, agent, confirmed_type, confirmed_user, confirmed_token, concealed, unsure, state, created_at, updated_at)
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?)`,
+			titleID, ownID, v.Scope.Season, v.Scope.Episode, v.Purpose, v.FileID, v.Identity, v.Release, v.IndexerID, v.Indexer, v.Size, v.Link, v.Origin, nullID(v.UserID), v.Agent, v.Confirmed.Type, v.Confirmed.User, v.Confirmed.TokenID, v.Concealed, v.Unsure || (media.Own(v.Title.TMDBID) && ownID == nil), now, now)
 		if err != nil {
 			return fmt.Errorf("store: save download: %w", err)
 		}
@@ -410,11 +419,11 @@ func (s *Store) AddDownload(ctx context.Context, v Download, unseen []int64, tas
 }
 
 const downloadColumns = `d.id, d.season, d.episode, d.purpose, d.file_id, d.identity, d.release, d.indexer_id, d.indexer, d.size, d.link, d.origin, COALESCE(d.user_id, 0),
-    COALESCE((SELECT CASE a.name WHEN '' THEN a.email ELSE a.name END FROM users a WHERE a.id = d.user_id), ''), d.agent, d.confirmed_type, d.confirmed_user, d.confirmed_token, d.concealed, d.state, d.problem, d.message, d.checks,
+    COALESCE((SELECT CASE a.name WHEN '' THEN a.email ELSE a.name END FROM users a WHERE a.id = d.user_id), ''), d.agent, d.confirmed_type, d.confirmed_user, d.confirmed_token, d.concealed, d.unsure, d.state, d.problem, d.message, d.checks,
     d.job, d.known_jobs, d.category, d.percent, d.storage, EXISTS (SELECT 1 FROM download_files f WHERE f.download_id = d.id), d.created_at, d.submitted_at, d.finished_at, d.updated_at, `
 
 func (s *Store) downloads(ctx context.Context, tail string, args ...any) ([]Download, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+downloadColumns+titleColumns+titleFrom+`JOIN downloads d ON d.title_id = t.id `+tail, args...)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+downloadColumns+anyTitleColumns+` FROM downloads d`+anyTitleJoin("d")+tail, args...)
 	if err != nil {
 		return nil, fmt.Errorf("store: read downloads: %w", err)
 	}
@@ -425,7 +434,7 @@ func (s *Store) downloads(ctx context.Context, tail string, args ...any) ([]Down
 		var known string
 		var created, submitted, finished, updated sql.NullString
 		if v.Title, err = scanTitle(prefixedRow{rows, []any{&v.ID, &v.Scope.Season, &v.Scope.Episode, &v.Purpose, &v.FileID, &v.Identity, &v.Release, &v.IndexerID, &v.Indexer, &v.Size, &v.Link,
-			&v.Origin, &v.UserID, &v.User, &v.Agent, &v.Confirmed.Type, &v.Confirmed.User, &v.Confirmed.TokenID, &v.Concealed, &v.State, &v.Problem, &v.Message, &v.Checks, &v.Job, &known, &v.Category, &v.Percent, &v.Storage, &v.Loaded,
+			&v.Origin, &v.UserID, &v.User, &v.Agent, &v.Confirmed.Type, &v.Confirmed.User, &v.Confirmed.TokenID, &v.Concealed, &v.Unsure, &v.State, &v.Problem, &v.Message, &v.Checks, &v.Job, &known, &v.Category, &v.Percent, &v.Storage, &v.Loaded,
 			&created, &submitted, &finished, &updated}}); err != nil {
 			return nil, fmt.Errorf("store: read downloads: %w", err)
 		}
@@ -462,7 +471,7 @@ func (s *Store) ActiveDownloads(ctx context.Context) ([]Download, error) {
 
 // DownloadsOf returns the downloads of one title, newest first.
 func (s *Store) DownloadsOf(ctx context.Context, kind string, tmdbID int64) ([]Download, error) {
-	return s.downloads(ctx, `WHERE t.kind = ? AND t.tmdb_id = ? ORDER BY d.id DESC LIMIT 200`, kind, tmdbID)
+	return s.downloads(ctx, `WHERE `+ofTitle("d")+`ORDER BY d.id DESC LIMIT 200`, kind, tmdbID)
 }
 
 // DownloadsByIdentity returns the downloads of releases, newest first.

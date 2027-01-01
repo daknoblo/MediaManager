@@ -59,7 +59,14 @@ func (s *Server) titleProgress(r *http.Request, kind string, id int64) (web.Titl
 func (s *Server) handlePartialTitle(w http.ResponseWriter, r *http.Request) {
 	kind := mediaKind(r.PathValue("kind"))
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if kind == "" || err != nil || id <= 0 {
+	if r.PathValue("kind") == "own" && err == nil && id > 0 {
+		own, ownErr := s.files.OwnTitle(r.Context(), auth.ActorFrom(r.Context()), -id)
+		if ownErr != nil {
+			http.NotFound(w, r)
+			return
+		}
+		kind, id = own.Kind, own.TMDBID
+	} else if kind == "" || err != nil || id <= 0 {
 		http.NotFound(w, r)
 		return
 	}

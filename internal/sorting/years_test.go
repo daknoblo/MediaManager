@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/daknoblo/MediaManager/internal/acquisition"
 	"github.com/daknoblo/MediaManager/internal/domain"
@@ -100,6 +101,61 @@ func TestATitleOfAnotherYearIsDoubtful(t *testing.T) {
 	}
 	if v := of("Glasshouse.2015.1080p.mkv", unclear, ordered, nil); v.Confidence != sureOrder || v.Reason != "" {
 		t.Errorf("%d %q", v.Confidence, v.Reason)
+	}
+}
+
+// What somebody has looked for and loaded by hand for a title TMDB does not know is never sorted
+// without a person, however low the threshold is: nothing proves that it is the title.
+func TestWhatWasLoadedForAnOwnTitleWaits(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	f.folder("docs", domain.RoleDocs, false)
+	own, err := f.st.AddOwnTitle(t.Context(), media.Title{Kind: media.MediaSeries, Docs: true, Name: "Harbour Voices"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"Stimmen.S01E02.mkv": WhyOwn, "Stimmen.mkv": domain.DoubtEpisode} {
+		v := File{Listed: Listed{Path: name}, Kind: KindVideo, Name: naming.Parse(domain.RoleDownload, name)}
+		arrival := acquisition.Arrival{Download: &store.Download{Title: own}}
+		if err := f.identify(t.Context(), &store.IntakeItem{}, &v, inventory.Recognition{Doubt: domain.DoubtUnknown}, arrival, Choice{}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if v.TMDBID != own.TMDBID || !v.Own() || v.Reason != want {
+			t.Errorf("%s: %+v", name, v)
+		}
+		v.Target = "docs/x.mkv"
+		if why := reasonOf(Proposal{Files: []File{v}}, Settings{Auto: true}, arrival, false, false); why == "" {
+			t.Errorf("%s is sorted without a person", name)
+		}
+	}
+}
+
+// Connecting the title with one of TMDB while something is being loaded for it proves nothing
+// about the download either.
+func TestConnectingWhileLoadingSortsNothing(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	f.settings(func(v *Settings) { v.Auto = true })
+	own, err := f.st.AddOwnTitle(t.Context(), media.Title{Kind: media.MediaMovie, Name: "Harbour Voices"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const release = "Stimmen.1080p.WEB.x264-GRP"
+	if _, _, err := f.st.AddDownload(t.Context(), store.Download{Title: own, Purpose: domain.PurposeMissing, Identity: "c", Release: release, Origin: domain.OriginPerson}, nil, func(int64) (domain.Task, error) {
+		return domain.Task{Type: "y", Key: "y"}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.sql(`UPDATE downloads SET state = 'done', job = 'j', storage = ?, finished_at = updated_at`, f.root+"/in/"+release)
+	if err := f.st.LinkOwnTitle(t.Context(), own.TMDBID, media.Title{Kind: media.MediaMovie, TMDBID: 2, Name: "Glasshouse", Year: 2015}); err != nil {
+		t.Fatal(err)
+	}
+	f.put("in/"+release+"/"+release+".mkv", "1080 100 h264", 50_000)
+	f.ready()
+	f.look(time.Hour)
+	f.look(time.Hour)
+	if e := f.entry(release); e.State != StateReview || e.IntakeItem.Reason != domain.DoubtConnected || e.Main().TMDBID != 2 || !f.has("in/"+release+"/"+release+".mkv") {
+		t.Errorf("%s, %q, %+v", e.State, e.IntakeItem.Reason, e.Main())
 	}
 }
 

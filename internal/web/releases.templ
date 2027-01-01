@@ -207,16 +207,6 @@ templ ReleaseResult(d ReleaseData) {
 							<button class="btn-ghost" type="submit">{ t.T("scan.cancel") }</button>
 						</form>
 					} else {
-						<form method="post" action="/releases">
-							@MutationEpoch()
-							<input type="hidden" name="kind" value={ kindParam(r.Title.Kind) }/>
-							<input type="hidden" name="id" value={ strconv.FormatInt(r.Title.TMDBID, 10) }/>
-							<input type="hidden" name="season" value={ strconv.Itoa(r.Scope.Season) }/>
-							<input type="hidden" name="episode" value={ strconv.Itoa(r.Scope.Episode) }/>
-							<input type="hidden" name="file" value={ strconv.FormatInt(r.FileID, 10) }/>
-							<input type="hidden" name="purpose" value={ string(r.Purpose) }/>
-							<button class="btn-ghost" type="submit" name="again" value="1">{ t.T("rel.again") }</button>
-						</form>
 						if r.Origin == domain.OriginGap {
 							@turnDown(t, r.ID, "/releases#found")
 						}
@@ -259,6 +249,9 @@ templ ReleaseResult(d ReleaseData) {
 				</p>
 			}
 		</section>
+		if !r.State.Open() {
+			@termForm(d)
+		}
 		if len(r.Have) > 0 {
 			<section class="card grid gap-2" aria-labelledby="have">
 				<h2 id="have" class="font-semibold">
@@ -309,7 +302,9 @@ templ offer(d ReleaseData, o acquisition.Offer) {
 	{{ t := d.Layout.T }}
 	<li class={ "grid gap-2 rounded-lg border p-3 text-sm", templ.KV("border-emerald-500/50 bg-emerald-500/10", o.Fits), templ.KV("border-slate-800 bg-slate-900/40", !o.Fits) } data-release={ strconv.FormatInt(o.ID, 10) }>
 		<div class="flex flex-wrap items-center gap-2">
-			if o.Fits {
+			if doubtful(o) {
+				<span class="badge bg-amber-500/20 text-amber-200" data-doubtful>{ t.T("rel.doubtful") }</span>
+			} else if o.Fits {
 				<span class="badge bg-emerald-500/20 text-emerald-200">{ t.T("rel.fits") }</span>
 			} else {
 				<span class="badge">{ t.T("rel.fitsNot") }</span>
@@ -364,6 +359,12 @@ templ offer(d ReleaseData, o acquisition.Offer) {
 					<label class="flex items-center gap-2 text-xs">
 						<input type="checkbox" class="checkbox" name="again" value="1" required/>
 						<span>{ t.T("rel.loadAgain") }</span>
+					</label>
+				}
+				if doubtful(o) {
+					<label class="flex items-center gap-2 text-xs">
+						<input type="checkbox" class="checkbox" name="sure" value="1" required/>
+						<span>{ t.T("rel.isTitle", d.Result.Title.Name) }</span>
 					</label>
 				}
 				<button class={ templ.KV("btn-primary", o.Fits && !worse(o)), templ.KV("btn-ghost", !o.Fits || worse(o)) } type="submit">

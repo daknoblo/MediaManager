@@ -300,6 +300,8 @@ func (a *Service) explain(op *Op, err error) *Error {
 		return &Error{CodeUnavailable, "a service this needs does not answer; try again later"}
 	case errors.Is(err, acquisition.ErrUnchanged):
 		return &Error{CodeUnchanged, "SABnzbd confirmed the change but did not carry it out"}
+	case errors.Is(err, acquisition.ErrUnsure):
+		return &Error{CodeConflict, "nothing proves that this release is the title; it only came up because of a search term. Ask a person, then call again with is_title"}
 	case errors.Is(err, acquisition.ErrPerson):
 		return &Error{CodeForbidden, "only a person can decide that, in MediaManager: it may load the same twice"}
 	case errors.Is(err, sorting.ErrChanged), errors.Is(err, fileops.ErrStale):
@@ -324,7 +326,7 @@ func (a *Service) explain(op *Op, err error) *Error {
 		return &Error{CodeConflict, "the list is full"}
 	case errors.Is(err, inventory.ErrNumbers):
 		return &Error{CodeInvalid, "a movie is a single file, and every file of a series needs an episode"}
-	case errors.Is(err, acquisition.ErrInvalid), errors.Is(err, planning.ErrInvalid), errors.Is(err, inventory.ErrInvalid), errors.Is(err, sorting.ErrInvalid), errors.Is(err, fileops.ErrPlan):
+	case errors.Is(err, acquisition.ErrInvalid), errors.Is(err, acquisition.ErrTerm), errors.Is(err, acquisition.ErrTermNumber), errors.Is(err, planning.ErrInvalid), errors.Is(err, inventory.ErrInvalid), errors.Is(err, sorting.ErrInvalid), errors.Is(err, fileops.ErrPlan):
 		return &Error{CodeInvalid, "the values do not fit together"}
 	case errors.Is(err, planning.ErrBusy), errors.Is(err, library.ErrBusy):
 		return &Error{CodeBusy, "too many requests, try again shortly"}

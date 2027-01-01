@@ -348,7 +348,7 @@ func DiscoverURL(f planning.Filter) string {
 	if f.Page > 1 {
 		page = strconv.Itoa(f.Page)
 	}
-	return link("/discover", "f", "1", "q", f.Query, "kind", kind, "genre", number(f.Genre), "from", number(f.YearFrom), "to", number(f.YearTo),
+	return link("/discover", "f", "1", "kind", kind, "genre", number(f.Genre), "from", number(f.YearFrom), "to", number(f.YearTo),
 		"rating", rating, "provider", f.Provider, "subscribed", flag(f.Subscribed), "new", flag(f.New), "sort", sort,
 		"owned", flag(f.HideOwned), "watched", flag(f.HideWatched), "dropped", flag(f.HideAbandoned), "page", page)
 }
@@ -378,6 +378,7 @@ type TitleData struct {
 
 	// Loading is set if somebody can search for releases here.
 	Loading  bool
+	Term     string // what somebody has chosen to search for it by
 	Progress TitleProgressData
 	History  []chain.Event // only for accounts that may see the library
 

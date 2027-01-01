@@ -186,7 +186,7 @@ func stepBar(c chain.Chain, s chain.Step) string {
 }
 
 func chainPath(c chain.Chain) string {
-	if c.Title.TMDBID <= 0 {
+	if c.Title.TMDBID <= 0 && c.Name != "" {
 		return "/intake/" + strconv.FormatInt(c.Item, 10)
 	}
 	return media.TitlePath(c.Title.Kind, c.Title.TMDBID)

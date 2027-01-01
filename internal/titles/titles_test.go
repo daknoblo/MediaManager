@@ -325,3 +325,7 @@ func TestTMDBIsNeverAskedForOwnTitles(t *testing.T) {
 		t.Errorf("%v", api.calls)
 	}
 }
+
+func (f *fakeAPI) OtherNames(context.Context, bool, int64) ([]tmdb.OtherName, error) {
+	return nil, nil
+}

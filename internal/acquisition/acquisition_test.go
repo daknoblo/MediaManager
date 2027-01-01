@@ -238,7 +238,7 @@ func (f *fixture) confirm() Download {
 	if len(r.Offers) == 0 {
 		f.t.Fatalf("nothing found: %+v", r)
 	}
-	receipt, err := f.Confirm(f.t.Context(), f.loader, r.Offers[0].ID, false)
+	receipt, err := f.Confirm(f.t.Context(), f.loader, r.Offers[0].ID, false, false)
 	if err != nil || !receipt.Fresh {
 		f.t.Fatalf("%+v, %v", receipt, err)
 	}
@@ -289,10 +289,10 @@ func TestAConfirmedReleaseIsLoadedAndFollowed(t *testing.T) {
 	}
 	// Loading it once more takes a decision of its own.
 	r := f.result(f.loader, 1)
-	if _, err := f.Confirm(t.Context(), f.loader, r.Offers[0].ID, false); !errors.Is(err, ErrLoaded) {
+	if _, err := f.Confirm(t.Context(), f.loader, r.Offers[0].ID, false, false); !errors.Is(err, ErrLoaded) {
 		t.Fatalf("%v", err)
 	}
-	if again, err := f.Confirm(t.Context(), f.loader, r.Offers[0].ID, true); err != nil || !again.Fresh {
+	if again, err := f.Confirm(t.Context(), f.loader, r.Offers[0].ID, true, false); err != nil || !again.Fresh {
 		t.Fatalf("%+v, %v", again, err)
 	}
 }
@@ -304,7 +304,7 @@ func TestConfirmingTwiceLoadsOnce(t *testing.T) {
 	ids := make([]int64, 20)
 	for i := range ids {
 		wg.Go(func() {
-			receipt, err := f.Confirm(t.Context(), f.loader, r.Offers[0].ID, i%2 == 0)
+			receipt, err := f.Confirm(t.Context(), f.loader, r.Offers[0].ID, i%2 == 0, false)
 			if err != nil {
 				t.Error(err)
 			}
@@ -329,17 +329,17 @@ func TestOnlyOneReleaseOfTheSamePartIsLoaded(t *testing.T) {
 	season := f.search(f.loader, SearchRequest{Kind: media.MediaSeries, TMDBID: 1, Scope: domain.Scope{Season: 1}})
 	episode := f.search(f.loader, SearchRequest{Kind: media.MediaSeries, TMDBID: 1, Scope: domain.Scope{Season: 1, Episode: 2}})
 	other := f.search(f.loader, SearchRequest{Kind: media.MediaSeries, TMDBID: 1, Scope: domain.Scope{Season: 2}})
-	first, err := f.Confirm(t.Context(), f.loader, season.Offers[0].ID, false)
+	first, err := f.Confirm(t.Context(), f.loader, season.Offers[0].ID, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, hit := range []int64{season.Offers[1].ID, episode.Offers[0].ID} {
-		if got, err := f.Confirm(t.Context(), f.loader, hit, true); !errors.Is(err, ErrActive) || got.Download != first.Download {
+		if got, err := f.Confirm(t.Context(), f.loader, hit, true, false); !errors.Is(err, ErrActive) || got.Download != first.Download {
 			t.Errorf("%+v, %v", got, err)
 		}
 	}
 	i := slices.IndexFunc(other.Offers, func(o Offer) bool { return strings.Contains(o.Name, "720p") })
-	if _, err := f.Confirm(t.Context(), f.loader, other.Offers[i].ID, false); err != nil {
+	if _, err := f.Confirm(t.Context(), f.loader, other.Offers[i].ID, false, false); err != nil {
 		t.Errorf("another season: %v", err)
 	}
 }
@@ -608,11 +608,11 @@ func TestLimitsOfIndexers(t *testing.T) {
 		t.Fatalf("%+v after %d requests", r, ix.Queries)
 	}
 	// Without a download left, nothing is handed over.
-	if _, err := f.Confirm(t.Context(), f.loader, r.Offers[0].ID, false); !errors.Is(err, ErrGrabs) {
+	if _, err := f.Confirm(t.Context(), f.loader, r.Offers[0].ID, false, false); !errors.Is(err, ErrGrabs) {
 		t.Fatalf("%v", err)
 	}
 	f.budget.reset()
-	receipt, err := f.Confirm(t.Context(), f.loader, r.Offers[0].ID, false)
+	receipt, err := f.Confirm(t.Context(), f.loader, r.Offers[0].ID, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -799,7 +799,7 @@ func TestPreviewModeChangesNothingOutside(t *testing.T) {
 	first := f.step(f.confirm().ID)
 	f.prow.Indexers[0].TV, f.prow.Indexers[0].Releases = []string{"tvdbId"}, []string{"Neon.Harbour.S01.1080p.WEB.x264-GRP"}
 	r := f.search(f.loader, SearchRequest{Kind: media.MediaSeries, TMDBID: 1, Scope: domain.Scope{Season: 1}})
-	waiting, err := f.Confirm(t.Context(), f.loader, r.Offers[0].ID, false)
+	waiting, err := f.Confirm(t.Context(), f.loader, r.Offers[0].ID, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -812,7 +812,7 @@ func TestPreviewModeChangesNothingOutside(t *testing.T) {
 	r = f.search(f.loader, SearchRequest{Kind: media.MediaSeries, TMDBID: 1, Scope: domain.Scope{Season: 2}})
 	f.prow.Indexers[0].Releases = []string{"Neon.Harbour.S02.1080p.WEB.x264-GRP"}
 	r = f.search(f.loader, SearchRequest{Kind: media.MediaSeries, TMDBID: 1, Scope: domain.Scope{Season: 2}, Again: true})
-	if receipt, err := f.Confirm(t.Context(), f.loader, r.Offers[0].ID, false); err != nil || receipt.Reason != fileops.WhatIf || receipt.Download != 0 {
+	if receipt, err := f.Confirm(t.Context(), f.loader, r.Offers[0].ID, false, false); err != nil || receipt.Reason != fileops.WhatIf || receipt.Download != 0 {
 		t.Fatalf("%+v, %v", receipt, err)
 	}
 	for _, c := range []Command{{Action: fileops.Pause, All: true}, {Action: fileops.Remove, Jobs: []string{first.Job}}, {Action: fileops.Priority, Jobs: []string{first.Job}, Priority: "high"}} {
@@ -842,7 +842,7 @@ func TestPermissions(t *testing.T) {
 		for action, err := range map[string]error{
 			"search":  second(f.StartSearch(ctx, who, movie)),
 			"result":  second(f.Result(ctx, who, r.ID)),
-			"confirm": second(f.Confirm(ctx, who, r.Offers[0].ID, false)),
+			"confirm": second(f.Confirm(ctx, who, r.Offers[0].ID, false, false)),
 			"control": second(f.Control(ctx, who, Command{Action: fileops.Pause, All: true})),
 			"retry":   second(f.Retry(ctx, who, d.ID)),
 			"preview": second(f.PreviewRemoval(ctx, who, []string{d.Job}, nil)),
@@ -873,7 +873,7 @@ func TestWhatIsHiddenStaysHidden(t *testing.T) {
 	if !r.Concealed || r.Purpose != domain.PurposeBetter {
 		t.Fatalf("%+v", r.Search)
 	}
-	receipt, err := f.Confirm(ctx, f.admin, r.Offers[0].ID, false)
+	receipt, err := f.Confirm(ctx, f.admin, r.Offers[0].ID, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -891,7 +891,7 @@ func TestWhatIsHiddenStaysHidden(t *testing.T) {
 		}
 		for what, err := range map[string]error{
 			"search":   second(f.Result(ctx, who, r.ID)),
-			"release":  second(f.Confirm(ctx, who, r.Offers[0].ID, false)),
+			"release":  second(f.Confirm(ctx, who, r.Offers[0].ID, false, false)),
 			"job":      second(f.Control(ctx, who, Command{Action: fileops.Pause, Jobs: []string{d.Job}})),
 			"foreign":  second(f.Control(ctx, who, Command{Action: fileops.Pause, Jobs: []string{"foreign"}})),
 			"download": second(f.Control(ctx, who, Command{Action: fileops.Pause, Downloads: []int64{d.ID}})),
@@ -977,7 +977,7 @@ func TestAWishLeadsToASearchAndShowsItsProgress(t *testing.T) {
 	if len(r.Have) != 0 {
 		t.Fatal("the comparison names a hidden file")
 	}
-	receipt, err := f.Confirm(ctx, f.admin, r.Offers[0].ID, false)
+	receipt, err := f.Confirm(ctx, f.admin, r.Offers[0].ID, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1127,7 +1127,7 @@ func TestHiddenDownloadsDoNotChangeAnswers(t *testing.T) {
 	f.file("private", domain.RoleMovies, true, "Concealed (2015).mkv", media.MediaMovie, 2, 12, 1080, "en")
 	hidden := SearchRequest{Kind: media.MediaMovie, TMDBID: 2}
 	secret := f.search(f.admin, hidden)
-	first, err := f.Confirm(t.Context(), f.admin, secret.Offers[0].ID, false)
+	first, err := f.Confirm(t.Context(), f.admin, secret.Offers[0].ID, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1140,11 +1140,11 @@ func TestHiddenDownloadsDoNotChangeAnswers(t *testing.T) {
 		if i > 0 {
 			continue // sees nothing either; what follows is the same
 		}
-		got, err := f.Confirm(t.Context(), who, r.Offers[0].ID, false)
+		got, err := f.Confirm(t.Context(), who, r.Offers[0].ID, false, false)
 		if err != nil || !got.Fresh || got.Download == first.Download {
 			t.Fatalf("%d: %+v, %v", i, got, err)
 		}
-		if again, err := f.Confirm(t.Context(), who, r.Offers[0].ID, false); err != nil || again.Fresh || again.Download != got.Download {
+		if again, err := f.Confirm(t.Context(), who, r.Offers[0].ID, false, false); err != nil || again.Fresh || again.Download != got.Download {
 			t.Fatalf("asking twice: %+v, %v", again, err)
 		}
 		if d := f.step(got.Download); d.State != domain.DownloadWaiting || d.Problem != domain.ProblemBusy || f.sab.Adds != 0 || f.prow.Loads != 0 {
@@ -1198,7 +1198,7 @@ func TestHiddenDownloadsDoNotChangeAnswers(t *testing.T) {
 func TestATokenDoesNotSeeWhatItsOwnerAskedFor(t *testing.T) {
 	f := newFixture(t, &fakes.Indexer{ID: 1, Name: "One", Movie: []string{"imdbId"}, Releases: []string{"Concealed.2015.2160p.WEB.x265-GRP"}})
 	r := f.search(f.admin, SearchRequest{Kind: media.MediaMovie, TMDBID: 2})
-	if _, err := f.Confirm(t.Context(), f.admin, r.Offers[0].ID, false); err != nil {
+	if _, err := f.Confirm(t.Context(), f.admin, r.Offers[0].ID, false, false); err != nil {
 		t.Fatal(err)
 	}
 	program := agent(f.admin, f.admin.UserID, domain.Permissions...)
@@ -1265,7 +1265,7 @@ func TestAHiddenJobOfTheSameNameIsNotMentioned(t *testing.T) {
 		t.Helper()
 		r := f.search(who, SearchRequest{Kind: media.MediaMovie, TMDBID: 2})
 		i := slices.IndexFunc(r.Offers, func(o Offer) bool { return o.IndexerID == indexer })
-		got, err := f.Confirm(t.Context(), who, r.Offers[i].ID, false)
+		got, err := f.Confirm(t.Context(), who, r.Offers[i].ID, false, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1293,7 +1293,7 @@ func TestAProgramCannotStartAnUnclearDownloadOver(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := f.search(program, movie)
-	got, err := f.Confirm(t.Context(), program, r.Offers[0].ID, false)
+	got, err := f.Confirm(t.Context(), program, r.Offers[0].ID, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1305,11 +1305,11 @@ func TestAProgramCannotStartAnUnclearDownloadOver(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, o := range r.Offers {
-		if _, err := f.Confirm(t.Context(), program, o.ID, true); !errors.Is(err, ErrPerson) {
+		if _, err := f.Confirm(t.Context(), program, o.ID, true, false); !errors.Is(err, ErrPerson) {
 			t.Fatalf("a program started over with %s: %v", o.Indexer, err)
 		}
 	}
-	if again, err := f.Confirm(t.Context(), f.loader, r.Offers[0].ID, false); err != nil || !again.Fresh {
+	if again, err := f.Confirm(t.Context(), f.loader, r.Offers[0].ID, false, false); err != nil || !again.Fresh {
 		t.Fatalf("a person cannot: %+v, %v", again, err)
 	}
 }

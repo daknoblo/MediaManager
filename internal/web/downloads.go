@@ -16,7 +16,7 @@ import (
 )
 
 // DownloadsDone are the codes of successful changes about downloads and searches.
-var DownloadsDone = []string{"loading", "existing", "changed", "partly", "removed", "deleted", "deleting", "readOnly", "retried", "cancelled", "saved", "preview", "agentsMayNotDelete", "reading", "hidden", "turnedDown"}
+var DownloadsDone = []string{"loading", "existing", "changed", "partly", "removed", "deleted", "deleting", "readOnly", "retried", "cancelled", "saved", "preview", "agentsMayNotDelete", "reading", "hidden", "turnedDown", "termForgotten"}
 
 // DownloadsData is the model of the page about downloads.
 type DownloadsData struct {
@@ -41,6 +41,8 @@ type ReleaseData struct {
 	Layout   Layout
 	Result   acquisition.Result
 	All      bool // also what does not fit
+	Asks     bool // a language model can suggest terms
+	Names    Names
 	Feedback Feedback
 }
 
@@ -179,12 +181,21 @@ func (d ReleaseData) offers() []acquisition.Offer {
 	}
 	var out []acquisition.Offer
 	for _, o := range d.Result.Offers {
-		if o.Fits || o.Download != nil {
+		if o.Fits || o.Download != nil || doubtful(o) {
 			out = append(out, o)
 		}
 	}
 	return out
 }
+
+// Names are further terms for a title, once somebody has asked for them.
+type Names struct {
+	List    []string
+	Asked   string // tmdb or ai, empty if nobody has asked
+	Problem bool
+}
+
+func doubtful(o acquisition.Offer) bool { return acquisition.Doubtful(o.Against) }
 
 // progressPath is where the page of a title says how far it is.
 func progressPath(t media.Title) string { return media.TitlePath(t.Kind, t.TMDBID) + "#progress" }

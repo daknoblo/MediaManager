@@ -102,6 +102,9 @@ func (s *Service) LatestRun(ctx context.Context) (*media.ScanRun, error) {
 	return s.store.LatestRun(ctx)
 }
 
+// Names returns further names of titles by their keys.
+func (s *Service) Names(ctx context.Context) (map[string][]string, error) { return s.titles.Names(ctx) }
+
 // Catalog returns the current combined inventory. It is shared between readers
 // and must not be changed.
 func (s *Service) Catalog(ctx context.Context) (media.Catalog, error) {

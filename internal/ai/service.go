@@ -28,6 +28,8 @@ const (
 	Quality Task = "quality"
 	// Sorting recognizes downloads by their names.
 	Sorting Task = "sorting"
+	// Terms suggests what to search for at indexers.
+	Terms Task = "terms"
 )
 
 const (

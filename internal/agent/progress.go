@@ -55,7 +55,7 @@ func progressOf(c chain.Chain) progressInfo {
 	case c.State == chain.Unclear && c.Do == chain.DoRetry:
 		out.Next = "person" // only somebody who can look at SABnzbd knows
 	}
-	if c.Title.TMDBID > 0 {
+	if c.Title.TMDBID != 0 {
 		t := titleOf(c.Title)
 		out.Title = &t
 	}

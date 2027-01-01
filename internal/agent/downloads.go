@@ -55,11 +55,15 @@ func (a *Service) services(ctx context.Context, actor domain.Actor, _ *call, _ e
 
 type searchReleasesInput struct {
 	Type    string `json:"type" jsonschema:"movie or series"`
-	TMDBID  int64  `json:"tmdb_id"`
+	TMDBID  int64  `json:"tmdb_id,omitempty"`
+	OwnID   int64  `json:"own_id,omitempty" jsonschema:"instead of tmdb_id for a title TMDB does not know. It is only searched for by its name, and a person has to check what was found"`
 	Season  int    `json:"season,omitempty" jsonschema:"of a series; without season and episode everything is searched for"`
 	Episode int    `json:"episode,omitempty" jsonschema:"without it the whole season"`
 	Purpose string `json:"purpose,omitempty" jsonschema:"missing, smaller (same quality, less space) or better; chosen by what is there if empty"`
 	FileID  int64  `json:"file_id,omitempty" jsonschema:"compare with this file only"`
+	Term    string `json:"term,omitempty" jsonschema:"ask the indexers for these words instead of the name of the title, only by name; season and episode are added by themselves. Costs one request at each indexer. What does not certainly belong to the title is marked and does not fit"`
+	Keep    bool   `json:"remember_term,omitempty" jsonschema:"use the term for every later search for this title, for everybody and for searches in the background"`
+	Forget  bool   `json:"reset_term,omitempty" jsonschema:"search for the title by its name again, now and later"`
 	Again   bool   `json:"again,omitempty" jsonschema:"ask the indexers although the same was searched for minutes ago; every search counts against their limits"`
 	Wait    *int   `json:"wait_seconds,omitempty" jsonschema:"how long to wait for the result, 20 by default and 30 at most; afterwards ask with get_task or get_search"`
 	Listing
@@ -105,6 +109,10 @@ type searchOutput struct {
 	Season   int          `json:"season,omitempty"`
 	Episode  int          `json:"episode,omitempty"`
 	Purpose  string       `json:"purpose"`
+	Term     string       `json:"term,omitempty" jsonschema:"what was asked for instead of the name"`
+	Kept     string       `json:"remembered_term,omitempty" jsonschema:"what this title is searched for by, until somebody resets it"`
+	Asked    []string     `json:"asked_for,omitempty" jsonschema:"the words the indexers were asked for; by_id says who was asked for the number of the title"`
+	Terms    []string     `json:"other_terms,omitempty" jsonschema:"other names to search for with term"`
 	Fitting  int          `json:"fitting"`
 	Active   int64        `json:"active_download_id,omitempty" jsonschema:"something for the same part is being loaded already"`
 	Have     []fileInfo   `json:"compared_with,omitempty"`
@@ -123,7 +131,24 @@ func (a *Service) searchReleases(ctx context.Context, actor domain.Actor, c *cal
 	if wait < 0 || wait > 30 {
 		return searchOutput{}, invalid("wait_seconds has to be between 0 and 30")
 	}
-	id, err := a.Acquisition.StartSearch(ctx, actor, acquisition.SearchRequest{Kind: in.Type, TMDBID: in.TMDBID, Scope: domain.Scope{Season: in.Season, Episode: in.Episode}, Purpose: domain.Purpose(in.Purpose), File: in.FileID, Again: in.Again})
+	title := in.TMDBID
+	if in.OwnID != 0 {
+		if in.TMDBID != 0 || in.OwnID < 0 {
+			return searchOutput{}, invalid("either tmdb_id or own_id")
+		}
+		title = -in.OwnID
+	} else if title <= 0 {
+		return searchOutput{}, invalid("tmdb_id is needed")
+	}
+	if in.Forget {
+		if in.Term != "" {
+			return searchOutput{}, invalid("either term or reset_term")
+		}
+		if err := a.Acquisition.ForgetTerm(ctx, actor, in.Type, title); err != nil {
+			return searchOutput{}, err
+		}
+	}
+	id, err := a.Acquisition.StartSearch(ctx, actor, acquisition.SearchRequest{Kind: in.Type, TMDBID: title, Scope: domain.Scope{Season: in.Season, Episode: in.Episode}, Purpose: domain.Purpose(in.Purpose), File: in.FileID, Term: in.Term, Keep: in.Keep, Again: in.Again})
 	if err != nil {
 		return searchOutput{}, err
 	}
@@ -156,7 +181,8 @@ func (a *Service) result(ctx context.Context, actor domain.Actor, id int64, fitt
 	if err != nil {
 		return searchOutput{}, err
 	}
-	out := searchOutput{SearchID: id, TaskID: searchTask(id), State: string(r.State), Problem: r.Problem, Title: titleOf(r.Title), Season: r.Scope.Season, Episode: r.Scope.Episode, Purpose: string(r.Purpose), Fitting: r.Fitting}
+	out := searchOutput{SearchID: id, TaskID: searchTask(id), State: string(r.State), Problem: r.Problem, Title: titleOf(r.Title), Season: r.Scope.Season, Episode: r.Scope.Episode, Purpose: string(r.Purpose), Fitting: r.Fitting,
+		Term: r.Term, Kept: r.Terms.Remembered, Asked: r.Asked, Terms: r.Terms.Suggested}
 	if r.Active != nil {
 		out.Active = r.Active.ID
 	}
@@ -195,6 +221,7 @@ func (a *Service) result(ctx context.Context, actor domain.Actor, id int64, fitt
 type requestInput struct {
 	ReleaseID int64 `json:"release_id" jsonschema:"from search_releases"`
 	Again     bool  `json:"again,omitempty" jsonschema:"load it although exactly this release was loaded before"`
+	IsTitle   bool  `json:"is_title,omitempty" jsonschema:"a person has checked that the release is this title; necessary for releases with the note ownTerm, which only came up because of a search term"`
 }
 
 // effect is the answer to everything that may only be shown.
@@ -225,7 +252,7 @@ type requestOutput struct {
 func (a *Service) requestDownload(ctx context.Context, actor domain.Actor, c *call, in requestInput) (requestOutput, error) {
 	var out requestOutput
 	c.about("release", in.ReleaseID)
-	r, err := a.Acquisition.Confirm(ctx, actor, in.ReleaseID, in.Again)
+	r, err := a.Acquisition.Confirm(ctx, actor, in.ReleaseID, in.Again, in.IsTitle)
 	if err != nil {
 		return out, err
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/connectors/sabnzbd"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/fileops"
+	"github.com/daknoblo/MediaManager/internal/quality"
 	"github.com/daknoblo/MediaManager/internal/releases"
 	"github.com/daknoblo/MediaManager/internal/store"
 	"github.com/daknoblo/MediaManager/internal/tasks"
@@ -32,8 +33,9 @@ type Receipt struct {
 }
 
 // Confirm loads a release somebody has chosen. Asking for the same release twice
-// leads to the same download.
-func (s *Service) Confirm(ctx context.Context, actor domain.Actor, hit int64, again bool) (Receipt, error) {
+// leads to the same download. sure says that somebody has checked that it is the title, which is
+// necessary for what only came up because of a term.
+func (s *Service) Confirm(ctx context.Context, actor domain.Actor, hit int64, again, sure bool) (Receipt, error) {
 	if actor.Type == domain.ActorSystem || !actor.Can(domain.Download) || !actor.Approved() {
 		return Receipt{}, domain.ErrForbidden // nothing is ever loaded without somebody choosing it
 	}
@@ -87,6 +89,9 @@ func (s *Service) Confirm(ctx context.Context, actor domain.Actor, hit int64, ag
 	if !s.usable(q) {
 		return out, ErrStale
 	}
+	if !sure && Doubtful(judge(s.goal(ctx, q, quality.Profile{}, nil), h.Name, h.Size, h.ByID, h.ByTerm).Against) {
+		return out, ErrUnsure
+	}
 	if out.Reason, err = s.ops.Decide(actor, fileops.Submit); err != nil || out.Reason != "" {
 		return out, err
 	}
@@ -96,7 +101,7 @@ func (s *Service) Confirm(ctx context.Context, actor domain.Actor, hit int64, ag
 		return out, ErrGrabs
 	}
 	d := store.Download{Title: q.Title, Scope: q.Scope, Purpose: q.Purpose, FileID: q.FileID, Identity: h.Identity, Release: h.Name, IndexerID: h.IndexerID, Indexer: h.Indexer, Size: h.Size,
-		Link: h.Link, Origin: q.Origin, UserID: actor.UserID, Agent: actor.Agent(), Confirmed: store.ConfirmedBy(actor), Concealed: q.Concealed}
+		Link: h.Link, Origin: q.Origin, UserID: actor.UserID, Agent: actor.Agent(), Confirmed: store.ConfirmedBy(actor), Concealed: q.Concealed, Unsure: q.Unsure}
 	if d.Origin != domain.OriginWish {
 		d.Origin = domain.OriginPerson
 		if actor.Type == domain.ActorAgent {

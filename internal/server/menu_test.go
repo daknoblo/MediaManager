@@ -64,8 +64,8 @@ func TestAWisherFindsTheWay(t *testing.T) {
 		"/search/tv":    `{"results":[{"id":42,"name":"Owned series","first_air_date":"2020-02-03"}]}`,
 	})
 	for account, want := range map[string]int{who: 1, "bob@example.com": 0} {
-		body := f.send("GET", "/discover?q=owned", account, nil).Body.String()
-		if !strings.Contains(body, "Owned series") || strings.Count(body, "btn-wish") != want {
+		body := f.send("GET", "/search?q=secret", account, nil).Body.String()
+		if !strings.Contains(body, "Secret favourite") || strings.Count(body, "btn-wish") != want {
 			t.Errorf("%s: %d buttons, want %d", account, strings.Count(body, "btn-wish"), want)
 		}
 	}
