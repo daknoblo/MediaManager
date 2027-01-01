@@ -31,6 +31,7 @@ var downloadErrors = []struct {
 	{errSure, "sure"},
 	{acquisition.ErrActive, "active"},
 	{acquisition.ErrLoaded, "loaded"},
+	{acquisition.ErrUnsure, "unsure"},
 	{acquisition.ErrStale, "stale"},
 	{acquisition.ErrGrabs, "grabs"},
 	{acquisition.ErrKeyNeeded, "keyNeeded"},
@@ -338,7 +339,8 @@ func (s *Server) handleStartSearch(w http.ResponseWriter, r *http.Request) {
 }
 
 // chosenTerm reads what to ask indexers for. A suggestion somebody has pressed comes after the
-// field. Without a change it is an ordinary search, which also asks by number.
+// field. Without a change it is an ordinary search, which also asks by number, unless somebody
+// wants to remember the term now.
 func chosenTerm(f url.Values) (term string, keep bool) {
 	for _, v := range f["term"] {
 		if v = strings.TrimSpace(v); v != "" {
@@ -346,8 +348,8 @@ func chosenTerm(f url.Values) (term string, keep bool) {
 		}
 	}
 	keep = f.Get("keep") == "1"
-	if !keep && strings.EqualFold(term, strings.TrimSpace(f.Get("plain"))) {
-		term = ""
+	if (!keep || f.Get("kept") == "1") && strings.EqualFold(term, strings.TrimSpace(f.Get("plain"))) {
+		return "", false
 	}
 	return term, keep
 }
@@ -417,7 +419,7 @@ func (s *Server) handleConfirmDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	var receipt acquisition.Receipt
 	if err == nil {
-		receipt, err = s.acquire.Confirm(r.Context(), auth.ActorFrom(r.Context()), id, f.Get("again") == "1")
+		receipt, err = s.acquire.Confirm(r.Context(), auth.ActorFrom(r.Context()), id, f.Get("again") == "1", f.Get("sure") == "1")
 	}
 	done := "loading"
 	if err == nil && receipt.Reason == "" {
@@ -581,7 +583,6 @@ func (s *Server) handleRevokeToken(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, target+"#tokens", http.StatusSeeOther)
 }
 
-// searchable reports whether the viewer can look for releases.
 // rememberedTerm returns what somebody has chosen to search for a title by.
 func (s *Server) rememberedTerm(r *http.Request, searchable bool, kind string, id int64) string {
 	if !searchable {
@@ -594,6 +595,7 @@ func (s *Server) rememberedTerm(r *http.Request, searchable bool, kind string, i
 	return term
 }
 
+// searchable reports whether the viewer can look for releases.
 func (s *Server) searchable(r *http.Request) bool {
 	if s.acquire == nil || !web.Can(r.Context(), domain.Download) {
 		return false

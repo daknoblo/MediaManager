@@ -82,6 +82,7 @@ type Download struct {
 	Agent       string
 	Confirmed   Confirmer
 	Concealed   bool
+	Unsure      bool // asked for before its title was connected with one of TMDB
 	State       domain.DownloadState
 	Problem     string
 	Message     string
@@ -417,7 +418,7 @@ func (s *Store) AddDownload(ctx context.Context, v Download, unseen []int64, tas
 }
 
 const downloadColumns = `d.id, d.season, d.episode, d.purpose, d.file_id, d.identity, d.release, d.indexer_id, d.indexer, d.size, d.link, d.origin, COALESCE(d.user_id, 0),
-    COALESCE((SELECT CASE a.name WHEN '' THEN a.email ELSE a.name END FROM users a WHERE a.id = d.user_id), ''), d.agent, d.confirmed_type, d.confirmed_user, d.confirmed_token, d.concealed, d.state, d.problem, d.message, d.checks,
+    COALESCE((SELECT CASE a.name WHEN '' THEN a.email ELSE a.name END FROM users a WHERE a.id = d.user_id), ''), d.agent, d.confirmed_type, d.confirmed_user, d.confirmed_token, d.concealed, d.unsure, d.state, d.problem, d.message, d.checks,
     d.job, d.known_jobs, d.category, d.percent, d.storage, EXISTS (SELECT 1 FROM download_files f WHERE f.download_id = d.id), d.created_at, d.submitted_at, d.finished_at, d.updated_at, `
 
 func (s *Store) downloads(ctx context.Context, tail string, args ...any) ([]Download, error) {
@@ -432,7 +433,7 @@ func (s *Store) downloads(ctx context.Context, tail string, args ...any) ([]Down
 		var known string
 		var created, submitted, finished, updated sql.NullString
 		if v.Title, err = scanTitle(prefixedRow{rows, []any{&v.ID, &v.Scope.Season, &v.Scope.Episode, &v.Purpose, &v.FileID, &v.Identity, &v.Release, &v.IndexerID, &v.Indexer, &v.Size, &v.Link,
-			&v.Origin, &v.UserID, &v.User, &v.Agent, &v.Confirmed.Type, &v.Confirmed.User, &v.Confirmed.TokenID, &v.Concealed, &v.State, &v.Problem, &v.Message, &v.Checks, &v.Job, &known, &v.Category, &v.Percent, &v.Storage, &v.Loaded,
+			&v.Origin, &v.UserID, &v.User, &v.Agent, &v.Confirmed.Type, &v.Confirmed.User, &v.Confirmed.TokenID, &v.Concealed, &v.Unsure, &v.State, &v.Problem, &v.Message, &v.Checks, &v.Job, &known, &v.Category, &v.Percent, &v.Storage, &v.Loaded,
 			&created, &submitted, &finished, &updated}}); err != nil {
 			return nil, fmt.Errorf("store: read downloads: %w", err)
 		}

@@ -1,6 +1,7 @@
 package acquisition
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/naming"
+	"github.com/daknoblo/MediaManager/internal/quality"
 	"github.com/daknoblo/MediaManager/internal/releases"
 	"github.com/daknoblo/MediaManager/internal/store"
 )
@@ -105,12 +107,23 @@ func Number(kind string, scope domain.Scope) string {
 	return fmt.Sprintf("S%02dE%02d", scope.Season, scope.Episode)
 }
 
-// withNumber adds season and episode, unless somebody has written them already.
+// withNumber adds season and episode.
 func withNumber(text, kind string, scope domain.Scope) string {
-	if n := Number(kind, scope); n != "" && !partOfSeries.MatchString(text) {
-		return text + " " + n
+	return strings.TrimSpace(text + " " + Number(kind, scope))
+}
+
+// hasNumber reports whether somebody has written a season or episode into a term. Some titles
+// have such a word themselves.
+func hasNumber(term string, names ...string) bool {
+	term = strings.ToLower(term)
+	for _, n := range names {
+		for _, v := range []string{n, plainTerm(n)} {
+			if v = strings.ToLower(v); v != "" {
+				term = strings.ReplaceAll(term, v, " ")
+			}
+		}
 	}
-	return text
+	return partOfSeries.MatchString(term)
 }
 
 // usualTerm is what a title is looked for by if nobody has chosen anything.
@@ -132,6 +145,11 @@ func judge(g releases.Goal, name string, size int64, byID, byTerm bool) releases
 		return g.AssessFound(name, size)
 	}
 	return g.Assess(name, size, byID)
+}
+
+// Doubtful reports whether a release only came up because of a term, so that it can be any title.
+func Doubtful(against []quality.Note) bool {
+	return slices.ContainsFunc(against, func(n quality.Note) bool { return n.Code == releases.OwnTerm })
 }
 
 // remembered returns the term of a title, or nothing. What was chosen for something only
@@ -162,7 +180,7 @@ func (s *Service) chosenTerm(ctx context.Context, actor domain.Actor, t media.Ti
 		return "", s.ForgetTerm(ctx, actor, t.Kind, t.TMDBID) // that is what it is without one
 	}
 	if r.Keep {
-		if t.Kind == media.MediaSeries && partOfSeries.MatchString(term) {
+		if t.Kind == media.MediaSeries && hasNumber(term, t.Name, t.OriginalName) {
 			return "", ErrTermNumber
 		}
 		secret, err := s.secretly(ctx, actor, t)
@@ -193,18 +211,23 @@ func (s *Service) ForgetTerm(ctx context.Context, actor domain.Actor, kind strin
 	if err != nil {
 		return err
 	}
-	secret, err := s.secretly(ctx, actor, t)
-	if err != nil {
-		return err
-	}
-	if secret {
-		if term, err := s.store.SearchTerm(ctx, t.Kind, t.TMDBID, true); err != nil {
+	if actor.Administrator() {
+		term, err := s.store.SearchTerm(ctx, t.Kind, t.TMDBID, true)
+		if err != nil {
 			return err
-		} else if term == "" {
-			secret = false // the one that shows is that of everybody
+		}
+		if term != "" {
+			if err := s.store.SetSearchTerm(ctx, t.Kind, t.TMDBID, true, "", actor.UserID); err != nil {
+				return err
+			}
+			// The one of everybody shows now. It is another decision, unless the one for
+			// administrators has not been in use any more.
+			if secret, err := s.secretly(ctx, actor, t); err != nil || secret {
+				return err
+			}
 		}
 	}
-	return s.store.SetSearchTerm(ctx, t.Kind, t.TMDBID, secret, "", actor.UserID)
+	return s.store.SetSearchTerm(ctx, t.Kind, t.TMDBID, false, "", actor.UserID)
 }
 
 // termTitle returns a title without asking TMDB.
@@ -257,12 +280,7 @@ func (s *Service) terms(ctx context.Context, actor domain.Actor, q store.Search)
 	if out.Remembered, err = s.remembered(ctx, secret, q.Title); err != nil {
 		return out, err
 	}
-	out.Current = out.Usual
-	for _, term := range []string{out.Remembered, q.Term} {
-		if term != "" {
-			out.Current = term
-		}
-	}
+	out.Current = cmp.Or(q.Term, out.Remembered, out.Usual)
 	out.Suggested = suggested(out.Current, q.Title, append([]string{q.Title.Name, q.Title.OriginalName}, q.Names...))
 	return out, nil
 }

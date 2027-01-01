@@ -221,6 +221,7 @@ func (a *Service) result(ctx context.Context, actor domain.Actor, id int64, fitt
 type requestInput struct {
 	ReleaseID int64 `json:"release_id" jsonschema:"from search_releases"`
 	Again     bool  `json:"again,omitempty" jsonschema:"load it although exactly this release was loaded before"`
+	IsTitle   bool  `json:"is_title,omitempty" jsonschema:"a person has checked that the release is this title; necessary for releases with the note ownTerm, which only came up because of a search term"`
 }
 
 // effect is the answer to everything that may only be shown.
@@ -251,7 +252,7 @@ type requestOutput struct {
 func (a *Service) requestDownload(ctx context.Context, actor domain.Actor, c *call, in requestInput) (requestOutput, error) {
 	var out requestOutput
 	c.about("release", in.ReleaseID)
-	r, err := a.Acquisition.Confirm(ctx, actor, in.ReleaseID, in.Again)
+	r, err := a.Acquisition.Confirm(ctx, actor, in.ReleaseID, in.Again, in.IsTitle)
 	if err != nil {
 		return out, err
 	}

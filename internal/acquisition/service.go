@@ -49,6 +49,8 @@ var (
 	ErrKeyNeeded = errors.New("the API key has to be entered again for another address")
 	// ErrState reports an action that does not fit the state of a download.
 	ErrState = errors.New("not possible in this state")
+	// ErrUnsure reports a release nobody has confirmed to be the title.
+	ErrUnsure = errors.New("this release only came up because of the search term, and nothing proves that it is the title")
 	// ErrPerson reports a decision that a program must not make.
 	ErrPerson = errors.New("only a person can decide this")
 	// ErrOffline reports that SABnzbd does not answer.

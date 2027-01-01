@@ -74,16 +74,33 @@ func (g Goal) size() int64 {
 }
 
 // AssessFound judges a release that only came up because of a term somebody has chosen, or
-// that nobody can identify. Its name has to be certain then: the title alone is not enough for
-// a movie, because several have the same.
+// that nobody can identify. Its name has to be certain then.
 func (g Goal) AssessFound(name string, size int64) Verdict {
 	v := g.Assess(name, size, false)
-	same := !slices.ContainsFunc(v.Against, func(n quality.Note) bool { return n.Code == OtherTitle })
-	if !same || (!g.Series && (v.Release.Year == 0 || g.Year == 0)) {
+	if !g.Certain(v.Release) {
 		v.Against = append([]quality.Note{{Code: OwnTerm}}, v.Against...)
 		v.Fits = false
 	}
 	return v
+}
+
+// Certain reports whether the name of a release says by itself that it is the title. Several
+// movies have the same name, so that they need the year as well. Releases of series mostly have
+// none, but another one means another series.
+func (g Goal) Certain(r Release) bool {
+	if !g.named(r) {
+		return false
+	}
+	if r.Year == 0 {
+		return g.Series
+	}
+	return g.Year > 0 && r.Year >= g.Year-1 && r.Year <= g.Year+1
+}
+
+func (g Goal) named(r Release) bool {
+	return slices.ContainsFunc(g.Names, func(n string) bool {
+		return naming.Same(n, r.Title) || (r.AltTitle != "" && naming.Same(n, r.AltTitle))
+	})
 }
 
 // Assess judges one release. byID tells that the indexer itself says which title it
@@ -95,11 +112,8 @@ func (g Goal) Assess(name string, size int64, byID bool) Verdict {
 	against := func(code string, args ...any) { v.Against = append(v.Against, quality.Note{Code: code, Args: args}) }
 	hint := func(code string, args ...any) { v.Hints = append(v.Hints, quality.Note{Code: code, Args: args}) }
 
-	same := slices.ContainsFunc(g.Names, func(n string) bool {
-		return naming.Same(n, r.Title) || (r.AltTitle != "" && naming.Same(n, r.AltTitle))
-	})
 	switch {
-	case same:
+	case g.named(r):
 	case byID:
 		hint(NameDiffers, r.Title)
 	default:

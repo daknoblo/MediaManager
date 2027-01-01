@@ -2279,7 +2279,7 @@ func offer(d ReleaseData, o acquisition.Offer) templ.Component {
 				}
 			}
 			if doubtful(o) {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 195, "<label class=\"flex items-center gap-2 text-xs\"><input type=\"checkbox\" class=\"checkbox\" required> <span>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 195, "<label class=\"flex items-center gap-2 text-xs\"><input type=\"checkbox\" class=\"checkbox\" name=\"sure\" value=\"1\" required> <span>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

@@ -177,7 +177,7 @@
   var LEAST_MORE = 3;
 
   function siteSearch() {
-    var form = document.querySelector("[data-search]");
+    var form = document.getElementById("site-search");
     if (!form) return;
     var input = form.querySelector('[role="combobox"]');
     var panel = form.querySelector("#search-panel");

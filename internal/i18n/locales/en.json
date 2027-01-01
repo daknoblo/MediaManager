@@ -2312,7 +2312,7 @@
   "own.scope.beside": "All %d unclear files in the directory “%s”",
   "own.scopeHint": "Several files without a number in their names are counted as episodes in order.",
   "own.save": "Save title",
-  "own.about": "TMDB does not know this title. That is why there are no gaps, no search for releases and no suggestions here.",
+  "own.about": "TMDB does not know this title. That is why there are no gaps, no automatic search for releases and no suggestions here.",
   "own.link": "Found on TMDB after all?",
   "own.linkHint": "Connect the title with its entry. The files stay where they are. For a series, check the episodes above first: they then count as the episodes at TMDB.",
   "own.connect": "Connect",
@@ -2455,5 +2455,6 @@
   "find.problem.busy": "TMDB was asked a lot just now. Try again in a moment.",
   "find.problem.offline": "TMDB does not answer. Only what MediaManager knows itself is listed here.",
   "gaps.chosen": "chosen",
-  "gaps.reasonShort": "Reason"
+  "gaps.reasonShort": "Reason",
+  "dl.error.unsure": "Confirm first that this release really is the title. It only came up because of the search term."
 }

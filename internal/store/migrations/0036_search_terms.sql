@@ -10,6 +10,9 @@ CREATE TABLE search_terms (
     PRIMARY KEY(kind, tmdb_id, concealed)
 );
 
+-- So that the scheduled check asks for the term and the name in turn.
+ALTER TABLE surveys ADD COLUMN asks INTEGER NOT NULL DEFAULT 0;
+
 -- Searches and downloads can also be about a title TMDB does not know. SQLite cannot relax a
 -- column in place, so both tables are built anew together with those that refer to them.
 CREATE TABLE searches_new (
@@ -83,6 +86,7 @@ CREATE TABLE downloads_new (
     confirmed_type  TEXT NOT NULL DEFAULT '',
     confirmed_user  INTEGER NOT NULL DEFAULT 0,
     confirmed_token INTEGER NOT NULL DEFAULT 0,
+    unsure          INTEGER NOT NULL DEFAULT 0, -- loaded for a title TMDB did not know, which was connected with one of TMDB since
     CHECK((title_id IS NULL) <> (own_id IS NULL))
 );
 CREATE TABLE download_files_new (

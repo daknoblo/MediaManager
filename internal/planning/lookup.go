@@ -82,9 +82,23 @@ func (s *Service) keep(user int64, query string, list []Found) {
 	if s.looked == nil {
 		s.looked = map[int64][]lookedUp{}
 	}
-	old := slices.DeleteFunc(s.looked[user], func(v lookedUp) bool { return v.query == query || s.now().Sub(v.at) >= lookupKept })
+	old := slices.DeleteFunc(s.looked[user], func(v lookedUp) bool { return v.query == query })
 	if len(old) >= lookupMost {
 		old = old[1:]
 	}
 	s.looked[user] = append(old, lookedUp{query, s.now(), list})
+	time.AfterFunc(lookupKept, s.forgetLookups)
+}
+
+// forgetLookups drops what was looked for a while ago, also of people who do not come back.
+func (s *Service) forgetLookups() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for user, list := range s.looked {
+		if list = slices.DeleteFunc(list, func(v lookedUp) bool { return s.now().Sub(v.at) >= lookupKept }); len(list) == 0 {
+			delete(s.looked, user)
+		} else {
+			s.looked[user] = list
+		}
+	}
 }

@@ -82,7 +82,7 @@ func TestASearchForOtherWords(t *testing.T) {
 		}
 	}
 	// Somebody can still decide for one of them.
-	if receipt, err := f.Confirm(t.Context(), f.loader, r.Offers[5].ID, false); err != nil || !receipt.Fresh {
+	if receipt, err := f.Confirm(t.Context(), f.loader, r.Offers[5].ID, false, true); err != nil || !receipt.Fresh {
 		t.Errorf("%+v, %v", receipt, err)
 	}
 	// The same words again are no new question, other ones are.
@@ -134,10 +134,11 @@ func TestARememberedTerm(t *testing.T) {
 	if got := f.asks(); !slices.Equal(got, []string{"search Port of Neon S01"}) || r.Terms.Remembered != "Port of Neon" || r.Terms.Number != "S01" || r.Fitting != 0 {
 		t.Fatalf("%q, %+v, %d fit", got, r.Terms, r.Fitting)
 	}
-	// An ordinary search asks for the number of the title first, and then for that.
+	// An ordinary search asks for the number of the title first, then for that, and for the real
+	// name as well if that only brought up something else.
 	f.prow.Set(func() { f.prow.Searches = nil })
 	f.search(f.loader, SearchRequest{Kind: media.MediaSeries, TMDBID: 1, Scope: domain.Scope{Season: 2, Episode: 1}})
-	if got := f.asks(); len(got) != 2 || !strings.HasPrefix(got[0], "tvsearch {tmdbid:1}{tvdbid:777}") || got[1] != "search Port of Neon S02E01" {
+	if got := f.asks(); len(got) != 3 || !strings.HasPrefix(got[0], "tvsearch {tmdbid:1}{tvdbid:777}") || got[1] != "search Port of Neon S02E01" || got[2] != "search Neonhafen S02E01" {
 		t.Errorf("%q", got)
 	}
 
@@ -154,19 +155,21 @@ func TestARememberedTerm(t *testing.T) {
 			}
 		})
 	}
-	var byID, byTerm int
+	var byID, byTerm, byName int
 	for _, q := range f.asks() {
 		switch {
 		case strings.Contains(q, "{tvdbid"):
 			byID++
 		case q == "search Port of Neon S01":
 			byTerm++
+		case q == "search Neonhafen S01":
+			byName++
 		default:
 			t.Errorf("%q", q)
 		}
 	}
-	if byID != 2 || byTerm != 4 { // the indexer without numbers is asked for the words every time
-		t.Errorf("%d and %d of %q", byID, byTerm, f.asks())
+	if byID != 2 || byTerm != 2 || byName != 2 { // the indexer without numbers is asked for the name instead
+		t.Errorf("%d, %d and %d of %q", byID, byTerm, byName, f.asks())
 	}
 	if len(f.results()) != 0 {
 		t.Errorf("what is not certain waits for nobody: %+v", f.results())
@@ -249,7 +252,7 @@ func TestATitleWithoutTMDBIsSearchedForByHand(t *testing.T) {
 			t.Errorf("%s: %+v", o.Name, o.Against)
 		}
 	}
-	receipt, err := f.Confirm(t.Context(), f.loader, r.Offers[0].ID, false)
+	receipt, err := f.Confirm(t.Context(), f.loader, r.Offers[0].ID, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}

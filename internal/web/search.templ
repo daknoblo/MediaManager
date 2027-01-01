@@ -19,7 +19,7 @@ templ searchIcon(class string) {
 // siteSearch is the search in the header of every page. Without scripts it is a plain form. On
 // phones it opens below the header.
 templ siteSearch(l Layout) {
-	<form id="site-search" class="site-search" method="get" action="/search" role="search" aria-label={ l.T.T("find.label") } data-search data-own="/partials/search" data-more="/partials/search/more" data-one={ l.T.T("find.count.one") } data-many={ l.T.T("find.count") } data-none={ l.T.T("find.nothing") }>
+	<form id="site-search" class="site-search" method="get" action="/search" role="search" aria-label={ l.T.T("find.label") } data-own="/partials/search" data-more="/partials/search/more" data-one={ l.T.T("find.count.one") } data-many={ l.T.T("find.count") } data-none={ l.T.T("find.nothing") }>
 		<div class="site-search-field">
 			@searchIcon("site-search-icon")
 			<input

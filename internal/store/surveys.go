@@ -62,11 +62,20 @@ func (s *Store) Surveys(ctx context.Context) ([]Surveyed, error) {
 
 // SurveyAsked notes that indexers are asked now. It counts even if the answer gets lost.
 func (s *Store) SurveyAsked(ctx context.Context, kind string, id int64, season int, at time.Time) error {
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO surveys(kind, tmdb_id, season, asked_at) VALUES(?, ?, ?, ?)
-        ON CONFLICT(kind, tmdb_id, season) DO UPDATE SET asked_at = excluded.asked_at`, kind, id, season, stamp(at)); err != nil {
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO surveys(kind, tmdb_id, season, asked_at, asks) VALUES(?, ?, ?, ?, 1)
+        ON CONFLICT(kind, tmdb_id, season) DO UPDATE SET asked_at = excluded.asked_at, asks = asks + 1`, kind, id, season, stamp(at)); err != nil {
 		return fmt.Errorf("store: save survey: %w", err)
 	}
 	return nil
+}
+
+// SurveyAsks returns how often indexers were asked about something.
+func (s *Store) SurveyAsks(ctx context.Context, kind string, id int64, season int) (int, error) {
+	var n int
+	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(asks), 0) FROM surveys WHERE kind = ? AND tmdb_id = ? AND season = ?`, kind, id, season).Scan(&n); err != nil {
+		return 0, fmt.Errorf("store: read survey: %w", err)
+	}
+	return n, nil
 }
 
 // SurveyDone stores the answer. What was dismissed stays dismissed.

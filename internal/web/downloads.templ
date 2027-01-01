@@ -478,5 +478,9 @@ templ titleSearch(d TitleData) {
 			</p>
 			@rememberedTerm(t, v.Kind, v.TMDBID, 0, d.Term)
 		</section>
+	} else if d.Term != "" {
+		<section class="card">
+			@rememberedTerm(t, v.Kind, v.TMDBID, 0, d.Term)
+		</section>
 	}
 }

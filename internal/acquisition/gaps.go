@@ -38,7 +38,7 @@ type gapTurn struct {
 	fresh    bool
 	first    bool // it was never looked for
 	ahead    int  // see store.GapSearch
-	asks     int  // questions so far
+	rounds   int  // in which every part had its turn
 	settled  bool // somebody has to choose already, or it is being loaded
 	asked    time.Time
 	due      time.Time
@@ -57,7 +57,7 @@ func (d decided) add(episode int, at time.Time) {
 // turnOf says when it is looked for a gap again and how. What has just come out is looked for
 // every day, everything else less and less often.
 func turnOf(g library.OpenGap, v store.GapSearch, done decided, now time.Time) gapTurn {
-	out := gapTurn{gap: g, first: v.AskedAt.IsZero(), asked: v.AskedAt, asks: v.Asks}
+	out := gapTurn{gap: g, first: v.AskedAt.IsZero(), asked: v.AskedAt}
 	parts := g.Episodes
 	if g.Kind == media.MediaMovie {
 		parts = []int{0}
@@ -103,6 +103,7 @@ func turnOf(g library.OpenGap, v store.GapSearch, done decided, now time.Time) g
 			out.scope.Episode, out.episodes = one, []int{one}
 		}
 	}
+	out.rounds = v.Asks / round
 	if !waits && !out.first {
 		switch {
 		case out.fresh || v.Open() || (g.Season == 0 && g.Kind == media.MediaSeries && v.Tries < round):
@@ -474,7 +475,7 @@ func (s *Service) searchGap(ctx context.Context, t gapTurn) (pause string, err e
 	if at, ok := g.Released(0); ok && g.Kind == media.MediaMovie {
 		title.Year = at.Year()
 	}
-	run, pause, err := s.askOnce(ctx, title, t.scope, t.asks, func() error { return s.store.GapAsked(ctx, g.Kind, g.TMDBID, g.Season, t.ahead, s.now()) })
+	run, pause, err := s.askOnce(ctx, title, t.scope, t.rounds, func() error { return s.store.GapAsked(ctx, g.Kind, g.TMDBID, g.Season, t.ahead, s.now()) })
 	if err != nil || pause != "" {
 		return pause, err
 	}

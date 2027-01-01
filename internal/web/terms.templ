@@ -31,6 +31,9 @@ templ termForm(d ReleaseData) {
 			<input type="hidden" name="again" value="1"/>
 			if r.Term == "" {
 				<input type="hidden" name="plain" value={ v.Current }/>
+				if v.Remembered != "" && strings.EqualFold(v.Remembered, v.Current) {
+					<input type="hidden" name="kept" value="1"/>
+				}
 			}
 			<div class="flex flex-wrap items-center gap-2">
 				<label class="sr-only" for="term-text">{ t.T("term.label") }</label>

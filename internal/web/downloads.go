@@ -195,11 +195,7 @@ type Names struct {
 	Problem bool
 }
 
-// doubtful reports whether a release only came up because of a term, so that it can be any
-// title.
-func doubtful(o acquisition.Offer) bool {
-	return slices.ContainsFunc(o.Against, func(n quality.Note) bool { return n.Code == releases.OwnTerm })
-}
+func doubtful(o acquisition.Offer) bool { return acquisition.Doubtful(o.Against) }
 
 // progressPath is where the page of a title says how far it is.
 func progressPath(t media.Title) string { return media.TitlePath(t.Kind, t.TMDBID) + "#progress" }

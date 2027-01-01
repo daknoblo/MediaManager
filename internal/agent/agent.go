@@ -300,6 +300,8 @@ func (a *Service) explain(op *Op, err error) *Error {
 		return &Error{CodeUnavailable, "a service this needs does not answer; try again later"}
 	case errors.Is(err, acquisition.ErrUnchanged):
 		return &Error{CodeUnchanged, "SABnzbd confirmed the change but did not carry it out"}
+	case errors.Is(err, acquisition.ErrUnsure):
+		return &Error{CodeConflict, "nothing proves that this release is the title; it only came up because of a search term. Ask a person, then call again with is_title"}
 	case errors.Is(err, acquisition.ErrPerson):
 		return &Error{CodeForbidden, "only a person can decide that, in MediaManager: it may load the same twice"}
 	case errors.Is(err, sorting.ErrChanged), errors.Is(err, fileops.ErrStale):

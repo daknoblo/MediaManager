@@ -3147,6 +3147,9 @@ paths:
                 again:
                   description: "load it although exactly this release was loaded before"
                   type: "boolean"
+                is_title:
+                  description: "a person has checked that the release is this title; necessary for releases with the note ownTerm, which only came up because of a search term"
+                  type: "boolean"
                 release_id:
                   description: "from search_releases"
                   type: "integer"

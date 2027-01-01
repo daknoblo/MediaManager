@@ -83,7 +83,8 @@ If the container is reached under another name than `mediamanager`, add it to
 - **Other words:** `search_releases` takes a `term`, can keep it with `remember_term` and drops it
   with `reset_term`, like [people](downloads.md#change-the-search-term) do. With `own_id` it
   searches for a title TMDB does not know. Releases with the note `ownTerm` may be another title:
-  they never count as fitting. Look at them with a person before loading one.
+  they never count as fitting, and `request_download` only takes them with `is_title`, which says
+  that a person has checked it.
 - **Smaller or better:** `list_improvements` returns what the
   [scheduled check](downloads.md#scheduled-check) has found. Its releases have no number:
   `search_releases` finds the current ones. `get_overview` says how much space replacing and

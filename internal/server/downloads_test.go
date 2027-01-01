@@ -283,7 +283,7 @@ func TestLosingTheModuleStopsWaitingDownloads(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := f.acquire.Confirm(t.Context(), actor, id, false)
+			got, err := f.acquire.Confirm(t.Context(), actor, id, false, false)
 			if err != nil || !got.Fresh {
 				t.Fatalf("%+v %v", got, err)
 			}

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/daknoblo/MediaManager/internal/acquisition"
 	"github.com/daknoblo/MediaManager/internal/domain"
@@ -126,6 +127,35 @@ func TestWhatWasLoadedForAnOwnTitleWaits(t *testing.T) {
 		if why := reasonOf(Proposal{Files: []File{v}}, Settings{Auto: true}, arrival, false, false); why == "" {
 			t.Errorf("%s is sorted without a person", name)
 		}
+	}
+}
+
+// Connecting the title with one of TMDB while something is being loaded for it proves nothing
+// about the download either.
+func TestConnectingWhileLoadingSortsNothing(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	f.settings(func(v *Settings) { v.Auto = true })
+	own, err := f.st.AddOwnTitle(t.Context(), media.Title{Kind: media.MediaMovie, Name: "Harbour Voices"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const release = "Stimmen.1080p.WEB.x264-GRP"
+	if _, _, err := f.st.AddDownload(t.Context(), store.Download{Title: own, Purpose: domain.PurposeMissing, Identity: "c", Release: release, Origin: domain.OriginPerson}, nil, func(int64) (domain.Task, error) {
+		return domain.Task{Type: "y", Key: "y"}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.sql(`UPDATE downloads SET state = 'done', job = 'j', storage = ?, finished_at = updated_at`, f.root+"/in/"+release)
+	if err := f.st.LinkOwnTitle(t.Context(), own.TMDBID, media.Title{Kind: media.MediaMovie, TMDBID: 2, Name: "Glasshouse", Year: 2015}); err != nil {
+		t.Fatal(err)
+	}
+	f.put("in/"+release+"/"+release+".mkv", "1080 100 h264", 50_000)
+	f.ready()
+	f.look(time.Hour)
+	f.look(time.Hour)
+	if e := f.entry(release); e.State != StateReview || e.IntakeItem.Reason != domain.DoubtConnected || e.Main().TMDBID != 2 || !f.has("in/"+release+"/"+release+".mkv") {
+		t.Errorf("%s, %q, %+v", e.State, e.IntakeItem.Reason, e.Main())
 	}
 }
 

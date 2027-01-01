@@ -419,6 +419,11 @@ func (s *Service) identify(ctx context.Context, item *store.IntakeItem, f *File,
 				}
 				return nil
 			}
+			if d.Unsure {
+				// It was looked for by a name somebody has given, before anybody knew this title.
+				f.Connected, f.Unsure, f.Reason, f.Confidence = true, true, domain.DoubtConnected, 0
+				return nil
+			}
 			f.Confidence = sureOrder
 			if f.Reason == domain.DoubtTitle || f.Reason == domain.DoubtUnknown || f.Reason == domain.DoubtAmbiguous || f.Reason == domain.DoubtYear {
 				f.Reason = ""

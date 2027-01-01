@@ -139,7 +139,7 @@ func TestTheRegularSearchFindsGapsAndLoadsNothing(t *testing.T) {
 		if len(r.Offers) != 1 || !r.Offers[0].Fits || len(r.Offers[0].For) == 0 || q.Origin != domain.OriginGap || q.UserID != 0 {
 			t.Fatalf("%+v", r)
 		}
-		if _, err := f.Confirm(t.Context(), domain.SystemActor(), r.Offers[0].ID, true); !errors.Is(err, domain.ErrForbidden) {
+		if _, err := f.Confirm(t.Context(), domain.SystemActor(), r.Offers[0].ID, true, false); !errors.Is(err, domain.ErrForbidden) {
 			t.Fatalf("something loads by itself: %v", err)
 		}
 	}
@@ -158,7 +158,7 @@ func TestTheRegularSearchFindsGapsAndLoadsNothing(t *testing.T) {
 	}
 	// Somebody chooses, and only that is loaded.
 	r := f.result(f.loader, found[0].ID)
-	receipt, err := f.Confirm(t.Context(), f.loader, r.Offers[0].ID, false)
+	receipt, err := f.Confirm(t.Context(), f.loader, r.Offers[0].ID, false, false)
 	if err != nil || !receipt.Fresh {
 		t.Fatalf("%+v, %v", receipt, err)
 	}
@@ -569,7 +569,7 @@ func TestTheRegularSearchDoesNotTellAboutConcealedDownloads(t *testing.T) {
 	if len(r.Offers) == 0 {
 		t.Skip("nothing better is offered")
 	}
-	if _, err := f.Confirm(t.Context(), f.admin, r.Offers[0].ID, false); err != nil {
+	if _, err := f.Confirm(t.Context(), f.admin, r.Offers[0].ID, false, false); err != nil {
 		t.Fatal(err)
 	}
 	if s := f.gapState(f.loader); s.Found != 0 || s.Total != 1 {
@@ -653,7 +653,7 @@ func TestGapsOfAWishAreNotForgotten(t *testing.T) {
 	if q := f.prow.Asked(); len(q) != n+1 || f.gapState(f.loader).Total != 1 {
 		t.Fatalf("nobody looks for the second season: %v", q[n:])
 	}
-	receipt, err := f.Confirm(ctx, f.loader, r.Offers[0].ID, false)
+	receipt, err := f.Confirm(ctx, f.loader, r.Offers[0].ID, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}

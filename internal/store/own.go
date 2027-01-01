@@ -282,6 +282,12 @@ func (s *Store) LinkOwnTitle(ctx context.Context, id int64, t media.Title) error
 		if err != nil {
 			return err
 		}
+		// What was done about something hidden must not show at a title everybody can see.
+		var hidden bool
+		if err := q.QueryRowContext(ctx, `SELECT NOT EXISTS (SELECT 1 FROM files f JOIN folders d ON d.id = f.folder_id
+            WHERE f.own_id = ? AND f.state <> 'gone' AND d.admin_only = 0 AND d.role IN ('movies', 'series', 'docs'))`, -id).Scan(&hidden); err != nil {
+			return fmt.Errorf("store: connect title: %w", err)
+		}
 		res, err := q.ExecContext(ctx, `UPDATE own_titles SET title_id = ? WHERE id = ? AND title_id IS NULL`, title, -id)
 		if err != nil {
 			return fmt.Errorf("store: connect title: %w", err)
@@ -299,13 +305,15 @@ func (s *Store) LinkOwnTitle(ctx context.Context, id int64, t media.Title) error
 		}
 		// What was searched for and loaded belongs to the title of TMDB now, and so does the term,
 		// unless that title has one.
-		for _, sql := range []string{`UPDATE searches SET title_id = ?1, own_id = NULL WHERE own_id = ?2`, `UPDATE downloads SET title_id = ?1, own_id = NULL WHERE own_id = ?2`} {
-			if _, err := q.ExecContext(ctx, sql, title, -id); err != nil {
+		for _, sql := range []string{`UPDATE searches SET title_id = ?1, own_id = NULL, concealed = MAX(concealed, ?3) WHERE own_id = ?2`, `UPDATE downloads SET title_id = ?1, own_id = NULL, concealed = MAX(concealed, ?3), unsure = 1 WHERE own_id = ?2`} {
+			if _, err := q.ExecContext(ctx, sql, title, -id, hidden); err != nil {
 				return fmt.Errorf("store: connect searches: %w", err)
 			}
 		}
-		if _, err := q.ExecContext(ctx, `UPDATE OR IGNORE search_terms SET kind = ?, tmdb_id = ? WHERE tmdb_id = ?`, t.Kind, t.TMDBID, id); err != nil {
-			return fmt.Errorf("store: connect term: %w", err)
+		for _, concealed := range []bool{true, false} {
+			if _, err := q.ExecContext(ctx, `UPDATE OR IGNORE search_terms SET kind = ?, tmdb_id = ?, concealed = ? WHERE tmdb_id = ? AND concealed = ?`, t.Kind, t.TMDBID, concealed || hidden, id, concealed); err != nil {
+				return fmt.Errorf("store: connect term: %w", err)
+			}
 		}
 		if _, err := q.ExecContext(ctx, `DELETE FROM search_terms WHERE tmdb_id = ?`, id); err != nil {
 			return fmt.Errorf("store: connect term: %w", err)

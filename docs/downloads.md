@@ -74,17 +74,21 @@ year of the title, and only when you press the button.
 - Letters, digits and simple punctuation are allowed, at most 120 characters. Everything else
   becomes a space, so that no term turns into a command for an indexer.
 - Results are compared with the title as always. What only came up because of your words and is not
-  certainly the title is marked *Title uncertain*, never counts as fitting, and can only be loaded
-  after you have confirmed that it is the right one. For a movie, name and year have to agree.
+  certainly the title is marked *Title uncertain*, never counts as fitting, and is only loaded
+  after you have confirmed that it is the right one. For a movie, name and year have to agree; a
+  series may not have another year.
 - **Remember for this title** keeps the words for everybody, also for wishes, the scheduled check and the
-  [regular search](#regular-search-for-gaps). These go on asking for the real names as well,
-  without asking more often. The title page shows the words and can forget them. They cannot contain a season or
-  an episode. What an administrator remembers for a title that is only in folders
-  for administrators stays between administrators and is not used in the background.
+  [regular search](#regular-search-for-gaps). These ask for your words and for the real number or name
+  in turn, so they do not ask more often. A search you start by hand asks for the number first, then
+  for your words, and for the real name if those brought up nothing certain.
+- The title page shows the words and can forget them. They cannot contain a season or an episode.
+- What an administrator remembers for a title that is only in folders for administrators stays
+  between administrators and is not used in the background. It is not used any more once
+  everybody can see the title.
 
 [Titles TMDB does not know](sorting.md#titles-tmdb-does-not-know) can be searched for on their
 page, by hand only. Nothing looks for them by itself, and a download of one is never sorted
-without a person.
+without a person, also if you connect the title with TMDB in the meantime.
 
 ### Limits of the indexers
 

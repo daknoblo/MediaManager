@@ -189,6 +189,17 @@ func TestChangingTheSearchTerm(t *testing.T) {
 	if !strings.Contains(html, "data-doubtful") || strings.Contains(html, "border-emerald-500/50") || strings.Contains(html, `class="btn-primary" type="submit">Load`) || !strings.Contains(html, "data-remembered-term") {
 		t.Error("what may be another title is not marked, or looks like the one to take")
 	}
+	// Without the box nothing is loaded, whatever the browser sends.
+	release := regexp.MustCompile(`data-release="(\d+)"`).FindStringSubmatch(html)[1]
+	result := w.Header().Get("Location")
+	if w := f.send("POST", "/downloads", "loader@example.com", url.Values{"release": {release}, "search": {strings.TrimPrefix(result, "/releases/")}}); w.Header().Get("Location") != result+"?error=unsure" {
+		t.Errorf("%d %s", w.Code, w.Header().Get("Location"))
+	}
+	// An unchanged form is an ordinary search, which also asks by number, with the box still set.
+	w = f.send("POST", "/releases", "loader@example.com", form(url.Values{"plain": {"House of Glass"}, "term": {"House of Glass"}, "keep": {"1"}, "kept": {"1"}}))
+	if ordinary := f.runTasks(t, "loader@example.com", w.Header().Get("Location"), "data-release="); !strings.Contains(ordinary, `name="plain" value="House of Glass"`) || !strings.Contains(ordinary, `name="kept"`) {
+		t.Error("an unchanged term is taken for a new one")
+	}
 	if page := f.page(t, "/title/movie/7", "loader@example.com"); !strings.Contains(page, "House of Glass") {
 		t.Error("the page of the title does not say what it is searched for by")
 	}

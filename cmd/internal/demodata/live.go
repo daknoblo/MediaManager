@@ -289,6 +289,12 @@ func gaps(ctx context.Context, st *store.Store) error {
 	hit := func(name string, size float64) store.Hit {
 		return store.Hit{Identity: name, Name: name, IndexerID: 1, Indexer: "Example One", Size: int64(size * gigabyte), ByID: true, Published: now.AddDate(0, 0, -3), Link: "http://prowlarr.invalid/" + name}
 	}
+	if err := st.SetSearchTerm(ctx, media.MediaSeries, 403, false, "Papierlaternen", admin.ID); err != nil {
+		return err
+	}
+	// It only came up because of the term somebody has chosen for this title.
+	byTerm := hit("Papierlaternen.S05.German.1080p.WEB.x264-FAKE", 12.4)
+	byTerm.ByID, byTerm.ByTerm = false, true
 	for i, v := range []struct {
 		title  media.Title
 		season int
@@ -300,6 +306,7 @@ func gaps(ctx context.Context, st *store.Store) error {
 		}},
 		{media.Title{Kind: media.MediaMovie, TMDBID: 990001, Name: "Salt Roads", Year: now.Year()}, 0, map[int][]store.Hit{0: {hit("Salt.Roads.German.DL.1080p.WEB.x265-FAKE", 6.8)}}},
 		{media.Title{Kind: media.MediaSeries, TMDBID: 415, Name: "Glass Cathedral"}, 5, map[int][]store.Hit{0: {hit("Glass.Cathedral.S05.German.DL.1080p.WEB.x265-FAKE", 9.7)}}},
+		{media.Title{Kind: media.MediaSeries, TMDBID: 403, Name: "Paper Lanterns"}, 5, map[int][]store.Hit{0: {hit("Paper.Lanterns.S05.German.DL.1080p.WEB.x265-FAKE", 8.9), byTerm}}},
 		{media.Title{Kind: media.MediaSeries, TMDBID: 400, Name: "Chronicles of the Deep"}, 2, nil},
 	} {
 		at := now.Add(-time.Duration(i*2+1) * time.Hour)
@@ -309,6 +316,9 @@ func gaps(ctx context.Context, st *store.Store) error {
 		var list []store.FoundGap
 		for episode, hits := range v.found {
 			list = append(list, store.FoundGap{Search: store.Search{Title: v.title, Scope: domain.Scope{Season: v.season, Episode: episode}, Names: []string{v.title.Name}, Report: []store.SearchStep{{Indexer: "Example One", ByID: true, Found: len(hits)}}}, Hits: hits})
+			if v.title.TMDBID == 403 {
+				list[len(list)-1].Asked = []string{"Papierlaternen S05"}
+			}
 		}
 		if err := st.GapDone(ctx, store.GapSearch{Kind: v.title.Kind, TMDBID: v.title.TMDBID, Season: v.season, DoneAt: at.Add(time.Second), Tries: map[bool]int{true: 1}[len(list) == 0]}, nil, true, list); err != nil {
 			return err

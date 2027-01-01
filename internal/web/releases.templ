@@ -363,7 +363,7 @@ templ offer(d ReleaseData, o acquisition.Offer) {
 				}
 				if doubtful(o) {
 					<label class="flex items-center gap-2 text-xs">
-						<input type="checkbox" class="checkbox" required/>
+						<input type="checkbox" class="checkbox" name="sure" value="1" required/>
 						<span>{ t.T("rel.isTitle", d.Result.Title.Name) }</span>
 					</label>
 				}
