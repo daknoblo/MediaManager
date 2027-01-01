@@ -215,13 +215,13 @@ func (s *Service) work(ctx context.Context, p *pending) (work, error) {
 			switch {
 			case deleted[store.Deleted{Path: target.Path + "/" + e.Path, Size: e.Size}]:
 				v.Counted++
-			case !there || before != e.Gained:
+			case !there || e.At.After(before.At):
 				// What was only deleted in an older copy can be replaced in this one.
-				known[key] = e.Gained
-				v.NewSave++
-				v.NewGain += e.Gained - before
 				instead, seen := places[e.Instead]
-				out.savings = append(out.savings, store.ImportedSaving{Key: key, Place: target.Path, Instead: instead, Bytes: e.Gained, At: e.At, Concealed: !seen})
+				v.NewSave++
+				v.NewGain += e.Gained - before.Bytes
+				known[key] = store.ImportedSaving{Key: key, Place: target.Path, Instead: instead, Bytes: e.Gained, At: e.At, Concealed: !seen}
+				out.savings = append(out.savings, known[key])
 			}
 		}
 	}

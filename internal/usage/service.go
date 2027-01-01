@@ -29,6 +29,7 @@ const (
 	readingLate  = 12 * time.Hour
 	readingLeast = 24 * time.Hour
 	titlesShown  = 10
+	drivesMost   = time.Minute // a server that does not answer must not stop everything
 )
 
 // Service measures the libraries and answers questions about their size.
@@ -51,8 +52,8 @@ func New(st *store.Store, files *inventory.Service, changes *fileops.Files, d *d
 	s := &Service{store: st, files: files, changes: changes, disk: d, log: log, now: time.Now, zone: func() *time.Location { return time.Local }, imports: map[string]*pending{}}
 	queue.Handle(TaskMeasure, tasks.Handler{Lane: "maintenance", MaxAttempts: 2, Private: true, Run: func(ctx context.Context, _ domain.Task) error { return s.Measure(ctx) }})
 	queue.Plan(TaskMeasure, tasks.Timetable{Type: TaskMeasure, Every: func() time.Duration { return measureEvery }})
-	files.OnRead(func(ctx context.Context, folder int64) {
-		if err := s.measure(ctx, folder); err != nil && ctx.Err() == nil {
+	files.OnRead(func(ctx context.Context, _ int64) {
+		if err := s.Measure(ctx); err != nil && ctx.Err() == nil {
 			s.log.Error("size of the media folders could not be measured", "err", err)
 		}
 	})
@@ -63,12 +64,9 @@ func (s *Service) today() Day { return DayOf(s.now(), s.zone()) }
 
 // Measure stores how large each library is today. What could not be read completely the last
 // time, or was not read for long, is left out: a gap is right, a wrong number is not.
-func (s *Service) Measure(ctx context.Context) error { return s.measure(ctx, 0) }
-
-// measure does the same for a folder that was read just now, or for all.
-func (s *Service) measure(ctx context.Context, only int64) error {
-	s.measuring.Lock()
-	defer s.measuring.Unlock()
+// All of them are measured at once, also if only one was read just now: what they say about their
+// drives belongs together.
+func (s *Service) Measure(ctx context.Context) error {
 	folders, err := s.store.Folders(ctx)
 	if err != nil {
 		return err
@@ -77,11 +75,11 @@ func (s *Service) measure(ctx context.Context, only int64) error {
 	if err != nil {
 		return err
 	}
-	drives, absent := s.drives(ctx, folders)
+	drives, doubtful, absent := s.drives(ctx, folders)
 	var list []store.Measurement
 	for _, f := range folders {
 		switch {
-		case !f.Role.Library() || f.Problem != "" || f.ScannedAt.IsZero() || (only != 0 && f.ID != only) || absent[f.ID]:
+		case !f.Role.Library() || f.Problem != "" || f.ScannedAt.IsZero() || absent[f.ID]:
 			continue
 		case s.now().Sub(f.ScannedAt) > max(every, readingLeast)+readingLate:
 			continue
@@ -89,10 +87,14 @@ func (s *Service) measure(ctx context.Context, only int64) error {
 		m := store.Measurement{Folder: f.ID, Place: f.Path, Day: s.today().Format(time.DateOnly)}
 		if d := drives[f.ID]; d != nil {
 			m.Drive = d.key
+		}
+		if d := drives[f.ID]; d != nil && !doubtful[f.ID] {
 			m.Free, m.Capacity = sql.NullInt64{Int64: d.Free, Valid: true}, sql.NullInt64{Int64: d.Capacity, Valid: true}
 		}
 		list = append(list, m)
 	}
+	s.measuring.Lock()
+	defer s.measuring.Unlock()
 	if err := s.store.Measure(ctx, list); err != nil {
 		return err
 	}
@@ -149,13 +151,15 @@ type pool struct {
 	key string
 }
 
-// drives asks the file systems of the folders for their free space. What cannot be right is left
-// out: some network drives and unions of drives say the same whatever is on them. absent are
+// drives asks the file systems of the folders for their free space. What cannot be right is
+// doubtful: some network drives and unions of drives say the same whatever is on them. absent are
 // folders that cannot be reached now, whatever the last reading said.
-func (s *Service) drives(ctx context.Context, folders []domain.Folder) (out map[int64]*pool, absent map[int64]bool) {
+func (s *Service) drives(ctx context.Context, folders []domain.Folder) (out map[int64]*pool, doubtful, absent map[int64]bool) {
+	ctx, stop := context.WithTimeout(ctx, drivesMost)
+	defer stop()
 	var list []*drive
 	places := map[int64]*drive{}
-	absent = map[int64]bool{}
+	doubtful, absent = map[int64]bool{}, map[int64]bool{}
 	for _, f := range folders {
 		if f.Problem != "" || f.ScannedAt.IsZero() {
 			continue
@@ -167,6 +171,9 @@ func (s *Service) drives(ctx context.Context, folders []domain.Folder) (out map[
 		space, err := s.disk.Space(ctx, f.Path)
 		if err != nil {
 			absent[f.ID] = !errors.Is(err, errors.ErrUnsupported)
+			if errors.Is(err, disk.ErrTimeout) || ctx.Err() != nil {
+				break // the others may be on the same server, and would take as long
+			}
 			continue
 		}
 		if space.Empty && size.Files > 0 {
@@ -184,11 +191,10 @@ func (s *Service) drives(ctx context.Context, folders []domain.Folder) (out map[
 	pools := poolsOf(list)
 	out = map[int64]*pool{}
 	for id, d := range places {
-		if d.plausible() {
-			out[id] = pools[d]
-		}
+		out[id] = pools[d]
+		doubtful[id] = !d.plausible()
 	}
-	return out, absent
+	return out, doubtful, absent
 }
 
 // poolsOf joins file systems with the same free space. Each says how much is in it alone.
@@ -378,49 +384,71 @@ func (r *Report) start(day Day, name string, other bool) {
 	r.Starts = append(r.Starts, Start{Day: day, Names: []string{name}, Other: other})
 }
 
-// drivesOf groups the libraries by where they are and says how long the space may last. A library
-// that is not measured any more, or not yet, could be the one that grows.
+// drivesOf groups the libraries by where they are and says how long the space may last. There is
+// only an estimate if every library is known: the one that is missing could be the one that grows.
 func drivesOf(libraries []Library, list []Series, all map[string][]store.SizePoint, today Day) []Drive {
 	type group struct {
 		Drive
-		series []Series
+		series   []Series
+		doubtful bool // a part of it does not say what is free
 	}
-	var keys []string
-	groups := map[string]*group{}
+	type member struct {
+		Series
+		last store.SizePoint
+		day  Day
+	}
+	var members []member
+	var newest Day
 	complete := true
 	for _, l := range libraries {
 		i := slices.IndexFunc(list, func(v Series) bool { return v.Folder == l.ID })
 		if i < 0 || list[i].Points[len(list[i].Points)-1].Imported {
 			if l.Files > 0 || l.Problem != "" || l.ScannedAt.IsZero() {
-				complete = false // nobody knows where it is
+				complete = false
 			}
 			continue
 		}
-		v := list[i]
-		stored := all[v.Name]
-		last := stored[len(stored)-1]
-		if !last.Free.Valid || !last.Capacity.Valid {
+		m := member{Series: list[i], last: all[list[i].Name][len(list[i].Points)-1], day: list[i].Points[len(list[i].Points)-1].Day}
+		if days(m.day, today) > outlookFresh || m.last.Drive == "" {
+			complete = false
 			continue
 		}
-		g := groups[last.Drive]
-		if g == nil {
-			g = &group{Drive: Drive{Shared: sharedDrive(last.Drive)}}
-			groups[last.Drive] = g
-			keys = append(keys, last.Drive)
+		members = append(members, m)
+		if m.day.After(newest) {
+			newest = m.day
 		}
-		g.Names = append(g.Names, v.Name)
-		g.series = append(g.series, v)
-		if day := v.Points[len(v.Points)-1].Day; !day.Before(g.Day) {
-			g.Day, g.Free, g.Capacity = day, last.Free.Int64, last.Capacity.Int64
+	}
+	// The names of drives change when the system starts again, so older ones only count if they are
+	// still in use.
+	slices.SortStableFunc(members, func(a, b member) int { return b.day.Compare(a.day) })
+	var keys []string
+	groups := map[string]*group{}
+	for _, m := range members {
+		g := groups[m.last.Drive]
+		if g == nil {
+			if m.day.Before(newest) {
+				complete = false
+				continue
+			}
+			g = &group{Drive: Drive{Shared: sharedDrive(m.last.Drive)}}
+			groups[m.last.Drive] = g
+			keys = append(keys, m.last.Drive)
+		}
+		g.Names = append(g.Names, m.Name)
+		g.series = append(g.series, m.Series)
+		if !m.last.Free.Valid || !m.last.Capacity.Valid {
+			g.doubtful = true
+		} else if g.Day.IsZero() {
+			g.Day, g.Free, g.Capacity = m.day, m.last.Free.Int64, m.last.Capacity.Int64
 		}
 	}
 	var out []Drive
 	for _, key := range keys {
 		g := groups[key]
-		if days(g.Day, today) > outlookFresh {
+		if g.Day.IsZero() {
 			continue
 		}
-		if complete {
+		if complete && !g.doubtful {
 			g.Outlook = Estimate(g.series, g.Free, today)
 		}
 		out = append(out, g.Drive)

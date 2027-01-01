@@ -465,7 +465,7 @@ func TestDrivesThatInventNumbers(t *testing.T) {
 	if err != nil || space.Device == 0 {
 		t.Fatalf("%+v %v", space, err)
 	}
-	drives, _ := f.drives(t.Context(), folders)
+	drives, _, _ := f.drives(t.Context(), folders)
 	if d := drives[id]; space.Kind != disk.Unknown && (d == nil || d.Free <= 0 || d.Free > d.Capacity) {
 		t.Errorf("%+v", d)
 	}
@@ -769,11 +769,19 @@ func TestOutlookNeedsEveryLibrary(t *testing.T) {
 	library := func(id int64, files int) Library {
 		return Library{FolderState: inventory.FolderState{Folder: domain.Folder{ID: id, ScannedAt: now}, Files: files}}
 	}
+	key := "1:1"
+	point := func(s Series, p Point) store.SizePoint {
+		free := sql.NullInt64{Int64: 5000, Valid: s.Name != "doubtful"}
+		return store.SizePoint{Place: s.Name, Day: p.Day.Format(time.DateOnly), Bytes: p.Bytes, Drive: key, Free: free, Capacity: free}
+	}
 	for name, c := range map[string]struct {
 		libraries []Library
 		list      []Series
 		enough    bool
 	}{
+		"a gap":          {[]Library{library(1, 1), library(2, 1)}, []Series{series(1, "a", 2, 50), series(2, "b", 0, 0)}, true},
+		"renamed":        {[]Library{library(1, 1), library(2, 1)}, []Series{series(1, "renamed", 2, 50), series(2, "b", 0, 0)}, false},
+		"doubtful":       {[]Library{library(1, 1), library(2, 1)}, []Series{series(1, "doubtful", 0, 50), series(2, "b", 0, 0)}, false},
 		"both":           {[]Library{library(1, 1), library(2, 1)}, []Series{series(1, "a", 0, 50), series(2, "b", 0, 0)}, true},
 		"one is stale":   {[]Library{library(1, 1), library(2, 1)}, []Series{series(1, "a", 8, 50), series(2, "b", 0, 0)}, false},
 		"one is missing": {[]Library{library(1, 1), library(2, 1)}, []Series{series(2, "b", 0, 0)}, false},
@@ -782,7 +790,10 @@ func TestOutlookNeedsEveryLibrary(t *testing.T) {
 		all := map[string][]store.SizePoint{}
 		for _, s := range c.list {
 			for _, p := range s.Points {
-				all[s.Name] = append(all[s.Name], store.SizePoint{Place: s.Name, Day: p.Day.Format(time.DateOnly), Bytes: p.Bytes, Drive: "1:1", Free: sql.NullInt64{Int64: 5000, Valid: true}, Capacity: sql.NullInt64{Int64: 90000, Valid: true}})
+				if key = "1:1"; s.Name == "renamed" {
+					key = "1:2" // the system was started again meanwhile
+				}
+				all[s.Name] = append(all[s.Name], point(s, p))
 			}
 		}
 		got := drivesOf(c.libraries, c.list, all, now)
@@ -820,6 +831,11 @@ func TestSavingsCountOnceAndForThoseWhoSeeBoth(t *testing.T) {
 	// The order of the same file was confirmed later.
 	replaced := `INSERT INTO replacements VALUES(1, 1, 1, 'a.mkv', 80, 0, 1, 'a2.mkv', 30, '2026-05-11T10:00:00Z');`
 	if v := apply(replaced).Folders[0]; v.Savings != 1 || v.NewSave != 1 || v.NewGain != -30 {
+		t.Errorf("%+v", v)
+	}
+	sees(f.viewer, 50)
+	// An older copy knows less.
+	if v := apply("").Folders[0]; v.NewSave != 0 {
 		t.Errorf("%+v", v)
 	}
 	sees(f.viewer, 50)

@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
+	"regexp"
 	"sync"
 
 	"github.com/daknoblo/MediaManager/internal/acquisition"
@@ -207,6 +207,9 @@ func (a *App) Close() error {
 	return a.st.Close()
 }
 
+// leftUpload are the names the standard library gives to temporary files and directories.
+var leftUpload = regexp.MustCompile(`^(import|multipart)-[0-9]+$`)
+
 // sweepUploads deletes copies of uploaded files that were left when the application was stopped
 // while it was reading them. They can contain the keys of other programs.
 func sweepUploads(dataDir string, log *slog.Logger) {
@@ -216,7 +219,7 @@ func sweepUploads(dataDir string, log *slog.Logger) {
 		return
 	}
 	for _, e := range entries {
-		if (e.IsDir() && strings.HasPrefix(e.Name(), "import-")) || (e.Type().IsRegular() && strings.HasPrefix(e.Name(), "multipart-")) {
+		if leftUpload.MatchString(e.Name()) {
 			if err := os.RemoveAll(filepath.Join(dataDir, e.Name())); err != nil {
 				log.Warn("a left upload cannot be deleted", "err", err)
 			}

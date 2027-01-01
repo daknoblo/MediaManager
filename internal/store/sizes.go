@@ -42,15 +42,16 @@ type Measurement struct {
 	Folder   int64
 	Place    string
 	Day      string
-	Drive    string
-	Free     sql.NullInt64
+	Drive    string        // empty if nobody could ask
+	Free     sql.NullInt64 // empty if the drive does not say so reliably
 	Capacity sql.NullInt64
 }
 
 // Measure adds up media folders and stores the sums; the last one of a day stays. Both happen at
 // once, so that a folder that changes or is removed meanwhile leaves no wrong number. Folders
 // that were not read completely are left out, and so are those nothing was ever found in: their
-// drive may not be there yet, and everything on it would look new afterwards.
+// drive may not be there yet, and everything on it would look new afterwards. What an earlier
+// measurement of the day knows about the drive stays if this one could not ask.
 func (s *Store) Measure(ctx context.Context, list []Measurement) error {
 	return s.tx(ctx, func(q querier) error {
 		for _, m := range list {
@@ -60,7 +61,8 @@ func (s *Store) Measure(ctx context.Context, list []Measurement) error {
                     AND NOT EXISTS (SELECT 1 FROM files WHERE folder_id = d.id AND state = 'unconfirmed')
                     AND (EXISTS (SELECT 1 FROM files WHERE folder_id = d.id) OR (SELECT bytes FROM size_points WHERE place = d.path AND imported = 0 ORDER BY day DESC LIMIT 1) = 0)
                 GROUP BY d.id
-                ON CONFLICT(place, day) DO UPDATE SET bytes = excluded.bytes, files = excluded.files, imported = 0, drive = excluded.drive, free = excluded.free, capacity = excluded.capacity`,
+                ON CONFLICT(place, day) DO UPDATE SET bytes = excluded.bytes, files = excluded.files, imported = 0,
+                    drive = CASE excluded.drive WHEN '' THEN drive ELSE excluded.drive END, free = CASE excluded.drive WHEN '' THEN free ELSE excluded.free END, capacity = CASE excluded.drive WHEN '' THEN capacity ELSE excluded.capacity END`,
 				m.Folder, m.Place, m.Day, m.Drive, m.Free, m.Capacity); err != nil {
 				return fmt.Errorf("store: measure folder: %w", err)
 			}
@@ -142,7 +144,7 @@ func (s *Store) ImportSizes(ctx context.Context, points []SizePoint, savings []I
 		}
 		for _, v := range savings {
 			res, err := q.ExecContext(ctx, `INSERT INTO imported_savings(key, place, instead, bytes, at, concealed) VALUES(?, ?, ?, ?, ?, ?)
-                ON CONFLICT(key) DO UPDATE SET place = excluded.place, instead = excluded.instead, bytes = excluded.bytes, at = excluded.at, concealed = max(concealed, excluded.concealed)`, v.Key, v.Place, v.Instead, v.Bytes, stamp(v.At), v.Concealed)
+                ON CONFLICT(key) DO UPDATE SET place = excluded.place, instead = excluded.instead, bytes = excluded.bytes, at = excluded.at, concealed = max(concealed, excluded.concealed) WHERE excluded.at > at`, v.Key, v.Place, v.Instead, v.Bytes, stamp(v.At), v.Concealed)
 			if err := count(res, err, &events); err != nil {
 				return err
 			}
@@ -166,20 +168,21 @@ func (s *Store) ForgetImported(ctx context.Context) error {
 }
 
 // Savings returns what was taken over already, by key.
-func (s *Store) Savings(ctx context.Context) (map[string]int64, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT key, bytes FROM imported_savings`)
+func (s *Store) Savings(ctx context.Context) (map[string]ImportedSaving, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT key, bytes, at FROM imported_savings`)
 	if err != nil {
 		return nil, fmt.Errorf("store: read savings: %w", err)
 	}
 	defer rows.Close()
-	out := map[string]int64{}
+	out := map[string]ImportedSaving{}
 	for rows.Next() {
-		var key string
-		var bytes int64
-		if err := rows.Scan(&key, &bytes); err != nil {
+		var v ImportedSaving
+		var at sql.NullString
+		if err := rows.Scan(&v.Key, &v.Bytes, &at); err != nil {
 			return nil, fmt.Errorf("store: read savings: %w", err)
 		}
-		out[key] = bytes
+		v.At = parseStamp(at)
+		out[v.Key] = v
 	}
 	return out, rows.Err()
 }
