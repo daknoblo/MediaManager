@@ -16,6 +16,7 @@ var (
 	// What stands between two marks of the same series.
 	betweenMarks = rx(`(?:^|[^\p{L}])(?:und|and|bis|to|et|e|ep|episode|folge)(?:[^\p{L}]|$)`)
 	letters      = regexp.MustCompile(`\p{L}{2}`)
+	joined       = rx(`^[\s._\-)\]]*(?:and|und)[\s._-]`)
 	discWord     = rx(`^(?:cd|dvd|disc|disk)[\s._-]*(?:[0-9]{1,2}|[a-d])$`)
 )
 
@@ -36,7 +37,7 @@ func speaking(file string) string {
 		return name
 	}
 	for _, dir := range slices.Backward(strings.Split(compose.Replace(path.Dir(file)), "/")) {
-		if dir != "." && !partDirectory.MatchString(dir) && !seasonDir.MatchString(dir) && !discDirs[strings.ToLower(dir)] {
+		if dir != "." && !partDirectory.MatchString(dir) && !seasonDir.MatchString(dir) && !discDirs[strings.ToLower(dir)] && !specialsDir[strings.ToLower(dir)] {
 			return dir
 		}
 	}
@@ -57,7 +58,11 @@ func twice(name string) bool {
 	marks := episodeMark.FindAllStringSubmatchIndex(name, -1)
 	for i := 1; i < len(marks); i++ {
 		// "S01E01 - Pilot - S01E02 - Storm" are two episodes with their titles.
-		if !follows(markOf(name, marks[i-1]), markOf(name, marks[i])) && letters.MatchString(betweenMarks.ReplaceAllString(name[marks[i-1][1]:marks[i][0]], " ")) {
+		between := name[marks[i-1][1]:marks[i][0]]
+		if m := plus.FindStringIndex(between); m != nil && strings.Trim(between[:m[0]], " ._-") == "" && says(between[m[1]:]) {
+			return true // "+ Another S01E01"
+		}
+		if !follows(markOf(name, marks[i-1]), markOf(name, marks[i])) && letters.MatchString(betweenMarks.ReplaceAllString(between, " ")) {
 			return true
 		}
 	}
@@ -70,11 +75,23 @@ func twice(name string) bool {
 			return true
 		}
 	}
-	return len(years) > 0 && added(name[years[0][1]:])
+	if len(years) > 0 {
+		return added(name[years[0][1]:])
+	}
+	for _, y := range titleYears(name) {
+		if !y.lead {
+			return added(name[y.to:])
+		}
+	}
+	return false
 }
 
-// added reports whether something with a name follows a "+" or "&", wherever it stands.
+// added reports whether something with a name follows a "+" or "&", wherever it stands, or an
+// "and" right behind the year.
 func added(rest string) bool {
+	if m := joined.FindStringIndex(rest); m != nil && says(rest[m[1]:]) {
+		return true
+	}
 	return slices.ContainsFunc(plus.FindAllStringIndex(rest, -1), func(m []int) bool { return says(rest[m[1]:]) })
 }
 

@@ -354,6 +354,10 @@ func (f *Files) misplaced(ctx context.Context, steps []domain.Step, s domain.Ste
 	if v != nil && (naming.Misplaced(v) || changedSince(v, about, false)) {
 		return true, nil
 	}
+	var same []*domain.File
+	if v != nil && v.Role.Library() && v.Match.Assigned() {
+		same = append(same, v)
+	}
 	for _, other := range s.Survivors {
 		v, err := f.store.FileAt(ctx, other.Path)
 		if err != nil {
@@ -362,8 +366,11 @@ func (f *Files) misplaced(ctx context.Context, steps []domain.Step, s domain.Ste
 		if v != nil && (naming.Misplaced(v) || changedSince(v, about, true)) {
 			return true, nil
 		}
+		if v != nil && v.Role.Library() && v.Match.Assigned() {
+			same = append(same, v)
+		}
 	}
-	return false, nil
+	return naming.Differ(same), nil
 }
 
 // changedSince reports whether a file does not count any more as what a plan says about the one

@@ -319,7 +319,7 @@ func grouped(list []*domain.File, profile quality.Profile) *Group {
 	if f.TitleKind == media.MediaSeries {
 		group.Season, group.Episodes = f.Season, f.Episodes
 	}
-	if slices.ContainsFunc(list, naming.Misplaced) {
+	if slices.ContainsFunc(list, naming.Misplaced) || naming.Differ(list) {
 		group.Keep, group.Reason, group.Blocked, group.Saving = nil, "", BlockedTitle, 0
 		for i := range group.Files {
 			group.Files[i].Extra = nil

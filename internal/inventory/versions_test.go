@@ -15,6 +15,9 @@ import (
 var inventoryNames = map[int64]string{1: "Tidewater", 2: "Midnight in Vienna", 3: "Salt and Static", 4: "The Long Thaw Part 1", 5: "The Long Thaw Part 2", 6: "Ashfall", 7: "Rook", 8: "Winterlight",
 	9: "Glasshouse", 10: "Foxglove", 11: "Kite Season", 12: "Harbour", 13: "Harbour", 14: "The Last Train", 15: "Anvil", 20: "Neon Harbour"}
 
+// Der letzte Zug is a translation of it, as only the year says.
+var inventoryYears = map[int64]int{14: 2002}
+
 // The inventory of testdata/versions.txt, compared with the profile of a new
 // installation.
 func TestVersionsOfAnInventedInventory(t *testing.T) {
@@ -42,6 +45,7 @@ func TestVersionsOfAnInventedInventory(t *testing.T) {
 		f := &domain.File{ID: int64(len(files) + 1), Role: domain.FolderRole(c[2]), Path: c[3], Size: int64(number(4) * 1e9), Confirmed: true, Match: domain.FileFound, TitleKind: media.MediaMovie, TMDBID: int64(number(1))}
 		f.TitleName = inventoryNames[f.TMDBID]
 		f.Name = naming.Parse(f.Role, f.Path)
+		f.TitleYear = inventoryYears[f.TMDBID]
 		f.Season, f.Episodes = f.Name.Season, f.Name.Episodes
 		if f.Role == domain.RoleSeries {
 			f.TitleKind = media.MediaSeries

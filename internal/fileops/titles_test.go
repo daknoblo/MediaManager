@@ -641,3 +641,19 @@ func TestWaitingForADriveEnds(t *testing.T) {
 		}
 	}
 }
+
+// A spin-off below its series is no version of it, whatever a media server says.
+func TestASpinOffIsNoVersion(t *testing.T) {
+	const own, spin, same = "series/Ashfall/Season 1/Ashfall S01E01.mkv", "series/Ashfall/Embers/Season 1/Embers S01E01.mkv", "series/Ashfall/Season 1/Ashfall S01E01 720p.mkv"
+	for stays, want := range map[string]bool{same: true, spin: false} {
+		l := newLibrary(t)
+		for at, size := range map[string]int{own: 90_000, spin: 60_000, same: 50_000} {
+			l.put(at, size)
+			l.know(at, titled.Title{Kind: titled.MediaSeries, TMDBID: 6, Name: "Ashfall", Year: 2018})
+		}
+		p, reason, err := l.Propose(t.Context(), l.person, domain.PlanVersions, "", []domain.Step{remove(own, -1, stays)})
+		if (err == nil && reason == "") != want {
+			t.Errorf("for %s: %v %q %v", stays, p.State, reason, err)
+		}
+	}
+}

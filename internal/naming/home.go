@@ -207,3 +207,21 @@ func Misplaced(f *domain.File) bool {
 	}
 	return false
 }
+
+// Differ reports whether some files that count as the same title are called differently: one like
+// the title, or a person has said so, and another one like something else. If all of them have
+// another name, it can be a translation nobody here knows, and so can one with the year of the title.
+func Differ(files []*domain.File) bool {
+	like, other := false, false
+	for _, f := range files {
+		names := []string{f.TitleName, f.TitleOriginal}
+		switch {
+		case f.Match == domain.FileManual || calledLike(f.Name.Title, names) || calledLike(f.Name.AltTitle, names):
+			like = true
+		case f.Name.Year > 0 && f.TitleYear > 0 && near(f.Name.Year, f.TitleYear), f.Name.Title == "", !f.Name.Kind.Main(), media.Own(f.TMDBID):
+		default:
+			other = other || len(f.Origins) == 0 || !Supports(f.Role, f.Origins[0], f.TMDBID, names...)
+		}
+	}
+	return like && other
+}

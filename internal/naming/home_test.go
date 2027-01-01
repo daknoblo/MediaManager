@@ -152,6 +152,7 @@ func TestSeveral(t *testing.T) {
 		"Alien (1979) + Aliens (1986).mkv": true, "Alien (1979) + Aliens.mkv": true, "Kill Bill Vol. 1 (2003) & Vol. 2 (2004).mkv": true, "Death Proof (2007) - Planet Terror (2007).mkv": true,
 		"Alien [tmdbid-348] Aliens [tmdbid-679].mkv": true, "Arrow S02E08 + The Flash S01E01.mkv": true, "Arrow 2x08 - Flash 1x01.mkv": true,
 		"Arrow (2012) + The Flash (2014)/Season 1/S01E01.mkv": true, "Alien (1979) 1080p + Aliens 1080p.mkv": true, "Alien (1979) 1080p DTS + AC3.mkv": false, "Alien (1979) HDR10+ 1080p.mkv": false,
+		"Alien.1979.and.Aliens.1080p.BluRay.x264-GRP.mkv": true, "Alien 1979 + Aliens.mkv": true, "Arrow S02E08 + The Flash S02E08.mkv": true, "Arrow (2012) + The Flash (2014)/Specials/S00E01.mkv": true, "Show S01E01 - Salt & Pepper - S01E02 - Storm.mkv": false, "Alien.1979.1080p.mkv": false,
 		"Alien (1979) + Aliens (1986)/CD2.mkv": true, "Eiswelten S01E08 + Neon Harbour S01E01.mkv": true,
 		"Show - S01E01 - Pilot - S01E02 - Storm.mkv": false, "Show.S02E05.German.DL.AAC5.1x264-GRP.mkv": false, "Show (2015) - S01E01 - Summer (1984).mkv": false, "Show (2015) - S01E01 [2015].mkv": false,
 		"Alien (1979) [1979].mkv": false, "Movie (1998) Remastered (2020).mkv": false, "Metropolis (1927) (2010).mkv": false, "Scream (1996) + Extras.mkv": false, "Scream (1996) & Bonus.mkv": false,
@@ -183,5 +184,29 @@ func TestSeveral(t *testing.T) {
 	}
 	if More("Wonder Woman 1984 (2020).mkv", 2020, "Wonder Woman 1984") || More("2001 A Space Odyssey (1968).mkv", 1968, "2001: A Space Odyssey") {
 		t.Error("a year in a title")
+	}
+}
+
+func TestDiffer(t *testing.T) {
+	file := func(path string, match domain.FileMatch, origins ...string) *domain.File {
+		return &domain.File{Path: path, Role: domain.RoleSeries, Name: Parse(domain.RoleSeries, path), Match: match, TitleKind: media.MediaSeries, TMDBID: 6, TitleYear: 2018, TitleName: "Ashfall", TitleOriginal: "Aschefall", Origins: origins}
+	}
+	plain, spin := file("Ashfall/Season 1/Ashfall S01E01.mkv", domain.FileFound), file("Ashfall/Embers/Season 1/S01E01.mkv", domain.FileFound)
+	for name, c := range map[string]struct {
+		files []*domain.File
+		want  bool
+	}{
+		"a spin-off":                  {[]*domain.File{plain, spin}, true},
+		"a person has said so":        {[]*domain.File{plain, file("Ashfall/Embers/Season 1/S01E01.mkv", domain.FileManual)}, false},
+		"a person, and another name":  {[]*domain.File{file("x/Season 1/S01E01.mkv", domain.FileManual), spin}, true},
+		"the same":                    {[]*domain.File{plain, file("Aschefall/Season 1/S01E01.mkv", domain.FileFound)}, false},
+		"all in another language":     {[]*domain.File{file("Cendres/Season 1/S01E01.mkv", domain.FileFound), file("Cendres/Season 1/S01E01 1080p.mkv", domain.FileFound)}, false},
+		"a translation with its year": {[]*domain.File{plain, file("Cendres (2018)/Season 1/S01E01.mkv", domain.FileFound)}, false},
+		"only one":                    {[]*domain.File{spin}, false},
+		"the download said it":        {[]*domain.File{plain, file("Embers/S01E01.mkv", domain.FileFound, "Ashfall.S01.1080p-GRP/Ashfall.S01E01.mkv")}, false},
+	} {
+		if got := Differ(c.files); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
 	}
 }
