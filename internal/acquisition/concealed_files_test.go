@@ -36,6 +36,7 @@ func arrived(t *testing.T, f *fixture, d Download, storage string) {
 
 // What waits in a download folder for a hidden series does not make the series public.
 func TestAConcealedDownloadLeavesItsTitleConcealed(t *testing.T) {
+	t.Parallel()
 	for _, pending := range []bool{false, true} {
 		f := newFixture(t, surveyIndexer())
 		f.prow.Answer = func(q url.Values) []fakes.Offer {
@@ -63,6 +64,7 @@ func TestAConcealedDownloadLeavesItsTitleConcealed(t *testing.T) {
 
 // The same path was used before: what is there now is not older because of that.
 func TestAReusedPlaceIsNoOlder(t *testing.T) {
+	t.Parallel()
 	const release = "Glasshouse.2015.1080p.WEB.x264-GRP"
 	for _, before := range []bool{false, true} {
 		f := newFixture(t)

@@ -1,8 +1,11 @@
 package inventory
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/daknoblo/MediaManager/internal/config"
@@ -18,7 +21,22 @@ func (k knownTitles) SearchTitles(_ context.Context, _, query string) ([]tmdb.Me
 	return k[query], nil
 }
 
+// SearchAll knows more titles than it says for "Everywhere".
+func (k knownTitles) SearchAll(_ context.Context, _, query string, year int) ([]tmdb.MediaResult, bool, error) {
+	var out []tmdb.MediaResult
+	for _, r := range k[query] {
+		if date := cmp.Or(r.ReleaseDate, r.FirstAirDate); year == 0 || strings.HasPrefix(date, strconv.Itoa(year)) {
+			out = append(out, r)
+		}
+	}
+	return out, query != "Everywhere", nil
+}
+
 type broken struct{}
+
+func (broken) SearchAll(context.Context, string, string, int) ([]tmdb.MediaResult, bool, error) {
+	return nil, false, errors.New("offline")
+}
 
 func (broken) SearchTitles(context.Context, string, string) ([]tmdb.MediaResult, error) {
 	return nil, errors.New("offline")
@@ -39,15 +57,22 @@ func TestCertain(t *testing.T) {
 		"Tidewater":     {result(2, "Tidewater", "Tidewater", "1999-01-01", 9000), result(3, "Tidewater", "Tidewater", "2021-01-01", 60)},
 		"Two of a Kind": {result(4, "Two of a Kind", "Two of a Kind", "2010-01-01", 50), result(5, "Two of a Kind", "Two of a Kind", "2010-05-01", 40)},
 		"Ashfall":       {result(6, "Ashfall", "Ashfall", "2018-01-01", 900)},
+		"Confessions":   {result(9, "Confessions", "Confessions", "2010-02-01", 40), result(10, "Geständnisse", "Kokuhaku", "2010-06-05", 900)},
+		"Everywhere":    {result(11, "Everywhere", "", "2012-01-01", 9)},
+		"Northbound":    {result(12, "Northbound", "", "2012-01-01", 9), result(13, "Northbound", "", "2013-01-01", 9)},
 		"The Office":    {result(7, "The Office", "The Office", "2005-01-01", 9000), result(8, "The Office", "The Office", "2001-01-01", 70)},
 	}
-	f.finders = func(config.Settings) []finder { return []finder{known} }
+	// Another language knows a second movie by the same name.
+	other := knownTitles{"Confessions": {result(10, "Confessions", "Kokuhaku", "2010-06-05", 900)}}
+	f.finders = func(config.Settings) []finder { return []finder{known, other} }
 	title := func(id int64, kind, name, original string, year int) media.Title {
 		return media.Title{Kind: kind, TMDBID: id, Name: name, OriginalName: original, Year: year}
 	}
 	glass, tide := title(1, media.MediaMovie, "Glasshouse", "Glashaus", 2015), title(2, media.MediaMovie, "Tidewater", "Tidewater", 1999)
 	kind, ash := title(4, media.MediaMovie, "Two of a Kind", "", 2010), title(6, media.MediaSeries, "Ashfall", "", 2018)
 	office := title(8, media.MediaSeries, "The Office", "", 2001)
+	confessions, everywhere := title(9, media.MediaMovie, "Confessions", "", 2010), title(11, media.MediaMovie, "Everywhere", "", 2012)
+	north := title(12, media.MediaMovie, "Northbound", "", 2012)
 	own := title(-1, media.MediaMovie, "Harbour Voices", "", 0)
 	for _, c := range []struct {
 		path  string
@@ -66,6 +91,9 @@ func TestCertain(t *testing.T) {
 		{"Tidewater (1999).mkv", tide, domain.FileFound, true},               // the remake is from another year
 		{"Tidewater (2021).mkv", tide, domain.FileFound, false},              // this is the remake
 		{"Two of a Kind (2010).mkv", kind, domain.FileFound, false},          // nobody knows which
+		{"Confessions (2010).mkv", confessions, domain.FileFound, false},     // in the other language there are two
+		{"Everywhere (2012).mkv", everywhere, domain.FileFound, false},       // there are more than were read
+		{"Northbound (2012).mkv", north, domain.FileFound, false},            // years are not counted the same everywhere
 		{"Glasshouse (2015).mkv", glass, domain.FileReview, false},           //
 		{"Ashfall/Season 1/Ashfall S01E01.mkv", ash, domain.FileFound, true},
 		{"The Office/Season 1/The Office S01E01.mkv", office, domain.FileFound, false}, // there are two

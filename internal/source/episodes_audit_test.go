@@ -9,7 +9,6 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,6 +19,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/gaps"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 )
 
 func sourceNumber(n int) *int { return &n }
@@ -79,7 +79,7 @@ func TestEpisodeFilterAndDefensiveNormalizationDoNotOwnPlaceholders(t *testing.T
 	for _, ignore := range []bool{false, true} {
 		t.Run(fmt.Sprint(ignore), func(t *testing.T) {
 			server, filtered := episodeServer(t, []jellyfin.Item{{ID: "real", Type: "Episode", IndexNumber: sourceNumber(1), ParentIndexNumber: sourceNumber(1)}}, ignore)
-			st, err := store.Open(filepath.Join(t.TempDir(), "db"))
+			st, err := store.Open(storetest.At(t, t.TempDir(), "db"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -118,7 +118,7 @@ func TestCombinedEpisodeRangeUnionsWithOtherSource(t *testing.T) {
 				second, _ := episodeServer(t, []jellyfin.Item{{ID: "separate2", IndexNumber: sourceNumber(2), ParentIndexNumber: sourceNumber(1)}}, false)
 				settings.Sources = append(settings.Sources, episodeSource("b", second.URL))
 			}
-			st, err := store.Open(filepath.Join(t.TempDir(), "db"))
+			st, err := store.Open(storetest.At(t, t.TempDir(), "db"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -182,7 +182,7 @@ func TestOldEpisodeInventoriesAreUnknownUntilFreshNormalization(t *testing.T) {
 	if virtual.Fingerprint() != hex.EncodeToString(virtualHash[:]) {
 		t.Fatal("episode normalization changed virtual-only identity")
 	}
-	st, err := store.Open(filepath.Join(t.TempDir(), "db"))
+	st, err := store.Open(storetest.At(t, t.TempDir(), "db"))
 	if err != nil {
 		t.Fatal(err)
 	}

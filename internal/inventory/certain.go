@@ -75,11 +75,11 @@ func (s *Service) only(ctx context.Context, kind string, id int64, name string, 
 	if settings.TMDB.APIKey == "" {
 		return false
 	}
-	t, several, err := search(ctx, s.finders(settings), kind, name, year)
+	same, all, err := everyone(ctx, s.finders(settings), kind, name, year)
 	if err != nil {
 		return false
 	}
-	now := unique{ok: t != nil && !several && t.TMDBID == id, at: s.now()}
+	now := unique{ok: all && len(same) == 1 && same[id], at: s.now()}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.uniques == nil || len(s.uniques) > 20_000 {
@@ -87,4 +87,33 @@ func (s *Service) only(ctx context.Context, kind string, id int64, name string, 
 	}
 	s.uniques[key] = now
 	return now.ok
+}
+
+// everyone returns all titles TMDB calls like this in one of the languages, for a year also
+// from the ones next to it, as not everybody counts from the same day. all is false if there are
+// more than were read.
+func everyone(ctx context.Context, finders []finder, kind, name string, year int) (same map[int64]bool, all bool, err error) {
+	typ := media.Movie
+	if kind == media.MediaSeries {
+		typ = media.Series
+	}
+	same = map[int64]bool{}
+	years := []int{0}
+	if year > 0 {
+		years = []int{year, year - 1, year + 1}
+	}
+	for _, y := range years {
+		for _, f := range finders {
+			results, complete, err := f.SearchAll(ctx, typ, name, y)
+			if err != nil || !complete {
+				return nil, false, err
+			}
+			for _, r := range results {
+				if r.ID > 0 && (naming.Same(name, r.DisplayTitle()) || naming.Same(name, r.Original())) {
+					same[r.ID] = true
+				}
+			}
+		}
+	}
+	return same, true, nil
 }

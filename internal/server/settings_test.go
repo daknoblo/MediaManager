@@ -16,6 +16,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/scheduler"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 	"github.com/daknoblo/MediaManager/internal/web"
 )
 
@@ -23,7 +24,7 @@ import (
 // Form parsing only needs current settings, so nothing else has to be built.
 func newTestServer(t *testing.T) *Server {
 	t.Helper()
-	mgr, err := config.Load(t.TempDir())
+	mgr, err := config.Load(storetest.Dir(t))
 	if err != nil {
 		t.Fatalf("config.Load: %v", err)
 	}
@@ -265,7 +266,7 @@ func TestDataStateKeyMapping(t *testing.T) {
 func TestDataState(t *testing.T) {
 	newServer := func(t *testing.T) (*Server, *config.Manager) {
 		t.Helper()
-		dir := t.TempDir()
+		dir := storetest.Dir(t)
 		mgr, err := config.Load(dir)
 		if err != nil {
 			t.Fatalf("config.Load: %v", err)

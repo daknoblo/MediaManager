@@ -219,6 +219,9 @@ Files in `internal/store/migrations` are named `NNNN_description.sql` and applie
 once in order. Never change a published one. Tests upgrade from every earlier
 version.
 
+Running all of them takes longer than most tests. Tests that need an empty database copy one from
+`internal/store/storetest`, which is migrated once for each package.
+
 ## Branches and releases
 
 | Push to | Publishes |

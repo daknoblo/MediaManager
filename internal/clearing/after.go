@@ -35,11 +35,17 @@ func (s *Service) warn(ctx context.Context, actor domain.Actor, r *Removal) erro
 	if err != nil {
 		return err
 	}
-	open, err := s.Store.ActiveWishes(ctx, domain.WishOpen)
+	// A wish is only told to the person and to those who decide about wishes. For others it is a
+	// part of what somebody still wants.
+	of := actor.UserID
+	if actor.Can(domain.WishApprove) {
+		of = 0
+	}
+	open, err := s.Store.ActiveWishes(ctx, of, domain.WishOpen)
 	if err != nil {
 		return err
 	}
-	approved, err := s.Store.ActiveWishes(ctx, domain.WishApproved)
+	approved, err := s.Store.ActiveWishes(ctx, of, domain.WishApproved)
 	if err != nil {
 		return err
 	}
@@ -141,6 +147,9 @@ func (s *Service) ended(ctx context.Context, p domain.Plan) {
 	if p.Kind != domain.PlanTitles {
 		return
 	}
+	// The plan has just ended, so nobody would do this later if the application stops now.
+	ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer stop()
 	r, err := s.Removal(ctx, p.ID)
 	if err != nil {
 		s.Log.Error("what a deletion was about is unknown", "plan", p.ID, "err", err)
@@ -157,5 +166,30 @@ func (s *Service) ended(ctx context.Context, p domain.Plan) {
 	}
 	if err := s.show(ctx, back); err != nil {
 		s.Log.Error("gaps stay hidden although nothing was deleted", "plan", p.ID, "err", err)
+		return
 	}
+	// What somebody hides from now on is no business of this plan.
+	for i := range r.Titles {
+		r.Titles[i].Hid = false
+	}
+	if err := s.save(ctx, p.ID, r); err != nil {
+		s.Log.Error("the end of a deletion was not noted", "plan", p.ID, "err", err)
+	}
+}
+
+// Settle finishes what was interrupted around a plan: titles that were hidden for one that never
+// began, or that ended at the same moment as the application.
+func (s *Service) Settle(ctx context.Context) error {
+	plans, err := s.Store.UnsettledRemovals(ctx)
+	if err != nil {
+		return err
+	}
+	for _, id := range plans {
+		p, err := s.Store.Plan(ctx, id)
+		if err != nil {
+			return err
+		}
+		s.ended(ctx, p)
+	}
+	return nil
 }

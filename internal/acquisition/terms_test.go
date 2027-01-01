@@ -20,6 +20,7 @@ import (
 )
 
 func TestCleanTerm(t *testing.T) {
+	t.Parallel()
 	for text, want := range map[string]string{
 		"  Das   Boot ":           "Das Boot",
 		"Große Haie & kleine":     "Große Haie kleine",
@@ -54,6 +55,7 @@ func (f *fixture) asks() (out []string) {
 }
 
 func TestASearchForOtherWords(t *testing.T) {
+	t.Parallel()
 	one := &fakes.Indexer{ID: 1, Name: "One", Movie: []string{"q", "imdbId", "tmdbId"}, TV: []string{"q", "season", "ep", "tvdbId"}, QueryLimit: 100}
 	two := &fakes.Indexer{ID: 2, Name: "Two", QueryLimit: 100}
 	f := newFixture(t, one, two)
@@ -113,6 +115,7 @@ func TestASearchForOtherWords(t *testing.T) {
 }
 
 func TestARememberedTerm(t *testing.T) {
+	t.Parallel()
 	one := &fakes.Indexer{ID: 1, Name: "One", TV: []string{"tvdbId", "season"}, QueryLimit: 100}
 	two := &fakes.Indexer{ID: 2, Name: "Two", QueryLimit: 100}
 	f := newFixture(t, one, two)
@@ -192,6 +195,7 @@ func TestARememberedTerm(t *testing.T) {
 
 // A term chosen for something hidden is neither shown nor used where others could notice.
 func TestTheTermOfSomethingHiddenStaysHidden(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, surveyIndexer())
 	f.file("private", domain.RoleMovies, true, "Concealed (2015).mkv", media.MediaMovie, 2, 30, 720, "de")
 	hidden := SearchRequest{Kind: media.MediaMovie, TMDBID: 2, Purpose: domain.PurposeBetter, Term: "Secret Words", Keep: true}
@@ -229,6 +233,7 @@ func TestTheTermOfSomethingHiddenStaysHidden(t *testing.T) {
 }
 
 func TestATitleWithoutTMDBIsSearchedForByHand(t *testing.T) {
+	t.Parallel()
 	ix := &fakes.Indexer{ID: 1, Name: "One", Movie: []string{"q", "imdbId", "tmdbId"}, TV: []string{"q", "tvdbId", "tmdbId"}, QueryLimit: 100}
 	f := newFixture(t, ix)
 	f.prow.Answer = func(url.Values) []fakes.Offer {
@@ -336,6 +341,7 @@ func (m *model) Ask(_ context.Context, q ai.Question) (string, error) {
 }
 
 func TestTheModelOnlySuggests(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	r := f.search(f.loader, movie)
 	if _, err := f.AskTerm(t.Context(), f.loader, r.ID); !errors.Is(err, ai.ErrNotConfigured) || f.CanAsk() {

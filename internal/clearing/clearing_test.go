@@ -29,6 +29,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/naming"
 	"github.com/daknoblo/MediaManager/internal/sorting"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 	"github.com/daknoblo/MediaManager/internal/tasks"
 	"github.com/daknoblo/MediaManager/internal/titles"
 )
@@ -70,7 +71,7 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "mediamanager.db"))
+	st, err := store.Open(storetest.At(t, dir, "mediamanager.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +91,7 @@ func newFixture(t *testing.T) *fixture {
 	d := disk.New(f.root)
 	files := inventory.New(cfg, st, d, noProbe{}, model, lib, ai.New(cfg, foundry.Identity{}, log), f.queue, log, func() {})
 	lib.WithFiles(files)
-	changes := fileops.NewFiles(fileops.New(cfg), st, f.root, f.queue, nil, log)
+	changes := fileops.NewFiles(fileops.New(cfg), st, f.root, f.queue, nil, log).OnFastDrive()
 	changes.OnDone(func(ctx context.Context, _ domain.Plan, s domain.Step) {
 		if err := files.Changed(ctx, s); err != nil {
 			t.Error(err)
@@ -298,6 +299,9 @@ func TestMovieWithDirectory(t *testing.T) {
 	dir := "movies/A-M/Alien (1979)/"
 	ours := []string{dir + "Alien (1979).mkv", dir + "Alien (1979).en.srt", dir + "Alien (1979)-trailer.mkv", dir + "poster.jpg", dir + "movie.nfo", dir + "Extras/Making of.mkv"}
 	f.put(ours...)
+	if err := os.WriteFile(filepath.Join(f.root, ours[0]), make([]byte, 50_000), 0o644); err != nil { // much larger than what comes with it
+		t.Fatal(err)
+	}
 	f.scan(alien, domain.FileManual, ours[0])
 	p, r := f.preview(f.person, whole(alien))
 	if got := gone(p); len(got) != len(ours) || len(r.Left) != 0 {
@@ -812,5 +816,172 @@ func TestListKeepsAndSpares(t *testing.T) {
 	}
 	if err := f.Spare(t.Context(), f.admin, f.folder("movies").ID, true); err != nil || len(list(f.person, by)) != 0 {
 		t.Error(err)
+	}
+}
+
+// What could be something else stays, even if its name or place is that of an extra.
+func TestOnlyExtrasGoAlong(t *testing.T) {
+	t.Parallel()
+	const d, s = "movies/Alien (1979)/", "series/Ashfall (2018)/Season 1/"
+	prometheus := media.Title{Kind: media.MediaMovie, TMDBID: 70981, Name: "Prometheus", Year: 2012}
+	for name, c := range map[string]struct {
+		title  Target
+		ours   []string
+		stay   []string
+		assign string // to another title, by a person
+	}{
+		"assigned by hand":        {title: whole(alien), ours: []string{d + "Alien (1979).mkv"}, stay: []string{d + "The-Interview.mkv"}, assign: d + "The-Interview.mkv"},
+		"assigned in extras":      {title: whole(alien), ours: []string{d + "Alien (1979).mkv"}, stay: []string{d + "Extras/Making of.mkv"}, assign: d + "Extras/Making of.mkv"},
+		"assigned as its trailer": {title: whole(alien), ours: []string{d + "Alien (1979).mkv"}, stay: []string{d + "Alien (1979)-trailer.mkv"}, assign: d + "Alien (1979)-trailer.mkv"},
+		"a short":                 {title: whole(alien), ours: []string{d + "Alien (1979).mkv"}, stay: []string{d + "Shorts/Prometheus (2012).mkv"}},
+		"a movie below":           {title: whole(alien), ours: []string{d + "Alien (1979).mkv"}, stay: []string{d + "Other/Prometheus (2012)/Prometheus (2012).mkv", d + "poster.jpg"}},
+		"another episode":         {title: Target{ashfall.Kind, ashfall.TMDBID, 1}, ours: []string{s + "Ashfall S01E01.mkv"}, stay: []string{s + "Ashfall S02E05 The Trailer.mkv"}},
+		"an image of a disc":      {title: whole(alien), ours: []string{d + "Alien (1979).mkv"}, stay: []string{d + "Aliens (1986)/Aliens (1986).iso", d + "Aliens (1986)/poster.jpg", d + "Aliens (1986)/movie.nfo", d + "Aliens (1986)/Aliens (1986)-trailer.mkv", d + "poster.jpg"}},
+		"packed":                  {title: whole(alien), ours: []string{d + "Alien (1979).mkv"}, stay: []string{d + "something.rar", d + "poster.jpg"}},
+		"an image beside it":      {title: whole(alien), ours: []string{"movies/Alien (1979).mkv"}, stay: []string{"movies/Alien (1979).iso", "movies/Alien (1979).de.srt"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.put(append(slices.Clone(c.ours), c.stay...)...)
+			own := map[int64]media.Title{alien.TMDBID: alien, ashfall.TMDBID: ashfall}[c.title.TMDBID]
+			f.scan(own, domain.FileManual, c.ours...)
+			if c.assign != "" {
+				f.scan(prometheus, domain.FileManual, c.assign)
+			}
+			there := f.there()
+			p, r := f.preview(f.person, c.title)
+			if got := gone(p); !slices.Equal(got, c.ours) || len(r.Left) < 1 {
+				t.Errorf("%q, %+v", got, r.Left)
+			}
+			f.confirm(f.person, p, r, false)
+			if p = f.work(p.ID); p.State != domain.PlanDone {
+				t.Errorf("%+v", p)
+			}
+			want := slices.DeleteFunc(there, func(v string) bool { return slices.Contains(c.ours, v) })
+			if got := f.there(); !slices.Equal(got, want) {
+				t.Errorf("%q", got)
+			}
+		})
+	}
+}
+
+// A file with episodes of two seasons stays if one of them goes, and goes with the series.
+func TestFilesOfTwoSeasons(t *testing.T) {
+	t.Parallel()
+	const one, both = "series/Ashfall (2018)/Ashfall S01E01.mkv", "series/Ashfall (2018)/Ashfall S01E10S02E01.mkv"
+	f := newFixture(t)
+	f.put(one, both)
+	f.scan(ashfall, domain.FileManual, one, both)
+	if p, r := f.preview(f.person, Target{ashfall.Kind, ashfall.TMDBID, 1}); !slices.Equal(gone(p), []string{one}) || len(r.Left) != 1 || r.Left[0].Reason != LeftShared {
+		t.Errorf("%q %+v", gone(p), r.Left)
+	}
+	if p, _ := f.preview(f.person, whole(ashfall)); len(gone(p)) != 2 {
+		t.Errorf("%q", gone(p))
+	}
+}
+
+// Whoever loses the permission deletes nothing more.
+func TestPermissionLostInTheMiddle(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	names := []string{"series/Ashfall (2018)/Ashfall S01E01.mkv", "series/Ashfall (2018)/Ashfall S01E02.mkv", "series/Ashfall (2018)/Ashfall S01E03.mkv"}
+	f.put(names...)
+	f.scan(ashfall, domain.FileManual, names...)
+	p, r := f.preview(f.person, whole(ashfall))
+	f.confirm(f.person, p, r, false)
+	first := true
+	f.Changes.OnDone(func(ctx context.Context, _ domain.Plan, _ domain.Step) {
+		if first {
+			first = false
+			if err := f.st.UpdateUser(ctx, f.person.UserID, domain.UserChange{Role: domain.RoleUser, Modules: []domain.Permission{domain.LibraryView}}); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	if p = f.work(p.ID); p.State != domain.PlanPartly || len(f.there()) != 2 {
+		t.Errorf("%s, %q", p.State, f.there())
+	}
+}
+
+// What stays can be in a folder only administrators know about.
+func TestWhatStaysIsNotForEverybody(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.put("movies/Alien (1979).mkv", "vault/Secret stash/Alien.mkv")
+	f.scan(alien, domain.FileManual, "movies/Alien (1979).mkv")
+	f.scan(alien, domain.FileFound, "vault/Secret stash/Alien.mkv")
+	p, r := f.preview(f.admin, whole(alien))
+	if len(r.Left) != 1 {
+		t.Fatalf("%+v", r.Left)
+	}
+	shown := func(who domain.Actor) int {
+		t.Helper()
+		out, err := f.Shown(t.Context(), who, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(out.Left) + out.More
+	}
+	if shown(f.admin) != 1 || shown(f.other) != 0 || shown(f.person) != 0 {
+		t.Error("paths of a hidden folder")
+	}
+	// An administrator who is none any more is not shown it either.
+	p.UserID = f.person.UserID
+	if shown(f.person) != 0 {
+		t.Error("paths of a hidden folder in an own plan")
+	}
+}
+
+// A wish of somebody is not told to others.
+func TestWishesOfOthersAreNotNamed(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.put("movies/Alien (1979).mkv")
+	f.scan(alien, domain.FileManual, "movies/Alien (1979).mkv")
+	if err := f.st.AddWish(t.Context(), f.other.UserID, alien, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		who  domain.Actor
+		want []string
+	}{{f.person, []string{WarnWanted}}, {f.admin, []string{WarnWanted, WarnOpen}}} {
+		if _, r := f.preview(c.who, whole(alien)); !slices.Equal(r.Titles[0].Warnings, c.want) {
+			t.Errorf("%v", r.Titles[0].Warnings)
+		}
+	}
+}
+
+// The application can stop between hiding a title and confirming the plan.
+func TestHiddenForAPlanThatNeverBegan(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.put("movies/Alien (1979).mkv")
+	f.scan(alien, domain.FileManual, "movies/Alien (1979).mkv")
+	p, r := f.preview(f.person, whole(alien))
+	if _, err := f.hide(t.Context(), f.person.UserID, p.ID, &r, "Deleted"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // the second time there is nothing left to do
+		if err := f.Settle(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if hidden, err := f.st.HiddenGaps(t.Context()); err != nil || len(hidden) != 0 {
+			t.Errorf("%+v %v", hidden, err)
+		}
+	}
+}
+
+// The same letters can be written in two ways, and a side file often comes from another system.
+func TestSideFilesInAnotherNotation(t *testing.T) {
+	t.Parallel()
+	amelie := media.Title{Kind: media.MediaMovie, TMDBID: 194, Name: "Am\u00e9lie", Year: 2001}
+	f := newFixture(t)
+	f.put("movies/Am\u00e9lie (2001).mkv", "movies/Ame\u0301lie (2001).de.srt", "movies/Ame\u0301lie (2011).de.srt")
+	f.scan(amelie, domain.FileManual, "movies/Am\u00e9lie (2001).mkv")
+	p, r := f.preview(f.person, whole(amelie))
+	f.confirm(f.person, p, r, false)
+	if p = f.work(p.ID); p.State != domain.PlanDone || len(gone(p)) != 2 || len(f.there()) != 1 {
+		t.Errorf("%q %q", gone(p), f.there())
 	}
 }

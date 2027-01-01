@@ -3,7 +3,6 @@ package source
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,6 +12,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/gaps"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 )
 
 type failingIdentity struct{ Resolver }
@@ -22,7 +22,7 @@ func (failingIdentity) SearchMovie(context.Context, string, int) ([]tmdb.MovieSe
 }
 
 func TestFailedIdentityLookupIsOneConcreteSkippedEvent(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "db"))
+	st, err := store.Open(storetest.At(t, t.TempDir(), "db"))
 	if err != nil {
 		t.Fatal(err)
 	}

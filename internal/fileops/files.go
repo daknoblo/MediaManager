@@ -54,7 +54,7 @@ type Files struct {
 	audit *audit.Log
 	log   *slog.Logger
 	now   func() time.Time
-	// settle is a test hook, see runner.
+	// settle is only changed in tests, see runner and OnFastDrive.
 	settle time.Duration
 
 	mu     sync.Mutex // one plan at a time
@@ -76,6 +76,13 @@ func NewFiles(ops *Service, st *store.Store, root string, queue *tasks.Queue, tr
 	f := &Files{ops: ops, store: st, drive: newDrive(root), queue: queue, audit: trail, log: log, now: time.Now, settle: 2 * time.Second}
 	// Repeating is safe: a step goes on from what was written down and what is there.
 	queue.Handle(TaskFiles, tasks.Handler{Lane: filesLane, MaxAttempts: 5, Private: true, Run: f.task})
+	return f
+}
+
+// OnFastDrive leaves out the time a network drive needs to forget what a directory looked like.
+// It is for tests on a local drive.
+func (f *Files) OnFastDrive() *Files {
+	f.settle = 0
 	return f
 }
 
@@ -681,6 +688,12 @@ func (f *Files) run(ctx context.Context, id string) error {
 			continue
 		}
 		if titles {
+			// The plan can take long, and the person can lose the permission in the meantime.
+			actor, err := f.actor(ctx, p)
+			lost := errors.Is(err, domain.ErrNotFound)
+			if err != nil && !lost {
+				return err
+			}
 			again, err := f.titleStep(ctx, p, s, actor, lost, veto)
 			if err != nil {
 				return err
@@ -807,6 +820,11 @@ func (f *Files) step(ctx context.Context, p domain.Plan, s *domain.Step, who dom
 			return stop(domain.StopPlace)
 		}
 		h = &domain.Folder{} // half a move helps nobody, and its directories are there
+	}
+	if p.Kind == domain.PlanTitles {
+		if at := home(folders, s.Source); at != nil {
+			r.folder = at.Path
+		}
 	}
 	if s.State != domain.StepWorking {
 		s.State, s.StartedAt = domain.StepWorking, f.now()

@@ -206,7 +206,29 @@ func New(p Parts) *Service {
 	return s
 }
 
-// Removal returns what a plan for whole titles is about. Whoever may see the plan may see this.
+// Shown returns what a plan for whole titles is about, for somebody who may see the plan. What
+// stays is only named to those who were shown it or may see everything.
+func (s *Service) Shown(ctx context.Context, actor domain.Actor, p domain.Plan) (Removal, error) {
+	out, err := s.Removal(ctx, p.ID)
+	if err != nil || actor.Administrator() {
+		return out, err
+	}
+	if p.ActorType != actor.Type || p.UserID != actor.UserID {
+		out.Left, out.More = nil, 0
+		return out, nil
+	}
+	folders, err := s.Store.Folders(ctx)
+	if err != nil {
+		return Removal{}, err
+	}
+	// The person can have been an administrator, or a folder can be hidden since.
+	out.Left = slices.DeleteFunc(out.Left, func(l Left) bool {
+		return !slices.ContainsFunc(folders, func(f domain.Folder) bool { return !f.AdminOnly && strings.HasPrefix(l.Path, f.Path+"/") }) || l.Reason == LeftDownload
+	})
+	return out, nil
+}
+
+// Removal returns what a plan for whole titles is about, with everything that was known.
 func (s *Service) Removal(ctx context.Context, plan string) (Removal, error) {
 	var out Removal
 	raw, err := s.Store.TitleRemoval(ctx, plan)

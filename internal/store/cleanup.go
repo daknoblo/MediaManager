@@ -91,9 +91,29 @@ func (s *Store) StillWanted(ctx context.Context, except int64, since string) (ma
                 WHERE u.disabled = 0 AND u.id <> ?1 AND x.kind = 'series' AND e.watched_on >= ?2)`, except, since)
 }
 
-// ActiveWishes returns the keys of titles somebody has an open or an approved wish for.
-func (s *Store) ActiveWishes(ctx context.Context, state domain.WishState) (map[string]bool, error) {
-	return s.titleKeys(ctx, `SELECT DISTINCT t.kind, t.tmdb_id FROM wishes w JOIN titles t ON t.id = w.title_id WHERE w.state = ?`, state)
+// ActiveWishes returns the keys of titles a person, or anybody for ID 0, has a wish for.
+func (s *Store) ActiveWishes(ctx context.Context, userID int64, state domain.WishState) (map[string]bool, error) {
+	return s.titleKeys(ctx, `SELECT DISTINCT t.kind, t.tmdb_id FROM wishes w JOIN titles t ON t.id = w.title_id WHERE w.state = ?1 AND (?2 = 0 OR w.user_id = ?2)`, state, userID)
+}
+
+// UnsettledRemovals returns the plans for whole titles that have hidden some of them, but are not
+// going on.
+func (s *Store) UnsettledRemovals(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT p.id FROM file_plans p JOIN title_removals r ON r.plan_id = p.id WHERE p.state <> 'confirmed'
+        AND EXISTS (SELECT 1 FROM json_each(r.data, '$.titles') t WHERE json_extract(t.value, '$.hid') = 1)`)
+	if err != nil {
+		return nil, fmt.Errorf("store: read removals: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("store: read removals: %w", err)
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
 }
 
 // Unread counts the accounts besides one whose media server has not said for a while what they

@@ -74,12 +74,13 @@ func (s *Service) collect(ctx context.Context, actor domain.Actor, targets []Tar
 	if err != nil {
 		return nil, err
 	}
-	homes, twice := map[int64]domain.Folder{}, map[string]int{}
+	homes, twice, taken := map[int64]domain.Folder{}, map[string]int{}, map[string]bool{}
 	for _, f := range folders {
 		homes[f.ID] = f
 	}
 	for _, f := range known {
 		twice[spelled(f.Folder+"/"+f.Path)]++
+		taken[f.Folder+"/"+f.Path] = f.Match.Assigned()
 	}
 	c, r := &collection{}, &reader{s.Disk, map[string]disk.Listing{}}
 	for _, t := range targets {
@@ -105,7 +106,7 @@ func (s *Service) collect(ctx context.Context, actor domain.Actor, targets []Tar
 				c.removal.leave(at, LeftUnconfirmed, f.ID)
 			case twice[spelled(at)] > 1:
 				c.removal.leave(at, LeftTwice, f.ID)
-			case t.Kind == media.MediaSeries && naming.Seasons(f.Path) > 1:
+			case t.Season != media.AllOf && naming.Seasons(f.Path) > 1:
 				c.removal.leave(at, LeftShared, f.ID)
 			case t.Season != media.AllOf && seasonal && dirSeason != f.Season && f.Match != domain.FileManual,
 				!s.Files.Certain(ctx, f, names[t.Key()]):
@@ -117,7 +118,7 @@ func (s *Service) collect(ctx context.Context, actor domain.Actor, targets []Tar
 		if len(videos) == 0 {
 			continue
 		}
-		if err := s.gather(ctx, r, c, &title, videos, names[t.Key()]); err != nil {
+		if err := s.gather(ctx, r, c, &title, videos, names[t.Key()], taken); err != nil {
 			return nil, err
 		}
 		c.removal.Titles = append(c.removal.Titles, title)
@@ -155,7 +156,7 @@ func (c *collection) add(t *Title, s domain.Step) int {
 
 // gather adds the videos of a title with what belongs to each, then what belongs to a directory
 // that only has this title, and last the directories if they are empty by then.
-func (s *Service) gather(ctx context.Context, r *reader, c *collection, title *Title, videos []*domain.File, names []string) error {
+func (s *Service) gather(ctx context.Context, r *reader, c *collection, title *Title, videos []*domain.File, names []string, taken map[string]bool) error {
 	ours := map[string]bool{} // places below the root that are part of the plan
 	for _, f := range videos {
 		ours[f.Folder+"/"+f.Path] = true
@@ -178,15 +179,15 @@ func (s *Service) gather(ctx context.Context, r *reader, c *collection, title *T
 			Note: domain.StepNote{TitleKind: f.TitleKind, TMDBID: f.TMDBID, Title: f.TitleName, Original: f.TitleOriginal, Year: f.TitleYear, Season: f.Season, Episodes: f.Episodes}})
 		for _, e := range l.Files {
 			beside := dir + "/" + e.Name
-			if ours[beside] || !naming.Belongs(e.Name, name) || naming.Parse(f.Role, strings.TrimPrefix(beside, f.Folder+"/")).Kind.Main() && naming.Video(e.Name) {
+			if ours[beside] || !belongs(e.Name, name) || naming.Parse(f.Role, strings.TrimPrefix(beside, f.Folder+"/")).Kind.Main() && naming.Video(e.Name) {
 				continue
 			}
 			// The longer name of another video can begin in the same way.
 			other := slices.ContainsFunc(l.Files, func(o disk.Entry) bool {
-				return naming.Video(o.Name) && o.Name != name && o.Name != e.Name && !ours[dir+"/"+o.Name] && naming.Belongs(e.Name, o.Name)
+				return naming.Content(o.Name) && o.Name != name && o.Name != e.Name && !ours[dir+"/"+o.Name] && belongs(e.Name, o.Name)
 			})
 			switch {
-			case other:
+			case other, taken[beside]:
 				c.removal.leave(beside, LeftOther, 0)
 			case naming.Companion(e.Name, name):
 				ours[beside] = true
@@ -204,7 +205,7 @@ func (s *Service) gather(ctx context.Context, r *reader, c *collection, title *T
 	}
 	c.removal.Left = slices.DeleteFunc(c.removal.Left, func(l Left) bool { return ours[l.Path] })
 	for _, root := range order {
-		if err := s.around(ctx, c, title, root, videos[0].Role, roots[root], ours); err != nil {
+		if err := s.around(ctx, c, title, root, roots[root], ours, taken); err != nil {
 			return err
 		}
 	}
@@ -230,23 +231,28 @@ func rootOf(f *domain.File, t Target, names []string) string {
 	return f.Folder + "/" + dir
 }
 
+// belongs is naming.Belongs for names that are written with composed letters or without.
+func belongs(file, video string) bool {
+	return naming.Belongs(norm.NFC.String(file), norm.NFC.String(video))
+}
+
+const largeUnknown = 200_000_000 // can be a movie, whatever it is called
+
 // around looks at everything else in a directory of the title. Trailers, extras and pictures
-// that describe it only go if no movie or episode stays there.
-func (s *Service) around(ctx context.Context, c *collection, title *Title, root string, role domain.FolderRole, last int, ours map[string]bool) error {
+// that describe it only go if nothing stays there that could be a movie or an episode. Only what
+// lies in a directory for extras and is nothing else for the inventory is an extra: names alone
+// can be those of other titles.
+func (s *Service) around(ctx context.Context, c *collection, title *Title, root string, last int, ours, taken map[string]bool) error {
 	alone := true
 	var also, dirs []string
 	stamps := map[string]domain.Stamp{}
-	folder := ""
-	folders, err := s.Store.Folders(ctx)
-	if err != nil {
-		return err
-	}
-	for _, f := range folders {
-		if strings.HasPrefix(root, f.Path+"/") {
-			folder = f.Path
+	largest := int64(0)
+	for _, v := range c.list {
+		if v.Kind == domain.StepDelete && v.Needs < 0 && strings.HasPrefix(v.Source, root+"/") {
+			largest = max(largest, v.Stamp.Size)
 		}
 	}
-	err = s.Disk.Walk(ctx, root, nil, func(l disk.Listing) error {
+	err := s.Disk.Walk(ctx, root, nil, func(l disk.Listing) error {
 		if l.Err != nil {
 			alone = false
 			c.removal.leave(l.Path, LeftUnread, 0)
@@ -267,15 +273,17 @@ func (s *Service) around(ctx context.Context, c *collection, title *Title, root 
 		}
 		for _, e := range l.Files {
 			at := l.Path + "/" + e.Name
-			main := naming.Video(e.Name) && naming.Parse(role, strings.TrimPrefix(at, folder+"/")).Kind.Main()
+			extra := naming.Bonus(strings.TrimPrefix(at, root+"/")) && !taken[at] && e.Size <= largest/2
+			_, seasonal := naming.Season(path.Base(l.Path))
+			describes := naming.Artwork(e.Name) && (l.Path == root || (path.Dir(l.Path) == root && seasonal))
 			switch {
 			case ours[at]:
 			case fileops.Own(e.Name):
 				return ErrBusy // a change is going on there, or one was interrupted
-			case main:
+			case naming.Content(e.Name) && !extra, e.Size > largeUnknown && !extra:
 				alone = false
 				c.removal.leave(at, LeftOther, 0)
-			case naming.Video(e.Name) || naming.Artwork(e.Name):
+			case extra || describes:
 				also = append(also, at)
 				stamps[at] = domain.Stamp{Size: e.Size, ModTime: e.ModTime.UnixNano()}
 			default:

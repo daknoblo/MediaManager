@@ -3,7 +3,6 @@ package scheduler
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -13,6 +12,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/gaps"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 )
 
 type blockingMetadata struct {
@@ -38,7 +38,7 @@ func (b blockingMetadata) Movie(ctx context.Context, id int64) (tmdb.Movie, erro
 func TestScanActivityDuringMetadataAndTerminalOutcomes(t *testing.T) {
 	for _, mode := range []string{"success", "metadata-failed", "stale", "cancel"} {
 		t.Run(mode, func(t *testing.T) {
-			dir := t.TempDir()
+			dir := storetest.Dir(t)
 			cfg, err := config.Load(dir)
 			if err != nil {
 				t.Fatal(err)
@@ -49,7 +49,7 @@ func TestScanActivityDuringMetadataAndTerminalOutcomes(t *testing.T) {
 			if err := cfg.Save(settings); err != nil {
 				t.Fatal(err)
 			}
-			st, err := store.Open(filepath.Join(dir, "db"))
+			st, err := store.Open(storetest.At(t, dir, "db"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -129,12 +129,12 @@ func TestScanActivityDuringMetadataAndTerminalOutcomes(t *testing.T) {
 }
 
 func TestScanActivitySetupAndStoreFailure(t *testing.T) {
-	dir := t.TempDir()
+	dir := storetest.Dir(t)
 	cfg, err := config.Load(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(filepath.Join(dir, "db"))
+	st, err := store.Open(storetest.At(t, dir, "db"))
 	if err != nil {
 		t.Fatal(err)
 	}

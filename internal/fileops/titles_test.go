@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -480,5 +481,59 @@ func TestWhatDescribesADirectoryStaysWithAnotherVideo(t *testing.T) {
 	}
 	if !slices.ContainsFunc(l.plan(id).Steps, func(s domain.Step) bool { return s.Problem == domain.StopNeeds }) {
 		t.Errorf("%+v", l.plan(id).Steps)
+	}
+}
+
+// A drive below the media folder can go away while a file has another name for a moment. That it
+// is not there then does not mean that it was deleted, and it gets its name back later.
+func TestTheDriveGoesAwayInTheMiddle(t *testing.T) {
+	for _, restart := range []bool{false, true} {
+		t.Run(fmt.Sprint("restart ", restart), func(t *testing.T) {
+			l := newLibrary(t)
+			l.alien()
+			before := l.content()
+			id := l.confirmTitles(alienSteps())
+			at, away := filepath.Join(l.root, "movies"), filepath.Join(l.dir, "nas")
+			unmount := func() {
+				if err := errors.Join(os.Rename(at, away), os.Mkdir(at, 0o755)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			gone := false
+			l.drive.fault = func(op, place string, after bool) error {
+				if op == "save" && place == phaseErase && after && !gone {
+					if gone = true; restart {
+						panic(crash{})
+					}
+					unmount()
+				}
+				return nil
+			}
+			_, crashed := l.attempt(id)
+			l.drive.fault = nil
+			if crashed != restart {
+				t.Fatal("it did not get that far")
+			}
+			if restart {
+				unmount()
+				l.start()
+				l.allow(domain.StopChanged) // what is there is not what was confirmed
+				_, _ = l.attempt(id)
+			}
+			if p := l.plan(id); p.State != domain.PlanConfirmed || p.Steps[0].State != domain.StepWorking {
+				t.Fatalf("%+v", p)
+			}
+			if err := errors.Join(os.Remove(at), os.Rename(away, at)); err != nil {
+				t.Fatal(err)
+			}
+			l.start()
+			l.allow(domain.StopChanged)
+			if err, _ := l.attempt(id); err != nil {
+				t.Fatal(err)
+			}
+			if p := l.plan(id); p.State != domain.PlanFailed || !maps.Equal(l.content(), before) {
+				t.Errorf("%+v\n%v", p, slices.Collect(maps.Keys(l.content())))
+			}
+		})
 	}
 }

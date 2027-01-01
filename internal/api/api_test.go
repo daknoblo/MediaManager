@@ -43,6 +43,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/scheduler"
 	"github.com/daknoblo/MediaManager/internal/sorting"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 	"github.com/daknoblo/MediaManager/internal/tasks"
 	"github.com/daknoblo/MediaManager/internal/titles"
 	"github.com/daknoblo/MediaManager/internal/wishes"
@@ -152,7 +153,7 @@ func newFixture(t *testing.T, most int) *fixture {
 	http.DefaultTransport = offline{old}
 	t.Cleanup(func() { http.DefaultTransport = old })
 	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "mediamanager.db"))
+	st, err := store.Open(storetest.At(t, dir, "mediamanager.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

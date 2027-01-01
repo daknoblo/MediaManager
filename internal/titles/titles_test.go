@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"maps"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
@@ -16,6 +15,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/gaps"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 )
 
 // fakeAPI answers like TMDB and counts requests.
@@ -139,7 +139,7 @@ func owned() media.Catalog {
 
 func service(t *testing.T, api *fakeAPI) (*Service, *config.Manager, *store.Store) {
 	t.Helper()
-	cfg, err := config.Load(t.TempDir())
+	cfg, err := config.Load(storetest.Dir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func service(t *testing.T, api *fakeAPI) (*Service, *config.Manager, *store.Stor
 	if err := cfg.Save(settings); err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(filepath.Join(t.TempDir(), "db"))
+	st, err := store.Open(storetest.At(t, t.TempDir(), "db"))
 	if err != nil {
 		t.Fatal(err)
 	}

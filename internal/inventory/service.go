@@ -80,6 +80,7 @@ type Prober interface {
 // finder searches titles on TMDB in one language.
 type finder interface {
 	SearchTitles(ctx context.Context, kind, query string) ([]tmdb.MediaResult, error)
+	SearchAll(ctx context.Context, kind, query string, year int) (results []tmdb.MediaResult, complete bool, err error)
 }
 
 // Service manages media folders and their files.

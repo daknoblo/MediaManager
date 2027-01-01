@@ -38,6 +38,7 @@ func (f *fixture) remember(kind string, id int64, term string) {
 }
 
 func TestOnlyWhatIsCertainFits(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		ask       SearchRequest
 		not       string
@@ -80,6 +81,7 @@ func TestOnlyWhatIsCertainFits(t *testing.T) {
 
 // The scheduled check does not take another series for a smaller version.
 func TestTheSurveyIsNotFooledByATerm(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, textIndexer())
 	for _, e := range []string{"E01", "E02"} {
 		f.file("series", domain.RoleSeries, false, "Neonhafen/Season 01/Neonhafen S01"+e+".mkv", media.MediaSeries, 1, 9, 720, "de")
@@ -100,6 +102,7 @@ func TestTheSurveyIsNotFooledByATerm(t *testing.T) {
 }
 
 func TestDoubtfulReleasesNeedAnAnswer(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, textIndexer())
 	f.offers("Different", "", "Completely.Different.1999.1080p.WEB.x264-GRP")
 	program := agent(f.admin, f.admin.UserID, domain.LibraryView, domain.Download)
@@ -113,6 +116,7 @@ func TestDoubtfulReleasesNeedAnAnswer(t *testing.T) {
 
 // The real names are still asked for, and a term costs nobody who waits for a wish more.
 func TestATermDoesNotReplaceTheNames(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, textIndexer())
 	f.offers("Neon", "Port", "Neon.Harbour.S01.1080p.WEB.x264-GRP")
 	f.remember(media.MediaSeries, 1, "Port of Neon")
@@ -185,6 +189,7 @@ func (f *fixture) reads(who domain.Actor, kind string, id int64) string {
 }
 
 func TestAWishDoesNotTellAConcealedTerm(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, surveyIndexer())
 	f.file("private", domain.RoleMovies, true, "Concealed (2015).mkv", media.MediaMovie, 2, 30, 720, "de")
 	r := f.search(f.admin, SearchRequest{Kind: media.MediaMovie, TMDBID: 2, Term: "Secret Words", Keep: true})
@@ -200,6 +205,7 @@ func TestAWishDoesNotTellAConcealedTerm(t *testing.T) {
 
 // Connecting a title TMDB does not know shows nobody what was done while it was hidden.
 func TestConnectingKeepsWhatIsHidden(t *testing.T) {
+	t.Parallel()
 	for _, hidden := range []bool{true, false} {
 		f := newFixture(t, textIndexer())
 		own, err := f.st.AddOwnTitle(t.Context(), media.Title{Kind: media.MediaMovie, Name: "Harbour Voices", Year: 1998}, false)
@@ -236,6 +242,7 @@ func TestConnectingKeepsWhatIsHidden(t *testing.T) {
 
 // A term for administrators is not in use any more once everybody can see the title.
 func TestAConcealedTermEndsWithTheSecret(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, textIndexer())
 	file := f.file("private", domain.RoleMovies, true, "Concealed (2015).mkv", media.MediaMovie, 2, 30, 720, "de")
 	f.search(f.admin, SearchRequest{Kind: media.MediaMovie, TMDBID: 2, Purpose: domain.PurposeBetter, Term: "Secret Words", Keep: true})
@@ -255,6 +262,7 @@ func TestAConcealedTermEndsWithTheSecret(t *testing.T) {
 
 // Some titles have words that look like the number of a season.
 func TestNumbersInTitlesAreNoSeasons(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"Season 25 Behind the Scenes", "Studio E24", "S4 Stories", "Code S1"} {
 		title := media.Title{Kind: media.MediaSeries, Name: name}
 		for _, term := range []string{"", name + " German"} {
@@ -270,6 +278,7 @@ func TestNumbersInTitlesAreNoSeasons(t *testing.T) {
 }
 
 func TestNumbersBesideTheTitleAreFound(t *testing.T) {
+	t.Parallel()
 	for name, terms := range map[string][]string{"24": {"24 S01E24", "24 S24", "Twenty Four S01E24"}, "S": {"S S01"}, "1883": {"1883 S01", "S01 1883"}} {
 		for _, term := range terms {
 			if !hasNumber(term, name) {
@@ -281,6 +290,7 @@ func TestNumbersBesideTheTitleAreFound(t *testing.T) {
 
 // What was found stays as long as it is offered, although the questions change.
 func TestTurnsDoNotLoseResults(t *testing.T) {
+	t.Parallel()
 	byNumber := func(name string) func(url.Values) []fakes.Offer {
 		return func(q url.Values) []fakes.Offer {
 			if strings.Contains(q.Get("query"), "{") {
@@ -320,6 +330,7 @@ func TestTurnsDoNotLoseResults(t *testing.T) {
 
 // One episode that was found in one way does not keep the others from being found in the other.
 func TestOneResultDoesNotDecideForTheOthers(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, surveyIndexer())
 	f.prow.Answer = func(q url.Values) []fakes.Offer {
 		if strings.Contains(q.Get("query"), "{tvdbid") {
@@ -344,6 +355,7 @@ func TestOneResultDoesNotDecideForTheOthers(t *testing.T) {
 
 // Another season of the title is no answer, so the real name is asked for as well.
 func TestAnotherSeasonIsNoAnswer(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, textIndexer())
 	f.prow.Answer = func(q url.Values) []fakes.Offer {
 		if strings.Contains(q.Get("query"), "Port") {
@@ -360,6 +372,7 @@ func TestAnotherSeasonIsNoAnswer(t *testing.T) {
 
 // What was looked for before the title was connected stays uncertain when it is loaded later.
 func TestLoadingAfterConnectingIsUnsure(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, textIndexer())
 	f.offers("Harbour", "", "Harbour.Voices.2015.1080p.WEB.x264-GRP")
 	own, err := f.st.AddOwnTitle(t.Context(), media.Title{Kind: media.MediaMovie, Name: "Harbour Voices", Year: 2015}, false)
@@ -396,6 +409,7 @@ func TestLoadingAfterConnectingIsUnsure(t *testing.T) {
 
 // The list of files can be reduced to those something was found for.
 func TestFilesWithAnAlternative(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, surveyIndexer())
 	f.files.WithAlternatives(f.Alternatives)
 	found := f.file("movies", domain.RoleMovies, false, "Glasshouse (2015).mkv", media.MediaMovie, 1, 30, 1080, "de", "en")

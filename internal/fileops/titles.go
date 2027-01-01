@@ -100,7 +100,7 @@ func (f *Files) titlesReady(ctx context.Context, p domain.Plan, actor domain.Act
 	if why, err = f.guard(ctx, actor, p); why != "" || err != nil {
 		return why, -1, err
 	}
-	r := &runner{d: f.drive}
+	r := &runner{d: f.drive, settle: f.settle}
 	for i, s := range p.Steps {
 		if s.State != domain.StepPlanned || s.Kind != domain.StepDelete {
 			continue
@@ -155,19 +155,42 @@ func (f *Files) titleFile(ctx context.Context, folders []domain.Folder, p domain
 	if video.Kind != domain.StepDelete || !main(video) || !strings.HasPrefix(video.Source, h.Path+"/") {
 		return domain.StopPlace, nil
 	}
+	if naming.Video(path.Base(s.Source)) {
+		// Whatever its name sounds like, it can have been assigned to something.
+		if v, err := f.store.FileAt(ctx, s.Source); err != nil {
+			return "", err
+		} else if v != nil && v.Match.Assigned() {
+			return domain.StopTitle, nil
+		}
+	}
 	if naming.Companion(s.Source, video.Source) {
 		return "", nil
 	}
 	dir := naming.Place(video.Note.TitleKind, strings.TrimPrefix(video.Source, h.Path+"/"))
-	if dir == "" || !strings.HasPrefix(s.Source, h.Path+"/"+dir+"/") || (!naming.Artwork(path.Base(s.Source)) && !naming.Video(path.Base(s.Source))) {
+	rest, inside := strings.CutPrefix(s.Source, h.Path+"/"+dir+"/")
+	if dir == "" || !inside || (!naming.Artwork(path.Base(s.Source)) && !bonus(rest)) {
 		return domain.StopPlace, nil
 	}
 	return "", nil
 }
 
-// alone reports whether no movie or episode is left where a file lies that describes a whole
-// directory: then another title or a version of it may still need it.
+// bonus reports whether a video is an extra of a title or of one of its seasons. at is below the
+// directory of the title.
+func bonus(at string) bool {
+	if dir, rest, ok := strings.Cut(at, "/"); ok {
+		if _, seasonal := naming.Season(dir); seasonal {
+			return naming.Bonus(rest)
+		}
+	}
+	return naming.Bonus(at)
+}
+
+// alone reports whether nothing is left that could be a movie or an episode where a file lies
+// that belongs to a whole directory: something else may still need it. An extra may stay beside
+// other extras.
 func (r *runner) alone(ctx context.Context, h domain.Folder, s, video domain.Step) (bool, error) {
+	home := h.Path + "/" + naming.Place(video.Note.TitleKind, strings.TrimPrefix(video.Source, h.Path+"/")) + "/"
+	extra := naming.Video(path.Base(s.Source))
 	var free func(at string, depth int) (bool, error)
 	free = func(at string, depth int) (bool, error) {
 		names, err := r.d.list(ctx, at)
@@ -179,7 +202,7 @@ func (r *runner) alone(ctx context.Context, h domain.Folder, s, video domain.Ste
 		}
 		for _, name := range names {
 			below := at + "/" + name
-			if naming.Video(name) && naming.Parse(h.Role, strings.TrimPrefix(below, h.Path+"/")).Kind.Main() {
+			if naming.Content(name) && (!extra || !bonus(strings.TrimPrefix(below, home))) {
 				return false, nil
 			}
 			if Own(name) {

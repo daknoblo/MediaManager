@@ -28,6 +28,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/probe"
 	"github.com/daknoblo/MediaManager/internal/quality"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 	"github.com/daknoblo/MediaManager/internal/tasks"
 	"github.com/daknoblo/MediaManager/internal/titles"
 	"github.com/daknoblo/MediaManager/internal/wishes"
@@ -85,7 +86,7 @@ func newFixture(t *testing.T, indexers ...*fakes.Indexer) *fixture {
 	if len(indexers) == 0 {
 		indexers = []*fakes.Indexer{{ID: 1, Name: "One", Movie: []string{"q", "imdbId"}, TV: []string{"q", "season", "ep", "tvdbId"}, Releases: []string{"Glasshouse.2015.1080p.WEB.x264-GRP"}}}
 	}
-	f := &fixture{t: t, sab: fakes.NewSAB(), prow: fakes.NewProwlarr(indexers...), logs: &bytes.Buffer{}, dir: t.TempDir(), clock: time.Now()}
+	f := &fixture{t: t, sab: fakes.NewSAB(), prow: fakes.NewProwlarr(indexers...), logs: &bytes.Buffer{}, dir: storetest.Dir(t), clock: time.Now()}
 	t.Cleanup(f.sab.Close)
 	t.Cleanup(f.prow.Close)
 	f.start()
@@ -262,6 +263,7 @@ func (f *fixture) step(id int64) Download {
 }
 
 func TestAConfirmedReleaseIsLoadedAndFollowed(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	d := f.confirm()
 	if d = f.step(d.ID); d.State != domain.DownloadQueued || d.Job == "" || d.Category != "mediamanager" || d.Loaded {
@@ -298,6 +300,7 @@ func TestAConfirmedReleaseIsLoadedAndFollowed(t *testing.T) {
 }
 
 func TestConfirmingTwiceLoadsOnce(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	r := f.search(f.loader, movie)
 	var wg sync.WaitGroup
@@ -325,6 +328,7 @@ func TestConfirmingTwiceLoadsOnce(t *testing.T) {
 }
 
 func TestOnlyOneReleaseOfTheSamePartIsLoaded(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, &fakes.Indexer{ID: 1, Name: "One", TV: []string{"tvdbId", "season", "ep"}, Releases: []string{"Neon.Harbour.S01.1080p.WEB.x264-GRP", "Neon.Harbour.S01.720p.WEB.x264-GRP", "Neon.Harbour.S01E02.1080p.WEB.x264-GRP"}})
 	season := f.search(f.loader, SearchRequest{Kind: media.MediaSeries, TMDBID: 1, Scope: domain.Scope{Season: 1}})
 	episode := f.search(f.loader, SearchRequest{Kind: media.MediaSeries, TMDBID: 1, Scope: domain.Scope{Season: 1, Episode: 2}})
@@ -345,6 +349,7 @@ func TestOnlyOneReleaseOfTheSamePartIsLoaded(t *testing.T) {
 }
 
 func TestALostAnswerNeverLeadsToASecondDownload(t *testing.T) {
+	t.Parallel()
 	for _, spaces := range []bool{false, true} {
 		f := newFixture(t)
 		d := f.confirm()
@@ -359,6 +364,7 @@ func TestALostAnswerNeverLeadsToASecondDownload(t *testing.T) {
 }
 
 func TestALostAnswerIsAlsoFoundInTheHistory(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	d := f.confirm()
 	f.sab.Fault = "lost answer"
@@ -372,6 +378,7 @@ func TestALostAnswerIsAlsoFoundInTheHistory(t *testing.T) {
 }
 
 func TestAnOldJobOfTheSameNameIsNotMistakenForTheNewOne(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.sab.History = []*fakes.Job{{ID: "old", Name: "Glasshouse.2015.1080p.WEB.x264-GRP", Category: "*", Status: "Failed"}}
 	d := f.confirm()
@@ -385,6 +392,7 @@ func TestAnOldJobOfTheSameNameIsNotMistakenForTheNewOne(t *testing.T) {
 // If SABnzbd really has nothing, only a person can start over, and even then SABnzbd is
 // searched first.
 func TestAfterALostRequestAPersonDecides(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	d := f.confirm()
 	f.sab.Fault = "lost request"
@@ -413,6 +421,7 @@ func TestAfterALostRequestAPersonDecides(t *testing.T) {
 }
 
 func TestAJobThatAppearsLateIsAdoptedInsteadOfHandedOverAgain(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	d := f.confirm()
 	f.sab.Fault = "lost request"
@@ -431,6 +440,7 @@ func TestAJobThatAppearsLateIsAdoptedInsteadOfHandedOverAgain(t *testing.T) {
 }
 
 func TestARestartInTheMiddleIsNoSecondHandOver(t *testing.T) {
+	t.Parallel()
 	for name, arrived := range map[string]bool{"SABnzbd got it": true, "SABnzbd did not get it": false} {
 		f := newFixture(t)
 		d := f.confirm()
@@ -457,6 +467,7 @@ func TestARestartInTheMiddleIsNoSecondHandOver(t *testing.T) {
 }
 
 func TestStoppingDuringTheHandOverLeavesNoDoubt(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	d := f.confirm()
 	ctx, stop := context.WithCancel(t.Context())
@@ -472,6 +483,7 @@ func TestStoppingDuringTheHandOverLeavesNoDoubt(t *testing.T) {
 }
 
 func TestAnOutageIsWaitedOut(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	d := f.confirm()
 	f.sab.Set(func() { f.sab.Down = true })
@@ -513,6 +525,7 @@ func TestAnOutageIsWaitedOut(t *testing.T) {
 // The pauses between attempts grow, but nobody waits for the next one once the service
 // is back.
 func TestEverythingGoesOnAsSoonAsTheServiceIsBack(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	if err := f.poll(t.Context(), true); err != nil {
 		t.Fatal(err)
@@ -552,6 +565,7 @@ func TestEverythingGoesOnAsSoonAsTheServiceIsBack(t *testing.T) {
 }
 
 func TestTheLastStateStaysVisibleDuringAnOutage(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.step(f.confirm().ID)
 	if err := f.poll(t.Context(), true); err != nil {
@@ -573,6 +587,7 @@ func TestTheLastStateStaysVisibleDuringAnOutage(t *testing.T) {
 }
 
 func TestTheCategoryHasToExistUnderExactlyThisName(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	d := f.confirm()
 	f.sab.Set(func() { f.sab.Categories = map[string]string{"*": "", "media": "x"} })
@@ -586,6 +601,7 @@ func TestTheCategoryHasToExistUnderExactlyThisName(t *testing.T) {
 }
 
 func TestLimitsOfIndexers(t *testing.T) {
+	t.Parallel()
 	ix := &fakes.Indexer{ID: 1, Name: "One", Movie: []string{"imdbId"}, Releases: []string{"Glasshouse.2015.1080p.WEB.x264-GRP"}, QueryLimit: 100, Queries: 90, GrabLimit: 5, Grabs: 5}
 	f := newFixture(t, ix)
 	// Background searches leave the last tenth alone and go on later.
@@ -641,6 +657,7 @@ func (f *fixture) title(kind string, id int64) media.Title {
 }
 
 func TestSearchesAskByIDFirstAndByNameWhereThatGivesNothing(t *testing.T) {
+	t.Parallel()
 	knows := &fakes.Indexer{ID: 1, Name: "Knows", Movie: []string{"imdbId"}, Releases: []string{"Glasshouse.2015.1080p.WEB.x264-GRP"}}
 	empty := &fakes.Indexer{ID: 2, Name: "Empty", Movie: []string{"tmdbId"}, Named: []string{"Glashaus.2015.German.1080p.WEB.x264-GRP"}}
 	names := &fakes.Indexer{ID: 3, Name: "Names", Named: []string{"Glasshouse.2015.720p.WEB.x264-GRP"}}
@@ -666,6 +683,7 @@ func TestSearchesAskByIDFirstAndByNameWhereThatGivesNothing(t *testing.T) {
 }
 
 func TestNothingFoundCanAlsoMeanTrouble(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.prow.Broken = true
 	if r := f.search(f.loader, movie); r.Problem != domain.ProblemUnsure || len(r.Offers) != 0 {
@@ -678,6 +696,7 @@ func TestNothingFoundCanAlsoMeanTrouble(t *testing.T) {
 }
 
 func TestSmallerAndBetterCompareWithWhatIsThere(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, &fakes.Indexer{ID: 1, Name: "One", Movie: []string{"imdbId"}, Releases: []string{"Glasshouse.2015.German.DL.1080p.WEB.x265-GRP", "Glasshouse.2015.German.DL.2160p.WEB.x265-GRP"}, Size: 6e9})
 	id := f.file("movies", domain.RoleMovies, false, "Glasshouse (2015).mkv", media.MediaMovie, 1, 12, 1080, "de", "en")
 	smaller := f.search(f.loader, SearchRequest{Kind: media.MediaMovie, TMDBID: 1, Purpose: domain.PurposeSmaller, File: id})
@@ -691,6 +710,7 @@ func TestSmallerAndBetterCompareWithWhatIsThere(t *testing.T) {
 }
 
 func TestSABnzbdIsReadAgainAfterEveryChange(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	d := f.step(f.confirm().ID)
 	job := []string{d.Job}
@@ -724,6 +744,7 @@ func TestSABnzbdIsReadAgainAfterEveryChange(t *testing.T) {
 }
 
 func TestAJobSomebodyRemovedElsewhereIsNotLoadedAgain(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	d := f.step(f.confirm().ID)
 	f.sab.Set(func() { f.sab.Queue = nil })
@@ -739,6 +760,7 @@ func TestAJobSomebodyRemovedElsewhereIsNotLoadedAgain(t *testing.T) {
 }
 
 func TestDeletingNeedsAPreviewAndTheRightToDoIt(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	d := f.step(f.confirm().ID)
 	f.sab.Set(func() { f.sab.Queue[0].Left = 400 })
@@ -795,6 +817,7 @@ func TestDeletingNeedsAPreviewAndTheRightToDoIt(t *testing.T) {
 }
 
 func TestPreviewModeChangesNothingOutside(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	first := f.step(f.confirm().ID)
 	f.prow.Indexers[0].TV, f.prow.Indexers[0].Releases = []string{"tvdbId"}, []string{"Neon.Harbour.S01.1080p.WEB.x264-GRP"}
@@ -833,6 +856,7 @@ func TestPreviewModeChangesNothingOutside(t *testing.T) {
 }
 
 func TestPermissions(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	r := f.search(f.loader, movie)
 	d := f.step(f.confirm().ID)
@@ -865,6 +889,7 @@ func TestPermissions(t *testing.T) {
 func second[T any](_ T, err error) error { return err }
 
 func TestWhatIsHiddenStaysHidden(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, &fakes.Indexer{ID: 1, Name: "One", Movie: []string{"imdbId"}, Releases: []string{"Concealed.2015.2160p.WEB.x265-GRP"}})
 	ctx := t.Context()
 	f.file("private", domain.RoleMovies, true, "Concealed (2015).mkv", media.MediaMovie, 2, 12, 1080, "en")
@@ -934,6 +959,7 @@ func TestWhatIsHiddenStaysHidden(t *testing.T) {
 }
 
 func TestAWishLeadsToASearchAndShowsItsProgress(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := t.Context()
 	// The library has it, but only where the person who wishes cannot see it.
@@ -1001,6 +1027,7 @@ func TestAWishLeadsToASearchAndShowsItsProgress(t *testing.T) {
 }
 
 func TestWishesAreSearchedAgainUntilSomethingIsFound(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, &fakes.Indexer{ID: 1, Name: "One", Movie: []string{"imdbId"}, TV: []string{"tvdbId", "season"}})
 	ctx := t.Context()
 	for kind, id := range map[string]int64{media.MediaMovie: 3, media.MediaSeries: 1} {
@@ -1036,6 +1063,7 @@ func TestWishesAreSearchedAgainUntilSomethingIsFound(t *testing.T) {
 }
 
 func TestLinksIntoTheOwnNetworkAreNotFollowed(t *testing.T) {
+	t.Parallel()
 	inside := fakes.NewSAB()
 	ix := &fakes.Indexer{ID: 1, Name: "One", Movie: []string{"imdbId"}, Releases: []string{"Glasshouse.2015.1080p.WEB.x264-GRP"}, Redirect: inside.URL + "/api"}
 	f := newFixture(t, ix)
@@ -1046,6 +1074,7 @@ func TestLinksIntoTheOwnNetworkAreNotFollowed(t *testing.T) {
 }
 
 func TestAKeyNeverFollowsAnotherAddress(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := t.Context()
 	in := Setup{SABnzbd: &Connection{URL: "http://elsewhere.example.test"}, Category: "mediamanager"}
@@ -1075,6 +1104,7 @@ func TestAKeyNeverFollowsAnotherAddress(t *testing.T) {
 }
 
 func TestSecretsStayOutOfTheLogAndTheDatabase(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	d := f.step(f.confirm().ID)
 	f.sab.Set(func() { f.sab.Down = true })
@@ -1104,6 +1134,7 @@ func TestSecretsStayOutOfTheLogAndTheDatabase(t *testing.T) {
 }
 
 func TestWhereDownloadsEndUp(t *testing.T) {
+	t.Parallel()
 	folders := []domain.Folder{{Path: "movies", Role: domain.RoleMovies}}
 	for dir, want := range map[string]string{
 		"/data/loading": "", "../loading": "", "mediamanager": PlaceShared, "": PlaceShared, "/data/complete/x*": PlaceShared, "/data/movies/new": PlaceLibrary, "/elsewhere": PlaceOutside,
@@ -1123,6 +1154,7 @@ func TestWhereDownloadsEndUp(t *testing.T) {
 // Somebody who may not know that an administrator loads the same gets the same answers as
 // if nobody did, and SABnzbd still never has it twice at the same time.
 func TestHiddenDownloadsDoNotChangeAnswers(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, &fakes.Indexer{ID: 1, Name: "One", Movie: []string{"imdbId"}, Releases: []string{"Concealed.2015.2160p.WEB.x265-GRP"}})
 	f.file("private", domain.RoleMovies, true, "Concealed (2015).mkv", media.MediaMovie, 2, 12, 1080, "en")
 	hidden := SearchRequest{Kind: media.MediaMovie, TMDBID: 2}
@@ -1196,6 +1228,7 @@ func TestHiddenDownloadsDoNotChangeAnswers(t *testing.T) {
 // What an administrator has asked for in person can end in a hidden folder. A token of the same
 // administrator must not learn of it.
 func TestATokenDoesNotSeeWhatItsOwnerAskedFor(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, &fakes.Indexer{ID: 1, Name: "One", Movie: []string{"imdbId"}, Releases: []string{"Concealed.2015.2160p.WEB.x265-GRP"}})
 	r := f.search(f.admin, SearchRequest{Kind: media.MediaMovie, TMDBID: 2})
 	if _, err := f.Confirm(t.Context(), f.admin, r.Offers[0].ID, false, false); err != nil {
@@ -1222,6 +1255,7 @@ func TestATokenDoesNotSeeWhatItsOwnerAskedFor(t *testing.T) {
 // Searches of others for a title that only exists in hidden folders stay unknown, and the
 // answer to the same request does not lead to them.
 func TestASearchNobodyMaySeeIsNotHandedOut(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.file("private", domain.RoleMovies, true, "Concealed (2015).mkv", media.MediaMovie, 2, 12, 1080, "en")
 	r := SearchRequest{Kind: media.MediaMovie, TMDBID: 2}
@@ -1240,6 +1274,7 @@ func TestASearchNobodyMaySeeIsNotHandedOut(t *testing.T) {
 }
 
 func TestJobsOfUnknownPlacesStayWithAdministrators(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.file("private", domain.RoleMovies, true, "Concealed (2015).mkv", media.MediaMovie, 2, 12, 1080, "en")
 	f.sab.Set(func() {
@@ -1258,6 +1293,7 @@ func TestJobsOfUnknownPlacesStayWithAdministrators(t *testing.T) {
 
 // The same release of another indexer has the same name in SABnzbd.
 func TestAHiddenJobOfTheSameNameIsNotMentioned(t *testing.T) {
+	t.Parallel()
 	name := []string{"Concealed.2015.2160p.WEB.x265-GRP"}
 	f := newFixture(t, &fakes.Indexer{ID: 1, Name: "One", Movie: []string{"imdbId"}, Releases: name}, &fakes.Indexer{ID: 2, Name: "Two", Movie: []string{"imdbId"}, Releases: name})
 	f.file("private", domain.RoleMovies, true, "Concealed (2015).mkv", media.MediaMovie, 2, 12, 1080, "en")
@@ -1286,6 +1322,7 @@ func TestAHiddenJobOfTheSameNameIsNotMentioned(t *testing.T) {
 
 // Removing and asking again must not be a way around the decision of a person.
 func TestAProgramCannotStartAnUnclearDownloadOver(t *testing.T) {
+	t.Parallel()
 	name := []string{"Glasshouse.2015.1080p.WEB.x264." + strings.Repeat("long.", 50) + "GRP"} // longer than names of jobs
 	f := newFixture(t, &fakes.Indexer{ID: 1, Name: "One", Movie: []string{"imdbId"}, Releases: name}, &fakes.Indexer{ID: 2, Name: "Two", Movie: []string{"imdbId"}, Releases: name})
 	program := agent(f.admin, f.admin.UserID, domain.LibraryView, domain.Download)

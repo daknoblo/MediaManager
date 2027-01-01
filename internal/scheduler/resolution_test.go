@@ -2,7 +2,6 @@ package scheduler
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/daknoblo/MediaManager/internal/config"
@@ -11,6 +10,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/source"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 )
 
 type resolutionTMDB struct{ gaps.TMDBAPI }
@@ -23,7 +23,7 @@ func (resolutionTMDB) Movie(context.Context, int64) (tmdb.Movie, error) {
 }
 
 func TestRecomputationPersistsProviderlessOccurrenceResolution(t *testing.T) {
-	dir := t.TempDir()
+	dir := storetest.Dir(t)
 	cfg, err := config.Load(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -34,7 +34,7 @@ func TestRecomputationPersistsProviderlessOccurrenceResolution(t *testing.T) {
 	if err := cfg.Save(settings); err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(filepath.Join(dir, "db"))
+	st, err := store.Open(storetest.At(t, dir, "db"))
 	if err != nil {
 		t.Fatal(err)
 	}

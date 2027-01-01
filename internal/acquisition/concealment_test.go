@@ -10,6 +10,7 @@ import (
 )
 
 func TestEntriesOfConcealedDownloads(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("Glasshouse ", 25)
 	for release, entry := range map[string]string{
 		"Glasshouse.2015.1080p-GRP":            "in/Glasshouse 2015 1080p-GRP",
@@ -34,6 +35,7 @@ func TestEntriesOfConcealedDownloads(t *testing.T) {
 
 // Somebody else can request the same release later, and then it is theirs.
 func TestWhoseEntryItIs(t *testing.T) {
+	t.Parallel()
 	const release, entry = "Glasshouse.2015.1080p-GRP", "in/Glasshouse.2015.1080p-GRP"
 	folders := []domain.Folder{{Path: "in", Role: domain.RoleDownload}}
 	at := int64(0)

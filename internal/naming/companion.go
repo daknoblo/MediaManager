@@ -72,14 +72,37 @@ func Artwork(name string) bool {
 	return (pictures[ext] && artworkNames[stem]) || (ext == "nfo" && infoNames[stem])
 }
 
-// Seasons returns how many different seasons the own name of a file speaks of.
+// bonusOnly are directories for what comes with a title and never for a title itself. Others, such
+// as "Shorts" or "Other", can hold anything.
+var bonusOnly = words(`sample samples trailer trailers extra extras featurette featurettes interviews bonus`)
+
+// Bonus reports whether a video certainly comes with the title whose directory it is in: it lies
+// directly in a directory that is only there for such files, and its own name is not that of an
+// episode or of anything with a year. file is relative to the directory of the title.
+func Bonus(file string) bool {
+	dir, name, ok := strings.Cut(file, "/")
+	if !ok || strings.Contains(name, "/") || !Video(name) {
+		return false
+	}
+	dir = strings.ToLower(strings.Join(strings.FieldsFunc(dir, func(r rune) bool { return strings.ContainsRune(" ._-", r) }), " "))
+	return (bonusOnly[dir] || dir == "behind the scenes" || dir == "deleted scenes" || dir == "making of" || dir == "bonus material") &&
+		Seasons(name) == 0 && !yearPlain.MatchString(name) && !tmdbTag.MatchString(name)
+}
+
+// Content reports whether a file can be a movie or an episode, also in an image of a disc or
+// packed: nobody can tell from outside what is lost with it.
+func Content(name string) bool { return videos[Extension(name)] || Archive(name) }
+
+// Seasons returns how many different seasons the own name of a file speaks of. In doubt it is one
+// more, which only keeps files.
 func Seasons(file string) int {
 	found := map[string]bool{}
 	name := path.Base(file)
 	for _, m := range everySeason.FindAllStringSubmatch(name, -1) {
-		found[strings.TrimLeft(m[1]+m[2], "0")] = true
+		found["s"+strings.TrimLeft(m[1]+m[2]+m[3], "0")] = true
 	}
 	return len(found)
 }
 
-var everySeason = rx(edge + `(?:s([0-9]{1,3})` + sep + `e[0-9]|([0-9]{1,2})x[0-9]{2})`)
+// The mark of a second episode can follow the first one without anything in between.
+var everySeason = rx(`(?:(?:^|[^a-z])s([0-9]{1,4})[\s._-]*(?:e|ep|episode|folge)[\s._-]*[0-9]|(?:^|[^0-9a-z])([0-9]{1,2})x[0-9]{2}|(?:staffel|season|series|saison)[\s._-]*([0-9]{1,4}))`)

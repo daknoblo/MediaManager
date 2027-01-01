@@ -110,6 +110,10 @@ type runner struct {
 	// fresh is set until the first attempt to rename, compared once the copy was read
 	// again by this very run.
 	fresh, compared bool
+	// folder is the media folder of a file that is deleted without a replacement. If it is empty
+	// or the directory of the file is missing, the drive is not mounted there, and nothing is
+	// concluded from what is not there.
+	folder string
 	// linked and made say that this very run has given the second name, or has made the
 	// file that keeps the name free.
 	linked, made bool
@@ -822,6 +826,9 @@ func (r *runner) end(ctx context.Context, s *domain.Step, allowed func() (bool, 
 			return problemOf(err)
 		}
 		if hidden == absent {
+			if err := r.anchored(ctx, s); err != nil {
+				return err
+			}
 			at, _, err := r.at(ctx, s.Source, s.Stamp, false)
 			switch {
 			case err != nil:
@@ -906,6 +913,30 @@ func (r *runner) end(ctx context.Context, s *domain.Step, allowed func() (bool, 
 	return wait{disk.ErrIO}
 }
 
+// anchored makes sure that the place of a file is there before anything follows from the file
+// being gone. A drive that is not mounted leaves an empty directory, or none.
+func (r *runner) anchored(ctx context.Context, s *domain.Step) error {
+	if r.folder == "" {
+		return nil
+	}
+	dir, _ := split(s.Source)
+	f, err := r.d.look(ctx, dir)
+	if err != nil {
+		return problemOf(err)
+	}
+	if !f.dir {
+		return wait{disk.ErrRoot}
+	}
+	names, err := r.d.list(ctx, r.folder)
+	if err != nil {
+		return wait{err}
+	}
+	if len(names) == 0 {
+		return wait{disk.ErrRoot}
+	}
+	return nil
+}
+
 // back decides that a file stays although it was about to go.
 func (r *runner) back(ctx context.Context, s *domain.Step, why string) error {
 	s.Problem = why
@@ -965,6 +996,9 @@ func (r *runner) restore(ctx context.Context, s *domain.Step, why string) error 
 			return problemOf(err)
 		}
 		if !f.exists {
+			if err := r.anchored(ctx, s); err != nil {
+				return err
+			}
 			return stop(why)
 		}
 		err = r.d.move(ctx, s.Aside, s.Source)

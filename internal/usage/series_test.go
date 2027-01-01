@@ -23,6 +23,7 @@ func before(text string, bytes int64) Point {
 
 // A day is one of the calendar where the owner lives, also on those with 23 or 25 hours.
 func TestDaysAreThoseOfTheZone(t *testing.T) {
+	t.Parallel()
 	berlin, err := time.LoadLocation("Europe/Berlin")
 	if err != nil {
 		t.Fatal(err)
@@ -51,6 +52,7 @@ func TestDaysAreThoseOfTheZone(t *testing.T) {
 // Movies: 100 in January, 130 at its end, 120 at the end of February, nothing in March, 160 in
 // April. Series start in February with 1000, which is no increase, and grow by 50.
 func TestMonthsByHand(t *testing.T) {
+	t.Parallel()
 	list := []Series{
 		series("Movies", at("2026-01-05", 100), at("2026-01-31", 130), at("2026-02-14", 150), at("2026-02-28", 120), at("2026-04-10", 160)),
 		series("Series", at("2026-02-10", 1000), at("2026-02-28", 1030), at("2026-03-31", 1050)),
@@ -84,6 +86,7 @@ func TestMonthsByHand(t *testing.T) {
 // Two programs count differently. The jump between them is no increase, and no month changes when
 // measurements are thinned out.
 func TestTwoProgramsAreNotCompared(t *testing.T) {
+	t.Parallel()
 	s := series("Movies", before("2026-01-01", 500), before("2026-01-20", 520), at("2026-01-21", 700), at("2026-01-31", 705))
 	if got := Months([]Series{s}, day("2026-01-31")); len(got) != 1 || got[0].Bytes != 25 {
 		t.Errorf("%+v", got)
@@ -92,6 +95,7 @@ func TestTwoProgramsAreNotCompared(t *testing.T) {
 
 // One library without a measurement leaves a gap in the sum. It does not look as if it was gone.
 func TestTheTimelineHasGapsInsteadOfDrops(t *testing.T) {
+	t.Parallel()
 	list := []Series{
 		series("Movies", at("2026-01-01", 100), at("2026-01-02", 110), at("2026-01-04", 130), at("2026-01-05", 130)),
 		series("Series", at("2026-01-02", 1000), at("2026-01-03", 1001), at("2026-01-04", 1002)),
@@ -124,6 +128,7 @@ func TestTheTimelineHasGapsInsteadOfDrops(t *testing.T) {
 }
 
 func TestThinningKeepsMonthsAndBeginnings(t *testing.T) {
+	t.Parallel()
 	today := day("2027-01-01")
 	var all []Point
 	for d := day("2022-03-10"); !d.After(today); d = d.AddDate(0, 0, 1) {
@@ -159,6 +164,7 @@ func TestThinningKeepsMonthsAndBeginnings(t *testing.T) {
 
 // 10 more each day on one library and 5 less on the other, 500 left: 100 days.
 func TestEstimateByHand(t *testing.T) {
+	t.Parallel()
 	today := day("2026-06-30")
 	grow := func(name string, from string, by int64, every int) Series {
 		s := series(name)

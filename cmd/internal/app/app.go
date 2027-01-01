@@ -160,6 +160,10 @@ func New(o Options) (_ *App, err error) {
 
 	clear := clearing.New(clearing.Parts{Config: cfg, Store: st, Disk: reader, Files: files, Library: lib, Changes: changes, Acquisition: acquire, Sorting: sorter, Log: logger})
 
+	if err := clear.Settle(context.Background()); err != nil {
+		return nil, err
+	}
+
 	services := server.Services{
 		Clearing:    clear,
 		Usage:       usage.New(st, files, changes, reader, queue, logger),

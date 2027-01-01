@@ -328,7 +328,7 @@ func (s *Server) handlePlan(w http.ResponseWriter, r *http.Request) {
 		d.Forbidden = err != nil
 	}
 	if plan.Kind == domain.PlanTitles && s.clearing != nil {
-		about, err := s.clearing.Removal(ctx, plan.ID)
+		about, err := s.clearing.Shown(ctx, actor, plan)
 		if err != nil {
 			s.intakeFailed(w, r, err)
 			return

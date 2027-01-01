@@ -171,8 +171,8 @@ season, also of titles TMDB does not know. This needs the module *Delete files* 
 in: programs cannot do it, whatever they are allowed to do otherwise, and nothing is ever deleted by
 a schedule. There is no recycle bin.
 
-1. You see every single file with its size, what stays and why, and who else may mind: an open or approved
-   wish, somebody who still wants the title, or that it is marked to be kept. Nothing has happened yet.
+1. You see every single file with its size, what stays and why, and who else may mind: a wish of yours, somebody
+   who still wants the title (only those who decide about wishes read that it is a wish), or that it is marked to be kept. Nothing has happened yet.
 2. You confirm within 10 minutes. For a whole series, more than 10 files or more than 100 GB you type the
    title, for several titles the number of files. One plan can have 20 titles and 1,500 files.
 3. Right before the first file goes, MediaManager works out again what belongs to the title and compares
@@ -183,12 +183,17 @@ a schedule. There is no recycle bin.
 **Only what certainly belongs to the title goes:**
 
 - movies and episodes whose assignment you have confirmed, or whose name has the number of TMDB, or is that of the
-  title, if TMDB knows no other title of this name. Movies need the year as well. That a media server says so is
+  title, if TMDB knows no other title of this name, in neither language and not in the years before and after. Movies need the year as well. That a media server says so is
   not enough. Everything else is listed as uncertain, with a link to the page where you can confirm it.
 - subtitles, `.nfo` files, pictures and trailers with exactly the name of such a file, followed by nothing but a
   language or what it is, such as `Example (2015).de.forced.srt`
-- in a directory that is named after the title and has no other movie or episode: samples, trailers,
-  extras, and pictures with the usual names, such as `poster.jpg`
+- in a directory that is named after the title: pictures and descriptions with the usual names, such as `poster.jpg`,
+  and videos in a directory that is only there for extras, such as `Extras`, `Featurettes`, `Trailers`
+  or `Samples`. They stay if anything else is there that could be a movie or an episode, also an
+  image of a disc, an archive or a large unknown file.
+
+A video stays if it is assigned to something else, has a year or an episode in its name, is
+large or is in a directory like `Shorts` or `Other`. A file with episodes of two seasons only goes with the whole series.
 
 Directories are never deleted with what is in them. They are removed one by one, only if they are empty and
 only up to the directory of the title. Links are not followed.
@@ -196,7 +201,8 @@ only up to the directory of the title. Links are not followed.
 **Nothing is deleted** while the title is loaded or sorted, while its library is being read or could not be read
 completely, in preview mode, if you lose the permission in between, or if the media are mounted for reading only.
 Then the plan ends, and a file that was about to go gets its name back. Unlike other changes it does not
-go on later. After a restart or a lost connection it goes on only if less than an hour has passed.
+go on later. After a restart or a lost connection it goes on only if less than an hour has passed. If a drive goes away in
+the middle, MediaManager waits for it to give back a file it had begun with.
 
 What was deleted is under **Library > File changes**, and your media servers are told. So that a title does not come back
 as a gap, it is hidden there unless you choose otherwise; **Gaps > Hidden** takes that back. An approved wish comes

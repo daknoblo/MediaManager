@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,12 +13,13 @@ import (
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 )
 
 func TestSuggestionsReportTitleAndLaterPhasesAndJoinOnClose(t *testing.T) {
 	for _, mode := range []string{"success", "cancel", "invalidate", "error", "unresolved"} {
 		t.Run(mode, func(t *testing.T) {
-			dir := t.TempDir()
+			dir := storetest.Dir(t)
 			cfg, err := config.Load(dir)
 			if err != nil {
 				t.Fatal(err)
@@ -34,7 +34,7 @@ func TestSuggestionsReportTitleAndLaterPhasesAndJoinOnClose(t *testing.T) {
 			if err := cfg.Save(settings); err != nil {
 				t.Fatal(err)
 			}
-			st, err := store.Open(filepath.Join(dir, "db"))
+			st, err := store.Open(storetest.At(t, dir, "db"))
 			if err != nil {
 				t.Fatal(err)
 			}
