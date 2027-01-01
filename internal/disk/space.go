@@ -11,6 +11,7 @@ import (
 type Space struct {
 	Device   uint64
 	Kind     Kind
+	Pooled   bool // other file systems can share its free space
 	Capacity int64
 	Used     int64
 	Free     int64 // for everybody, without what is reserved for root

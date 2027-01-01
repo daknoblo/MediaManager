@@ -29,6 +29,9 @@ var kinds = map[uint32]Kind{
 	0x6A656A63: Shared, // virtiofs of some desktops
 }
 
+// pooled are those of which several can have the same free space, as datasets, subvolumes or exports.
+var pooled = map[uint32]bool{0x9123683E: true, 0x2FC12FC1: true, 0xCA451A4E: true}
+
 func spaceOf(f *os.File) (Space, error) {
 	var out Space
 	err := control(f, func(fd int) error {
@@ -44,7 +47,9 @@ func spaceOf(f *os.File) (Space, error) {
 		if size == 0 {
 			size = uint64(max(fs.Bsize, 0)) //nolint:gosec // not negative
 		}
-		out = Space{Device: st.Dev, Kind: kinds[uint32(fs.Type)], Capacity: bytesOf(fs.Blocks, size), Free: bytesOf(fs.Bavail, size)} //nolint:gosec,unconvert // the numbers have 32 bits
+		number := uint32(fs.Type) //nolint:gosec,unconvert // the numbers have 32 bits
+		kind := kinds[number]
+		out = Space{Device: st.Dev, Kind: kind, Pooled: kind == Shared || pooled[number], Capacity: bytesOf(fs.Blocks, size), Free: bytesOf(fs.Bavail, size)}
 		out.Used = out.Capacity - bytesOf(fs.Bfree, size)
 		return nil
 	})

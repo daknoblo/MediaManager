@@ -26,7 +26,7 @@ func spaceOf(f *os.File) (Space, error) {
 			name += string(rune(c))
 		}
 		size := uint64(fs.Bsize)
-		out = Space{Device: uint64(uint32(st.Dev)), Kind: kinds[name], Capacity: bytesOf(fs.Blocks, size), Free: bytesOf(fs.Bavail, size)} //nolint:gosec // only compared
+		out = Space{Device: uint64(uint32(st.Dev)), Kind: kinds[name], Pooled: name == "apfs" || kinds[name] == Shared, Capacity: bytesOf(fs.Blocks, size), Free: bytesOf(fs.Bavail, size)} //nolint:gosec // only compared
 		out.Used = out.Capacity - bytesOf(fs.Bfree, size)
 		return nil
 	})

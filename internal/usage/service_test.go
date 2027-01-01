@@ -742,16 +742,17 @@ func TestOldHistoryHasNoGaps(t *testing.T) {
 
 // The parts of a pool only know what is in them, but what is free is free for all of them.
 func TestPools(t *testing.T) {
-	part := func(device uint64, used, free int64) *drive {
-		return &drive{Space: disk.Space{Device: device, Kind: disk.Local, Used: used, Free: free, Capacity: used + free}}
+	part := func(device uint64, used, free int64, pooled bool) *drive {
+		return &drive{Space: disk.Space{Device: device, Kind: disk.Local, Pooled: pooled, Used: used, Free: free, Capacity: used + free}}
 	}
-	a, b, c := part(1, 10, 5), part(2, 1, 5), part(3, 10, 6)
-	got := poolsOf([]*drive{a, b, c})
-	if got[a] != got[b] || got[a] == got[c] || got[a].Capacity != 16 || got[a].Used != 11 || got[a].Free != 5 || got[c].Capacity != 16 {
-		t.Errorf("%+v %+v", got[a], got[c])
+	// Something is written while they are asked.
+	a, b, c, d := part(1, 10_000, 5000, true), part(2, 1000, 4995, true), part(3, 10_000, 6000, true), part(4, 10_000, 5000, false)
+	got := poolsOf([]*drive{a, b, c, d})
+	if got[a] != got[b] || got[a] == got[c] || got[a] == got[d] || got[a].Used != 11_000 || got[a].Capacity != 15_995 || got[d].Capacity != 15_000 {
+		t.Errorf("%+v %+v %+v", got[a], got[c], got[d])
 	}
 	// Folders on one file system that gives its parts numbers of their own.
-	if same := a.same(disk.Space{Device: 9, Kind: disk.Local, Used: 10, Free: 5, Capacity: 15}); !same || a.same(b.Space) || a.same(c.Space) {
+	if again := part(9, 10_003, 4997, true); !a.same(again.Space) || a.same(b.Space) || a.same(c.Space) || a.same(d.Space) {
 		t.Error("what is one file system?")
 	}
 }

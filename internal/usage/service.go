@@ -202,7 +202,9 @@ func poolsOf(list []*drive) map[*drive]*pool {
 	var pools []*pool
 	out := map[*drive]*pool{}
 	for _, d := range list {
-		i := slices.IndexFunc(pools, func(p *pool) bool { return p.Kind == d.Kind && p.Free == d.Free && d.Free > 0 })
+		i := slices.IndexFunc(pools, func(p *pool) bool {
+			return p.Pooled && d.Pooled && p.Kind == d.Kind && d.Free > 0 && near(p.Free, d.Free, d.Capacity)
+		})
 		if i < 0 {
 			i = len(pools)
 			pools = append(pools, &pool{Space: d.Space, key: fmt.Sprintf("%d:%x", d.Kind, d.Device)})
@@ -218,8 +220,12 @@ func poolsOf(list []*drive) map[*drive]*pool {
 // same reports whether two folders are on one file system. Some give every part a number of its
 // own, but say the same about all of them.
 func (d *drive) same(v disk.Space) bool {
-	return d.Device == v.Device || (d.Kind == v.Kind && d.Free == v.Free && d.Used == v.Used && d.Capacity == v.Capacity && v.Used > 0)
+	return d.Device == v.Device || (d.Pooled && v.Pooled && d.Kind == v.Kind && v.Used > 0 &&
+		near(d.Free, v.Free, v.Capacity) && near(d.Used, v.Used, v.Capacity) && near(d.Capacity, v.Capacity, v.Capacity))
 }
+
+// near allows for what is written while one is asked after the other.
+func near(a, b, capacity int64) bool { return max(a-b, b-a) <= capacity/1000 }
 
 // plausible reports whether the numbers of a file system can be true.
 func (d *drive) plausible() bool {
