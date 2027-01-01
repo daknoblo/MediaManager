@@ -178,9 +178,11 @@ templ Page(l Layout, body templ.Component) {
 								<img src={ "/static/mediamanager-icon.svg?v=" + l.AssetVersion } width="32" height="32" class="h-8 w-8 shrink-0" alt="" aria-hidden="true"/>
 								{ l.T.T("app.title") }
 							</a>
-							<span class="hidden text-sm text-slate-400 sm:inline">{ l.T.T("app.tagline") }</span>
+							<span class="tagline">{ l.T.T("app.tagline") }</span>
 						</div>
-						<div class="ml-auto flex items-center gap-1.5 text-sm">
+						@siteSearch(l)
+						<div class="ml-auto flex items-center gap-1.5 text-sm md:ml-0">
+							@searchToggle(l)
 							if Can(ctx, domain.LibraryView) {
 								<div id="health-indicator" hx-get="/partials/health-indicator" hx-trigger="every 3s" hx-swap="innerHTML" class="h-8 w-8 shrink-0">
 									@ActivityRing(l.T, l.Ring)

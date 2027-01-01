@@ -476,6 +476,7 @@ templ titleSearch(d TitleData) {
 					{ t.T("rel.searchHint") }
 				}
 			</p>
+			@rememberedTerm(t, v.Kind, v.TMDBID, 0, d.Term)
 		</section>
 	}
 }

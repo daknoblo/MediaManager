@@ -2,7 +2,8 @@
 //
 //   CHROME=/path/to/chrome node scripts/screenshots.mjs http://127.0.0.1:8099 docs/images [plan.json]
 //
-// A plan is a list of {name, path, width, height, locale, person, full, press}.
+// A plan is a list of {name, path, width, height, locale, person, full, press, type}. type is
+// written into whatever has the focus after that.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { withBrowser } from './browser.mjs';
@@ -40,7 +41,11 @@ await new Promise((r) => setTimeout(r, 1500));
 await withBrowser(base, {}, async (open) => {
   for (const shot of plan) {
     await open(shot, async ({ call, run, problems }) => {
-      if (shot.press) await run(`document.querySelector(${JSON.stringify(shot.press)})?.click()`);
+      if (shot.press) await run(`document.querySelector(${JSON.stringify(shot.press)})?.focus() ?? 0; document.querySelector(${JSON.stringify(shot.press)})?.click()`);
+      if (shot.type) {
+        await call('Input.insertText', { text: shot.type });
+        await new Promise((r) => setTimeout(r, 1200));
+      }
       await run('Promise.all([...document.images].map((i) => { i.loading = "eager"; return i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; }); })).then(() => new Promise((r) => setTimeout(r, 400)))');
       const size = await run('({ w: document.documentElement.scrollWidth, h: document.documentElement.scrollHeight, title: document.title })');
       if (size.w > shot.width) problems.push(`wider than the screen: ${size.w} instead of ${shot.width}`);

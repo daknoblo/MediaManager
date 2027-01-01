@@ -146,7 +146,7 @@ func (f *facts) parts() []*part {
 	var out []*part
 	at := func(t media.Title, name string, scope domain.Scope, episodes []int) *part {
 		key := fmt.Sprint(t.Key(), " ", scope, " ", episodes)
-		if t.TMDBID <= 0 {
+		if t.TMDBID <= 0 && name != "" {
 			key = "entry " + name
 		}
 		p := index[key]
@@ -246,14 +246,16 @@ func (s *Service) chains(ctx context.Context, f *facts) ([]Chain, error) {
 	}
 	for _, p := range parts {
 		var k known
-		if p.title.TMDBID > 0 {
+		if p.title.TMDBID != 0 {
 			var ok bool
 			if k, ok = titles[p.title.Key()]; !ok {
 				k.title = p.title
 				if t := stored[p.title.Key()]; t.Name != "" {
 					k.title = t
 				}
-				if k.there, err = s.presence(ctx, f.view, p.title.Kind, p.title.TMDBID); err != nil {
+				if media.Own(p.title.TMDBID) {
+					// Nobody knows what belongs to it, so only what was looked for and loaded counts.
+				} else if k.there, err = s.presence(ctx, f.view, p.title.Kind, p.title.TMDBID); err != nil {
 					return nil, err
 				}
 				titles[p.title.Key()] = k

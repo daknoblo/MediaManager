@@ -170,6 +170,172 @@
     }
   }
 
+  // The search in the header. What is known here comes at once, TMDB only after a pause.
+  // Without this it is a plain form with a page of results.
+  var OWN_PAUSE = 90;
+  var MORE_PAUSE = 400;
+  var LEAST_MORE = 3;
+
+  function siteSearch() {
+    var form = document.querySelector("[data-search]");
+    if (!form) return;
+    var input = form.querySelector('[role="combobox"]');
+    var panel = form.querySelector("#search-panel");
+    var own = form.querySelector("[data-search-own]");
+    var more = form.querySelector("[data-search-more]");
+    var busy = form.querySelector("[data-search-busy]");
+    var status = form.querySelector("[data-search-status]");
+    var toggle = document.querySelector("[data-search-toggle]");
+    var timers = [];
+    var request = null;
+    var shown = "";
+
+    function options() { return Array.prototype.slice.call(panel.querySelectorAll('[role="option"]')); }
+
+    function choose(option) {
+      options().forEach(function (o) { o.setAttribute("aria-selected", o === option ? "true" : "false"); });
+      if (option) {
+        input.setAttribute("aria-activedescendant", option.id);
+        option.scrollIntoView({ block: "nearest" });
+      } else {
+        input.removeAttribute("aria-activedescendant");
+      }
+    }
+
+    function chosen() { return panel.querySelector('[role="option"][aria-selected="true"]'); }
+
+    function open() {
+      var any = !!(own.firstElementChild || more.firstElementChild || !busy.hidden);
+      panel.hidden = !any;
+      input.setAttribute("aria-expanded", any ? "true" : "false");
+    }
+
+    function close() {
+      panel.hidden = true;
+      input.setAttribute("aria-expanded", "false");
+      choose(null);
+    }
+
+    function stop() {
+      timers.forEach(clearTimeout);
+      timers = [];
+      if (request) request.abort();
+      request = null;
+      busy.hidden = true;
+    }
+
+    function announce() {
+      var n = options().filter(function (o) { return o.id !== "find-all"; }).length;
+      status.textContent = (n === 1 ? form.dataset.one : n ? form.dataset.many : form.dataset.none).replace("%d", n);
+    }
+
+    function load(path, text, into, done) {
+      var signal = request.signal;
+      fetch(path + "?q=" + encodeURIComponent(text), { signal: signal, headers: { Accept: "text/html" }, credentials: "same-origin" })
+        .then(function (r) { return r.ok && !r.redirected ? r.text() : ""; })
+        .then(function (html) {
+          if (signal.aborted) return;
+          var active = chosen() && chosen().id;
+          into.innerHTML = html;
+          if (active) choose(document.getElementById(active));
+          done();
+        })
+        .catch(function () { if (!signal.aborted) { into.innerHTML = ""; done(); } });
+    }
+
+    function changed() {
+      var text = input.value.trim().replace(/\s+/g, " ");
+      if (text === shown) return;
+      shown = text;
+      stop();
+      if (!text) {
+        own.innerHTML = more.innerHTML = status.textContent = "";
+        close();
+        return;
+      }
+      choose(null);
+      request = new AbortController();
+      timers.push(setTimeout(function () {
+        load(form.dataset.own, text, own, function () { more.innerHTML = ""; open(); announce(); });
+      }, OWN_PAUSE));
+      if (text.length < LEAST_MORE) return;
+      timers.push(setTimeout(function () {
+        busy.hidden = false;
+        open();
+        load(form.dataset.more, text, more, function () { busy.hidden = true; open(); announce(); });
+      }, MORE_PAUSE));
+    }
+
+    function show(on) {
+      form.toggleAttribute("data-open", on);
+      if (toggle) toggle.setAttribute("aria-expanded", on ? "true" : "false");
+      if (on) {
+        closeNav();
+        input.focus();
+        input.select();
+      } else {
+        close();
+      }
+    }
+
+    input.addEventListener("input", changed);
+    input.addEventListener("focus", function () { if (shown && shown === input.value.trim()) open(); });
+    input.addEventListener("keydown", function (e) {
+      if (e.isComposing) return;
+      var list = options();
+      var at = list.indexOf(chosen());
+      if ((e.key === "ArrowDown" || e.key === "ArrowUp") && list.length) {
+        e.preventDefault();
+        if (panel.hidden) open();
+        // Above the first one is the field itself, so that somebody can go on typing.
+        at = e.key === "ArrowDown" ? (at + 1 >= list.length ? -1 : at + 1) : (at < 0 ? list.length - 1 : at - 1);
+        choose(at < 0 ? null : list[at]);
+      } else if (e.key === "Enter" && !panel.hidden && at >= 0) {
+        e.preventDefault();
+        list[at].click();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        if (!panel.hidden) close();
+        else if (form.hasAttribute("data-open")) { show(false); if (toggle) toggle.focus(); }
+        else if (input.value) { input.value = ""; changed(); }
+        else input.blur();
+      }
+    });
+    form.addEventListener("submit", function (e) {
+      if (!input.value.trim()) e.preventDefault();
+      stop();
+    });
+    // The field keeps the focus while somebody uses the mouse.
+    panel.addEventListener("mousedown", function (e) { e.preventDefault(); });
+    form.addEventListener("focusout", function (e) { if (!form.contains(e.relatedTarget)) close(); });
+    if (toggle) toggle.addEventListener("click", function (e) {
+      e.preventDefault();
+      show(!form.hasAttribute("data-open"));
+    });
+    document.addEventListener("click", function (e) {
+      if (form.hasAttribute("data-open") && !form.contains(e.target) && !(toggle && toggle.contains(e.target))) show(false);
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+      var at = document.activeElement;
+      if (at && (/^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName) || at.isContentEditable)) return;
+      if (document.querySelector("dialog[open]")) return;
+      e.preventDefault();
+      if (desktopNav.matches) { input.focus(); input.select(); } else show(true);
+    });
+  }
+
+  // A suggested search term goes into the field, where somebody can still change it.
+  function onTermClick(e) {
+    var chip = e.target.closest ? e.target.closest("[data-term]") : null;
+    var form = chip && chip.closest("[data-term-form]");
+    var field = form && form.querySelector('input[type="text"][name="term"]');
+    if (!field) return;
+    e.preventDefault();
+    field.value = chip.dataset.term;
+    field.focus();
+  }
+
   // How much is chosen stands beside the button that hides it.
   function countChosen() {
     var n = document.querySelectorAll('input[name="gap"]:checked').length;
@@ -840,6 +1006,8 @@
       if (link && panel) panel.open = true;
     });
     settingsNavigation();
+    siteSearch();
+    document.body.addEventListener("click", onTermClick);
     var box = document.getElementById("finding-search");
     if (box) {
       box.addEventListener("input", filterFindings);

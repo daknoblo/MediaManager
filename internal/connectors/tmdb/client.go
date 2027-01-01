@@ -347,6 +347,40 @@ func (c *Client) SearchTitles(ctx context.Context, kind, query string) ([]MediaR
 	return response.Results, err
 }
 
+// OtherName is how a title is called somewhere.
+type OtherName struct {
+	Country string `json:"iso_3166_1"`
+	Title   string `json:"title"`
+}
+
+// OtherNames returns the alternative titles of a movie or series.
+func (c *Client) OtherNames(ctx context.Context, series bool, id int64) ([]OtherName, error) {
+	path := "/movie/"
+	if series {
+		path = "/tv/"
+	}
+	var response struct {
+		Titles  []OtherName `json:"titles"`
+		Results []OtherName `json:"results"` // series
+	}
+	err := c.get(ctx, path+strconv.FormatInt(id, 10)+"/alternative_titles", nil, searchTTL, &response)
+	return append(response.Titles, response.Results...), err
+}
+
+// SearchAny searches movies and series with one request, at most the first 20 results. People
+// are left out. What people type is not kept.
+func (c *Client) SearchAny(ctx context.Context, query string) ([]MediaResult, error) {
+	var response mediaResponse
+	err := c.get(ctx, "/search/multi", url.Values{"query": {query}, "page": {"1"}, "include_adult": {"false"}}, 0, &response)
+	out := response.Results[:0]
+	for _, r := range response.Results {
+		if (r.MediaType == "movie" || r.MediaType == "tv") && len(out) < 20 {
+			out = append(out, r)
+		}
+	}
+	return out, err
+}
+
 // SearchMovie searches movies by title and optional year (0 to ignore).
 func (c *Client) SearchMovie(ctx context.Context, title string, year int) ([]MovieSearchResult, error) {
 	q := url.Values{}

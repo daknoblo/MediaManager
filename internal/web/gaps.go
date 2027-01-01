@@ -5,6 +5,7 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/daknoblo/MediaManager/internal/acquisition"
 	"github.com/daknoblo/MediaManager/internal/chain"
@@ -187,4 +188,10 @@ func foundPath(c chain.Chain) string {
 
 func mayHide(ctx context.Context) bool {
 	return Can(ctx, domain.Download) && Can(ctx, domain.LibraryView)
+}
+
+// future reports whether hiding also covers what is yet to come: everything but a movie or a
+// single episode does.
+func (c HideChoice) future() bool {
+	return !strings.HasPrefix(c.Ref, media.MediaMovie+":") && strings.Count(c.Ref, ":") < 3
 }

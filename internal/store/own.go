@@ -297,6 +297,19 @@ func (s *Store) LinkOwnTitle(ctx context.Context, id int64, t media.Title) error
 		if _, err := q.ExecContext(ctx, `UPDATE files SET title_id = ?, own_id = NULL, settled = path, unsure = 1`+numbers+` WHERE own_id = ?`, title, -id); err != nil {
 			return fmt.Errorf("store: connect files: %w", err)
 		}
+		// What was searched for and loaded belongs to the title of TMDB now, and so does the term,
+		// unless that title has one.
+		for _, sql := range []string{`UPDATE searches SET title_id = ?1, own_id = NULL WHERE own_id = ?2`, `UPDATE downloads SET title_id = ?1, own_id = NULL WHERE own_id = ?2`} {
+			if _, err := q.ExecContext(ctx, sql, title, -id); err != nil {
+				return fmt.Errorf("store: connect searches: %w", err)
+			}
+		}
+		if _, err := q.ExecContext(ctx, `UPDATE OR IGNORE search_terms SET kind = ?, tmdb_id = ? WHERE tmdb_id = ?`, t.Kind, t.TMDBID, id); err != nil {
+			return fmt.Errorf("store: connect term: %w", err)
+		}
+		if _, err := q.ExecContext(ctx, `DELETE FROM search_terms WHERE tmdb_id = ?`, id); err != nil {
+			return fmt.Errorf("store: connect term: %w", err)
+		}
 		return nil
 	})
 }
@@ -394,8 +407,12 @@ func (s *Store) NoteOwnFiles(ctx context.Context) (bool, error) {
 // purgeOwn deletes titles nobody needs: named once, but nothing was ever sorted in.
 func purgeOwn(ctx context.Context, q querier, cutoff time.Time) error {
 	if _, err := q.ExecContext(ctx, `DELETE FROM own_titles WHERE title_id IS NULL AND created_at < ? AND NOT EXISTS (SELECT 1 FROM files WHERE own_id = own_titles.id)
-        AND NOT EXISTS (SELECT 1 FROM own_places WHERE own_id = own_titles.id) AND NOT EXISTS (SELECT 1 FROM intake_items WHERE json_extract(choice, '$.tmdbId') = -own_titles.id AND state <> 'gone')`, stamp(cutoff)); err != nil {
+        AND NOT EXISTS (SELECT 1 FROM own_places WHERE own_id = own_titles.id) AND NOT EXISTS (SELECT 1 FROM intake_items WHERE json_extract(choice, '$.tmdbId') = -own_titles.id AND state <> 'gone')
+        AND NOT EXISTS (SELECT 1 FROM searches WHERE own_id = own_titles.id) AND NOT EXISTS (SELECT 1 FROM downloads WHERE own_id = own_titles.id)`, stamp(cutoff)); err != nil {
 		return fmt.Errorf("store: delete unused titles: %w", err)
+	}
+	if _, err := q.ExecContext(ctx, `DELETE FROM search_terms WHERE tmdb_id < 0 AND NOT EXISTS (SELECT 1 FROM own_titles WHERE id = -search_terms.tmdb_id)`); err != nil {
+		return fmt.Errorf("store: delete unused terms: %w", err)
 	}
 	return nil
 }

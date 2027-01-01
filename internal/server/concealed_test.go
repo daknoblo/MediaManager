@@ -19,20 +19,26 @@ import (
 
 func (f *accessFixture) hiddenGlasshouse(t *testing.T, size int64) {
 	t.Helper()
+	f.movie(t, "Tresor", true, "Glasshouse (2015).mkv", size, media.Title{Kind: media.MediaMovie, TMDBID: 7, Name: "Glasshouse", OriginalName: "Glasshouse", Year: 2015})
+}
+
+// movie stores a file of a movie in a new folder.
+func (f *accessFixture) movie(t *testing.T, where string, hidden bool, file string, size int64, title media.Title) {
+	t.Helper()
 	st, ctx := testStore(f.Server), t.Context()
-	folder := domain.Folder{Path: "Tresor", Role: domain.RoleMovies, AdminOnly: true}
+	folder := domain.Folder{Path: where, Role: domain.RoleMovies, AdminOnly: hidden}
 	var err error
 	if folder.ID, err = st.AddFolder(ctx, folder, func([]domain.Folder) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
-	f.put(t, "Tresor/Glasshouse (2015).mkv", 1)
-	at := filepath.Join(f.files.Root(), "Tresor/Glasshouse (2015).mkv")
+	f.put(t, where+"/"+file, 1)
+	at := filepath.Join(f.files.Root(), where, file)
 	if err := os.Truncate(at, size); err != nil {
 		t.Fatal(err)
 	}
 	info, _ := os.Stat(at)
-	name := naming.Parse(folder.Role, "Glasshouse (2015).mkv")
-	if err := st.SaveSeen(ctx, folder, naming.Version, []store.SeenFile{{Path: "Glasshouse (2015).mkv", Size: info.Size(), ModTime: info.ModTime().UnixNano(), Name: &name}}); err != nil {
+	name := naming.Parse(folder.Role, file)
+	if err := st.SaveSeen(ctx, folder, naming.Version, []store.SeenFile{{Path: file, Size: info.Size(), ModTime: info.ModTime().UnixNano(), Name: &name}}); err != nil {
 		t.Fatal(err)
 	}
 	open, err := st.Unexamined(ctx, folder.ID, 99)
@@ -42,7 +48,7 @@ func (f *accessFixture) hiddenGlasshouse(t *testing.T, size int64) {
 	if err := st.SaveTechnical(ctx, open[0], domain.ProbeOK, "", 99, domain.Technical{Width: 1920, Height: 1080, Duration: 6000, Codec: "h264", Range: domain.RangeSDR}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.AssignFiles(ctx, &media.Title{Kind: media.MediaMovie, TMDBID: 7, Name: "Glasshouse", OriginalName: "Glasshouse", Year: 2015}, []store.Assignment{{FileID: open[0].ID}}); err != nil {
+	if err := st.AssignFiles(ctx, &title, []store.Assignment{{FileID: open[0].ID}}); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -327,12 +327,16 @@ func (s *Store) GapDone(ctx context.Context, v GapSearch, episodes []int, whole 
 			if err != nil {
 				return err
 			}
+			asked, err := json.Marshal(append([]string{}, f.Asked...))
+			if err != nil {
+				return err
+			}
 			report, err := json.Marshal(append([]SearchStep{}, f.Report...))
 			if err != nil {
 				return err
 			}
-			res, err := q.ExecContext(ctx, `INSERT INTO searches(title_id, season, episode, purpose, origin, state, names, report, created_at, finished_at) VALUES(?, ?, ?, 'missing', 'gap', 'done', ?, ?, ?, ?)`,
-				titleID, f.Scope.Season, f.Scope.Episode, string(names), string(report), stamp(v.DoneAt), stamp(v.DoneAt))
+			res, err := q.ExecContext(ctx, `INSERT INTO searches(title_id, season, episode, purpose, origin, state, names, asked, report, created_at, finished_at) VALUES(?, ?, ?, 'missing', 'gap', 'done', ?, ?, ?, ?, ?)`,
+				titleID, f.Scope.Season, f.Scope.Episode, string(names), string(asked), string(report), stamp(v.DoneAt), stamp(v.DoneAt))
 			if err != nil {
 				return fmt.Errorf("store: save search: %w", err)
 			}

@@ -324,7 +324,7 @@ func (a *Service) explain(op *Op, err error) *Error {
 		return &Error{CodeConflict, "the list is full"}
 	case errors.Is(err, inventory.ErrNumbers):
 		return &Error{CodeInvalid, "a movie is a single file, and every file of a series needs an episode"}
-	case errors.Is(err, acquisition.ErrInvalid), errors.Is(err, planning.ErrInvalid), errors.Is(err, inventory.ErrInvalid), errors.Is(err, sorting.ErrInvalid), errors.Is(err, fileops.ErrPlan):
+	case errors.Is(err, acquisition.ErrInvalid), errors.Is(err, acquisition.ErrTerm), errors.Is(err, acquisition.ErrTermNumber), errors.Is(err, planning.ErrInvalid), errors.Is(err, inventory.ErrInvalid), errors.Is(err, sorting.ErrInvalid), errors.Is(err, fileops.ErrPlan):
 		return &Error{CodeInvalid, "the values do not fit together"}
 	case errors.Is(err, planning.ErrBusy), errors.Is(err, library.ErrBusy):
 		return &Error{CodeBusy, "too many requests, try again shortly"}

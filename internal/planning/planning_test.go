@@ -123,6 +123,7 @@ func newFixture(t *testing.T) *fixture {
 		"/discover/tv":  `{"page":1,"total_pages":2,"total_results":30,"results":[{"id":3,"name":"Gamma","popularity":7,"vote_average":7,"first_air_date":"2025-01-01"}]}`,
 		"/search/movie": `{"results":[{"id":2,"title":"Beta"}]}`,
 		"/search/tv":    `{"results":[{"id":3,"name":"Gamma"}]}`,
+		"/search/multi": `{"results":[{"id":9,"media_type":"person","name":"Beta"},{"id":2,"media_type":"movie","title":"Beta"},{"id":3,"media_type":"tv","name":"Gamma"}]}`,
 	}}
 	old := http.DefaultTransport
 	http.DefaultTransport = w
@@ -535,9 +536,23 @@ func TestDiscoverAsksForTheChosenProvidersOnly(t *testing.T) {
 		t.Errorf("only owned titles are hidden: %+v", r)
 	}
 
-	// Searching ignores filters on known titles, but shows what is known.
-	if r := discover(Filter{Query: " beta ", HideOwned: true}); len(r.Titles) != 2 || !r.Titles[0].Owned || f.tmdb.last("/search/movie").Get("query") != "beta" {
-		t.Errorf("search: %+v", r)
+	// Looking for a title shows what is known about it. The same is asked for once, but only
+	// for the same person.
+	for range 2 {
+		if r, err := f.Lookup(t.Context(), f.alice, " beta "); err != nil || len(r) != 2 || !r[0].Owned || r[1].Kind != media.MediaSeries || r[1].Status != domain.StatusDropped || f.tmdb.last("/search/multi").Get("query") != "beta" {
+			t.Errorf("search: %+v, %v", r, err)
+		}
+	}
+	if n := f.tmdb.count("/search/multi"); n != 1 {
+		t.Errorf("asked %d times", n)
+	}
+	if r, err := f.Lookup(t.Context(), f.bob, "beta"); err != nil || r[1].Status != domain.StatusPlanned || f.tmdb.count("/search/multi") != 2 {
+		t.Errorf("somebody else: %+v, %v", r, err)
+	}
+	for _, text := range []string{"", "  ", strings.Repeat("x", 201)} {
+		if _, err := f.Lookup(t.Context(), f.bob, text); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%q: %v", text, err)
+		}
 	}
 
 	// The same list is asked for once.
@@ -553,19 +568,16 @@ func TestOnePersonCannotUseUpTheBudget(t *testing.T) {
 	f := newFixture(t)
 	busy := 0
 	for i := range 80 {
-		if _, err := f.Discover(t.Context(), f.alice, Filter{Query: "x" + strconv.Itoa(i)}); errors.Is(err, ErrBusy) {
+		if _, err := f.Lookup(t.Context(), f.alice, "x"+strconv.Itoa(i)); errors.Is(err, ErrBusy) {
 			busy++
 		} else if err != nil {
 			t.Fatal(err)
-		}
-		if i == 40 {
-			break
 		}
 	}
 	if busy == 0 || f.tmdb.count("") > 65 {
 		t.Fatalf("%d refused, %d requests", busy, f.tmdb.count(""))
 	}
-	if _, err := f.Discover(t.Context(), f.bob, Filter{Query: "x"}); err != nil {
+	if _, err := f.Lookup(t.Context(), f.bob, "x"); err != nil {
 		t.Fatalf("somebody else is locked out: %v", err)
 	}
 }

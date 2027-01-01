@@ -102,6 +102,7 @@ type Service struct {
 	log     *slog.Logger
 	now     func() time.Time
 
+	language Language // can be nil
 	indexers func(config.ServiceSettings) Indexers
 	english  func(ctx context.Context, settings config.Settings, kind string, id int64) (string, error)
 

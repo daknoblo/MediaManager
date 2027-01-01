@@ -54,6 +54,7 @@ func useStore(s *Server, st *store.Store) {
 	s.history, s.wishes, s.files = services.History, services.Wishes, services.Files
 	s.acquire, s.sorting, s.changes = services.Acquisition, services.Sorting, services.Changes
 	s.chain = services.Chain
+	s.finder = s.newFinder()
 	s.ai = ai.New(s.cfg, foundry.Identity{}, s.log)
 }
 

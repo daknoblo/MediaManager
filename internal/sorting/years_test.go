@@ -103,6 +103,32 @@ func TestATitleOfAnotherYearIsDoubtful(t *testing.T) {
 	}
 }
 
+// What somebody has looked for and loaded by hand for a title TMDB does not know is never sorted
+// without a person, however low the threshold is: nothing proves that it is the title.
+func TestWhatWasLoadedForAnOwnTitleWaits(t *testing.T) {
+	f := newFixture(t)
+	f.usual()
+	f.folder("docs", domain.RoleDocs, false)
+	own, err := f.st.AddOwnTitle(t.Context(), media.Title{Kind: media.MediaSeries, Docs: true, Name: "Harbour Voices"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"Stimmen.S01E02.mkv": WhyOwn, "Stimmen.mkv": domain.DoubtEpisode} {
+		v := File{Listed: Listed{Path: name}, Kind: KindVideo, Name: naming.Parse(domain.RoleDownload, name)}
+		arrival := acquisition.Arrival{Download: &store.Download{Title: own}}
+		if err := f.identify(t.Context(), &store.IntakeItem{}, &v, inventory.Recognition{Doubt: domain.DoubtUnknown}, arrival, Choice{}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if v.TMDBID != own.TMDBID || !v.Own() || v.Reason != want {
+			t.Errorf("%s: %+v", name, v)
+		}
+		v.Target = "docs/x.mkv"
+		if why := reasonOf(Proposal{Files: []File{v}}, Settings{Auto: true}, arrival, false, false); why == "" {
+			t.Errorf("%s is sorted without a person", name)
+		}
+	}
+}
+
 // What was found out before an update is found out again, except for what a person said.
 func TestOldProposalsAreMadeAgain(t *testing.T) {
 	f := newFixture(t)

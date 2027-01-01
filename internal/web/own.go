@@ -165,6 +165,10 @@ type OwnTitleData struct {
 	Searched bool
 	Results  []inventory.Candidate
 	Feedback Feedback
+	Loaded   Feedback // about searches and downloads
+	Loading  bool     // somebody can search for releases here
+	Term     string   // what somebody has chosen to search for it by
+	Progress TitleProgressData
 }
 
 func (d OwnTitleData) path() string { return media.TitlePath(d.Title.Kind, d.Title.TMDBID) }

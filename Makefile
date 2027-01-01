@@ -101,6 +101,7 @@ screenshots:
 layout-check:
 	@bash scripts/demo-browser.sh scripts/layout-check.mjs
 	@bash scripts/demo-browser.sh scripts/menu-check.mjs
+	@bash scripts/demo-browser.sh scripts/search-check.mjs
 
 ## Point the pinned image examples in the docs at a release, e.g.
 ## `make docs-version VERSION=1.3.0`. Update through a PR after publishing;

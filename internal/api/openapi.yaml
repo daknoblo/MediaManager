@@ -2188,6 +2188,9 @@ paths:
                 limit:
                   description: "at most so many entries, 200 by default and 5000 at most"
                   type: "integer"
+                own_id:
+                  description: "instead of tmdb_id for a title TMDB does not know. It is only searched for by its name, and a person has to check what was found"
+                  type: "integer"
                 purpose:
                   description: "missing, smaller (same quality, less space) or better; chosen by what is there if empty"
                   enum:
@@ -2196,9 +2199,18 @@ paths:
                     - "smaller"
                     - "better"
                   type: "string"
+                remember_term:
+                  description: "use the term for every later search for this title, for everybody and for searches in the background"
+                  type: "boolean"
+                reset_term:
+                  description: "search for the title by its name again, now and later"
+                  type: "boolean"
                 season:
                   description: "of a series; without season and episode everything is searched for"
                   type: "integer"
+                term:
+                  description: "ask the indexers for these words instead of the name of the title, only by name; season and episode are added by themselves. Costs one request at each indexer. What does not certainly belong to the title is marked and does not fit"
+                  type: "string"
                 tmdb_id:
                   type: "integer"
                 type:
@@ -2214,7 +2226,6 @@ paths:
                     - "integer"
               required:
                 - "type"
-                - "tmdb_id"
               type: "object"
       responses:
         "200":
@@ -2227,6 +2238,13 @@ paths:
                   active_download_id:
                     description: "something for the same part is being loaded already"
                     type: "integer"
+                  asked_for:
+                    description: "the words the indexers were asked for; by_id says who was asked for the number of the title"
+                    items:
+                      type: "string"
+                    type:
+                      - "null"
+                      - "array"
                   compared_with:
                     items:
                       additionalProperties: false
@@ -2352,6 +2370,13 @@ paths:
                   next_cursor:
                     description: "set if there is more"
                     type: "string"
+                  other_terms:
+                    description: "other names to search for with term"
+                    items:
+                      type: "string"
+                    type:
+                      - "null"
+                      - "array"
                   problem:
                     description: "why it waits or found nothing; unsure means that nothing was found or something went wrong"
                     type: "string"
@@ -2506,6 +2531,9 @@ paths:
                     type:
                       - "null"
                       - "array"
+                  remembered_term:
+                    description: "what this title is searched for by, until somebody resets it"
+                    type: "string"
                   search_id:
                     type: "integer"
                   season:
@@ -2514,6 +2542,9 @@ paths:
                     description: "queued, running, waiting (is repeated by itself, see problem), done, failed or cancelled"
                     type: "string"
                   task_id:
+                    type: "string"
+                  term:
+                    description: "what was asked for instead of the name"
                     type: "string"
                   title:
                     additionalProperties: false
@@ -2591,6 +2622,13 @@ paths:
                   active_download_id:
                     description: "something for the same part is being loaded already"
                     type: "integer"
+                  asked_for:
+                    description: "the words the indexers were asked for; by_id says who was asked for the number of the title"
+                    items:
+                      type: "string"
+                    type:
+                      - "null"
+                      - "array"
                   compared_with:
                     items:
                       additionalProperties: false
@@ -2716,6 +2754,13 @@ paths:
                   next_cursor:
                     description: "set if there is more"
                     type: "string"
+                  other_terms:
+                    description: "other names to search for with term"
+                    items:
+                      type: "string"
+                    type:
+                      - "null"
+                      - "array"
                   problem:
                     description: "why it waits or found nothing; unsure means that nothing was found or something went wrong"
                     type: "string"
@@ -2870,6 +2915,9 @@ paths:
                     type:
                       - "null"
                       - "array"
+                  remembered_term:
+                    description: "what this title is searched for by, until somebody resets it"
+                    type: "string"
                   search_id:
                     type: "integer"
                   season:
@@ -2878,6 +2926,9 @@ paths:
                     description: "queued, running, waiting (is repeated by itself, see problem), done, failed or cancelled"
                     type: "string"
                   task_id:
+                    type: "string"
+                  term:
+                    description: "what was asked for instead of the name"
                     type: "string"
                   title:
                     additionalProperties: false

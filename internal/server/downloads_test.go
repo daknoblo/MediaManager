@@ -28,8 +28,10 @@ func (l onlyLocal) RoundTrip(r *http.Request) (*http.Response, error) {
 		return l.real.RoundTrip(r)
 	}
 	return fixedAnswers{"/tv/42": `{"id":42,"name":"Harbour Lights","original_name":"Harbour Lights","original_language":"en","first_air_date":"2020-01-01","seasons":[{"season_number":1,"episode_count":2}]}`,
-		"/tv/42/season/1": `{"season_number":1,"episodes":[{"season_number":1,"episode_number":1,"air_date":"2020-01-01"},{"season_number":1,"episode_number":2,"air_date":"2020-01-01"}]}`,
-		"/search/movie":   `{"results":[]}`, "/search/tv": `{"results":[]}`, "/movie/7": `{"id":7,"title":"Glasshouse","original_title":"Glasshouse","original_language":"en","release_date":"2015-03-01","runtime":100}`}.RoundTrip(r)
+		"/tv/42/season/1":             `{"season_number":1,"episodes":[{"season_number":1,"episode_number":1,"air_date":"2020-01-01"},{"season_number":1,"episode_number":2,"air_date":"2020-01-01"}]}`,
+		"/search/multi":               `{"results":[{"id":7,"media_type":"movie","title":"Glasshouse","release_date":"2015-03-01"},{"id":9,"media_type":"person","name":"Glass"},{"id":42,"media_type":"tv","name":"Harbour Lights","first_air_date":"2020-01-01"}]}`,
+		"/movie/7/alternative_titles": `{"titles":[{"iso_3166_1":"FR","title":"Maison de verre"},{"iso_3166_1":"DE","title":"Das Glashaus"},{"iso_3166_1":"JP","title":"ガラスの家"}]}`,
+		"/search/movie":               `{"results":[]}`, "/search/tv": `{"results":[]}`, "/movie/7": `{"id":7,"title":"Glasshouse","original_title":"Glasshouse","original_language":"en","release_date":"2015-03-01","runtime":100}`}.RoundTrip(r)
 }
 
 // lockedLog can be read while something still writes to it.

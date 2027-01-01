@@ -32,6 +32,7 @@ type SurveyHit struct {
 	Indexer   string    `json:"indexer"`
 	Size      int64     `json:"size"`
 	ByID      bool      `json:"byId,omitempty"`
+	ByTerm    bool      `json:"byTerm,omitempty"` // it only came up because of a term somebody has chosen
 	Published time.Time `json:"published,omitzero"`
 }
 

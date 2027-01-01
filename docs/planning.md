@@ -16,6 +16,28 @@ It collects what matters to you and stays current while it is open:
 You only see what your account allows. Somebody who may only wish finds the own wishes there
 with how far they are, but no names of releases, programs or people.
 
+## Search
+
+The field at the top of every page looks through all titles: what is there, on its
+[way](downloads.md#on-the-way), wanted or wished for, titles TMDB does not know, and everything else at
+TMDB. Press **/** to get there, the arrow keys to choose, **Enter** to open and **Escape** to
+close. On a phone it is behind the magnifying glass. **Enter** without a choice shows all
+results with buttons for the next step: open it, follow it, search for a release or wish for
+it, depending on your [modules](accounts.md#administrators-users-and-modules).
+
+- Small typing errors, umlauts in either spelling and original titles are understood, a
+  year (*Glasshouse 2015*), and episodes (*Neon Harbour S02E05*), for which it says whether the
+  episode is there if you may view the library.
+- What MediaManager knows comes first and at once. TMDB is asked from three characters on and
+  only after a pause in typing. It gets the words, but not who typed them. They are kept
+  in memory for ten minutes at most and never stored.
+- You find what you could see anyway. Titles in folders for administrators and wishes of
+  others change nothing in your results. Files cannot be found by their name here; use the filter under
+  **Library > Files**.
+
+The fields on the pages *Titles*, *Files*, *Gaps*, *History* and *Statistics* are different: they filter
+the list below them.
+
 ## Watchlist
 
 Mark a title with **Add to watchlist** on any card, or choose a status on its
@@ -216,7 +238,7 @@ hidden on a page.
 **New releases** shows titles released in the last 120 days. TMDB does not know
 since when a provider has a title or when it will leave, so neither can be shown.
 
-The search field looks through all of TMDB, whatever the provider.
+To look for a title whatever the provider, use the [search](#search) at the top.
 
 ## Title page
 

@@ -411,6 +411,14 @@ func (s *Service) identify(ctx context.Context, item *store.IntakeItem, f *File,
 				title = *t
 			}
 			use(&title)
+			if f.Own() {
+				// It was looked for by hand, and nothing proves that this is the title.
+				f.Confidence, f.Reason = sureOwn, WhyOwn
+				if title.Kind == media.MediaSeries && (len(f.Episodes) == 0 || f.Name.Season < 0) {
+					f.Confidence, f.Reason = 0, domain.DoubtEpisode
+				}
+				return nil
+			}
 			f.Confidence = sureOrder
 			if f.Reason == domain.DoubtTitle || f.Reason == domain.DoubtUnknown || f.Reason == domain.DoubtAmbiguous || f.Reason == domain.DoubtYear {
 				f.Reason = ""

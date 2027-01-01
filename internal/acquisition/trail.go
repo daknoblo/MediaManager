@@ -161,7 +161,7 @@ func (s *Service) fits(ctx context.Context, actor domain.Actor, q store.Search) 
 	goal := s.goal(ctx, q, profile, have)
 	var best weighedHit
 	for _, h := range hits {
-		v := goal.Assess(h.Name, h.Size, h.ByID)
+		v := judge(goal, h.Name, h.Size, h.ByID, h.ByTerm)
 		if !v.Fits {
 			continue
 		}

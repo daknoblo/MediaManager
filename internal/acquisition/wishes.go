@@ -197,7 +197,7 @@ func (s *Service) stages(ctx context.Context, list []wishes.Stored) (map[int64]s
 					return nil, err
 				}
 				goal := s.goal(ctx, q, profile, nil)
-				if slices.ContainsFunc(hits, func(h store.Hit) bool { return goal.Assess(h.Name, h.Size, h.ByID).Fits }) {
+				if slices.ContainsFunc(hits, func(h store.Hit) bool { return judge(goal, h.Name, h.Size, h.ByID, h.ByTerm).Fits }) {
 					found.Code, found.Search = StageFound, q.ID
 				}
 			}

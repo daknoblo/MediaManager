@@ -100,6 +100,7 @@ bash scripts/network-drive-test.sh   # Samba and the Linux client; needs the ker
 | `internal/inventory` | media folders, scan, titles of files, versions, who may see what |
 | `internal/gaps` | comparison of the inventory with the title model |
 | `internal/planning` | watchlists, calendar, providers, Discover, personal suggestions, cancellation check |
+| `internal/finder` | the search at the top: what of it somebody may know, how well it fits, how far it is |
 | `internal/planning/suggest` | suggestions for everyone |
 | `internal/scheduler`, `refresher`, `activity` | background work and its progress |
 | `internal/maintenance`, `reset` | exclusive resets with recovery |
@@ -172,6 +173,14 @@ a GET by itself when a connection it used before breaks. `TestTheSurveyNeverTouc
 plays weeks with another program, outages, lost answers and restarts, and
 `TestTheRegularSearchNeverTouchesTheReserve` the same with the search for gaps beside it. Both run
 one after the other in the same task and share its rules in `survey.go`.
+
+### Search at the top
+
+`finder.Own` answers from the database and only reads what the page of a title would show the same
+person. `finder.Elsewhere` asks TMDB and leaves out what `Own` has shown. Whoever adds
+something to it also adds it to `TestTheSearchGivesNothingAway`, which compares whole answers before
+and after something hidden appears. `scripts/search-check.mjs` tries keyboard, phone and
+width of the header in a browser; it is part of `make layout-check`.
 
 ### Hidden gaps
 

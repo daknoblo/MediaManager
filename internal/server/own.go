@@ -144,6 +144,14 @@ func (s *Server) handleOwnTitle(w http.ResponseWriter, r *http.Request) {
 	if d.Watch, err = s.library.OwnReferences(ctx, paths); err != nil {
 		s.log.Error("media servers could not be asked about a title", "err", err)
 	}
+	d.Loading = s.searchable(r)
+	d.Term = s.rememberedTerm(r, d.Loading, title.Kind, title.TMDBID)
+	if d.Progress, err = s.titleProgress(r, title.Kind, title.TMDBID); err != nil {
+		s.log.Error("progress of a title unavailable", "err", err)
+	}
+	if d.Feedback == (web.Feedback{}) {
+		d.Loaded = downloadsFeedback(q)
+	}
 	if actor.Can(domain.LibraryView) {
 		d.Files = files
 		if s.chain != nil {

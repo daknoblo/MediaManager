@@ -137,7 +137,7 @@ func New(o Options) (_ *App, err error) {
 	wish := wishes.New(st, plan, lib, logger)
 	effects := fileops.New(cfg)
 	changes := fileops.NewFiles(effects, st, mediaDir, queue, access.Audit, logger)
-	acquire := acquisition.New(cfg, st, effects, model, lib, files, wish, queue, logger).WithMedia(changes)
+	acquire := acquisition.New(cfg, st, effects, model, lib, files, wish, queue, logger).WithMedia(changes).WithAI(language)
 	sorter := sorting.New(sorting.Parts{Config: cfg, Store: st, Disk: reader, Files: files, Changes: changes, Effects: effects, Titles: model, Downloads: acquire, AI: language, Queue: queue, Log: logger, Reread: sched.TriggerSource})
 	acquire.OnArrival(sorter.Wake)
 	acquire.OnSafety(func(ctx context.Context) {

@@ -4,13 +4,16 @@
 package titles
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/daknoblo/MediaManager/internal/config"
@@ -52,6 +55,7 @@ type API interface {
 	Collection(ctx context.Context, id int64) (tmdb.Collection, error)
 	SearchMovie(ctx context.Context, title string, year int) ([]tmdb.MovieSearchResult, error)
 	SearchTV(ctx context.Context, name string, year int) ([]tmdb.TVSearchResult, error)
+	OtherNames(ctx context.Context, series bool, id int64) ([]tmdb.OtherName, error)
 }
 
 // Service reads and refreshes the title model.
@@ -63,6 +67,11 @@ type Service struct {
 	now   func() time.Time
 
 	budgets budgets
+	names   struct {
+		sync.Mutex
+		list map[string][]string
+		at   time.Time
+	}
 }
 
 // New builds the service.
@@ -113,6 +122,52 @@ func (s *Service) Lookup(ctx context.Context, kind string, id int64) (*media.Tit
 // releases and offers.
 func (s *Service) Outlines(ctx context.Context, wanted []media.Title) (map[string]media.Title, error) {
 	return s.store.Outlines(ctx, wanted)
+}
+
+// Names returns the name and the original name of stored titles by their keys, see
+// store.OtherNames. They hardly ever change, so they are only read now and then.
+func (s *Service) Names(ctx context.Context) (map[string][]string, error) {
+	s.names.Lock()
+	defer s.names.Unlock()
+	if s.names.list != nil && s.now().Sub(s.names.at) < time.Minute {
+		return s.names.list, nil
+	}
+	list, err := s.store.OtherNames(ctx)
+	if err == nil {
+		s.names.list, s.names.at = list, s.now()
+	}
+	return list, err
+}
+
+// OtherNames returns the names a title has in other countries, those of German and English
+// speaking ones and of where it comes from first.
+func (s *Service) OtherNames(ctx context.Context, userID int64, t media.Title) ([]string, error) {
+	settings := s.cfg.Get()
+	if settings.TMDB.APIKey == "" || media.Own(t.TMDBID) {
+		return nil, nil
+	}
+	ctx, done, err := s.Personal(ctx, userID, 1)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	list, err := s.api(settings).OtherNames(ctx, t.Kind == media.MediaSeries, t.TMDBID)
+	if err != nil {
+		return nil, err
+	}
+	places := []string{settings.TMDB.Region, "DE", "US", "GB", "AT", "CH", t.Country}
+	rank := func(n tmdb.OtherName) int {
+		if i := slices.Index(places, n.Country); i >= 0 {
+			return i
+		}
+		return len(places)
+	}
+	slices.SortStableFunc(list, func(a, b tmdb.OtherName) int { return cmp.Compare(rank(a), rank(b)) })
+	out := make([]string, 0, len(list))
+	for _, n := range list {
+		out = append(out, n.Title)
+	}
+	return out, nil
 }
 
 // NeedsRequest reports whether Details would have to ask TMDB.

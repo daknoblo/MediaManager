@@ -83,8 +83,8 @@ shown once more.
 - Several files, or several downloads you tick, are one series. Those without a number in
   their names are counted in order; you can change the numbers.
 - The title then appears under **Library > Titles**, marked *not on TMDB*, with a page of its
-  own. It has no gaps, is never searched for and leads to no suggestions, whatever a media
-  server takes it for. Nothing is deleted because of its files, so they have no versions either.
+  own. It has no gaps and leads to no suggestions, whatever a media server takes it for.
+  Releases are only [searched for by hand](downloads.md#change-the-search-term). Nothing is deleted because of its files, so they have no versions either.
 - New downloads with this name, and new files in its directory, are recognized. They are
   **never sorted without a person**, whatever the automation is set to.
 - Files that are in the library already get such a title under

@@ -22,6 +22,9 @@ type Download = store.Download
 // Search is a search for releases.
 type Search = store.Search
 
+// SearchStep is what one indexer was asked and answered.
+type SearchStep = store.SearchStep
+
 // JobView is a job of the queue.
 type JobView struct {
 	sabnzbd.Job
@@ -296,6 +299,7 @@ type Result struct {
 	Usable  bool   // young enough to choose from
 	WhatIf  bool   // loading would only be shown
 	Waiting Health // of Prowlarr
+	Terms   Terms  // what it is looked for by
 }
 
 // onlyShown reports whether loading would have no effect at the moment.
@@ -354,6 +358,9 @@ func (s *Service) Result(ctx context.Context, actor domain.Actor, id int64) (Res
 			return out, err
 		}
 	}
+	if out.Terms, err = s.terms(ctx, actor, q); err != nil {
+		return out, err
+	}
 	hits, err := s.store.Hits(ctx, id)
 	if err != nil {
 		return out, err
@@ -379,7 +386,7 @@ func (s *Service) Result(ctx context.Context, actor domain.Actor, id int64) (Res
 	}
 	goal := s.goal(ctx, q, out.Profile, judged)
 	for _, h := range hits {
-		o := Offer{Hit: h, Verdict: goal.Assess(h.Name, h.Size, h.ByID), Download: of[h.Identity], Grabs: true}
+		o := Offer{Hit: h, Verdict: judge(goal, h.Name, h.Size, h.ByID, h.ByTerm), Download: of[h.Identity], Grabs: true}
 		o.Clean, _ = releases.Password(h.Name)
 		if ix, ok := s.knownIndexer(h.IndexerID); ok {
 			o.Grabs = ix.Grabs()

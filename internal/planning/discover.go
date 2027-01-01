@@ -24,11 +24,8 @@ const (
 // not since when a provider has a title.
 const newWindow = 120 * 24 * time.Hour
 
-const maxQuery = 200
-
 // Filter selects titles from the offer of the chosen providers.
 type Filter struct {
-	Query         string // search all of TMDB instead of the offer
 	Kind          string // MediaMovie, MediaSeries or empty for both
 	Genre         int
 	YearFrom      int
@@ -60,7 +57,6 @@ func (f *Filter) normalize() {
 			*year = 0
 		}
 	}
-	f.Query = strings.TrimSpace(f.Query)
 }
 
 // Found is one title of a discover list.
@@ -68,6 +64,7 @@ type Found struct {
 	Kind     string
 	TMDBID   int64
 	Name     string
+	Original string // name, only if somebody has looked for it
 	Date     string
 	Poster   string
 	Overview string
@@ -116,9 +113,6 @@ func (s *Service) Discover(ctx context.Context, actor domain.Actor, f Filter) (R
 		return Result{}, domain.ErrForbidden
 	}
 	f.normalize()
-	if len([]rune(f.Query)) > maxQuery {
-		return Result{Filter: f}, ErrInvalid
-	}
 	r := Result{Filter: f}
 	groups, loading, err := s.Providers(ctx, actor)
 	if err != nil {
@@ -134,9 +128,6 @@ func (s *Service) Discover(ctx context.Context, actor domain.Actor, f Filter) (R
 		return r, ErrNotConfigured
 	}
 	client := s.clientFor()
-	if f.Query != "" {
-		return s.search(ctx, actor, client, r)
-	}
 	ids := selectProviders(r.Providers, f)
 	if len(ids) == 0 {
 		return r, nil
@@ -212,34 +203,6 @@ func selectProviders(groups []ProviderGroup, f Filter) []int64 {
 		}
 	}
 	return ids
-}
-
-func (s *Service) search(ctx context.Context, actor domain.Actor, client *tmdb.Client, r Result) (Result, error) {
-	ctx, done, err := s.titles.Personal(ctx, actor.UserID, 2)
-	if err != nil {
-		return r, err
-	}
-	defer done()
-	r.Pages = 1
-	for _, k := range []struct{ kind, search string }{{media.MediaMovie, media.Movie}, {media.MediaSeries, media.Series}} {
-		if r.Filter.Kind != "" && r.Filter.Kind != k.kind {
-			continue
-		}
-		results, err := client.SearchTitles(ctx, k.search, r.Filter.Query)
-		if err != nil {
-			return r, translate(err)
-		}
-		for i, m := range results {
-			t := found(m, k.kind, SortPopular)
-			t.weight = -float64(i) // keep TMDB's order of relevance, alternating kinds
-			r.Titles = append(r.Titles, t)
-		}
-	}
-	slices.SortStableFunc(r.Titles, func(a, b Found) int { return cmp.Compare(b.weight, a.weight) })
-	// Someone looking for a title wants to find it, whatever its status.
-	r.Filter.HideOwned, r.Filter.HideWatched, r.Filter.HideAbandoned = false, false, false
-	r.Total = len(r.Titles)
-	return s.personalize(ctx, actor, r)
 }
 
 func (s *Service) personalize(ctx context.Context, actor domain.Actor, r Result) (Result, error) {

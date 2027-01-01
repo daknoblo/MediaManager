@@ -242,8 +242,9 @@ func (s *Service) unsettled(ctx context.Context) (bool, error) {
 }
 
 // askOnce puts one question to every indexer that allows it, without anybody having asked for
-// it. asked is called right before. It returns why nobody was asked or there is no answer.
-func (s *Service) askOnce(ctx context.Context, t media.Title, scope domain.Scope, asked func() error) (run *searchRun, pause string, err error) {
+// it. turn counts the questions so far: every other one is for the term of the title, if there is
+// one, and not for its number. asked is called right before. It returns why nobody was asked or there is no answer.
+func (s *Service) askOnce(ctx context.Context, t media.Title, scope domain.Scope, turn int, asked func() error) (run *searchRun, pause string, err error) {
 	settings := s.cfg.Get()
 	stored, err := s.store.Title(ctx, t.Kind, t.TMDBID, store.UseNone)
 	if err != nil {
@@ -256,6 +257,10 @@ func (s *Service) askOnce(ctx context.Context, t media.Title, scope domain.Scope
 	title, names, err := s.searchTitle(ctx, settings, search)
 	if err != nil {
 		return nil, domain.ProblemMetadata, nil //nolint:nilerr // TMDB does not answer, the next run tries again
+	}
+	term, err := s.store.SearchTerm(ctx, t.Kind, t.TMDBID, false)
+	if err != nil {
+		return nil, "", err
 	}
 	search.Title = title // with the year, which may not have been stored before
 	if wait, err := s.unsettled(ctx); err != nil || wait {
@@ -278,7 +283,7 @@ func (s *Service) askOnce(ctx context.Context, t media.Title, scope domain.Scope
 	if err := asked(); err != nil {
 		return nil, "", err
 	}
-	run = &searchRun{s: s, p: s.indexers(settings.Downloads.Prowlarr), search: search, title: title, names: names, background: true, reserve: reserve, once: true, all: list}
+	run = &searchRun{s: s, p: s.indexers(settings.Downloads.Prowlarr), search: search, title: title, names: names, term: term, byName: term != "" && turn%2 == 1, background: true, reserve: reserve, once: true, all: list}
 	if err := run.do(ctx); err != nil {
 		return nil, problemOf(err), nil
 	}
@@ -289,7 +294,7 @@ func (s *Service) askOnce(ctx context.Context, t media.Title, scope domain.Scope
 // surveyOne asks every indexer that allows it once. It returns why the others have to wait.
 func (s *Service) surveyOne(ctx context.Context, u inventory.Unit) (pause string, err error) {
 	scope := domain.Scope{Season: u.Season}
-	run, pause, err := s.askOnce(ctx, media.Title{Kind: u.Kind, TMDBID: u.TMDBID}, scope, func() error { return s.store.SurveyAsked(ctx, u.Kind, u.TMDBID, u.Season, s.now()) })
+	run, pause, err := s.askOnce(ctx, media.Title{Kind: u.Kind, TMDBID: u.TMDBID}, scope, 0, func() error { return s.store.SurveyAsked(ctx, u.Kind, u.TMDBID, u.Season, s.now()) })
 	if err != nil || pause != "" {
 		return pause, err
 	}
@@ -305,7 +310,7 @@ func (s *Service) surveyOne(ctx context.Context, u inventory.Unit) (pause string
 	found := store.Surveyed{Kind: u.Kind, TMDBID: u.TMDBID, Season: u.Season, DoneAt: s.now(), Names: names}
 	var hits []store.SurveyHit
 	for _, h := range run.hits {
-		hits = append(hits, store.SurveyHit{Identity: h.Identity, Name: h.Name, Indexer: h.Indexer, Size: h.Size, ByID: h.ByID, Published: h.Published})
+		hits = append(hits, store.SurveyHit{Identity: h.Identity, Name: h.Name, Indexer: h.Indexer, Size: h.Size, ByID: h.ByID, ByTerm: h.ByTerm, Published: h.Published})
 	}
 	for _, purpose := range []domain.Purpose{domain.PurposeSmaller, domain.PurposeBetter} {
 		for _, o := range s.weigh(ctx, search, names, purpose, profile, have, hits) {
@@ -337,7 +342,7 @@ func (s *Service) weigh(ctx context.Context, q store.Search, names []string, pur
 	goal := s.goal(ctx, q, p, have)
 	var out []weighed
 	for _, h := range hits {
-		v := goal.Assess(h.Name, h.Size, h.ByID)
+		v := judge(goal, h.Name, h.Size, h.ByID, h.ByTerm)
 		if !v.Fits || (purpose == domain.PurposeBetter && len(p.Improves(v.For, have)) == 0) {
 			continue
 		}

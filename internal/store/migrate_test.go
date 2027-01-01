@@ -714,3 +714,71 @@ func TestSearchesSurviveANewOrigin(t *testing.T) {
 		t.Error("releases outlive their search")
 	}
 }
+
+// Searches, releases, downloads and their files survive that they can also be about a title
+// TMDB does not know.
+func TestDownloadsSurviveTitlesOfTheirOwn(t *testing.T) {
+	all, err := loadMigrations(migrationsFS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "mediamanager.db")
+	openAt(t, path, all, 35)
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+        INSERT INTO titles(id, kind, tmdb_id, name) VALUES(1, 'movie', 7, 'Glasshouse');
+        INSERT INTO searches(id, title_id, purpose, origin, state, names, report, created_at, finished_at) VALUES
+            (3, 1, 'missing', 'gap', 'done', '["Glasshouse"]', '[{"indexer":"One","found":1}]', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:01.000Z'), (9, 1, 'missing', 'person', 'done', '[]', '[]', 'x', 'x');
+        INSERT INTO releases(id, search_id, identity, name, indexer_id, indexer, size, by_id, link) VALUES(5, 3, 'a', 'A', 1, 'One', 10, 1, 'http://a');
+        INSERT INTO downloads(id, title_id, purpose, identity, release, indexer_id, indexer, size, link, origin, concealed, state, job, known_jobs, percent, storage, created_at, updated_at, confirmed_type, confirmed_user) VALUES
+            (4, 1, 'missing', 'a', 'A', 1, 'One', 10, 'http://a', 'person', 1, 'waiting', '', '["x"]', 40, '', '2026-01-02T00:00:00.000Z', '2026-01-02T00:00:00.000Z', 'user', 2),
+            (6, 1, 'missing', 'a', 'A', 1, 'One', 10, 'http://a', 'person', 0, 'waiting', '', '[]', 0, '', '2026-01-02T00:00:00.000Z', '2026-01-02T00:00:00.000Z', 'user', 3),
+            (8, 1, 'missing', 'b', 'B', 1, 'One', 10, '', 'person', 0, 'done', 'j', '[]', 100, '/in/B', 'x', 'x', '', 0);
+        INSERT INTO download_files(download_id, data) VALUES(4, x'0102');
+        DELETE FROM searches WHERE id = 9; DELETE FROM downloads WHERE id = 8;`); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	found, err := s.Searches(t.Context(), 9)
+	if err != nil || len(found) != 1 || found[0].ID != 3 || found[0].Origin != domain.OriginGap || found[0].Title.Name != "Glasshouse" || found[0].Found != 1 || found[0].Term != "" {
+		t.Fatalf("%+v, %v", found, err)
+	}
+	if hits, err := s.Hits(t.Context(), 3); err != nil || len(hits) != 1 || !hits[0].ByID || hits[0].ByTerm || hits[0].Link != "http://a" {
+		t.Errorf("%+v, %v", hits, err)
+	}
+	// The same release can be on its way twice, if the two must not know about each other.
+	list, err := s.Downloads(t.Context(), 9)
+	if err != nil || len(list) != 2 || list[1].ID != 4 || !list[1].Loaded || !list[1].Concealed || list[1].Percent != 40 || list[1].Confirmed.User != 2 || len(list[1].KnownJobs) != 1 {
+		t.Fatalf("%+v, %v", list, err)
+	}
+	task := func(int64) (domain.Task, error) { return domain.Task{Type: "x", Key: "x"}, nil }
+	if id, _, err := s.AddSearch(t.Context(), Search{Title: found[0].Title, Purpose: domain.PurposeMissing, Origin: domain.OriginPerson}, nil, task); err != nil || id != 10 {
+		t.Errorf("search %d, %v", id, err)
+	}
+	own, err := s.AddOwnTitle(t.Context(), media.Title{Kind: media.MediaMovie, Name: "Harbour Voices"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, fresh, err := s.AddDownload(t.Context(), Download{Title: own, Purpose: domain.PurposeMissing, Identity: "c", Release: "C", Origin: domain.OriginPerson}, nil, func(int64) (domain.Task, error) { return domain.Task{Type: "y", Key: "y"}, nil })
+	if err != nil || !fresh || id != 9 {
+		t.Fatalf("download %d %v, %v", id, fresh, err)
+	}
+	if of, err := s.DownloadsOf(t.Context(), own.Kind, own.TMDBID); err != nil || len(of) != 1 || of[0].Title.Name != "Harbour Voices" || of[0].Title.TMDBID != own.TMDBID {
+		t.Errorf("%+v, %v", of, err)
+	}
+	if of, err := s.DownloadsOf(t.Context(), media.MediaMovie, 7); err != nil || len(of) != 2 {
+		t.Errorf("%+v, %v", of, err)
+	}
+	var broken int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM pragma_foreign_key_check`).Scan(&broken); err != nil || broken != 0 {
+		t.Errorf("%d broken references, %v", broken, err)
+	}
+}

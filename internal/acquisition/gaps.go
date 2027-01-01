@@ -38,6 +38,7 @@ type gapTurn struct {
 	fresh    bool
 	first    bool // it was never looked for
 	ahead    int  // see store.GapSearch
+	asks     int  // questions so far
 	settled  bool // somebody has to choose already, or it is being loaded
 	asked    time.Time
 	due      time.Time
@@ -56,7 +57,7 @@ func (d decided) add(episode int, at time.Time) {
 // turnOf says when it is looked for a gap again and how. What has just come out is looked for
 // every day, everything else less and less often.
 func turnOf(g library.OpenGap, v store.GapSearch, done decided, now time.Time) gapTurn {
-	out := gapTurn{gap: g, first: v.AskedAt.IsZero(), asked: v.AskedAt}
+	out := gapTurn{gap: g, first: v.AskedAt.IsZero(), asked: v.AskedAt, asks: v.Asks}
 	parts := g.Episodes
 	if g.Kind == media.MediaMovie {
 		parts = []int{0}
@@ -473,7 +474,7 @@ func (s *Service) searchGap(ctx context.Context, t gapTurn) (pause string, err e
 	if at, ok := g.Released(0); ok && g.Kind == media.MediaMovie {
 		title.Year = at.Year()
 	}
-	run, pause, err := s.askOnce(ctx, title, t.scope, func() error { return s.store.GapAsked(ctx, g.Kind, g.TMDBID, g.Season, t.ahead, s.now()) })
+	run, pause, err := s.askOnce(ctx, title, t.scope, t.asks, func() error { return s.store.GapAsked(ctx, g.Kind, g.TMDBID, g.Season, t.ahead, s.now()) })
 	if err != nil || pause != "" {
 		return pause, err
 	}
@@ -514,10 +515,11 @@ func (s *Service) choices(ctx context.Context, run *searchRun, t gapTurn, dismis
 	fit := func(scope domain.Scope) *store.FoundGap {
 		q := run.search
 		q.Scope, q.Names, q.Report = scope, run.names, run.report
+		q.Asked = run.texts
 		goal := s.goal(ctx, q, profile, nil)
 		var fits []weighedHit
 		for _, h := range run.hits {
-			if v := goal.Assess(h.Name, h.Size, h.ByID); v.Fits && !slices.Contains(dismissed, store.ReleaseKey(h.Name)) {
+			if v := judge(goal, h.Name, h.Size, h.ByID, h.ByTerm); v.Fits && !slices.Contains(dismissed, store.ReleaseKey(h.Name)) {
 				fits = append(fits, weighedHit{h, v})
 			}
 		}

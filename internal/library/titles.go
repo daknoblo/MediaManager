@@ -46,6 +46,63 @@ type List struct {
 	Pages  int
 }
 
+// Known is a title of the inventory, or one that is only wanted so far.
+type Known struct {
+	Listed
+	Wanted bool // on the shared list, but not there
+}
+
+// Known returns everything the inventory knows that somebody may know about, in no order. Only
+// administrators get what is in hidden folders.
+func (s *Service) Known(ctx context.Context, actor domain.Actor) ([]Known, error) {
+	if !actor.Approved() {
+		return nil, domain.ErrForbidden
+	}
+	catalog, err := s.Catalog(ctx)
+	if err != nil {
+		return nil, err
+	}
+	all := make([]Known, 0, len(catalog.Items))
+	for _, item := range catalog.Items {
+		all = append(all, Known{Listed{Kind: strings.ToLower(item.Type), TMDBID: item.TMDBID(), Name: item.Name, Year: item.ProductionYear}, item.WatchOnly})
+	}
+	if s.files == nil {
+		return all, nil
+	}
+	own, err := s.files.Own(ctx, actor)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range own {
+		l := Listed{Kind: f.Kind, TMDBID: f.TMDBID, Name: f.Name, Year: f.Year}
+		if actor.Can(domain.LibraryView) {
+			l.Files = &f
+		}
+		all = append(all, Known{Listed: l})
+	}
+	if !actor.Can(domain.LibraryView) {
+		return all, nil
+	}
+	files, err := s.files.Summaries(ctx, actor)
+	if err != nil {
+		return nil, err
+	}
+	for i := range all {
+		if f, ok := files[media.Key(all[i].Kind, all[i].TMDBID)]; ok && !all[i].Wanted {
+			f.Hidden = false // a media server has the title, so everybody may know it
+			all[i].Files = &f
+			delete(files, media.Key(all[i].Kind, all[i].TMDBID))
+		}
+	}
+	// Administrators also see what is only in hidden folders.
+	for _, f := range files {
+		if f.Hidden && !media.Own(f.TMDBID) {
+			all = append(all, Known{Listed: Listed{Kind: f.Kind, TMDBID: f.TMDBID, Name: f.Name, Year: f.Year, Files: &f}})
+		}
+	}
+	return all, nil
+}
+
 // Titles lists what is owned. Where a title is and what is missing stays with
 // accounts that may see the library.
 func (s *Service) Titles(ctx context.Context, actor domain.Actor, q ListQuery) (List, error) {
@@ -57,52 +114,15 @@ func (s *Service) Titles(ctx context.Context, actor domain.Actor, q ListQuery) (
 		q.Kind = ""
 	}
 	out := List{Query: q}
-	catalog, err := s.Catalog(ctx)
+	known, err := s.Known(ctx, actor)
 	if err != nil {
 		return out, err
 	}
 	needle := strings.ToLower(q.Query)
-	var all []Listed
-	for _, item := range catalog.Items {
-		kind := strings.ToLower(item.Type)
-		if item.WatchOnly || (q.Kind != "" && kind != q.Kind) || !strings.Contains(strings.ToLower(item.Name), needle) {
-			continue
-		}
-		all = append(all, Listed{Kind: kind, TMDBID: item.TMDBID(), Name: item.Name, Year: item.ProductionYear})
-	}
-	if s.files != nil {
-		own, err := s.files.Own(ctx, actor)
-		if err != nil {
-			return out, err
-		}
-		for _, f := range own {
-			if (q.Kind != "" && f.Kind != q.Kind) || !strings.Contains(strings.ToLower(f.Name), needle) {
-				continue
-			}
-			l := Listed{Kind: f.Kind, TMDBID: f.TMDBID, Name: f.Name, Year: f.Year}
-			if actor.Can(domain.LibraryView) {
-				l.Files = &f
-			}
-			all = append(all, l)
-		}
-	}
-	if s.files != nil && actor.Can(domain.LibraryView) {
-		files, err := s.files.Summaries(ctx, actor)
-		if err != nil {
-			return out, err
-		}
-		for i := range all {
-			if f, ok := files[media.Key(all[i].Kind, all[i].TMDBID)]; ok {
-				f.Hidden = false // a media server has the title, so everybody may know it
-				all[i].Files = &f
-				delete(files, media.Key(all[i].Kind, all[i].TMDBID))
-			}
-		}
-		// Administrators also see what is only in hidden folders.
-		for _, f := range files {
-			if f.Hidden && !media.Own(f.TMDBID) && (q.Kind == "" || f.Kind == q.Kind) && strings.Contains(strings.ToLower(f.Name), needle) {
-				all = append(all, Listed{Kind: f.Kind, TMDBID: f.TMDBID, Name: f.Name, Year: f.Year, Files: &f})
-			}
+	all := make([]Listed, 0, len(known))
+	for _, t := range known {
+		if !t.Wanted && (q.Kind == "" || t.Kind == q.Kind) && strings.Contains(strings.ToLower(t.Name), needle) {
+			all = append(all, t.Listed)
 		}
 	}
 	slices.SortStableFunc(all, func(a, b Listed) int {
@@ -123,26 +143,30 @@ func (s *Service) Titles(ctx context.Context, actor domain.Actor, q ListQuery) (
 	from := min((out.Query.Page-1)*size, len(all))
 	out.Titles = all[from:min(len(all), from+size)]
 
-	keys := make([]string, 0, len(out.Titles))
-	entries := make([]media.VirtualEntry, 0, len(out.Titles))
-	for _, t := range out.Titles {
-		keys = append(keys, media.Key(t.Kind, t.TMDBID))
-		entries = append(entries, media.VirtualEntry{Type: t.Kind, TMDBID: t.TMDBID})
-	}
-	posters, err := s.store.Posters(ctx, keys)
+	posters, states, err := s.Details(ctx, actor, out.Titles)
 	if err != nil {
 		return out, err
 	}
-	var states map[string]string
-	if actor.Can(domain.LibraryView) {
-		if states, err = s.states(ctx, entries); err != nil {
-			return out, err
-		}
-	}
 	for i := range out.Titles {
-		out.Titles[i].Poster, out.Titles[i].State = posters[keys[i]], states[keys[i]]
+		key := media.Key(out.Titles[i].Kind, out.Titles[i].TMDBID)
+		out.Titles[i].Poster, out.Titles[i].State = posters[key], states[key]
 	}
 	return out, nil
+}
+
+// Details returns the posters of a few titles and how complete they are, by their keys. The
+// second is empty for people who may not view the library.
+func (s *Service) Details(ctx context.Context, actor domain.Actor, list []Listed) (posters, states map[string]string, err error) {
+	keys := make([]string, 0, len(list))
+	entries := make([]media.VirtualEntry, 0, len(list))
+	for _, t := range list {
+		keys = append(keys, media.Key(t.Kind, t.TMDBID))
+		entries = append(entries, media.VirtualEntry{Type: t.Kind, TMDBID: t.TMDBID})
+	}
+	if posters, err = s.store.Posters(ctx, keys); err == nil && actor.Can(domain.LibraryView) {
+		states, err = s.states(ctx, entries)
+	}
+	return posters, states, err
 }
 
 func (s *Service) states(ctx context.Context, entries []media.VirtualEntry) (map[string]string, error) {

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/daknoblo/MediaManager/internal/acquisition"
+	"github.com/daknoblo/MediaManager/internal/ai"
 	"github.com/daknoblo/MediaManager/internal/audit"
 	"github.com/daknoblo/MediaManager/internal/auth"
 	"github.com/daknoblo/MediaManager/internal/config"
@@ -38,6 +40,8 @@ var downloadErrors = []struct {
 	{acquisition.ErrFiles, "files"},
 	{acquisition.ErrNotConfigured, "notConfigured"},
 	{planning.ErrNotConfigured, "noTMDB"},
+	{acquisition.ErrTerm, "term"},
+	{acquisition.ErrTermNumber, "termNumber"},
 	{acquisition.ErrInvalid, "invalid"},
 	{planning.ErrInvalid, "invalid"},
 	{planning.ErrNotFound, "gone"},
@@ -261,6 +265,7 @@ func (s *Server) releaseData(r *http.Request) (web.ReleaseData, error) {
 	}
 	d := web.ReleaseData{Layout: s.plainLayout(r), All: r.URL.Query().Get("all") == "1", Feedback: downloadsFeedback(r.URL.Query())}
 	d.Result, err = s.acquire.Result(r.Context(), auth.ActorFrom(r.Context()), id)
+	d.Asks = s.acquire.CanAsk()
 	return d, err
 }
 
@@ -315,16 +320,82 @@ func (s *Server) handleStartSearch(w http.ResponseWriter, r *http.Request) {
 	episode, episodeErr := formCount(f, "episode")
 	file, fileErr := formNumber(f, "file")
 	var search int64
+	term, keep := chosenTerm(f)
 	if err = errors.Join(err, seasonErr, episodeErr, fileErr); err == nil {
 		search, err = s.acquire.StartSearch(r.Context(), auth.ActorFrom(r.Context()), acquisition.SearchRequest{Kind: mediaKind(f.Get("kind")), TMDBID: id,
-			Scope: domain.Scope{Season: season, Episode: episode}, Purpose: domain.Purpose(f.Get("purpose")), File: file, Again: f.Get("again") == "1"})
+			Scope: domain.Scope{Season: season, Episode: episode}, Purpose: domain.Purpose(f.Get("purpose")), File: file, Term: term, Keep: keep, Again: f.Get("again") == "1"})
 	}
 	if err != nil {
-		s.finishDownloads(w, r, "/releases", "", "", err)
+		target := "/releases"
+		if from, fromErr := formNumber(f, "from"); fromErr == nil && from > 0 {
+			target += "/" + strconv.FormatInt(from, 10)
+		}
+		s.finishDownloads(w, r, target, "", "", err)
 		return
 	}
 	noteOutcome(r, audit.OK, "search "+strconv.FormatInt(search, 10))
 	http.Redirect(w, r, "/releases/"+strconv.FormatInt(search, 10), http.StatusSeeOther)
+}
+
+// chosenTerm reads what to ask indexers for. A suggestion somebody has pressed comes after the
+// field. Without a change it is an ordinary search, which also asks by number.
+func chosenTerm(f url.Values) (term string, keep bool) {
+	for _, v := range f["term"] {
+		if v = strings.TrimSpace(v); v != "" {
+			term = v
+		}
+	}
+	keep = f.Get("keep") == "1"
+	if !keep && strings.EqualFold(term, strings.TrimSpace(f.Get("plain"))) {
+		term = ""
+	}
+	return term, keep
+}
+
+// handleTermNames suggests terms made of all names TMDB knows for a title.
+func (s *Server) handleTermNames(w http.ResponseWriter, r *http.Request) {
+	s.suggestTerms(w, r, "tmdb", s.acquire.OtherNames)
+}
+
+// handleAskTerm lets a language model suggest terms.
+func (s *Server) handleAskTerm(w http.ResponseWriter, r *http.Request) {
+	s.suggestTerms(w, r, "ai", s.acquire.AskTerm)
+}
+
+func (s *Server) suggestTerms(w http.ResponseWriter, r *http.Request, source string, ask func(context.Context, domain.Actor, int64) ([]string, error)) {
+	d, err := s.releaseData(r)
+	if err != nil {
+		s.downloadsFailed(w, r, err)
+		return
+	}
+	d.Names.Asked = source
+	if d.Names.List, err = ask(r.Context(), auth.ActorFrom(r.Context()), d.Result.ID); err != nil {
+		s.log.Warn("no terms could be suggested", "source", source, "problem", ai.Problem(err))
+		d.Names.Problem = true
+	}
+	if r.Method == http.MethodPost {
+		noteOutcome(r, audit.OK, source)
+	}
+	if r.Header.Get("HX-Request") == "true" {
+		s.renderFragment(w, r, web.TermNames(d))
+		return
+	}
+	d.Layout = s.layout(r, web.NavReleases)
+	s.render(w, r, web.Release(d))
+}
+
+func (s *Server) handleForgetTerm(w http.ResponseWriter, r *http.Request) {
+	f := r.PostForm
+	id, err := formNumber(f, "id")
+	kind := mediaKind(f.Get("kind"))
+	if err == nil {
+		err = s.acquire.ForgetTerm(r.Context(), auth.ActorFrom(r.Context()), kind, id)
+	}
+	target := media.TitlePath(kind, id)
+	if from, fromErr := formNumber(f, "from"); fromErr == nil && from > 0 {
+		target = "/releases/" + strconv.FormatInt(from, 10)
+	}
+	s.finishDownloads(w, r, target, "termForgotten", "", err)
 }
 
 func (s *Server) handleCancelSearch(w http.ResponseWriter, r *http.Request) {
@@ -511,6 +582,18 @@ func (s *Server) handleRevokeToken(w http.ResponseWriter, r *http.Request) {
 }
 
 // searchable reports whether the viewer can look for releases.
+// rememberedTerm returns what somebody has chosen to search for a title by.
+func (s *Server) rememberedTerm(r *http.Request, searchable bool, kind string, id int64) string {
+	if !searchable {
+		return ""
+	}
+	term, err := s.acquire.Remembered(r.Context(), auth.ActorFrom(r.Context()), kind, id)
+	if err != nil {
+		s.log.Error("search term unavailable", "err", err)
+	}
+	return term
+}
+
 func (s *Server) searchable(r *http.Request) bool {
 	if s.acquire == nil || !web.Can(r.Context(), domain.Download) {
 		return false
