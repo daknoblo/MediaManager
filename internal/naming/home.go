@@ -75,6 +75,30 @@ func calledLike(title string, names []string) bool {
 	return slices.ContainsFunc(names, func(name string) bool { return Same(title, name) })
 }
 
+// besideNumber returns the own title of a movie that only has a number of TMDB because its
+// directory has one. The number counts for everything in there, also for what does not belong.
+func besideNumber(file string) (string, int) {
+	parts := strings.Split(compose.Replace(file), "/")
+	last := len(parts) - 1
+	stem := strings.TrimSuffix(parts[last], path.Ext(parts[last]))
+	if tmdbTag.MatchString(stem) {
+		return "", 0
+	}
+	title, year := Title(partDisc.ReplaceAllString(idTag.ReplaceAllString(stem, " "), " "))
+	if title == "" || generic.MatchString(strings.ToLower(title)) {
+		return "", 0
+	}
+	for _, dir := range slices.Backward(parts[:last]) {
+		if tmdbTag.MatchString(dir) {
+			if above, _ := Title(idTag.ReplaceAllString(dir, " ")); Same(above, title) {
+				return "", 0
+			}
+			return title, year
+		}
+	}
+	return "", 0
+}
+
 // SaysOther reports whether the own name of a file is that of another title than the one its
 // directory names. Releases often have short names of their own, so it also counts what the
 // places say where it was before.
@@ -83,6 +107,9 @@ func SaysOther(file string, n domain.FileName, origins []string, names ...string
 	if n.MaybePart > 0 {
 		// "Example Part 2" is not "Example", even if both can be read from the name.
 		own, year = Title(strings.TrimSuffix(path.Base(file), path.Ext(file)))
+	}
+	if own == "" && n.Kind == domain.FileMovie {
+		own, year = besideNumber(file)
 	}
 	if own == "" || calledLike(own, names) {
 		return false

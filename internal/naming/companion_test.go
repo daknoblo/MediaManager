@@ -49,6 +49,9 @@ func TestShared(t *testing.T) {
 		"Show S01E01.mkv": false, "Show S01E01-E02.mkv": false, "Show S01E10 - S01E11.mkv": false, "Show S01E01 1920x1080 x264.mkv": false, "Show S01E01E02.mkv": false,
 		"Show.S01.E01.S01.E02.mkv": false, "Movie.mkv": false, "S02/Show S01E01.mkv": false, "Show 105.mkv": false, "Show 105-106.mkv": false, "Show Staffel 1 - 05 - Title.mkv": false,
 		"Season 1-05.mkv": false, "Show S01E10.Season.Finale.DD5.1.H.264.mkv": false, "1. Staffel Folge 3.mkv": false, "Show S01E01-1080p.mkv": false, "Show 1x10.mkv": false, "S1-720p.mkv": false,
+		"Show S01E05 AAC5.1x264.mkv": false, "Show.S01E05.1080p-S0LITUDE.mkv": false, "Show S01E05-S8N.mkv": false, "Show S01E05 23.97fps.mkv": false, "Show S01E05 3 to 4.mkv": false,
+		"Show S01E05 100 - 200 People.mkv": false, "Show S01E05 20.15 Uhr.mkv": false, "Show S01E05 1.05GB.mkv": false,
+		"Staffel 1 - 2.mkv": true, "Seasons 1 - 2.mkv": true, "Season Two E01.mkv": true, "zweite Staffel Folge 1.mkv": true, "Staffel II.mkv": true, "Temporada 2 - 01.mkv": true,
 		"Show S01E10-S02E01.mkv": true, "Show 1x10-2x01.mkv": true, "Show S01E10S02E01.mkv": true, "Show S01E10+S02E01.mkv": true, "Show S01E10xS02E01.mkv": true,
 		"Staffel 1 Folge 10 - Staffel 2 Folge 1.mkv": true, "Season 1 Episode 10 + Season 2 Episode 1.mkv": true, "Show S01 E10 & S02 E01.mkv": true, "Show S01E10-2x01.mkv": true,
 		"Show S01E10-S02.mkv": true, "Show S01E10 bis 2. Staffel.mkv": true, "Folge 10 + 2. Staffel Folge 1.mkv": true, "Show S01E10 2.01.mkv": true, "Show S01-S02.mkv": true, "Show S01-02.mkv": true,
@@ -57,5 +60,8 @@ func TestShared(t *testing.T) {
 		if Shared(name, 1) != want {
 			t.Errorf("%s: %v", name, !want)
 		}
+	}
+	if Shared("Show S2021E05.mkv", 2021) || !Shared("Show S2021E05-S2022E01.mkv", 2021) {
+		t.Error("seasons that are called like years")
 	}
 }

@@ -23,16 +23,16 @@ type unique struct {
 // deleted together with it. That a media server says so is not enough: it can have taken a
 // remake for the original. Either a person has said it, or the number of TMDB is in the name, or
 // the file is called like the title, and no other title is called the same. names are further
-// names of the title.
-func (s *Service) Certain(ctx context.Context, f *domain.File, names []string) bool {
+// names of the title. An error says that TMDB did not answer, so that nobody knows.
+func (s *Service) Certain(ctx context.Context, f *domain.File, names []string) (bool, error) {
 	if !f.Match.Assigned() || naming.Misplaced(f) || Foreign(f) || f.Unsure {
-		return false
+		return false, nil
 	}
 	if f.Match == domain.FileManual || (f.Name.TMDBID > 0 && f.Name.TMDBID == f.TMDBID) {
-		return true
+		return true, nil
 	}
 	if f.Name.TMDBID > 0 {
-		return false
+		return false, nil
 	}
 	names = append([]string{f.TitleName, f.TitleOriginal}, names...)
 	called := ""
@@ -43,10 +43,10 @@ func (s *Service) Certain(ctx context.Context, f *domain.File, names []string) b
 		}
 	}
 	if called == "" {
-		return false
+		return false, nil
 	}
 	if media.Own(f.TMDBID) {
-		return true // nobody else knows this title
+		return true, nil // nobody else knows this title
 	}
 	year := 0
 	for _, y := range []int{f.Name.Year, f.Name.AltYear, f.Name.OwnYear, f.Name.AboveYear} {
@@ -56,28 +56,28 @@ func (s *Service) Certain(ctx context.Context, f *domain.File, names []string) b
 		}
 	}
 	if year == 0 && f.TitleKind == media.MediaMovie {
-		return false // movies are made again under the same name
+		return false, nil // movies are made again under the same name
 	}
 	return s.only(ctx, f.TitleKind, f.TMDBID, called, year)
 }
 
 // only reports whether TMDB knows exactly one title of this name and year, and that it is this
 // one. Without an answer nothing is certain.
-func (s *Service) only(ctx context.Context, kind string, id int64, name string, year int) bool {
+func (s *Service) only(ctx context.Context, kind string, id int64, name string, year int) (bool, error) {
 	key := kind + "\x00" + strconv.FormatInt(id, 10) + "\x00" + naming.Key(name) + "\x00" + strconv.Itoa(year)
 	s.mu.Lock()
 	known, there := s.uniques[key]
 	s.mu.Unlock()
 	if there && s.now().Sub(known.at) < uniqueFor {
-		return known.ok
+		return known.ok, nil
 	}
 	settings := s.cfg.Get()
 	if settings.TMDB.APIKey == "" {
-		return false
+		return false, nil
 	}
 	same, all, err := everyone(ctx, s.finders(settings), kind, name, year)
 	if err != nil {
-		return false
+		return false, err
 	}
 	now := unique{ok: all && len(same) == 1 && same[id], at: s.now()}
 	s.mu.Lock()
@@ -86,7 +86,7 @@ func (s *Service) only(ctx context.Context, kind string, id int64, name string, 
 		s.uniques = map[string]unique{}
 	}
 	s.uniques[key] = now
-	return now.ok
+	return now.ok, nil
 }
 
 // everyone returns all titles TMDB calls like this in one of the languages, for a year also

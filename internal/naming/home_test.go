@@ -74,6 +74,17 @@ func TestSaysOther(t *testing.T) {
 			t.Errorf("%s from %v: %v", c.file, c.origins, got)
 		}
 	}
+	// A number of TMDB at the directory counts for everything in there, but not if a file says
+	// that it is something else.
+	for file, want := range map[string]bool{
+		"The Example [tmdbid-5]/The Example.mkv": false, "The Example [tmdbid-5]/movie.mkv": false, "The Example [tmdbid-5]/The Example (2001) 1080p.mkv": false,
+		"Das Beispiel [tmdbid-5]/Das Beispiel.mkv": false, "The Example [tmdbid-5]/Another.mkv": true, "The Example [tmdbid-5]/The Example 3.mkv": true,
+		"The Example [tmdbid-5]/Another [tmdbid-5].mkv": false, "The Example (2001) [tmdbid-5]/More/Another.mkv": true, "Somebody [tmdbid-5]/Another.mkv": true, "The Example [tmdbid-5]/The Example CD1.mkv": false,
+	} {
+		if got := SaysOther(file, Parse(domain.RoleMovies, file), nil, "The Example"); got != want {
+			t.Errorf("%s: %v", file, got)
+		}
+	}
 	const second = "The Example Part 2 (2003)/The Example Part 2.mkv"
 	if SaysOther(second, Parse(domain.RoleMovies, second), nil, "The Example Part 2") {
 		t.Error("a number in the title is no other title")

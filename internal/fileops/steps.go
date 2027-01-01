@@ -833,13 +833,16 @@ func (r *runner) end(ctx context.Context, s *domain.Step, allowed func() (bool, 
 			return problemOf(err)
 		}
 		if hidden == absent {
-			if err := r.anchored(ctx, s); err != nil {
-				return err
-			}
 			at, _, err := r.at(ctx, s.Source, s.Stamp, false)
-			switch {
-			case err != nil:
+			if err != nil {
 				return problemOf(err)
+			}
+			if at != match {
+				if err := r.anchored(ctx, s); err != nil {
+					return err
+				}
+			}
+			switch {
 			case at != match && (s.Kind == domain.StepMove || s.Phase == phaseErase):
 				return nil // it is gone; what took its place in the meantime stays
 			case at == absent:
@@ -904,7 +907,7 @@ func (r *runner) end(ctx context.Context, s *domain.Step, allowed func() (bool, 
 			case lookErr != nil:
 				return problemOf(lookErr)
 			case !f.exists:
-				return nil
+				return r.anchored(ctx, s)
 			case disk.Transient(err):
 				continue
 			}
@@ -929,8 +932,10 @@ func placeOf(dir facts) string {
 }
 
 // anchored makes sure that the place of a file is there before anything follows from the file
-// being gone. A drive that is not mounted leaves an empty directory where it was, or none. It can
-// be one below the media folder as well.
+// being gone: a drive that is not mounted leaves an empty directory where it was, or none, or one
+// with a note in it. So it has to be the same directory as in the beginning, and otherwise this
+// waits for it. If the beginning was not noted or the drive has no numbers, a directory with
+// anything in it is enough.
 func (r *runner) anchored(ctx context.Context, s *domain.Step) error {
 	if s.Kind != domain.StepDelete {
 		return nil
@@ -940,16 +945,17 @@ func (r *runner) anchored(ctx context.Context, s *domain.Step) error {
 	if err != nil {
 		return problemOf(err)
 	}
-	if s.Checksum != "" && placeOf(f) == s.Checksum {
+	known := s.Checksum != ""
+	if known && placeOf(f) == s.Checksum {
 		return nil
 	}
-	for !f.exists && dir != r.folder && strings.Contains(dir, "/") {
+	for !known && !f.exists && dir != r.folder && strings.Contains(dir, "/") {
 		dir = path.Dir(dir)
 		if f, err = r.d.look(ctx, dir); err != nil {
 			return problemOf(err)
 		}
 	}
-	if f.exists {
+	if !known && f.exists {
 		if !f.dir {
 			return nil // something else took its place
 		}
@@ -1020,12 +1026,23 @@ func beside(at, token string) string {
 // restore gives a file its name back. If that is taken by now, it gets one next to it
 // that everybody can see. It never gives up: until then nobody else knows about the file.
 func (r *runner) restore(ctx context.Context, s *domain.Step, why string) error {
+	returned := false
 	for range rounds {
 		f, err := r.d.look(ctx, s.Aside)
 		if err != nil {
 			return problemOf(err)
 		}
 		if !f.exists {
+			if !returned { // this time, but perhaps before a restart
+				at, _, err := r.at(ctx, s.Source, s.Stamp, false)
+				if err != nil {
+					return problemOf(err)
+				}
+				returned = at == match
+			}
+			if returned {
+				return stop(why)
+			}
 			if err := r.anchored(ctx, s); err != nil {
 				return err
 			}
@@ -1049,6 +1066,7 @@ func (r *runner) restore(ctx context.Context, s *domain.Step, why string) error 
 			return ctx.Err()
 		}
 		if err == nil {
+			returned = true
 			continue
 		}
 		if err := r.lost(ctx, err); err != nil {

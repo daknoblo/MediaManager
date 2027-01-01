@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"path"
 	"slices"
 	"strconv"
@@ -96,6 +97,10 @@ func (s *Service) collect(ctx context.Context, actor domain.Actor, targets []Tar
 			}
 			at := f.Folder + "/" + f.Path
 			dirSeason, seasonal := naming.Season(path.Base(path.Dir(f.Path)))
+			certain, err := s.Files.Certain(ctx, f, names[t.Key()])
+			if err != nil {
+				return nil, fmt.Errorf("%w: %w", ErrSlow, err)
+			}
 			switch home := homes[f.FolderID]; {
 			case f.Role == domain.RoleDownload:
 				c.removal.leave(at, LeftDownload, f.ID)
@@ -109,7 +114,7 @@ func (s *Service) collect(ctx context.Context, actor domain.Actor, targets []Tar
 			case t.Season != media.AllOf && naming.Shared(f.Path, f.Season):
 				c.removal.leave(at, LeftShared, f.ID)
 			case t.Season != media.AllOf && seasonal && dirSeason != f.Season && f.Match != domain.FileManual,
-				!s.Files.Certain(ctx, f, names[t.Key()]):
+				!certain:
 				c.removal.leave(at, LeftUnsure, f.ID)
 			default:
 				videos = append(videos, f)

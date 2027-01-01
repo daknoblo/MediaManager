@@ -36,9 +36,9 @@ var (
 	ErrNothing = errors.New("no file certainly belongs to the title")
 	// ErrTooMany reports more titles or files than one plan can have.
 	ErrTooMany = errors.New("too much for one plan")
-	// ErrSlow reports that TMDB did not answer in time whether the names are unique. What it has
-	// answered is known the next time.
-	ErrSlow = errors.New("TMDB answers too slowly")
+	// ErrSlow reports that TMDB did not say, or not in time, whether the names are unique. What it
+	// has answered is known the next time.
+	ErrSlow = errors.New("TMDB does not answer")
 	// ErrUnread reports a library that was not read completely the last time.
 	ErrUnread = errors.New("the library was not read completely")
 	// ErrPhrase reports that something else was typed than what was asked for.
@@ -384,7 +384,9 @@ func (s *Service) guard(ctx context.Context, actor domain.Actor, p domain.Plan) 
 	switch {
 	case errors.Is(err, ErrNothing):
 		// What is left has to belong to something of the plan that is gone already.
-	case errors.Is(err, ErrChanged):
+	case ctx.Err() != nil:
+		return "", ctx.Err()
+	case errors.Is(err, ErrChanged), errors.Is(err, ErrSlow):
 		return domain.StopChanged, nil
 	case errors.Is(err, ErrBusy):
 		return domain.StopBusy, nil

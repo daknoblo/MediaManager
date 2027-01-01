@@ -1011,3 +1011,18 @@ func TestPicturesStayWithALink(t *testing.T) {
 		t.Errorf("%q %q", gone(p), f.there())
 	}
 }
+
+// The number of TMDB at a directory counts for all files in it, whatever they are.
+func TestTheNumberOfADirectoryIsNotEnough(t *testing.T) {
+	t.Parallel()
+	const d = "movies/Alien [tmdbid-348]/"
+	stay := []string{d + "More/Prometheus.mkv", d + "Prometheus.de.srt", d + "Prometheus.mkv", d + "poster.jpg"}
+	f := newFixture(t)
+	f.put(append([]string{d + "Alien.mkv"}, stay...)...)
+	f.scan(alien, domain.FileFound, d+"Alien.mkv", d+"Prometheus.mkv", d+"More/Prometheus.mkv")
+	p, r := f.preview(f.person, whole(alien))
+	f.confirm(f.person, p, r, false)
+	if p = f.work(p.ID); p.State != domain.PlanDone || !slices.Equal(f.there(), stay) {
+		t.Errorf("%q %q", gone(p), f.there())
+	}
+}

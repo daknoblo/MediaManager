@@ -2575,7 +2575,7 @@
   "intake.error.nothing": "Keine Datei gehört mit Sicherheit zu diesem Titel, oder es gibt ihn hier nicht. Prüfe die Zuordnung auf den Seiten der Dateien. Es ist nichts passiert.",
   "intake.error.tooMany": "Das ist zu viel auf einmal. Höchstens 20 Titel und 1.500 Dateien je Vorgang. Es ist nichts passiert.",
   "intake.error.unread": "Die Bibliothek wurde zuletzt nicht vollständig gelesen. Lies den Ordner zuerst neu ein. Es ist nichts passiert.",
-  "intake.error.slow": "TMDB antwortet gerade zu langsam, um alle Namen zu prüfen. Versuch es gleich noch einmal oder wähle weniger Titel. Es ist nichts passiert.",
+  "intake.error.slow": "TMDB antwortet gerade nicht oder zu langsam, um alle Namen zu prüfen. Versuch es gleich noch einmal oder wähle weniger Titel. Es ist nichts passiert.",
   "intake.error.phrase": "Die Eingabe stimmt nicht. Es ist nichts passiert.",
   "intake.error.titleBusy": "Mit diesem Titel passiert gerade etwas: ein Download, das Einsortieren, das Einlesen oder eine andere Änderung. Versuche es danach noch einmal. Es ist nichts passiert.",
   "cleanup.hint": "Titel, auf die du vielleicht verzichten kannst, mit dem Grund. Das ist nur eine Liste: Nichts ist ausgewählt, und von selbst wird nie etwas gelöscht.",

@@ -88,13 +88,20 @@ func TestCertain(t *testing.T) {
 		{"xyz.mkv", glass, domain.FileFound, false},                          //
 		{"xyz [tmdbid-1].mkv", glass, domain.FileFound, true},                // the number does
 		{"Glasshouse (2015) [tmdbid-9].mkv", glass, domain.FileFound, false}, // the number is another one
-		{"Tidewater (1999).mkv", tide, domain.FileFound, true},               // the remake is from another year
-		{"Tidewater (2021).mkv", tide, domain.FileFound, false},              // this is the remake
-		{"Two of a Kind (2010).mkv", kind, domain.FileFound, false},          // nobody knows which
-		{"Confessions (2010).mkv", confessions, domain.FileFound, false},     // in the other language there are two
-		{"Everywhere (2012).mkv", everywhere, domain.FileFound, false},       // there are more than were read
-		{"Northbound (2012).mkv", north, domain.FileFound, false},            // years are not counted the same everywhere
-		{"Glasshouse (2015).mkv", glass, domain.FileReview, false},           //
+		{"Glasshouse [tmdbid-1]/Glasshouse.mkv", glass, domain.FileFound, true},
+		{"Glasshouse [tmdbid-1]/movie.mkv", glass, domain.FileFound, true},
+		{"Glasshouse [tmdbid-1]/Tidewater.mkv", glass, domain.FileFound, false},             // the number is that of the directory
+		{"Glasshouse (2015) [tmdbid-1]/More/Tidewater.mkv", glass, domain.FileFound, false}, //
+		{"Ashfall [tmdbid-6]/Season 1/Ashfall S01E01.mkv", ash, domain.FileFound, true},
+		{"Ashfall [tmdbid-6]/Season 1/S01E01.mkv", ash, domain.FileFound, true},
+		{"Ashfall [tmdbid-6]/Season 1/Tidewater S01E01.mkv", ash, domain.FileFound, false},
+		{"Tidewater (1999).mkv", tide, domain.FileFound, true},           // the remake is from another year
+		{"Tidewater (2021).mkv", tide, domain.FileFound, false},          // this is the remake
+		{"Two of a Kind (2010).mkv", kind, domain.FileFound, false},      // nobody knows which
+		{"Confessions (2010).mkv", confessions, domain.FileFound, false}, // in the other language there are two
+		{"Everywhere (2012).mkv", everywhere, domain.FileFound, false},   // there are more than were read
+		{"Northbound (2012).mkv", north, domain.FileFound, false},        // years are not counted the same everywhere
+		{"Glasshouse (2015).mkv", glass, domain.FileReview, false},       //
 		{"Ashfall/Season 1/Ashfall S01E01.mkv", ash, domain.FileFound, true},
 		{"The Office/Season 1/The Office S01E01.mkv", office, domain.FileFound, false}, // there are two
 		{"The Office (2001)/Season 1/The Office S01E01.mkv", office, domain.FileFound, true},
@@ -107,17 +114,17 @@ func TestCertain(t *testing.T) {
 			role = domain.RoleSeries
 		}
 		v := &domain.File{Path: c.path, Role: role, Folder: "x", Name: naming.Parse(role, c.path), Match: c.match, Settled: c.path, TitleKind: c.title.Kind, TMDBID: c.title.TMDBID, TitleName: c.title.Name, TitleOriginal: c.title.OriginalName, TitleYear: c.title.Year}
-		if got := f.Certain(t.Context(), v, nil); got != c.want {
+		if got, err := f.Certain(t.Context(), v, nil); err != nil || got != c.want {
 			t.Errorf("%s as %s (%d), %s: %v", c.path, c.title.Name, c.title.Year, c.match, got)
 		}
 		v.Unsure = true
-		if f.Certain(t.Context(), v, nil) {
+		if sure, _ := f.Certain(t.Context(), v, nil); sure {
 			t.Errorf("%s is certain although several titles have this name", c.path)
 		}
 	}
 	// Without an answer nothing is certain.
 	f.finders, f.uniques = func(config.Settings) []finder { return []finder{broken{}} }, nil
-	if f.Certain(t.Context(), &domain.File{Path: "Glasshouse (2015).mkv", Role: domain.RoleMovies, Name: naming.Parse(domain.RoleMovies, "Glasshouse (2015).mkv"), Match: domain.FileFound, TitleKind: media.MediaMovie, TMDBID: 1, TitleName: "Glasshouse", TitleYear: 2015}, nil) {
+	if sure, err := f.Certain(t.Context(), &domain.File{Path: "Glasshouse (2015).mkv", Role: domain.RoleMovies, Name: naming.Parse(domain.RoleMovies, "Glasshouse (2015).mkv"), Match: domain.FileFound, TitleKind: media.MediaMovie, TMDBID: 1, TitleName: "Glasshouse", TitleYear: 2015}, nil); sure || err == nil {
 		t.Error("certain without TMDB")
 	}
 }

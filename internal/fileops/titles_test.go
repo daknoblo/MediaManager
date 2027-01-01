@@ -497,7 +497,11 @@ func TestTheDriveGoesAwayInTheMiddle(t *testing.T) {
 		restart bool
 		removed bool // the media folder does not exist any more
 		version bool // another version stays
+		unlink  bool // exactly when the file is deleted
+		note    bool // somebody has put a note where the drive is mounted
 	}{
+		"at the last moment":   {at: "movies", steps: alienSteps(), unlink: true},
+		"with a note":          {at: "movies", steps: alienSteps(), restart: true, note: true},
 		"running":              {at: "movies", steps: alienSteps()},
 		"restart":              {at: "movies", steps: alienSteps(), restart: true},
 		"below, running":       {at: "movies/disk1", steps: []domain.Step{flat}},
@@ -525,10 +529,15 @@ func TestTheDriveGoesAwayInTheMiddle(t *testing.T) {
 				if err := errors.Join(os.Rename(at, away), os.Mkdir(at, 0o755)); err != nil {
 					t.Fatal(err)
 				}
+				if c.note {
+					if err := os.WriteFile(filepath.Join(at, "NOT MOUNTED"), nil, 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
 			}
 			gone := false
 			l.drive.fault = func(op, place string, after bool) error {
-				if op == "save" && place == phaseErase && after && !gone {
+				if !gone && ((!c.unlink && op == "save" && place == phaseErase && after) || (c.unlink && op == "unlink" && !after)) {
 					if gone = true; c.restart {
 						panic(crash{})
 					}
@@ -558,14 +567,14 @@ func TestTheDriveGoesAwayInTheMiddle(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			again(5 * 24 * time.Hour)
+			again(20 * time.Hour)
 			if p := l.plan(id); p.State != domain.PlanConfirmed || p.Steps[0].State != domain.StepWorking {
 				t.Fatalf("%+v", p)
 			}
-			if err := errors.Join(os.Remove(at), os.Rename(away, at)); err != nil {
+			if err := errors.Join(os.RemoveAll(at), os.Rename(away, at)); err != nil {
 				t.Fatal(err)
 			}
-			again(6 * 24 * time.Hour)
+			again(22 * time.Hour)
 			if p := l.plan(id); p.State != domain.PlanFailed && !c.version || p.State == domain.PlanConfirmed || (!c.version && !maps.Equal(l.content(), before)) {
 				t.Errorf("%+v\n%v", p, slices.Collect(maps.Keys(l.content())))
 			}
@@ -578,13 +587,14 @@ func TestTheDriveGoesAwayInTheMiddle(t *testing.T) {
 	}
 }
 
-// Nobody waits for a drive for ever, and not at all if only a directory is gone.
+// Nobody waits for a drive for ever, and in a download folder not for long.
 func TestWaitingForADriveEnds(t *testing.T) {
 	for _, c := range []struct {
-		gone string // what is not there any more, or empty
-		late bool
+		gone string // what is not there any more
+		make bool   // but an empty directory
+		old  bool   // begun by a version that did not note the directory
 		want domain.StepState
-	}{{alienDir, false, domain.StepDone}, {"movies", true, domain.StepUnclear}} {
+	}{{alienDir, false, false, domain.StepUnclear}, {"movies", true, false, domain.StepUnclear}, {"movies", true, true, domain.StepUnclear}, {alienDir, false, true, domain.StepDone}} {
 		l := newLibrary(t)
 		l.alien()
 		l.put("movies/Aliens (1986).mkv", 5_000)
@@ -598,21 +608,32 @@ func TestWaitingForADriveEnds(t *testing.T) {
 		if _, crashed := l.attempt(id); !crashed {
 			t.Fatal("no crash")
 		}
+		if c.old {
+			step := l.plan(id).Steps[0]
+			step.Checksum = ""
+			if err := l.st.SaveStep(t.Context(), step); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if err := os.RemoveAll(filepath.Join(l.root, c.gone)); err != nil {
 			t.Fatal(err)
 		}
-		l.start()
-		l.allow("")
-		if c.late {
+		if c.make {
 			if err := os.Mkdir(filepath.Join(l.root, c.gone), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err, _ := l.attempt(id); !tasks.Waits(err) {
+		}
+		l.start()
+		l.allow("")
+		err, _ := l.attempt(id)
+		if c.want == domain.StepUnclear {
+			if !tasks.Waits(err) {
 				t.Fatal(err)
 			}
 			l.now = func() time.Time { return time.Now().Add(strandedFor + time.Hour) }
+			err, _ = l.attempt(id)
 		}
-		if err, _ := l.attempt(id); err != nil {
+		if err != nil {
 			t.Fatal(err)
 		}
 		if p := l.plan(id); p.State == domain.PlanConfirmed || p.Steps[0].State != c.want {

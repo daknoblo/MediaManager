@@ -183,8 +183,10 @@ a schedule. There is no recycle bin.
 **Only what certainly belongs to the title goes:**
 
 - movies and episodes whose assignment you have confirmed, or whose name has the number of TMDB, or is that of the
-  title, if TMDB knows no other title of this name, in neither language and not in the years before and after. Movies need the year as well. That a media server says so is
-  not enough. Everything else is listed as uncertain, with a link to the page where you can confirm it.
+  title, if TMDB knows no other title of this name, in neither language and not in the years before and after.
+  Movies need the year as well. The number at a directory counts for the files in it that are called like the
+  title or say nothing, such as `movie.mkv`. That a media server says so is not enough. Everything else is
+  listed as uncertain, with a link to the page where you can confirm it.
 - subtitles, `.nfo` files, pictures and trailers with exactly the name of such a file, followed by nothing but a
   language or what it is, such as `Example (2015).de.forced.srt`
 - in a directory that is named after the title: pictures and descriptions with the usual names, such as `poster.jpg`,
@@ -203,7 +205,7 @@ only up to the directory of the title. Links are not followed.
 completely, in preview mode, if you lose the permission in between, or if the media are mounted for reading only.
 Then the plan ends, and a file that was about to go gets its name back. Unlike other changes it does not
 go on later. After a restart or a lost connection it goes on only if less than an hour has passed. If a drive goes away in
-the middle, MediaManager waits up to a week to give back a file it had begun with.
+the middle, MediaManager waits for a day to give back a file it had begun with. Later **Library > File changes** offers that.
 
 What was deleted is under **Library > File changes**, and your media servers are told. So that a title does not come back
 as a gap, it is hidden there unless you choose otherwise; **Gaps > Hidden** takes that back. An approved wish comes

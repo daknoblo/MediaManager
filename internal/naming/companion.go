@@ -115,7 +115,7 @@ func Shared(file string, season int) bool {
 // seasonsIn returns the seasons the own name of a file speaks of.
 func seasonsIn(file string) map[int]bool {
 	found := map[int]bool{}
-	name := path.Base(file)
+	name := codec.ReplaceAllString(path.Base(file), " ")
 	add := func(s string) {
 		if n, err := strconv.Atoi(s); err == nil {
 			found[n] = true
@@ -138,6 +138,11 @@ func seasonsIn(file string) map[int]bool {
 			rest = rest[end:]
 		}
 	}
+	for n, form := range seasonWords {
+		if form.MatchString(name) {
+			add(n)
+		}
+	}
 	if m := hundreds.FindStringSubmatch(name); m != nil && m[1] != m[2] {
 		add(m[1])
 		add(m[2])
@@ -145,17 +150,30 @@ func seasonsIn(file string) map[int]bool {
 	return found
 }
 
-const more = `(?:(?:-|–|[\s._]*(?:\+|&|,|und|and|bis|to|et)[\s._]*)([0-9]{1,4})(?:[^0-9p]|$))?`
+// What can stand between two numbers of seasons, and the second one.
+const more = `(?:-|–|[\s._]*(?:\+|&|,|und|and|bis|to|et)[\s._]*)([0-9]{1,4})(?:[^0-9p]|$)`
 
-var everySeason = []*regexp.Regexp{
-	// The mark of a second episode can follow the first one without anything in between.
-	rx(`(?:^|[^a-z]|[0-9]x)s([0-9]{1,4})(?:[^0-9]|$)`),
-	rx(`(?:^|[^a-z])s([0-9]{1,2})` + more),
-	rx(`(?:^|[^0-9a-z])([0-9]{1,2})x[0-9]{2}`),
-	rx(`(?:^|[^0-9a-z.])([0-9]{1,2})\.[0-9]{2}(?:[^0-9.]|\.[^0-9]|$)`),
-	rx(`(?:staffeln?|seasons?|series|saisons?)[\s._-]*([0-9]{1,4})` + more),
-	rx(`(?:^|[^0-9a-z])([0-9]{1,2})(?:\.|st|nd|rd|th|te)[\s._-]*(?:staffel|season|series|saison)`),
-}
+var (
+	codec = rx(`x26[456]`)
+
+	seasonWords = map[string]*regexp.Regexp{"2": seasonWord(`two|zwei|zweite|second|ii`), "3": seasonWord(`three|drei|dritte|third|iii`), "4": seasonWord(`four|vier|vierte|fourth|iv`)}
+
+	everySeason = []*regexp.Regexp{
+		// The mark of a second episode can follow the first one without anything in between.
+		rx(`(?:^|[^a-z]|[0-9]x)s([0-9]{1,4})(?:[^0-9a-z]|e|f|x?s[0-9]|x[0-9]|$)`),
+		rx(`(?:^|[^a-z])s([0-9]{1,2})` + more),
+		rx(`(?:^|[^0-9a-z])([0-9]{1,2})x[0-9]{2}(?:[^0-9]|$)`),
+		rx(`(?:e|x|folge|episode)[\s._-]*[0-9]+[\s._+&-]+([0-9])\.[0-9]{2}(?:[^0-9.a-z]|\.[^0-9]|$)`),
+		rx(`(?:staffeln?|seasons?|series|saisons?|stagion[ei]|temporadas?)[\s._-]*([0-9]{1,4})(?:` + more + `)?`),
+		// "Seasons 1 - 2". "Staffel 1 - 05" has an episode.
+		rx(`(?:staffeln?|seasons?)[\s._-]*([0-9])\s+[-–]\s+([0-9])(?:[^0-9]|$)`),
+		rx(`(?:^|[^0-9a-z])([0-9]{1,2})(?:\.|st|nd|rd|th|te)[\s._-]*(?:staffel|season|series|saison)`),
+	}
+)
 
 // 110-201 are the tenth episode of a season and the first of the next one.
-var hundreds = rx(`(?:^|[^0-9])([1-9])[0-9]{2}[\s._]*[-+&][\s._]*([1-9])[0-9]{2}(?:[^0-9p]|$)`)
+var hundreds = rx(`(?:^|[^0-9])([1-9])[0-9]{2}(?:-|[\s._]*[+&][\s._]*)([1-9])[0-9]{2}(?:[^0-9p]|$)`)
+
+func seasonWord(words string) *regexp.Regexp {
+	return rx(`(?:^|[^\p{L}])(?:` + words + `)[\s._-]*(?:staffel|season)|(?:staffel|season)[\s._-]*(?:` + words + `)(?:[^\p{L}]|$)`)
+}
