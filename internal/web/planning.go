@@ -388,6 +388,7 @@ type TitleData struct {
 	Hiding     Feedback      // about gaps that do not count
 	Move       *sorting.Move // set if files still have the name a person gave the title
 	Linked     bool          // that has just happened
+	Removal    TitleRemoval
 }
 
 // offerKinds orders the kinds of offers on the title page.

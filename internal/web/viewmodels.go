@@ -37,6 +37,7 @@ const (
 	NavAudit        = "audit"
 	NavDashboard    = "dashboard"
 	NavStats        = "stats"
+	NavCleanup      = "cleanup"
 	NavSuggestions  = "suggestions"
 	NavLogs         = "logs"
 	NavSettings     = "settings"

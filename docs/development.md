@@ -97,6 +97,7 @@ bash scripts/network-drive-test.sh   # Samba and the Linux client; needs the ker
 | `internal/naming` | what a file name says: title, episode, cut, part, extra |
 | `internal/probe` | running `ffprobe` with limits |
 | `internal/quality` | comparing versions with the profile |
+| `internal/clearing` | deleting whole titles, what belongs to them, and which ones might go |
 | `internal/usage` | size of the libraries: daily measurement, sums, increase, estimate, import from enhancer |
 | `internal/inventory` | media folders, scan, titles of files, versions, who may see what |
 | `internal/gaps` | comparison of the inventory with the title model |
@@ -145,7 +146,9 @@ a plan of steps (move, delete, remove an empty directory) that somebody was show
 confirmed. `steps.go` stores each phase before the drive is touched and decides from what
 the drive shows, never from what should have happened: an error does not say whether a
 network drive did something. `drive_unix.go` holds the system calls, and none of them can
-overwrite. If you change anything there, run the test that interrupts every access:
+overwrite. Nothing leaves the library without another version that stays, except by a plan of the kind `titles`: only a
+person can make one, `internal/clearing` derives it, and it is derived once more before it is confirmed and before its
+first file goes. If you change anything there, run the test that interrupts every access:
 
 ```bash
 MM_TEST_EVERY=1 go test -timeout 30m ./internal/fileops   # several minutes; without the variable every twentieth

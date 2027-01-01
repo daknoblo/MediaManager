@@ -85,6 +85,7 @@ type Overview struct {
 		Bytes     int64 `json:"bytes" jsonschema:"space gained by replacing and deleting, less what came instead"`
 		Replaced  int64 `json:"replaced_bytes"`
 		Versions  int64 `json:"versions_bytes"`
+		Titles    int64 `json:"titles_bytes" jsonschema:"by deleting whole titles and seasons, which only people can do"`
 		Downloads int64 `json:"downloads_bytes"`
 		Earlier   int64 `json:"earlier_bytes" jsonschema:"with enhancer, taken over from there"`
 	} `json:"space_gained"`
@@ -121,7 +122,7 @@ func (a *Service) overview(ctx context.Context, actor domain.Actor, _ *call, _ e
 		return out, err
 	}
 	g := &out.Gained
-	g.Files, g.Bytes, g.Replaced, g.Versions, g.Downloads, g.Earlier = b.Total().Files, b.Total().Bytes, b.Replaced.Bytes, b.Versions.Bytes, b.Downloads.Bytes, b.Earlier.Bytes
+	g.Files, g.Bytes, g.Replaced, g.Versions, g.Titles, g.Downloads, g.Earlier = b.Total().Files, b.Total().Bytes, b.Replaced.Bytes, b.Versions.Bytes, b.Titles.Bytes, b.Downloads.Bytes, b.Earlier.Bytes
 	d, err := a.Acquisition.Totals(ctx, actor)
 	if err != nil {
 		return out, err

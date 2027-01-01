@@ -55,6 +55,9 @@ const (
 	StopLost        = "lost"        // neither at its place nor at the target
 	StopWhatIf      = "whatIf"      // the preview mode was switched on
 	StopOffline     = "offline"     // the drive does not answer
+	StopBusy        = "busy"        // something else is going on with the title
+	StopExpired     = "expired"     // it waited too long since it was confirmed
+	StopWhole       = "whole"       // another file of the plan was not as shown, so the rest stays
 )
 
 // Survivor is a file that must be there while another one is deleted.
@@ -113,6 +116,9 @@ const (
 	PlanSort     PlanKind = "sort"
 	PlanVersions PlanKind = "versions"
 	PlanDownload PlanKind = "download"
+	// PlanTitles deletes whole titles or seasons: nothing of them stays. Only a person can make
+	// and confirm one, never a program or the application itself.
+	PlanTitles PlanKind = "titles"
 )
 
 // PlanState is how far a plan is.

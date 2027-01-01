@@ -847,3 +847,15 @@ func (s *Service) Hidden(ctx context.Context) (Hidden, error) {
 	}
 	return out, nil
 }
+
+// Known returns every file somebody may know about, as the last scan has found them.
+func (s *Service) Known(ctx context.Context, actor domain.Actor) ([]*domain.File, error) {
+	if !actor.Can(domain.LibraryView) {
+		return nil, domain.ErrForbidden
+	}
+	v, err := s.view(ctx, actor)
+	if err != nil {
+		return nil, err
+	}
+	return v.files, nil
+}

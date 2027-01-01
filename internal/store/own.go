@@ -318,6 +318,10 @@ func (s *Store) LinkOwnTitle(ctx context.Context, id int64, t media.Title) error
 		if _, err := q.ExecContext(ctx, `DELETE FROM search_terms WHERE tmdb_id = ?`, id); err != nil {
 			return fmt.Errorf("store: connect term: %w", err)
 		}
+		// Who wanted to keep it still does.
+		if _, err := q.ExecContext(ctx, `UPDATE OR IGNORE kept_titles SET kind = ?, tmdb_id = ? WHERE tmdb_id = ?`, t.Kind, t.TMDBID, id); err != nil {
+			return fmt.Errorf("store: connect title: %w", err)
+		}
 		return nil
 	})
 }

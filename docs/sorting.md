@@ -164,6 +164,71 @@ neither goes nor counts as the one that stays until you confirm the assignment. 
 not know the length of a title, look twice: two halves of a movie with unusual names can then
 look like two versions.
 
+## Delete whole titles
+
+The page of a title and **Library > Clean up** offer to delete a whole movie, a whole series or one
+season, also of titles TMDB does not know. This needs the module *Delete files* and a person who is signed
+in: programs cannot do it, whatever they are allowed to do otherwise, and nothing is ever deleted by
+a schedule. There is no recycle bin.
+
+1. You see every single file with its size, what stays and why, and who else may mind: an open or approved
+   wish, somebody who still wants the title, or that it is marked to be kept. Nothing has happened yet.
+2. You confirm within 10 minutes. For a whole series, more than 10 files or more than 100 GB you type the
+   title, for several titles the number of files. One plan can have 20 titles and 1,500 files.
+3. Right before the first file goes, MediaManager works out again what belongs to the title and compares
+   every file with what you saw: size, time and parts of its content. If a single one is different, nothing
+   is deleted. Each file is compared once more when its turn comes, and if one is different then,
+   the rest stays.
+
+**Only what certainly belongs to the title goes:**
+
+- movies and episodes whose assignment you have confirmed, or whose name has the number of TMDB, or is that of the
+  title, if TMDB knows no other title of this name. Movies need the year as well. That a media server says so is
+  not enough. Everything else is listed as uncertain, with a link to the page where you can confirm it.
+- subtitles, `.nfo` files, pictures and trailers with exactly the name of such a file, followed by nothing but a
+  language or what it is, such as `Example (2015).de.forced.srt`
+- in a directory that is named after the title and has no other movie or episode: samples, trailers,
+  extras, and pictures with the usual names, such as `poster.jpg`
+
+Directories are never deleted with what is in them. They are removed one by one, only if they are empty and
+only up to the directory of the title. Links are not followed.
+
+**Nothing is deleted** while the title is loaded or sorted, while its library is being read or could not be read
+completely, in preview mode, if you lose the permission in between, or if the media are mounted for reading only.
+Then the plan ends, and a file that was about to go gets its name back. Unlike other changes it does not
+go on later. After a restart or a lost connection it goes on only if less than an hour has passed.
+
+What was deleted is under **Library > File changes**, and your media servers are told. So that a title does not come back
+as a gap, it is hidden there unless you choose otherwise; **Gaps > Hidden** takes that back. An approved wish comes
+first: the title is searched for again.
+
+## Clean up
+
+**Library > Clean up** lists titles you can perhaps do without, each with its reason. Nothing is chosen for you.
+
+| Reason | Means |
+| --- | --- |
+| Watched | you have watched all of it, more than half a year ago |
+| Never watched | you have never watched it and it is there for more than a year |
+| Abandoned | you have begun the series and not gone on for half a year, or dropped it |
+| Rated badly | below 5.5 at TMDB with at least 50 votes, or not for you |
+| Very large | a movie from 30 GB or a series from 150 GB |
+
+*Watched* only ever means you, and nobody sees what others have watched. If your account is not linked with
+Jellyfin or the last answer is older than three days, nothing follows from what you have **not** watched, and the
+page says so.
+
+What you or somebody else still wants is not suggested: a title on a watchlist or marked as *Watching*, a favorite, an open or
+approved wish, a series somebody has watched in the last three months, and everything under *Wanted*. If you delete such
+a title from its own page, you read that somebody else still wants it, but not who, why or how many. With only
+two accounts you can guess who it is, but not what they have done. People who watch with a Jellyfin account that
+is not linked with an account here are unknown to MediaManager.
+
+**Keep** takes a title off the list for everybody and for good, until somebody takes that back under *Kept*.
+Administrators can leave out whole libraries under **Settings > Media folders** with *Never suggest for cleaning up*.
+
+## Delete downloads
+
 Finished downloads are deleted under **Incoming > Queue** with *Delete with files*. That
 includes everything in the directory of the download. If the directory is not named after
 the download or another download ended there as well, the files stay.

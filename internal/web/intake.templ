@@ -607,10 +607,17 @@ templ planBody(d PlanData) {
 		if p.State == domain.PlanConfirmed && p.Problem != "" {
 			<div role="status" class="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">{ t.T("plan.waits." + p.Problem) }</div>
 		}
+		if d.Removal != nil {
+			@removalAbout(t, d)
+		}
 		<section class="card" aria-label={ t.T("plan.steps") }>
 			@planSteps(t, p.Steps)
 		</section>
-		if p.State == domain.PlanOpen && !d.Forbidden && d.Reason == "" {
+		if p.State == domain.PlanOpen && p.Kind == domain.PlanTitles {
+			if !d.Forbidden && d.Reason == "" && d.Removal != nil {
+				@removalConfirm(t, d)
+			}
+		} else if p.State == domain.PlanOpen && !d.Forbidden && d.Reason == "" {
 			<div class="flex flex-wrap gap-2">
 				<form method="post" action={ templ.SafeURL("/plans/" + p.ID + "/confirm") }>
 					@MutationEpoch()
@@ -749,6 +756,9 @@ templ spaceGained(t *i18n.Translator, b fileops.Balance) {
 			@comparisonNumber(t.T("balance.total"), signedSize(t, total.Bytes), plural(t, "files.amount", total.Files))
 			@comparisonNumber(t.T("balance.replaced"), signedSize(t, b.Replaced.Bytes), t.T("balance.replacedHint", b.Replaced.Files))
 			@comparisonNumber(t.T("balance.versions"), signedSize(t, b.Versions.Bytes), plural(t, "files.amount", b.Versions.Files))
+			if b.Titles.Files > 0 {
+				@comparisonNumber(t.T("balance.titles"), signedSize(t, b.Titles.Bytes), plural(t, "files.amount", b.Titles.Files))
+			}
 			@comparisonNumber(t.T("balance.downloads"), signedSize(t, b.Downloads.Bytes), plural(t, "files.amount", b.Downloads.Files))
 			if b.Earlier.Files > 0 {
 				@comparisonNumber(t.T("balance.earlier"), signedSize(t, b.Earlier.Bytes), plural(t, "files.amount", b.Earlier.Files))

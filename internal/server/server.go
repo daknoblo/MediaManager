@@ -22,6 +22,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/ai"
 	"github.com/daknoblo/MediaManager/internal/auth"
 	"github.com/daknoblo/MediaManager/internal/chain"
+	"github.com/daknoblo/MediaManager/internal/clearing"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/fileops"
@@ -66,6 +67,7 @@ type Server struct {
 	changes         *fileops.Files
 	usage           *usage.Service
 	chain           *chain.Service
+	clearing        *clearing.Service
 	finder          *finder.Service
 	sched           *scheduler.Scheduler
 	suggest         *suggest.Service
@@ -101,6 +103,7 @@ type Services struct {
 	Sorting     *sorting.Service
 	Changes     *fileops.Files
 	Chain       *chain.Service
+	Clearing    *clearing.Service
 }
 
 // New constructs a Server.
@@ -123,6 +126,7 @@ func New(cfg *config.Manager, services Services, logs *logbuf.Buffer, catalog *i
 		sorting:  services.Sorting,
 		changes:  services.Changes,
 		chain:    services.Chain,
+		clearing: services.Clearing,
 		logs:     logs,
 		catalog:  catalog,
 		log:      log,

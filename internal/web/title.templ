@@ -145,6 +145,7 @@ templ titleBody(d TitleData) {
 		if len(v.Seasons) > 0 {
 			@titleSeasons(d)
 		}
+		@titleRemoval(t, d.Removal, d.Files)
 		if d.Library != nil {
 			@titleHistory(t, d.History)
 		}

@@ -782,3 +782,54 @@ func TestDownloadsSurviveTitlesOfTheirOwn(t *testing.T) {
 		t.Errorf("%d broken references, %v", broken, err)
 	}
 }
+
+// The journal of changes survives that a plan can also be about whole titles.
+func TestTheJournalSurvivesWholeTitles(t *testing.T) {
+	all, err := loadMigrations(migrationsFS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "mediamanager.db")
+	openAt(t, path, all, 37)
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+        INSERT INTO file_plans(id, kind, ref, actor_type, user_id, actor, concealed, state, created_at, confirmed_at, finished_at, left_at) VALUES
+            ('a', 'versions', '', 'user', 2, 'somebody', 1, 'done', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:01.000Z', '2026-01-01T00:00:02.000Z', NULL),
+            ('b', 'download', 'job', 'system', 0, 'system', 0, 'confirmed', '2026-01-02T00:00:00.000Z', '2026-01-02T00:00:00.000Z', NULL, 'x');
+        INSERT INTO file_steps(plan_id, seq, kind, source, size, state, aside, finished_at) VALUES('a', 0, 'delete', 'movies/a.mkv', 10, 'done', 'movies/.mm-x', '2026-01-01T00:00:02.000Z'), ('b', 0, 'delete', 'in/b.mkv', 20, 'planned', '', NULL);`); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	a, err := s.Plan(t.Context(), "a")
+	if err != nil || a.Kind != domain.PlanVersions || !a.Concealed || a.UserID != 2 || len(a.Steps) != 1 || a.Steps[0].Stamp.Size != 10 || a.Steps[0].Aside == "" {
+		t.Errorf("%+v, %v", a, err)
+	}
+	b, err := s.Plan(t.Context(), "b")
+	if err != nil || b.Kind != domain.PlanDownload || b.Ref != "job" || b.State != domain.PlanConfirmed || len(b.Steps) != 1 {
+		t.Errorf("%+v, %v", b, err)
+	}
+	if err := s.AddPlan(t.Context(), domain.Plan{ID: "c", Kind: domain.PlanTitles, CreatedAt: time.Now()}); err != nil {
+		t.Error(err)
+	}
+	if err := s.AddPlan(t.Context(), domain.Plan{ID: "d", Kind: "anything", CreatedAt: time.Now()}); err == nil {
+		t.Error("any kind is accepted")
+	}
+	// Goes with its plan.
+	if err := s.SaveTitleRemoval(t.Context(), "c", []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`DELETE FROM file_plans WHERE id = 'c'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.TitleRemoval(t.Context(), "c"); !errors.Is(err, domain.ErrNotFound) {
+		t.Error(err)
+	}
+}

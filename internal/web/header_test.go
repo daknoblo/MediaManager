@@ -156,7 +156,7 @@ func TestEveryPageHasOnePlaceInTheMenu(t *testing.T) {
 	want := `start: /
 planning: /discover /suggestions /watchlist /calendar /history /providers /providers/check
 incoming: /progress /wishes /gaps /collection /releases /downloads /intake
-library: /library /files /versions /improvements /changes /stats
+library: /library /files /versions /improvements /cleanup /changes /stats
 admin: /logs /intake/compare /users /audit /settings`
 	if got := list(Viewer{User: admin, Trial: true}); got != want {
 		t.Errorf("administrator:\n%s", got)

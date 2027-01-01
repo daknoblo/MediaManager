@@ -110,6 +110,7 @@ type Service struct {
 	progress  *Progress
 	views     map[bool]*view         // by whether hidden folders are part of it
 	conflicts map[bool]conflictCount // the same
+	uniques   map[string]unique      // names only one title has, see Certain
 }
 
 // Conceal has files of download folders left out for others if they belong to something only
@@ -170,6 +171,7 @@ type FolderState struct {
 	Size        int64
 	Unconfirmed int
 	Waiting     bool // a scan is planned or running
+	Spared      bool // nothing in it is suggested for deletion
 }
 
 // FolderList is what administrators see about the media folders.
@@ -212,6 +214,10 @@ func (s *Service) folderStates(ctx context.Context, actor domain.Actor) ([]Folde
 	if err != nil {
 		return nil, err
 	}
+	spared, err := s.store.SparedFolders(ctx)
+	if err != nil {
+		return nil, err
+	}
 	busy := map[string]bool{}
 	for _, typ := range []string{TaskScan, TaskScanHidden} {
 		open, err := s.store.OpenTasks(ctx, typ)
@@ -227,7 +233,7 @@ func (s *Service) folderStates(ctx context.Context, actor domain.Actor) ([]Folde
 		if f.AdminOnly && !actor.Administrator() {
 			continue
 		}
-		state := FolderState{Folder: f, Waiting: busy[scanKey(f.ID)]}
+		state := FolderState{Folder: f, Waiting: busy[scanKey(f.ID)], Spared: spared[f.ID]}
 		if n := v.folders[f.ID]; n != nil {
 			state.Files, state.Size, state.Unconfirmed = n.files, n.size, n.unconfirmed
 		}

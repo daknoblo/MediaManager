@@ -169,6 +169,7 @@ type OwnTitleData struct {
 	Loading  bool     // somebody can search for releases here
 	Term     string   // what somebody has chosen to search for it by
 	Progress TitleProgressData
+	Removal  TitleRemoval
 }
 
 func (d OwnTitleData) path() string { return media.TitlePath(d.Title.Kind, d.Title.TMDBID) }

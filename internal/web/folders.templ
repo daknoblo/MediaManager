@@ -143,6 +143,12 @@ templ folderCard(t *i18n.Translator, f inventory.FolderState) {
 				<input type="checkbox" class="checkbox" name="hidden" value="1" checked?={ f.AdminOnly }/>
 				{ t.T("folder.hidden") }
 			</label>
+			if f.Role.Library() {
+				<label class="flex min-h-[2.25rem] items-center gap-2" title={ t.T("folder.sparedHint") }>
+					<input type="checkbox" class="checkbox" name="spared" value="1" checked?={ f.Spared }/>
+					{ t.T("folder.spared") }
+				</label>
+			}
 			<button class="btn-ghost" type="submit">{ t.T("users.save") }</button>
 		</form>
 		<details class="text-sm">

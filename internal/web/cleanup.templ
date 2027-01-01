@@ -1,0 +1,293 @@
+package web
+
+import (
+	"strconv"
+	"time"
+
+	"github.com/daknoblo/MediaManager/internal/clearing"
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/i18n"
+	"github.com/daknoblo/MediaManager/internal/inventory"
+	"github.com/daknoblo/MediaManager/internal/media"
+)
+
+templ Cleanup(d CleanupData) {
+	@Page(d.Layout, cleanupBody(d))
+}
+
+templ cleanupBody(d CleanupData) {
+	{{ t, l, q := d.Layout.T, d.List, d.List.Query }}
+	<div class="grid gap-4">
+		<div>
+			<h1 class="text-2xl font-semibold">{ t.T("nav.cleanup") }</h1>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("cleanup.hint") }</p>
+		</div>
+		@intakeFeedback(t, d.Feedback)
+		<nav class="flex flex-wrap gap-2" aria-label={ t.T("nav.cleanup") }>
+			<a class={ "chip", templ.KV("chip-active", !q.Kept) } href={ templ.SafeURL(d.address(func(q *clearing.Query) { q.Kept = false })) }>{ t.T("cleanup.suggested") }</a>
+			<a class={ "chip", templ.KV("chip-active", q.Kept) } href={ templ.SafeURL(d.address(func(q *clearing.Query) { q.Kept, q.Reason = true, "" })) }>{ t.T("cleanup.kept") }</a>
+		</nav>
+		if !q.Kept {
+			<ul class="grid gap-1 text-sm text-slate-400">
+				if l.Blind {
+					<li class="text-amber-200" data-blind>{ t.T("cleanup.blind") }</li>
+				}
+				<li>{ t.T("cleanup.others") }</li>
+				if l.Unread {
+					<li class="text-amber-200" data-unread>{ t.T("cleanup.unread") }</li>
+				}
+				if l.Spared {
+					<li>{ t.T("cleanup.spared") }</li>
+				}
+			</ul>
+		}
+		<form method="get" action="/cleanup" class="card flex flex-wrap items-center gap-2 p-3 text-sm">
+			if q.Kept {
+				<input type="hidden" name="kept" value="1"/>
+			}
+			<select class="select-filter" name="kind" aria-label={ t.T("filter.kind") }>
+				<option value="">{ t.T("cleanup.allKinds") }</option>
+				<option value="movie" selected?={ q.Kind == media.MediaMovie }>{ t.T("filter.movies") }</option>
+				<option value="tv" selected?={ q.Kind == media.MediaSeries }>{ t.T("filter.series") }</option>
+			</select>
+			if !q.Kept {
+				<select class="select-filter" name="reason" aria-label={ t.T("cleanup.reason") }>
+					<option value="">{ t.T("cleanup.allReasons") }</option>
+					for _, r := range clearing.Reasons {
+						<option value={ r } selected?={ r == q.Reason }>{ t.T("cleanup.reason." + r) }</option>
+					}
+				</select>
+			}
+			<label class="flex items-center gap-2">
+				<span>{ t.T("cleanup.from") }</span>
+				<input class="input w-20" type="text" inputmode="decimal" name="min" value={ d.min() } maxlength="8"/>
+				<span>GB</span>
+			</label>
+			<select class="select-filter" name="sort" aria-label={ t.T("common.sortBy") }>
+				for _, s := range []string{clearing.SortSize, clearing.SortSeen, clearing.SortAdded, clearing.SortRating, clearing.SortName} {
+					<option value={ s } selected?={ s == q.Sort }>{ t.T("cleanup.sort." + s) }</option>
+				}
+			</select>
+			<button class="btn-primary" type="submit">{ t.T("files.show") }</button>
+		</form>
+		if len(l.Rows) == 0 {
+			<p class="card text-sm text-slate-300">
+				if q.Kept {
+					{ t.T("cleanup.noneKept") }
+				} else {
+					{ t.T("cleanup.none") }
+				}
+			</p>
+		} else {
+			<form method="post" action="/titles/removal" class="grid gap-3">
+				@MutationEpoch()
+				<input type="hidden" name="back" value={ d.address(func(q *clearing.Query) { q.Page = l.Query.Page }) }/>
+				if q.Kept {
+					<input type="hidden" name="keep" value="0"/>
+				}
+				<div class="flex flex-wrap items-center justify-between gap-2 text-sm">
+					<p data-total={ strconv.Itoa(l.Total) }>{ plural(t, "cleanup.amount", l.Total) } · <span class="font-semibold">{ sizeText(t, l.Bytes) }</span></p>
+					if Can(ctx, domain.Delete) && !q.Kept {
+						@cleanupActions(t)
+					}
+				</div>
+				<ul class="card divide-y divide-slate-800 p-2 sm:p-4">
+					for _, v := range l.Rows {
+						@cleanupRow(t, v, q.Kept)
+					}
+				</ul>
+				if Can(ctx, domain.Delete) && !q.Kept && len(l.Rows) > 8 {
+					<div class="flex flex-wrap justify-end gap-2 text-sm">
+						@cleanupActions(t)
+					</div>
+				}
+			</form>
+			if l.Pages > 1 {
+				@pager(t, q.Page, l.Pages, q.Page < l.Pages, func(n int) string { return d.address(func(q *clearing.Query) { q.Page = n }) })
+			}
+		}
+	</div>
+}
+
+templ cleanupActions(t *i18n.Translator) {
+	<div class="flex flex-wrap items-center gap-2">
+		<button class="btn-ghost" type="submit" formaction="/cleanup/keep">{ t.T("cleanup.keepChosen") }</button>
+		<button class="btn-danger" type="submit">{ t.T("cleanup.deleteChosen") }</button>
+	</div>
+}
+
+templ cleanupRow(t *i18n.Translator, v clearing.Suggestion, kept bool) {
+	{{ id := v.Target.String() }}
+	<li class="flex items-start gap-3 py-3" data-suggestion={ id }>
+		if Can(ctx, domain.Delete) && !kept {
+			<input type="checkbox" class="checkbox mt-1 shrink-0" name="title" value={ id } autocomplete="off" aria-label={ t.T("cleanup.choose", v.Name) }/>
+		}
+		<div class="hidden w-12 shrink-0 sm:block">
+			@poster(v.Poster, v.Kind, "")
+		</div>
+		<div class="grid min-w-0 flex-1 gap-1">
+			<p class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+				<a class="font-medium text-slate-100 [overflow-wrap:anywhere] hover:underline" href={ templ.SafeURL(media.TitlePath(v.Kind, v.TMDBID)) }>{ v.Name }</a>
+				if v.Year > 0 {
+					<span class="text-sm text-slate-400">({ strconv.Itoa(v.Year) })</span>
+				}
+				<span class="text-xs text-slate-500">{ kindLabel(t, v.Kind) }</span>
+				if v.Hidden {
+					@hiddenBadge(t)
+				}
+			</p>
+			<ul class="flex flex-wrap gap-1 text-xs">
+				for _, r := range v.Reasons {
+					<li class="badge" data-reason={ r }>{ cleanupReason(t, v, r) }</li>
+				}
+			</ul>
+			<p class="text-xs text-slate-500">
+				{ plural(t, "files.amount", v.Files) }
+				if !v.Since.IsZero() {
+					· { t.T("cleanup.since", fullDate(t, v.Since.Format(time.DateOnly))) }
+				}
+			</p>
+		</div>
+		<div class="grid shrink-0 justify-items-end gap-2 text-sm">
+			<span class="whitespace-nowrap font-semibold">{ sizeText(t, v.Bytes) }</span>
+			if Can(ctx, domain.Delete) {
+				<button class="btn-ghost text-xs" type="submit" formaction="/cleanup/keep" name="only" value={ id }>
+					if kept {
+						{ t.T("cleanup.release") }
+					} else {
+						{ t.T("cleanup.keep") }
+					}
+				</button>
+			}
+		</div>
+	</li>
+}
+
+// titleRemoval offers to delete a title or one of its seasons. Every button only shows a plan.
+templ titleRemoval(t *i18n.Translator, v TitleRemoval, files inventory.TitleFiles) {
+	if v.Allowed && inLibrary(files) {
+		<section class="card grid gap-3" id="removal" aria-labelledby="removal-title" data-removal>
+			<h2 id="removal-title" class="font-semibold">{ t.T("cleanup.title") }</h2>
+			<p class="text-sm text-slate-400">{ t.T("cleanup.titleHint") }</p>
+			<form method="post" action="/titles/removal" class="flex flex-wrap gap-2">
+				@MutationEpoch()
+				<button class="btn-danger" type="submit" name="title" value={ v.Target.String() }>
+					if v.Kind == media.MediaSeries {
+						{ t.T("cleanup.deleteSeries") }
+					} else {
+						{ t.T("cleanup.deleteMovie") }
+					}
+				</button>
+				if seasons := seasonsThere(files); len(seasons) > 1 {
+					<details class="w-full text-sm">
+						<summary class="cursor-pointer text-slate-400">{ t.T("cleanup.oneSeason") }</summary>
+						<div class="mt-2 flex flex-wrap gap-2">
+							for _, n := range seasons {
+								<button class="btn-ghost" type="submit" name="title" value={ clearing.Target{Kind: v.Kind, TMDBID: v.TMDBID, Season: n}.String() }>{ seasonText(t, n) } …</button>
+							}
+						</div>
+					</details>
+				}
+			</form>
+			<form method="post" action="/cleanup/keep" class="flex flex-wrap items-center gap-2 text-sm">
+				@MutationEpoch()
+				<input type="hidden" name="title" value={ v.Target.String() }/>
+				<input type="hidden" name="back" value={ media.TitlePath(v.Kind, v.TMDBID) }/>
+				if v.Kept {
+					<input type="hidden" name="keep" value="0"/>
+					<span class="text-slate-300">{ t.T("cleanup.isKept") }</span>
+					<button class="btn-ghost" type="submit">{ t.T("cleanup.release") }</button>
+				} else {
+					<button class="btn-ghost" type="submit">{ t.T("cleanup.keep") }</button>
+					<span class="text-slate-400">{ t.T("cleanup.keepHint") }</span>
+				}
+			</form>
+		</section>
+	}
+}
+
+// removalAbout says what a plan for whole titles is about, before its files.
+templ removalAbout(t *i18n.Translator, d PlanData) {
+	{{ r := *d.Removal }}
+	{{ files, bytes := removalTotal(r) }}
+	<section class="card grid gap-3" aria-labelledby="removal-about" data-files={ strconv.Itoa(files) }>
+		<h2 id="removal-about" class="text-lg font-semibold">{ plural(t, "files.amount", files) } · { sizeText(t, bytes) }</h2>
+		<ul class="grid gap-3">
+			for _, v := range r.Titles {
+				<li class="grid gap-1 text-sm">
+					<p class="flex flex-wrap items-baseline gap-x-2">
+						<a class="font-medium hover:underline" href={ templ.SafeURL(media.TitlePath(v.Kind, v.TMDBID)) }>{ removalName(t, v) }</a>
+						<span class="text-xs text-slate-400">{ plural(t, "files.amount", v.Files) } · { sizeText(t, v.Bytes) }</span>
+					</p>
+					if d.Plan.State == domain.PlanOpen && len(v.Warnings) > 0 {
+						<ul class="grid gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-200">
+							for _, w := range v.Warnings {
+								<li data-warning={ w }>{ t.T("cleanup.warn." + w) }</li>
+							}
+						</ul>
+					}
+				</li>
+			}
+		</ul>
+		if d.Plan.State == domain.PlanOpen && r.Unread {
+			<p class="text-sm text-amber-200" data-unread>{ t.T("cleanup.unreadPlan") }</p>
+		}
+	</section>
+	if len(r.Left) > 0 {
+		<section class="card grid gap-2" aria-labelledby="removal-left">
+			<h2 id="removal-left" class="font-semibold">{ t.T("cleanup.left") }</h2>
+			<p class="text-sm text-slate-400">{ t.T("cleanup.leftHint") }</p>
+			<ul class="divide-y divide-slate-800 text-sm">
+				for _, v := range r.Left {
+					<li class="grid gap-0.5 py-2" data-left={ v.Reason }>
+						<span class="[overflow-wrap:anywhere]">
+							if v.File > 0 {
+								<a class="hover:underline" href={ templ.SafeURL(filePath(v.File)) }>{ v.Path }</a>
+							} else {
+								{ v.Path }
+							}
+						</span>
+						<span class="text-xs text-slate-400">{ t.T("cleanup.left." + v.Reason) }</span>
+					</li>
+				}
+			</ul>
+			if r.More > 0 {
+				<p class="text-sm text-slate-400">{ t.T("cleanup.leftMore", r.More) }</p>
+			}
+		</section>
+	}
+}
+
+// removalConfirm asks for the confirmation. What has to be typed is no protection against
+// others, but against a click too much.
+templ removalConfirm(t *i18n.Translator, d PlanData) {
+	{{ r := *d.Removal }}
+	<form method="post" action={ templ.SafeURL("/plans/" + d.Plan.ID + "/titles") } class="card grid gap-3 border-rose-500/40" data-confirm-titles>
+		@MutationEpoch()
+		<p class="text-sm font-medium text-rose-200">{ t.T("cleanup.final") }</p>
+		if removalHides(r) {
+			<label class="flex items-start gap-2 text-sm">
+				<input type="checkbox" class="checkbox mt-0.5" name="hide" value="1" checked autocomplete="off"/>
+				<span>{ t.T("cleanup.hide") } <span class="text-slate-400">{ t.T("cleanup.hideHint") }</span></span>
+			</label>
+		}
+		if r.Phrase != "" {
+			<label class="grid gap-1 text-sm">
+				<span>
+					if len(r.Titles) > 1 {
+						{ t.T("cleanup.typeNumber") }
+					} else {
+						{ t.T("cleanup.typeTitle") }
+					}
+					<strong class="select-all text-slate-100">{ r.Phrase }</strong>
+				</span>
+				<input class="input max-w-md" type="text" name="typed" required autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="400"/>
+			</label>
+		}
+		<div class="flex flex-wrap gap-2">
+			<button class="btn-danger" type="submit">{ t.T("plan.confirmDelete") }</button>
+			<a class="btn-ghost" href={ templ.SafeURL(d.back()) }>{ t.T("plan.cancel") }</a>
+		</div>
+		<p class="text-xs text-slate-500">{ t.T("cleanup.valid") }</p>
+	</form>
+}

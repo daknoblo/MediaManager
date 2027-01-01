@@ -18,6 +18,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/ai"
 	"github.com/daknoblo/MediaManager/internal/api"
 	"github.com/daknoblo/MediaManager/internal/chain"
+	"github.com/daknoblo/MediaManager/internal/clearing"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/disk"
 	"github.com/daknoblo/MediaManager/internal/fileops"
@@ -157,7 +158,10 @@ func New(o Options) (_ *App, err error) {
 
 	ways := chain.New(chain.Parts{Acquisition: acquire, Sorting: sorter, Files: files, Library: lib, Titles: model, Wishes: wish, Changes: changes})
 
+	clear := clearing.New(clearing.Parts{Config: cfg, Store: st, Disk: reader, Files: files, Library: lib, Changes: changes, Acquisition: acquire, Sorting: sorter, Log: logger})
+
 	services := server.Services{
+		Clearing:    clear,
 		Usage:       usage.New(st, files, changes, reader, queue, logger),
 		Files:       files,
 		Library:     lib,

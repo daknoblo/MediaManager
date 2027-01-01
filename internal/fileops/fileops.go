@@ -27,9 +27,10 @@ const (
 	Remove   Action = "remove"   // take a job off the queue, its files stay
 	Delete   Action = "delete"   // take a job off the queue together with its files
 
-	MoveFile   Action = "file.move"     // sort a file into the library
-	DeleteFile Action = "file.delete"   // delete a media file for good
-	Rescan     Action = "server.rescan" // have media servers read their libraries again
+	MoveFile    Action = "file.move"     // sort a file into the library
+	DeleteFile  Action = "file.delete"   // delete a media file for good
+	DeleteTitle Action = "title.delete"  // delete all files of a title
+	Rescan      Action = "server.rescan" // have media servers read their libraries again
 )
 
 // Reasons why something is only shown.
@@ -73,6 +74,9 @@ func allowed(actor domain.Actor, a Action) bool {
 		return actor.Can(domain.Sort)
 	case DeleteFile:
 		return actor.Can(domain.Delete)
+	case DeleteTitle:
+		// Only somebody who is signed in, whatever a program is allowed to do otherwise.
+		return actor.Type == domain.ActorUser && actor.Can(domain.Delete) && actor.Can(domain.LibraryView)
 	default:
 		return false
 	}

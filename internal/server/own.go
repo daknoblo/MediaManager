@@ -154,6 +154,7 @@ func (s *Server) handleOwnTitle(w http.ResponseWriter, r *http.Request) {
 	}
 	if actor.Can(domain.LibraryView) {
 		d.Files = files
+		d.Removal = s.removal(ctx, actor, title.Kind, title.TMDBID)
 		if s.chain != nil {
 			if d.History, err = s.chain.History(ctx, actor, title.Kind, title.TMDBID); err != nil {
 				s.log.Error("history of a title unavailable", "err", err)

@@ -33,7 +33,7 @@ none.
 | View the library | files and versions, servers and libraries of a title, gaps, statistics, downloads, activity |
 | Sort | start scans and background jobs, assign unclear files, [sort downloads](sorting.md), ask the AI about versions |
 | Manage downloads | [search for releases, load them and control SABnzbd](downloads.md); add and remove titles under *Wanted*; [hide gaps](planning.md#hide-gaps) |
-| Delete files | [delete versions](sorting.md#delete-versions), replace files when sorting, delete downloads with their files (needs *Manage downloads* as well). What is deleted is gone for good. |
+| Delete files | [delete versions](sorting.md#delete-versions) and [whole titles](sorting.md#delete-whole-titles), replace files when sorting, delete downloads with their files (needs *Manage downloads* as well). What is deleted is gone for good. |
 | Wishes | [wish](planning.md#wishes) for movies, series and seasons |
 | Approve wishes | see the wishes of everybody and decide about them |
 

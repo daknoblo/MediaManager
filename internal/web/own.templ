@@ -254,7 +254,8 @@ templ ownTitleBody(d OwnTitleData) {
 			</section>
 		}
 		if Can(ctx, domain.LibraryView) {
-			@titleHistory(t, d.History)
+			@titleRemoval(t, d.Removal, d.Files)
+		@titleHistory(t, d.History)
 		}
 	</article>
 }

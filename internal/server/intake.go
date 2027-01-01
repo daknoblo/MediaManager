@@ -12,6 +12,7 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/audit"
 	"github.com/daknoblo/MediaManager/internal/auth"
+	"github.com/daknoblo/MediaManager/internal/clearing"
 	"github.com/daknoblo/MediaManager/internal/disk"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/fileops"
@@ -31,6 +32,14 @@ var intakeErrors = []struct {
 	err  error
 	code string
 }{
+	{clearing.ErrNothing, "nothing"},
+	{clearing.ErrTooMany, "tooMany"},
+	{clearing.ErrUnread, "unread"},
+	{clearing.ErrPhrase, "phrase"},
+	{clearing.ErrChanged, "changed"},
+	{clearing.ErrBusy, "titleBusy"},
+	{clearing.ErrInvalid, "invalid"},
+	{fileops.ErrMisplaced, "misplaced"},
 	{sorting.ErrChanged, "changed"},
 	{fileops.ErrStale, "stale"},
 	{sorting.ErrLast, "last"},
@@ -318,9 +327,20 @@ func (s *Server) handlePlan(w http.ResponseWriter, r *http.Request) {
 		}
 		d.Forbidden = err != nil
 	}
+	if plan.Kind == domain.PlanTitles && s.clearing != nil {
+		about, err := s.clearing.Removal(ctx, plan.ID)
+		if err != nil {
+			s.intakeFailed(w, r, err)
+			return
+		}
+		d.Removal = &about
+	}
 	nav := web.NavChanges
 	if plan.State == domain.PlanOpen && plan.Kind == domain.PlanVersions {
 		nav = web.NavVersions
+	}
+	if plan.State == domain.PlanOpen && plan.Kind == domain.PlanTitles {
+		nav = web.NavCleanup
 	}
 	d.Layout = s.layout(r, nav)
 	s.render(w, r, web.Plan(d))

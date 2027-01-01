@@ -183,6 +183,9 @@ paths:
                         type: "integer"
                       replaced_bytes:
                         type: "integer"
+                      titles_bytes:
+                        description: "by deleting whole titles and seasons, which only people can do"
+                        type: "integer"
                       versions_bytes:
                         type: "integer"
                     required:
@@ -190,6 +193,7 @@ paths:
                       - "bytes"
                       - "replaced_bytes"
                       - "versions_bytes"
+                      - "titles_bytes"
                       - "downloads_bytes"
                       - "earlier_bytes"
                     type: "object"
