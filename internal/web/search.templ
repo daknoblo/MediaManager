@@ -71,7 +71,9 @@ templ hitBadges(t *i18n.Translator, h finder.Hit) {
 	}
 	switch h.State {
 		case finder.There:
-			<span class="badge bg-emerald-500/20 text-emerald-200">{ t.T("find.there") }</span>
+			if h.Has == nil || !*h.Has {
+				<span class="badge bg-emerald-500/20 text-emerald-200">{ t.T("find.there") }</span>
+			}
 		case finder.Partly:
 			<span class="badge bg-amber-500/20 text-amber-200">{ t.T("find.partly") }</span>
 		case finder.Wanted:
@@ -82,7 +84,7 @@ templ hitBadges(t *i18n.Translator, h finder.Hit) {
 			}
 	}
 	if h.Way != nil {
-		<span title={ t.T("nav.progress") }>
+		<span class="flex" title={ t.T("nav.progress") }>
 			@chainBadge(t, *h.Way)
 		</span>
 	} else if h.Wished {
