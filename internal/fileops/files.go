@@ -366,7 +366,10 @@ func (f *Files) misplaced(ctx context.Context, steps []domain.Step, s domain.Ste
 		if v != nil && (naming.Misplaced(v) || changedSince(v, about, true)) {
 			return true, nil
 		}
-		if v != nil && v.Role.Library() && v.Match.Assigned() {
+		switch {
+		case v == nil || !v.Role.Library():
+			same = append(same, &domain.File{Match: domain.FileManual}) // what is sorted in has the name of the title
+		case v.Match.Assigned():
 			same = append(same, v)
 		}
 	}

@@ -161,7 +161,8 @@ be examined and is about as long as the title always remains. Right before a fil
 deleted, MediaManager checks again that it is still the file you saw, that the one that
 stays is there, and that their names do not say different years. A file whose [title is uncertain](files.md#assigned-but-not-certain)
 neither goes nor counts as the one that stays until you confirm the assignment. The same is true if a file is called
-like something else than its title and the others, such as a spin-off in the directory of its series, or has two titles in its name. If TMDB does
+like something else than its title and the others, such as a spin-off in the directory of its series, or has two titles in its name. A
+translation is only known if it is the one in your language or the original. If TMDB does
 not know the length of a title, look twice: two halves of a movie with unusual names can then
 look like two versions.
 

@@ -209,19 +209,31 @@ func Misplaced(f *domain.File) bool {
 }
 
 // Differ reports whether some files that count as the same title are called differently: one like
-// the title, or a person has said so, and another one like something else. If all of them have
-// another name, it can be a translation nobody here knows, and so can one with the year of the title.
+// the title, or a person has said so, and another one like something else, or two of them like
+// different things. If all have the same other name, it is a translation nobody here knows. One
+// beside the known name cannot be told from a sequel or a spin-off, so a person has to.
 func Differ(files []*domain.File) bool {
-	like, other := false, false
+	like, other := false, ""
 	for _, f := range files {
-		names := []string{f.TitleName, f.TitleOriginal}
-		switch {
-		case f.Match == domain.FileManual || calledLike(f.Name.Title, names) || calledLike(f.Name.AltTitle, names):
-			like = true
-		case f.Name.Year > 0 && f.TitleYear > 0 && near(f.Name.Year, f.TitleYear), f.Name.Title == "", !f.Name.Kind.Main(), media.Own(f.TMDBID):
+		switch name := Otherwise(f); {
+		case name == "":
+			like = like || f.Match == domain.FileManual || calledLike(f.Name.Title, []string{f.TitleName, f.TitleOriginal}) || calledLike(f.Name.AltTitle, []string{f.TitleName, f.TitleOriginal})
+		case other != "" && !Same(name, other):
+			return true
 		default:
-			other = other || len(f.Origins) == 0 || !Supports(f.Role, f.Origins[0], f.TMDBID, names...)
+			other = name
 		}
 	}
-	return like && other
+	return like && other != ""
+}
+
+// Otherwise returns the title a file is called like, if it is another one than the one it was
+// assigned to without a person.
+func Otherwise(f *domain.File) string {
+	names := []string{f.TitleName, f.TitleOriginal}
+	if f.Match == domain.FileManual || media.Own(f.TMDBID) || !f.Name.Kind.Main() || calledLike(f.Name.Title, names) || calledLike(f.Name.AltTitle, names) ||
+		(len(f.Origins) > 0 && Supports(f.Role, f.Origins[0], f.TMDBID, names...)) {
+		return ""
+	}
+	return f.Name.Title
 }

@@ -196,14 +196,15 @@ func TestDiffer(t *testing.T) {
 		files []*domain.File
 		want  bool
 	}{
-		"a spin-off":                  {[]*domain.File{plain, spin}, true},
-		"a person has said so":        {[]*domain.File{plain, file("Ashfall/Embers/Season 1/S01E01.mkv", domain.FileManual)}, false},
-		"a person, and another name":  {[]*domain.File{file("x/Season 1/S01E01.mkv", domain.FileManual), spin}, true},
-		"the same":                    {[]*domain.File{plain, file("Aschefall/Season 1/S01E01.mkv", domain.FileFound)}, false},
-		"all in another language":     {[]*domain.File{file("Cendres/Season 1/S01E01.mkv", domain.FileFound), file("Cendres/Season 1/S01E01 1080p.mkv", domain.FileFound)}, false},
-		"a translation with its year": {[]*domain.File{plain, file("Cendres (2018)/Season 1/S01E01.mkv", domain.FileFound)}, false},
-		"only one":                    {[]*domain.File{spin}, false},
-		"the download said it":        {[]*domain.File{plain, file("Embers/S01E01.mkv", domain.FileFound, "Ashfall.S01.1080p-GRP/Ashfall.S01E01.mkv")}, false},
+		"a spin-off":                 {[]*domain.File{plain, spin}, true},
+		"a person has said so":       {[]*domain.File{plain, file("Ashfall/Embers/Season 1/S01E01.mkv", domain.FileManual)}, false},
+		"a person, and another name": {[]*domain.File{file("x/Season 1/S01E01.mkv", domain.FileManual), spin}, true},
+		"the same":                   {[]*domain.File{plain, file("Aschefall/Season 1/S01E01.mkv", domain.FileFound)}, false},
+		"all in another language":    {[]*domain.File{file("Cendres/Season 1/S01E01.mkv", domain.FileFound), file("Cendres/Season 1/S01E01 1080p.mkv", domain.FileFound)}, false},
+		"a year proves nothing":      {[]*domain.File{plain, file("Ashfall/Embers (2018)/Season 1/S01E01.mkv", domain.FileFound)}, true},
+		"two other names":            {[]*domain.File{file("Cendres/Season 1/S01E01.mkv", domain.FileFound), file("Cendres/Embers/Season 1/S01E01.mkv", domain.FileFound)}, true},
+		"only one":                   {[]*domain.File{spin}, false},
+		"the download said it":       {[]*domain.File{plain, file("Embers/S01E01.mkv", domain.FileFound, "Ashfall.S01.1080p-GRP/Ashfall.S01E01.mkv")}, false},
 	} {
 		if got := Differ(c.files); got != c.want {
 			t.Errorf("%s: %v", name, got)

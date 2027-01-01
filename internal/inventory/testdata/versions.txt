@@ -28,7 +28,8 @@ H | 11 | movies | Kite Season (2003)/Kite Season (2003) 1080p.mkv | 6.4 | 1920x1
 H | 11 | movies | Kite Season (2003)/Kite Season (2003) 720p.mkv | 2.4 | unread | | | |
 - | 12 | movies | Harbour (1990).mkv | 4.0 | 1920x1080 | h264 | sdr | 90 | en
 - | 13 | movies | Harbour (2013).mkv | 4.4 | 1920x1080 | h264 | sdr | 104 | en
-K* | 14 | movies | Der letzte Zug (2002)/Der letzte Zug (2002) 1080p x265.mkv | 3.3 | 1920x1080 | hevc | sdr | 96 | de
+# Nobody here knows that this is a translation, so a person has to say it.
+K | 14 | movies | Der letzte Zug (2002)/Der letzte Zug (2002) 1080p x265.mkv | 3.3 | 1920x1080 | hevc | sdr | 96 | de
 K | 14 | movies | The Last Train (2002)/The Last Train (2002) 1080p.mkv | 7.0 | 1920x1080 | h264 | sdr | 96 | en
 L* | 15 | movies | Anvil (2008)/Anvil (2008) 1080p.mkv | 5.0 | 1920x1080 | h264 | sdr | 102 | de,en
 L | 15 | movies | Anvil (2008)/Anvil (2008) 1080p copy.mkv | 4.9 | 1920x1080 | h264 | sdr | 102 | en
