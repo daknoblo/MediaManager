@@ -34,8 +34,8 @@ type Receipt struct {
 // Confirm loads a release somebody has chosen. Asking for the same release twice
 // leads to the same download.
 func (s *Service) Confirm(ctx context.Context, actor domain.Actor, hit int64, again bool) (Receipt, error) {
-	if !actor.Can(domain.Download) || !actor.Approved() {
-		return Receipt{}, domain.ErrForbidden
+	if actor.Type == domain.ActorSystem || !actor.Can(domain.Download) || !actor.Approved() {
+		return Receipt{}, domain.ErrForbidden // nothing is ever loaded without somebody choosing it
 	}
 	h, err := s.store.Hit(ctx, hit)
 	if err != nil {
@@ -84,7 +84,7 @@ func (s *Service) Confirm(ctx context.Context, actor domain.Actor, hit int64, ag
 			return out, ErrLoaded
 		}
 	}
-	if s.now().Sub(q.FinishedAt) > hitsUsable {
+	if !s.usable(q) {
 		return out, ErrStale
 	}
 	if out.Reason, err = s.ops.Decide(actor, fileops.Submit); err != nil || out.Reason != "" {

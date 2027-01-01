@@ -71,6 +71,39 @@ includes what other programs use through the same Prowlarr.
 - Before each hand-over the download limit is checked. If nothing is left, the download
   waits and continues by itself.
 
+## Regular search for gaps
+
+As soon as Prowlarr is set up, MediaManager looks for some of the [gaps](planning.md#gaps) every
+day. **Nothing is ever loaded by itself**, neither for administrators nor for programs: what fits
+waits until somebody with the module *Manage downloads* chooses and confirms it. Administrators
+turn it off or change the amount under **Administration > Settings > Downloads** (20 movies and
+seasons per day to begin with, 200 at most).
+
+- New episodes and titles under **Wanted** come first, then older gaps one after the other, the
+  one it is longest ago for first. However much is new, every fourth question is for an older one.
+- What is not out yet is not searched for. From the day after the release on it is asked for every
+  day for two weeks, then after 7, 14 and 30 days and from then on every 60 days.
+- If only a few episodes of a season are missing, it asks for the season and for each episode in
+  turn, because indexers without IDs only find single episodes by their number. The pauses get
+  longer once every episode had its turn.
+- Every movie and every season costs one request at each indexer. The
+  [limits](#limits-of-the-indexers) are kept together with the scheduled check, wishes and
+  searches by hand: the last 10 % always stay free, or your reserve if it is larger, and wishes and
+  people come first. A restart or a lost answer gives nothing back.
+- It leaves out what is [hidden](planning.md#hide-gaps), titles without TMDB, what the
+  search for an approved wish or a download takes care of, and what the last comparison could not check.
+
+With 160 gaps and 20 a day the first round takes about 9 days, or 12 if there are always five new
+episodes as well. **Incoming > Gaps** shows how far it is and when it goes on, for people who
+manage downloads or approve wishes.
+
+What was found is under **Incoming > On the way**, under *Up to you*, and under **Incoming > Search
+results** with the reasons for each release. If much of a season is missing, a release of the
+whole season is suggested instead of its episodes; several episodes of a season are one entry.
+*None of these* drops the releases for good, and the search for others goes on. A result can be
+used for 30 days. It disappears once the title is there or hidden. Searching goes on in
+[preview mode](sorting.md#start-with-a-preview).
+
 ## Scheduled check
 
 MediaManager can look regularly whether the indexers have something smaller or better than

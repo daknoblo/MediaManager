@@ -31,7 +31,7 @@ func (a *Service) operations() []*Op {
 		define(Op{Name: "get_title", Route: "GET /titles/{type}/{tmdb_id}", Title: "One title", Access: Approved,
 			Description: "Everything about one movie or series: seasons and what is there of them, gaps, files with their quality, downloads, and how far everything is on its way."}, kind, a.title),
 		define(Op{Name: "list_gaps", Route: "GET /gaps", Title: "What is missing", Access: domain.LibraryView,
-			Description: "Missing seasons, episodes and movies of a series of movies. Continue with search_releases."}, anyKind, a.listGaps),
+			Description: "Missing seasons, episodes and movies of a series of movies, without what people have hidden. MediaManager looks for some of them every day by itself and loads nothing: progress says if there is something to choose. Continue with search_releases."}, anyKind, a.listGaps),
 		define(Op{Name: "list_files", Route: "GET /files", Title: "Files", Access: domain.LibraryView,
 			Description: "Video files of the media folders with resolution, codec, dynamic range, audio and size."},
 			map[string][]any{"show": words("", "versions", "profile", "review", "extras", "pending", "missing"), "sort": words("", "name", "size", "rate", "saving", "new")}, a.listFiles),

@@ -142,6 +142,9 @@ search; something is loaded only when somebody with the module *Manage downloads
 release. You see how far it is. They can also add an approved title under
 **Wanted**, so that it is listed as a gap.
 
+If the title is [hidden as a gap](#hide-gaps), whoever decides sees that. An approved wish comes
+first: the title counts as a gap and is searched for, until the wish is rejected.
+
 A wish nobody has decided about ends by itself as *fulfilled* once everything is there:
 
 - a movie, when the library has it
@@ -154,6 +157,29 @@ looking for new episodes.
 
 **Open in Jellyfin** on a title page is there for every account. It does not name the server
 or the library.
+
+## Gaps
+
+**Incoming > Gaps** lists seasons, episodes and movies the library does not have, after each
+[scan](configuration.md#how-titles-are-matched). MediaManager
+[looks for some of them every day](downloads.md#regular-search-for-gaps).
+
+### Hide gaps
+
+What nobody wants can be hidden: an episode, a season, a movie, a whole series or a whole series of
+movies. Choose one or more on the page *Gaps* or on the page of the title, with a reason if you
+like. It then counts nowhere any more, neither in numbers and statistics nor for
+[programs](programs.md), and is never searched for. A season also covers its future episodes, a
+whole series its future seasons, a series of movies its future parts.
+
+**Hidden** on the page *Gaps* lists everything with date and reason and shows it again at any time.
+It stays hidden through scans, if a file comes and goes, and if TMDB changes the numbers of
+episodes. If TMDB replaces an episode by a different one, that one is not hidden, and the list
+says so.
+
+Hiding applies to everybody, because the library is shared. It needs the module *Manage
+downloads*, like the list *Wanted*: both decide what is searched for and loaded. Everybody who may
+view the library sees the list.
 
 ## Calendar
 

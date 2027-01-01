@@ -208,6 +208,9 @@ func (s *Server) handleWishes(w http.ResponseWriter, r *http.Request) {
 			d.State = state
 		}
 		d.Requests, err = s.wishes.Requests(ctx, actor, d.State)
+		if err == nil && actor.Can(domain.LibraryView) {
+			d.Hidden, err = s.library.Hidden(ctx, actor)
+		}
 	}
 	d.Chains = s.chains(r)
 	if err != nil {

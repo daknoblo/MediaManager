@@ -345,5 +345,43 @@ func (s *Service) Divide(list []Chain) Board {
 			b.Rest = append(b.Rest, c)
 		}
 	}
+	b.Asks = bundle(b.Asks)
 	return b
+}
+
+// bundle makes one entry of all episodes of a season somebody has to choose a release for.
+func bundle(list []Chain) []Chain {
+	type season struct {
+		title  string
+		season int
+	}
+	single := func(c Chain) bool { return c.State == Choose && c.Scope.Season > 0 && c.Scope.Episode > 0 }
+	count := map[season]int{}
+	for _, c := range list {
+		if single(c) {
+			count[season{c.Title.Key(), c.Scope.Season}]++
+		}
+	}
+	at, out := map[season]int{}, []Chain{}
+	for _, c := range list {
+		k := season{c.Title.Key(), c.Scope.Season}
+		if !single(c) || count[k] < 2 {
+			out = append(out, c)
+			continue
+		}
+		i, ok := at[k]
+		if !ok {
+			at[k] = len(out)
+			c.Episodes = []int{c.Scope.Episode}
+			c.Scope.Episode, c.Search, c.Best, c.Have, c.Need = 0, 0, nil, 0, 0
+			out = append(out, c)
+			continue
+		}
+		b := &out[i]
+		b.Episodes = append(b.Episodes, c.Scope.Episode)
+		slices.Sort(b.Episodes)
+		b.Fits += c.Fits
+		b.Regular = b.Regular && c.Regular
+	}
+	return out
 }

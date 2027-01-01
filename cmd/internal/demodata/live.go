@@ -109,7 +109,7 @@ func Live(ctx context.Context, st *store.Store, dataDir, mediaDir string, sabnzb
 			return err
 		}
 	}
-	for _, step := range []func(context.Context, *store.Store) error{drawSuggestions, compared, changed, surveyed} {
+	for _, step := range []func(context.Context, *store.Store) error{drawSuggestions, compared, changed, surveyed, gaps} {
 		if err := step(ctx, st); err != nil {
 			return err
 		}
@@ -267,6 +267,50 @@ func surveyed(ctx context.Context, st *store.Store) error {
 			found.Hits = append(found.Hits, store.SurveyHit{Identity: name, Name: name, Indexer: "Example One", Size: int64(size * gigabyte), ByID: true, Published: at.AddDate(0, 0, -40)})
 		}
 		if err := st.SurveyDone(ctx, found); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// gaps is what nobody wants to hear about, and what the regular search has found for the rest.
+func gaps(ctx context.Context, st *store.Store) error {
+	admin, err := st.UserByEmail(ctx, "admin@example.com")
+	if err != nil {
+		return err
+	}
+	if err := st.HideGaps(ctx, []store.HiddenGap{
+		{Kind: media.MediaSeries, TMDBID: 409, Season: 3, Episode: media.AllOf, Name: "Salt Flats", Reason: "Only available without German audio", UserID: admin.ID},
+		{Kind: media.MediaSeries, TMDBID: 412, Season: 2, Episode: 7, Name: "Copper Sky", UserID: admin.ID},
+	}); err != nil {
+		return err
+	}
+	now := time.Now()
+	hit := func(name string, size float64) store.Hit {
+		return store.Hit{Identity: name, Name: name, IndexerID: 1, Indexer: "Example One", Size: int64(size * gigabyte), ByID: true, Published: now.AddDate(0, 0, -3), Link: "http://prowlarr.invalid/" + name}
+	}
+	for i, v := range []struct {
+		title  media.Title
+		season int
+		found  map[int][]store.Hit
+	}{
+		{media.Title{Kind: media.MediaSeries, TMDBID: 406, Name: "Ashfall"}, 4, map[int][]store.Hit{
+			5: {hit("Ashfall.S04E05.German.DL.1080p.WEB.x265-FAKE", 1.4), hit("Ashfall.S04E05.German.1080p.WEB.x264-FAKE", 2.6)},
+			6: {hit("Ashfall.S04E06.German.DL.1080p.WEB.x265-FAKE", 1.3)},
+		}},
+		{media.Title{Kind: media.MediaMovie, TMDBID: 990001, Name: "Salt Roads", Year: now.Year()}, 0, map[int][]store.Hit{0: {hit("Salt.Roads.German.DL.1080p.WEB.x265-FAKE", 6.8)}}},
+		{media.Title{Kind: media.MediaSeries, TMDBID: 415, Name: "Glass Cathedral"}, 5, map[int][]store.Hit{0: {hit("Glass.Cathedral.S05.German.DL.1080p.WEB.x265-FAKE", 9.7)}}},
+		{media.Title{Kind: media.MediaSeries, TMDBID: 400, Name: "Chronicles of the Deep"}, 2, nil},
+	} {
+		at := now.Add(-time.Duration(i*2+1) * time.Hour)
+		if err := st.GapAsked(ctx, v.title.Kind, v.title.TMDBID, v.season, 0, at); err != nil {
+			return err
+		}
+		var list []store.FoundGap
+		for episode, hits := range v.found {
+			list = append(list, store.FoundGap{Search: store.Search{Title: v.title, Scope: domain.Scope{Season: v.season, Episode: episode}, Names: []string{v.title.Name}, Report: []store.SearchStep{{Indexer: "Example One", ByID: true, Found: len(hits)}}}, Hits: hits})
+		}
+		if err := st.GapDone(ctx, store.GapSearch{Kind: v.title.Kind, TMDBID: v.title.TMDBID, Season: v.season, DoneAt: at.Add(time.Second), Tries: map[bool]int{true: 1}[len(list) == 0]}, nil, true, list); err != nil {
 			return err
 		}
 	}

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 
 	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/quality"
+	"github.com/daknoblo/MediaManager/internal/releases"
 	"github.com/daknoblo/MediaManager/internal/store"
 )
 
@@ -20,8 +22,18 @@ type Trail struct {
 // Trace is a search with what became of it.
 type Trace struct {
 	store.Search
-	Fits   int  // releases nothing speaks against, only for the newest search of a part
+	Fits   int // releases nothing speaks against, only for the newest search of a part
+	Best   *Pick
 	Usable bool // young enough to choose from
+}
+
+// Pick is the release that fits best, with the reasons.
+type Pick struct {
+	Name    string // without a password
+	Indexer string
+	Size    int64
+	Reasons []quality.Note
+	Hints   []quality.Note
 }
 
 // Loaded is a download with its place.
@@ -32,7 +44,7 @@ type Loaded struct {
 }
 
 const (
-	trailSearches  = 200
+	trailSearches  = 1000
 	trailDownloads = 500
 )
 
@@ -42,6 +54,7 @@ type fitting struct {
 	profile string
 	files   uint64
 	n       int
+	best    *Pick
 }
 
 // Trail returns the searches and downloads for one title, or the newest ones of all titles
@@ -98,10 +111,10 @@ func (s *Service) Trail(ctx context.Context, actor domain.Actor, kind string, id
 		if !see.search(q) {
 			continue
 		}
-		t := Trace{Search: q, Usable: q.State == domain.SearchDone && s.now().Sub(q.FinishedAt) <= hitsUsable}
+		t := Trace{Search: q, Usable: s.usable(q)}
 		at := part{q.Title.Key(), q.Scope}
 		if t.Usable && q.Found > 0 && !seen[at] {
-			if t.Fits, err = s.fits(ctx, actor, q); err != nil {
+			if t.Fits, t.Best, err = s.fits(ctx, actor, q); err != nil {
 				return out, err
 			}
 		}
@@ -111,15 +124,15 @@ func (s *Service) Trail(ctx context.Context, actor domain.Actor, kind string, id
 	return out, nil
 }
 
-// fits counts the releases of a finished search nothing speaks against.
-func (s *Service) fits(ctx context.Context, actor domain.Actor, q store.Search) (int, error) {
+// fits counts the releases of a finished search nothing speaks against, and returns the best.
+func (s *Service) fits(ctx context.Context, actor domain.Actor, q store.Search) (int, *Pick, error) {
 	profile, err := s.files.Profile(ctx, actor)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	raw, err := json.Marshal(profile)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	now := fitting{profile: string(raw)}
 	var have []*domain.File
@@ -132,24 +145,33 @@ func (s *Service) fits(ctx context.Context, actor domain.Actor, q store.Search) 
 		}
 		now.files += 2 * s.store.FilesVersion()
 		if have, err = s.present(ctx, view, q.Title.Kind, q.Title.TMDBID, q.Scope, q.FileID); err != nil {
-			return 0, err
+			return 0, nil, err
 		}
 	}
 	s.fitted.Lock()
 	known, ok := s.fitted.by[q.ID]
 	s.fitted.Unlock()
 	if ok && known.profile == now.profile && known.files == now.files {
-		return known.n, nil
+		return known.n, known.best, nil
 	}
 	hits, err := s.store.Hits(ctx, q.ID)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	goal := s.goal(ctx, q, profile, have)
+	var best weighedHit
 	for _, h := range hits {
-		if goal.Assess(h.Name, h.Size, h.ByID).Fits {
-			now.n++
+		v := goal.Assess(h.Name, h.Size, h.ByID)
+		if !v.Fits {
+			continue
 		}
+		if now.n++; now.n == 1 || goal.Rank(v, best.Verdict, h.Size, best.Size) < 0 {
+			best = weighedHit{h, v}
+		}
+	}
+	if now.n > 0 {
+		now.best = &Pick{Indexer: best.Indexer, Size: best.Size, Reasons: best.For, Hints: best.Hints}
+		now.best.Name, _ = releases.Password(best.Name)
 	}
 	s.fitted.Lock()
 	defer s.fitted.Unlock()
@@ -157,5 +179,5 @@ func (s *Service) fits(ctx context.Context, actor domain.Actor, q store.Search) 
 		s.fitted.by = map[int64]fitting{}
 	}
 	s.fitted.by[q.ID] = now
-	return now.n, nil
+	return now.n, now.best, nil
 }

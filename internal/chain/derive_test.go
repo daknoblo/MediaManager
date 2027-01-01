@@ -1,6 +1,7 @@
 package chain
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -203,5 +204,22 @@ func TestNothingElseHidesOrInvents(t *testing.T) {
 		if c := (Chain{Title: movie, Step: StepSort, State: state, Mood: Shown, Needs: NeedsAdmin, Do: DoSort, Preview: true, Other: true}).plainly(); c.State != Loaded || c.Mood != Waits || c.Needs != "" || c.Do != "" || c.Preview || c.Other {
 			t.Errorf("%s is told as %+v", state, c)
 		}
+	}
+}
+
+func TestEpisodesToChooseForAreOneEntry(t *testing.T) {
+	entry := func(id int64, season, episode, fits int, state string) Chain {
+		return Chain{Title: media.Title{Kind: media.MediaSeries, TMDBID: id}, Scope: domain.Scope{Season: season, Episode: episode}, State: state, Fits: fits, Search: int64(episode), Regular: episode != 3, Best: &acquisition.Pick{}}
+	}
+	list := []Chain{entry(1, 1, 5, 2, Choose), entry(2, 1, 1, 1, Choose), entry(1, 1, 4, 3, Choose), entry(1, 2, 3, 1, Choose), entry(1, 1, 7, 0, Failed), entry(1, 2, 2, 1, Choose), entry(1, 2, 0, 4, Choose)}
+	got := bundle(list)
+	if len(got) != 5 {
+		t.Fatalf("%+v", got)
+	}
+	if b := got[0]; !slices.Equal(b.Episodes, []int{4, 5}) || b.Fits != 5 || b.Scope.Episode != 0 || b.Search != 0 || b.Best != nil || !b.Regular {
+		t.Errorf("%+v", b)
+	}
+	if got[1].Search != 1 || got[1].Best == nil || got[2].Regular || got[3].State != Failed || got[4].Search != 0 || got[4].Fits != 4 {
+		t.Errorf("%+v", got)
 	}
 }

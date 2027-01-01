@@ -117,8 +117,8 @@ before the update still fits:
 4. Enter the older image in the Compose file, for example by its digest or its
    `sha-…` tag, and run `docker compose up -d`.
 
-What happened after the update is missing then: wishes, decisions, comparisons, settings
-and what the scheduled check has found. Files stay where they are. Loads that were handed over since then are known to
+What happened after the update is missing then: wishes, decisions, hidden gaps, comparisons, settings
+and what was found by searches. Files stay where they are. Loads that were handed over since then are known to
 SABnzbd, but no longer to MediaManager. You can update again at any time.
 
 From the first version that can [sort](sorting.md) on, the preview mode is on after an

@@ -56,7 +56,7 @@ func TestCollectionCompleteStatusOffersRemovalOnlyThere(t *testing.T) {
 		for _, status := range []string{media.OwnershipComplete, media.OwnershipPartial, media.OwnershipUnverified} {
 			var b bytes.Buffer
 			entry := media.VirtualEntry{Type: media.Series, TMDBID: 42, Title: "Owned series"}
-			if err := collectionEntry(tr, entry, true, status).Render(testContext(), &b); err != nil {
+			if err := collectionEntry(tr, entry, true, status, false).Render(testContext(), &b); err != nil {
 				t.Fatal(err)
 			}
 			html := b.String()

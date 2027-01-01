@@ -10,6 +10,7 @@ package chain
 import (
 	"time"
 
+	"github.com/daknoblo/MediaManager/internal/acquisition"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/media"
 )
@@ -151,6 +152,10 @@ type Chain struct {
 	Have    int // released files that are there
 	Need    int // released files
 	Fits    int // releases to choose from
+	// Best is the release that fits best, for people who may choose.
+	Best *acquisition.Pick
+	// Regular is set if nobody has asked for the search.
+	Regular bool
 	// Verdict says how the new file compares with what is there, see internal/quality.
 	Verdict string
 	Preview bool // files are only shown where they would go

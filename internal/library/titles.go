@@ -165,6 +165,9 @@ type State struct {
 	Stat       *media.MediaStat
 	Findings   []media.Finding
 	Difference Difference // between media servers and media folders
+	// Series is the series of movies it is missing in, for a movie that is a gap in it.
+	Series string
+	Hidden []HiddenGap // what does not count of it
 }
 
 // TitleState returns where a title is and what is missing.
@@ -213,6 +216,15 @@ func (s *Service) TitleState(ctx context.Context, actor domain.Actor, kind strin
 		if f.Kind != media.KindMissingCollection && media.Key(f.MediaType, f.TMDBID) == key {
 			out.Findings = append(out.Findings, f)
 		}
+		if f.Kind == media.KindMissingCollection && kind == media.MediaMovie && slices.ContainsFunc(partsOf(f), func(p part) bool { return p.TMDBID == id }) {
+			out.Series = f.Title
+		}
 	}
-	return out, nil
+	hidden, err := s.Hidden(ctx, actor)
+	for _, v := range hidden {
+		if v.Kind == kind && v.TMDBID == id {
+			out.Hidden = append(out.Hidden, v)
+		}
+	}
+	return out, err
 }

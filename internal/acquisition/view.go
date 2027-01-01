@@ -328,7 +328,7 @@ func (s *Service) Result(ctx context.Context, actor domain.Actor, id int64) (Res
 	if err != nil {
 		return Result{}, err
 	}
-	out := Result{Search: q, WhatIf: s.onlyShown(), Usable: q.State == domain.SearchDone && s.now().Sub(q.FinishedAt) <= hitsUsable}
+	out := Result{Search: q, WhatIf: s.onlyShown(), Usable: s.usable(q)}
 	s.budget.mu.Lock()
 	out.Waiting = s.budget.health
 	s.budget.mu.Unlock()
@@ -442,8 +442,43 @@ func (s *Service) SearchList(ctx context.Context, actor domain.Actor, limit int)
 	if err != nil {
 		return nil, err
 	}
-	list, err := s.store.Searches(ctx, limit)
+	list, err := s.store.SearchesAsked(ctx, limit)
 	return slices.DeleteFunc(list, func(q store.Search) bool { return !see.search(q) }), err
+}
+
+// FoundForGaps returns what the regular search has found and nobody has decided about, with
+// the release that fits best.
+func (s *Service) FoundForGaps(ctx context.Context, actor domain.Actor) ([]Trace, error) {
+	if !actor.Can(domain.Download) || !actor.Can(domain.LibraryView) {
+		return nil, domain.ErrForbidden
+	}
+	see, err := s.sight(ctx, actor)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.store.FoundForGaps(ctx)
+	if err != nil {
+		return nil, err
+	}
+	downloads, err := s.store.ActiveDownloads(ctx)
+	if err != nil {
+		return nil, err
+	}
+	downloads = see.visible(downloads)
+	var out []Trace
+	for _, q := range list {
+		t := Trace{Search: q, Usable: s.usable(q)}
+		if !t.Usable || !see.search(q) || slices.ContainsFunc(downloads, func(d store.Download) bool { return d.Title.Key() == q.Title.Key() && overlaps(d.Scope, q.Scope) }) {
+			continue
+		}
+		if t.Fits, t.Best, err = s.fits(ctx, actor, q); err != nil {
+			return nil, err
+		}
+		if t.Fits > 0 {
+			out = append(out, t)
+		}
+	}
+	return out, nil
 }
 
 // Findings about the category of SABnzbd.

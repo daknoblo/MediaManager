@@ -163,6 +163,12 @@ func (r ScanRun) Duration() time.Duration {
 	return r.FinishedAt.Sub(r.StartedAt)
 }
 
+// KindCollection stands for a series of movies, whose missing parts are gaps as well.
+const KindCollection = "collection"
+
+// AllOf stands for all of a title or season, also for what is yet to come.
+const AllOf = -1
+
 // Finding describes a single gap discovered during a scan.
 type Finding struct {
 	Provenance

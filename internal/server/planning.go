@@ -371,7 +371,7 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request) {
 		s.log.Error("progress of a title unavailable", "err", err)
 	}
 	r = r.WithContext(web.WithChains(ctx, d.Progress.Chains))
-	d.Feedback = downloadsFeedback(r.URL.Query())
+	d.Feedback, d.Hiding = downloadsFeedback(r.URL.Query()), gapsFeedback(r.URL.Query())
 	d.Loading, d.Linked = s.searchable(r), r.URL.Query().Has("linked")
 	if back := safeReturnPath(r); back != "/" && back != media.TitlePath(kind, id) {
 		d.Back = back

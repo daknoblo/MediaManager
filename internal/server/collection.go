@@ -78,6 +78,17 @@ func (s *Server) handleCollection(w http.ResponseWriter, r *http.Request) {
 		d.Revision = revision
 		d.Updating = run == nil || run.Metadata.Pending || run.Metadata.Revision != revision || s.sched.Running()
 		d.Ownership = s.library.Ownership(entries, run, latest, d.Updating)
+		hidden, err := s.library.Hidden(r.Context(), actor)
+		if err != nil {
+			http.Error(w, t.T("sources.storeError"), 500)
+			return
+		}
+		d.Hidden = map[string]bool{}
+		for _, v := range hidden {
+			if v.Season == media.AllOf && v.Kind != media.KindCollection && v.State != library.HiddenWished {
+				d.Hidden[media.Key(v.Kind, v.TMDBID)] = true
+			}
+		}
 	} else {
 		// Everybody may know whether a title is there, but not what is missing.
 		owned, err := s.library.Owned(r.Context())

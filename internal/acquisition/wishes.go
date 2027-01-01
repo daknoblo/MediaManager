@@ -64,7 +64,7 @@ func (s *Service) searchWish(ctx context.Context, w wishes.Stored) error {
 			return err
 		}
 		if slices.ContainsFunc(list, func(q store.Search) bool {
-			return q.Scope == scope && q.Purpose == domain.PurposeMissing && !q.Concealed && (q.State.Open() || s.now().Sub(q.CreatedAt) < wishAgain)
+			return q.Origin != domain.OriginGap && q.Scope == scope && q.Purpose == domain.PurposeMissing && !q.Concealed && (q.State.Open() || s.now().Sub(q.CreatedAt) < wishAgain)
 		}) {
 			continue
 		}
@@ -123,6 +123,9 @@ func (s *Service) searchWishes(ctx context.Context) error {
 		if code := stages[w.ID].Code; code != "" && code != StageNotFound {
 			continue
 		}
+		if w.Title.ReleaseDate > s.now().Format(time.DateOnly) {
+			continue // it takes nobody's turn
+		}
 		if n++; n > wishesPerRun {
 			break
 		}
@@ -177,7 +180,7 @@ func (s *Service) stages(ctx context.Context, list []wishes.Stored) (map[int64]s
 		}
 		found := stage{}
 		for _, q := range searches {
-			if q.Concealed || q.Purpose != domain.PurposeMissing || !overlaps(q.Scope, scope) || q.State == domain.SearchCancelled {
+			if q.Origin == domain.OriginGap || q.Concealed || q.Purpose != domain.PurposeMissing || !overlaps(q.Scope, scope) || q.State == domain.SearchCancelled {
 				continue
 			}
 			if q.State.Open() {

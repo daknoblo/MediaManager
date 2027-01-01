@@ -384,6 +384,7 @@ type TitleData struct {
 	Wishes     []wishes.Stored // own active wishes for the title
 	WishNotice WishNotice
 	Feedback   Feedback
+	Hiding     Feedback      // about gaps that do not count
 	Move       *sorting.Move // set if files still have the name a person gave the title
 	Linked     bool          // that has just happened
 }
@@ -443,6 +444,22 @@ func (d TitleData) hasGap(season int) bool {
 		}
 	}
 	return false
+}
+
+// hideWhole is the choice to hide all of a title, or nil if nothing of it can be missing.
+func (d TitleData) hideWhole() *HideChoice {
+	v, s := d.Detail.Title, d.Library
+	switch {
+	case v.Kind == media.MediaSeries:
+		return &HideChoice{hideRef(v.Kind, v.TMDBID, media.AllOf, media.AllOf), d.Layout.T.T("gaps.hideWhole")}
+	case s.Series != "" || len(s.Findings) > 0:
+		return &HideChoice{hideRef(v.Kind, v.TMDBID, media.AllOf, media.AllOf), d.Layout.T.T("gaps.hideMovie")}
+	}
+	return nil
+}
+
+func (d TitleData) wholeHidden() bool {
+	return slices.ContainsFunc(d.Library.Hidden, func(v library.HiddenGap) bool { return v.Season == media.AllOf })
 }
 
 func seasonName(t *i18n.Translator, sn media.Season) string {

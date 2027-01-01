@@ -201,6 +201,9 @@ func chainLink(t *i18n.Translator, c chain.Chain) (href, label string) {
 		if c.State == chain.Failed {
 			return releasePath(c.Search), t.T("chain.do.chooseOther")
 		}
+		if c.Search == 0 {
+			return foundPath(c), t.T("chain.do.choose")
+		}
 		return releasePath(c.Search), t.T("chain.do.choose")
 	case chain.DoWatch:
 		return releasePath(c.Search), t.T("chain.do.watch")

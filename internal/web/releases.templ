@@ -48,6 +48,7 @@ templ releasesBody(d ReleasesData) {
 				@indexerTable(t, d.Indexers)
 			</section>
 		}
+		@foundForGaps(t, d.Found, d.Some)
 		<section class="grid gap-2" aria-labelledby="searches">
 			<h2 id="searches" class="text-lg font-semibold">{ t.T("rel.recent") }</h2>
 			if len(d.Searches) == 0 {
@@ -216,6 +217,9 @@ templ ReleaseResult(d ReleaseData) {
 							<input type="hidden" name="purpose" value={ string(r.Purpose) }/>
 							<button class="btn-ghost" type="submit" name="again" value="1">{ t.T("rel.again") }</button>
 						</form>
+						if r.Origin == domain.OriginGap {
+							@turnDown(t, r.ID, "/releases#found")
+						}
 					}
 				</div>
 			</div>

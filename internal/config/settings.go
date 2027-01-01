@@ -100,7 +100,18 @@ type DownloadSettings struct {
 	ReservePercent int `json:"reservePercent"`
 	// Survey looks for smaller and better releases of what is there.
 	Survey SurveySettings `json:"survey"`
+	// Gaps looks for what is missing.
+	Gaps GapSettings `json:"gaps"`
 }
+
+// GapSettings say how often it is looked for what is missing without anybody asking.
+type GapSettings struct {
+	Enabled bool `json:"enabled"`
+	PerDay  int  `json:"perDay"` // movies and seasons, and so requests of each indexer
+}
+
+// MostGapSearches is the largest amount for a day that can be chosen.
+const MostGapSearches = 200
 
 // SurveySettings say how often it is looked for other releases without anybody asking.
 type SurveySettings struct {
@@ -196,7 +207,7 @@ func Defaults() Settings {
 			CleanupEnabled:         true,
 			CleanupMaxAgeDays:      30,
 		},
-		Downloads: DownloadSettings{Category: DefaultCategory, ReservePercent: 10, Survey: SurveySettings{PerDay: 20}},
+		Downloads: DownloadSettings{Category: DefaultCategory, ReservePercent: 10, Survey: SurveySettings{PerDay: 20}, Gaps: GapSettings{Enabled: true, PerDay: 20}},
 		Safety:    SafetySettings{WhatIf: true, LoadInPreview: true},
 	}
 }

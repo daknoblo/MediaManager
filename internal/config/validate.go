@@ -36,6 +36,9 @@ func validate(s Settings) error {
 	if err := inRange("amount for a day", s.Downloads.Survey.PerDay, 1, MostSurveys); err != nil {
 		return err
 	}
+	if err := inRange("amount for a day", s.Downloads.Gaps.PerDay, 1, MostGapSearches); err != nil {
+		return err
+	}
 	if err := inRange("scan interval", s.Scan.IntervalMinutes, 0, maxScanIntervalMinutes); err != nil {
 		return err
 	}

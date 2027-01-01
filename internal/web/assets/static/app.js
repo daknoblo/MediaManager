@@ -145,7 +145,8 @@
     var el = e.detail.target;
     if (!el || !el.id || !el.hasAttribute || !el.hasAttribute("data-keep-open")) return;
     var focused = document.activeElement;
-    var busy = el.querySelector("details[data-menu][open]") || (focused && focused.tagName === "SELECT" && el.contains(focused));
+    var chosen = el.querySelector('input[type="checkbox"]:checked') && !(e.detail.requestConfig && e.detail.requestConfig.triggeringEvent);
+    var busy = el.querySelector("details[data-menu][open]") || chosen || (focused && focused.tagName === "SELECT" && el.contains(focused));
     keptRegions[el.id] = !!busy;
     if (busy) e.detail.shouldSwap = false;
   }
@@ -167,6 +168,12 @@
     } else {
       delete viewTags[id];
     }
+  }
+
+  // How much is chosen stands beside the button that hides it.
+  function countChosen() {
+    var n = document.querySelectorAll('input[name="gap"]:checked').length;
+    document.querySelectorAll("[data-hide-count]").forEach(function (el) { el.textContent = n || ""; });
   }
 
   // Filter the series dropdown of the statistics page from a search box and
@@ -871,6 +878,9 @@
     document.querySelectorAll(".sub-nav [aria-current]").forEach(function (link) {
       link.parentNode.scrollLeft = link.offsetLeft - link.parentNode.offsetLeft - 16;
     });
+    document.body.addEventListener("change", countChosen);
+    document.body.addEventListener("htmx:afterSwap", countChosen);
+    window.addEventListener("pageshow", countChosen);
     // Expandable rated lists on the statistics page (delegated).
     document.body.addEventListener("change", onRatedLimitChange);
   });

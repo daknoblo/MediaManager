@@ -282,15 +282,19 @@ func (s *Store) FinishSearch(ctx context.Context, id int64, problem string, name
 		if _, err := q.ExecContext(ctx, `DELETE FROM releases WHERE search_id = ?`, id); err != nil {
 			return fmt.Errorf("store: replace releases: %w", err)
 		}
-		for _, r := range hits {
-			if _, err := q.ExecContext(ctx, `INSERT INTO releases(search_id, identity, name, indexer_id, indexer, size, grabs, by_id, published, link)
-                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-				id, r.Identity, r.Name, r.IndexerID, r.Indexer, r.Size, r.Grabs, r.ByID, stampOrNull(r.Published), r.Link); err != nil {
-				return fmt.Errorf("store: save release: %w", err)
-			}
-		}
-		return nil
+		return saveHits(ctx, q, id, hits)
 	})
+}
+
+func saveHits(ctx context.Context, q querier, search int64, hits []Hit) error {
+	for _, r := range hits {
+		if _, err := q.ExecContext(ctx, `INSERT INTO releases(search_id, identity, name, indexer_id, indexer, size, grabs, by_id, published, link)
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+			search, r.Identity, r.Name, r.IndexerID, r.Indexer, r.Size, r.Grabs, r.ByID, stampOrNull(r.Published), r.Link); err != nil {
+			return fmt.Errorf("store: save release: %w", err)
+		}
+	}
+	return nil
 }
 
 const hitColumns = `id, search_id, identity, name, indexer_id, indexer, size, grabs, by_id, published, link`
@@ -331,9 +335,10 @@ func (s *Store) Hit(ctx context.Context, id int64) (Hit, error) {
 	return found[0], nil
 }
 
-// PurgeSearches deletes searches that ended before a point in time.
-func (s *Store) PurgeSearches(ctx context.Context, before time.Time) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM searches WHERE state NOT IN ('queued', 'running', 'waiting') AND finished_at < ?`, stamp(before)); err != nil {
+// PurgeSearches deletes searches that ended before a point in time. What was found for gaps
+// waits longer for a decision.
+func (s *Store) PurgeSearches(ctx context.Context, before, gaps time.Time) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM searches WHERE state NOT IN ('queued', 'running', 'waiting') AND finished_at < CASE origin WHEN 'gap' THEN ?2 ELSE ?1 END`, stamp(before), stamp(gaps)); err != nil {
 		return fmt.Errorf("store: purge searches: %w", err)
 	}
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM removals WHERE created_at < ?`, stamp(before)); err != nil {

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/daknoblo/MediaManager/internal/acquisition"
 	"github.com/daknoblo/MediaManager/internal/auth"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/domain"
@@ -316,7 +317,23 @@ func (s *Server) dashboardData(r *http.Request) web.DashboardData {
 	sortKey := web.NormalizeSort(r.URL.Query().Get("sort"))
 	dir := web.NormalizeDir(r.URL.Query().Get("dir"))
 	rows, state := s.findingRows(r.Context(), t, sortKey, dir)
+	actor := auth.ActorFrom(r.Context())
+	hidden, err := s.library.Hidden(r.Context(), actor)
+	if err != nil {
+		s.log.Error("hidden gaps unavailable", "err", err)
+	}
+	var search *acquisition.GapState
+	if s.acquire != nil {
+		if v, err := s.acquire.GapState(r.Context(), actor); err != nil {
+			s.log.Error("state of the search for gaps unavailable", "err", err)
+		} else {
+			search = &v
+		}
+	}
 	return web.DashboardData{
+		Hidden:    len(hidden),
+		Search:    search,
+		Feedback:  gapsFeedback(r.URL.Query()),
 		Layout:    s.layout(r, web.NavDashboard),
 		Status:    s.statusView(r.Context(), t),
 		Findings:  rows,

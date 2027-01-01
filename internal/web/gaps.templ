@@ -1,0 +1,318 @@
+package web
+
+import (
+	"strconv"
+
+	"github.com/daknoblo/MediaManager/internal/acquisition"
+	"github.com/daknoblo/MediaManager/internal/config"
+	"github.com/daknoblo/MediaManager/internal/domain"
+	"github.com/daknoblo/MediaManager/internal/i18n"
+	"github.com/daknoblo/MediaManager/internal/library"
+	"github.com/daknoblo/MediaManager/internal/media"
+)
+
+templ gapsFeedback(t *i18n.Translator, f Feedback) {
+	if f.Error != "" {
+		<div role="alert" class="alert-error rounded-lg px-4 py-3 text-sm">{ t.T("gaps.error." + f.Error) }</div>
+	} else if f.Done != "" {
+		<div role="status" class="alert-ok flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-4 py-3 text-sm">
+			<span>{ t.T("gaps.done." + f.Done) }</span>
+			if f.Done != "shown" {
+				<a class="underline" href="/gaps/hidden">{ t.T("gaps.hidden") }</a>
+			}
+		</div>
+	}
+}
+
+// gapTabs leads from the gaps that count to those that do not.
+templ gapTabs(t *i18n.Translator, hidden bool, n int) {
+	<nav class="flex flex-wrap gap-2" aria-label={ t.T("nav.gaps") }>
+		<a class={ "chip", templ.KV("chip-active", !hidden) } href="/gaps">{ t.T("nav.gaps") }</a>
+		<a class={ "chip", templ.KV("chip-active", hidden) } href="/gaps/hidden">{ t.T("gaps.hidden") } <span class="text-slate-400">{ strconv.Itoa(n) }</span></a>
+	</nav>
+}
+
+// gapBox chooses something missing. The form it belongs to stands below the list, because
+// the lines have forms of their own.
+templ gapBox(t *i18n.Translator, c HideChoice, labelled bool) {
+	<label class="inline-flex items-center gap-2">
+		<input type="checkbox" class="checkbox" name="gap" value={ c.Ref } form="hide-gaps" title={ t.T("gaps.choose", c.Label) }
+			if !labelled {
+				aria-label={ t.T("gaps.choose", c.Label) }
+			}
+		/>
+		if labelled {
+			<span>{ c.Label }</span>
+		}
+	</label>
+}
+
+templ hideMore(t *i18n.Translator, list []HideChoice) {
+	if len(list) > 1 {
+		<details class="text-xs text-slate-400" data-menu>
+			<summary class="cursor-pointer hover:text-slate-200">{ t.T("gaps.more") }</summary>
+			<div class="flex flex-wrap gap-x-4 gap-y-1 py-1">
+				for _, c := range list[1:] {
+					@gapBox(t, c, true)
+				}
+			</div>
+		</details>
+	}
+}
+
+// hideBar hides what is chosen. It only shows once something is.
+templ hideBar(t *i18n.Translator, back string) {
+	<form id="hide-gaps" method="post" action="/gaps/hide" class="hide-bar">
+		@MutationEpoch()
+		<input type="hidden" name="back" value={ back }/>
+		<p class="text-sm"><span class="font-semibold" data-hide-count></span> <span class="text-slate-300">{ t.T("gaps.hideHint") }</span></p>
+		<div class="flex flex-wrap items-end gap-2">
+			<label class="grid min-w-0 flex-1 basis-48 gap-1 text-sm">
+				<span class="sr-only">{ t.T("gaps.reason") }</span>
+				<input class="input" type="text" name="reason" maxlength="200" autocomplete="off" placeholder={ t.T("gaps.reason") }/>
+			</label>
+			<button class="btn-primary" type="submit">{ t.T("gaps.hide") }</button>
+		</div>
+	</form>
+}
+
+// showButton lets something hidden count again.
+templ showButton(t *i18n.Translator, id int64, back string) {
+	<form method="post" action="/gaps/show">
+		@MutationEpoch()
+		<input type="hidden" name="back" value={ back }/>
+		<button class="btn-ghost text-xs" type="submit" name="id" value={ strconv.FormatInt(id, 10) }>{ t.T("gaps.show") }</button>
+	</form>
+}
+
+templ hiddenLine(t *i18n.Translator, v library.HiddenGap) {
+	<div class="min-w-0">
+		<p class="[overflow-wrap:anywhere]">{ hiddenWhat(t, v) }</p>
+		<p class="text-xs text-slate-500 [overflow-wrap:anywhere]">
+			{ t.T("gaps.since", FormatTimeValue(v.At)) }
+			if v.Reason != "" {
+				· { v.Reason }
+			}
+		</p>
+		if state := hiddenState(t, v); state != "" {
+			<p class={ "text-xs", templ.KV("text-amber-200", v.State == library.HiddenWished || v.State == library.HiddenGone), templ.KV("text-slate-400", v.State != library.HiddenWished && v.State != library.HiddenGone) } data-hidden-state={ v.State }>
+				{ state }
+				if v.State == library.HiddenWished && Can(ctx, domain.WishApprove) {
+					<a class="underline" href="/wishes?state=approved">{ t.T("nav.wishes") }</a>
+				}
+			</p>
+		}
+	</div>
+}
+
+templ HiddenGaps(d HiddenGapsData) {
+	@Page(d.Layout, hiddenGapsBody(d))
+}
+
+templ hiddenGapsBody(d HiddenGapsData) {
+	{{ t := d.Layout.T }}
+	<div class="grid gap-4">
+		<div>
+			<h1 class="text-2xl font-semibold">{ t.T("gaps.hidden") }</h1>
+			<p class="mt-1 text-sm text-slate-400">{ t.T("gaps.hiddenHint") }</p>
+		</div>
+		@gapTabs(t, true, d.Total)
+		@gapsFeedback(t, d.Feedback)
+		if d.Total == 0 {
+			<p class="card text-sm text-slate-300">{ t.T("gaps.none") }</p>
+		} else {
+			<ul class="card divide-y divide-slate-800 p-2 text-sm sm:p-4">
+				for _, g := range d.Groups {
+					<li class="grid gap-2 py-3">
+						if g.Href != "" {
+							<a class="justify-self-start font-medium [overflow-wrap:anywhere] hover:underline" href={ templ.SafeURL(g.Href) }>{ g.Name }</a>
+						} else {
+							<span class="font-medium [overflow-wrap:anywhere]">{ g.Name }</span>
+						}
+						<ul class="grid gap-2">
+							for _, v := range g.Gaps {
+								<li class="flex items-start justify-between gap-3" data-hidden-gap={ library.GapRef{Kind: v.Kind, TMDBID: v.TMDBID, Season: v.Season, Episode: v.Episode}.String() }>
+									@hiddenLine(t, v)
+									if mayHide(ctx) {
+										<label class="inline-flex shrink-0 items-center gap-2 text-xs text-slate-300">
+											<input type="checkbox" class="checkbox" name="id" value={ strconv.FormatInt(v.ID, 10) } form="show-gaps"/>
+											{ t.T("gaps.show") }
+										</label>
+									}
+								</li>
+							}
+						</ul>
+					</li>
+				}
+			</ul>
+			if mayHide(ctx) {
+				<form id="show-gaps" method="post" action="/gaps/show" class="sticky bottom-2 justify-self-start">
+					@MutationEpoch()
+					<button class="btn-primary" type="submit">{ t.T("gaps.showChosen") }</button>
+				</form>
+			}
+		}
+	</div>
+}
+
+// gapSearch says how far the regular search for gaps is.
+templ gapSearch(t *i18n.Translator, s acquisition.GapState) {
+	<section id="gap-search" class="card grid gap-2 text-sm" aria-labelledby="gap-search-title" data-gap-search={ onOff(s.Enabled && s.Configured) }
+		hx-get="/gaps" hx-select="#gap-search" hx-trigger="every 60s" hx-swap="outerHTML"
+	>
+		<div class="flex flex-wrap items-start justify-between gap-3">
+			<div class="grid min-w-0 flex-1 basis-60 gap-0.5" role="status">
+				<h2 id="gap-search-title" class="font-semibold">{ t.T("gapsearch.title") }</h2>
+				if !s.Configured {
+					<p class="text-slate-400">{ t.T("gapsearch.needsProwlarr") }</p>
+				} else if !s.Enabled {
+					<p class="text-slate-400">{ t.T("gapsearch.off") }</p>
+				} else if !s.Detailed {
+					<p class="text-slate-400">{ t.T("gapsearch.on") }</p>
+				} else {
+					<p class="text-slate-300">{ gapSearchText(t, s) }</p>
+					if text := gapSearchPause(t, s); text != "" {
+						<p class="text-amber-200">{ text }</p>
+					}
+				}
+			</div>
+			<div class="flex flex-wrap gap-2">
+				if s.Found > 0 && Can(ctx, domain.Download) {
+					<a class="btn-ghost" href="/releases#found">{ t.T("nav.releases") }</a>
+				}
+				if Can(ctx, domain.Settings) {
+					<a class="btn-ghost" href="/settings/downloads#gap-settings">{ t.T("gapsearch.settings") }</a>
+				}
+			</div>
+		</div>
+		if s.Enabled && s.Configured && s.Total+s.Unsure > 0 {
+			if s.Total > 0 {
+				<progress class="progress" max={ strconv.Itoa(s.Total) } value={ strconv.Itoa(s.Asked) } aria-label={ t.T("gapsearch.progress") }></progress>
+			}
+			<p class="text-xs text-slate-500">
+				if s.Total > 0 {
+					{ t.T("gapsearch.asked", s.Asked, s.Total) }
+				}
+				if s.Days > 0 {
+					{ plural(t, "gapsearch.days", s.Days) }
+				}
+				if s.Found > 0 {
+					{ plural(t, "gapsearch.waiting", s.Found) }
+				}
+				if s.Unsure > 0 {
+					{ plural(t, "gapsearch.unsure", s.Unsure) }
+				}
+			</p>
+		}
+	</section>
+}
+
+// gapSettings switches the regular search for gaps.
+templ gapSettings(t *i18n.Translator, v config.GapSettings, ready bool) {
+	<section id="gap-settings" class="card grid scroll-mt-24 gap-3" aria-labelledby="gap-settings-title">
+		<h3 id="gap-settings-title" class="text-lg font-semibold">{ t.T("gapsearch.title") }</h3>
+		<p class="text-sm text-slate-400">{ t.T("gapsearch.explain") }</p>
+		<form method="post" action="/settings/downloads/gaps" class="grid gap-3">
+			@MutationEpoch()
+			@settingBox("enabled", t.T("gapsearch.enable"), t.T("gapsearch.enableHint"), v.Enabled, false)
+			<label class="grid max-w-xs gap-1 text-sm">
+				<span class="text-slate-300">{ t.T("survey.perDay") }</span>
+				<input class="input" type="number" name="per_day" min="1" max={ strconv.Itoa(config.MostGapSearches) } step="1" value={ strconv.Itoa(v.PerDay) } required/>
+			</label>
+			<p class="text-xs text-slate-500">{ t.T("gapsearch.perDayHint") }</p>
+			if !ready {
+				<p class="text-sm text-amber-200">{ t.T("survey.needsProwlarr") }</p>
+			}
+			<div class="flex flex-wrap gap-2">
+				<button class="btn-primary" type="submit">{ t.T("svc.save") }</button>
+				if Can(ctx, domain.LibraryView) {
+					<a class="btn-ghost" href="/gaps">{ t.T("nav.gaps") }</a>
+				}
+			</div>
+		</form>
+	</section>
+}
+
+// bestPick says which release fits best and why.
+templ bestPick(t *i18n.Translator, p *acquisition.Pick) {
+	if p != nil {
+		<div class="min-w-0 text-xs" data-best>
+			<p class="text-slate-300 [overflow-wrap:anywhere]">
+				<span class="font-medium">{ sizeText(t, p.Size) }</span> · { p.Name }
+				<span class="text-slate-500">{ p.Indexer }</span>
+			</p>
+			<ul>
+				for _, n := range p.Reasons {
+					<li class="text-emerald-200">{ noteText(t, n) }</li>
+				}
+				for _, n := range p.Hints {
+					<li class="text-slate-400">{ noteText(t, n) }</li>
+				}
+			</ul>
+		</div>
+	}
+}
+
+// turnDown says that nothing of what was found is wanted.
+templ turnDown(t *i18n.Translator, id int64, back string) {
+	<form method="post" action={ templ.SafeURL(releasePath(id) + "/dismiss") }>
+		@MutationEpoch()
+		<input type="hidden" name="back" value={ back }/>
+		<button class="btn-ghost text-xs" type="submit" title={ t.T("found.dismissHint") }>{ t.T("found.dismiss") }</button>
+	</form>
+}
+
+// foundForGaps lists what the regular search has found and nobody has decided about.
+templ foundForGaps(t *i18n.Translator, groups []FoundGroup, some bool) {
+	if len(groups) > 0 || some {
+		<section id="found" class="grid scroll-mt-24 gap-2" aria-labelledby="found-title">
+			<h2 id="found-title" class="text-lg font-semibold">{ t.T("found.title") }</h2>
+			<p class="text-sm text-slate-400">{ t.T("found.hint") }</p>
+			if len(groups) == 0 {
+				<p class="card text-sm text-slate-300">{ t.T("found.none") }</p>
+			}
+			<ul class="grid gap-2">
+				for _, g := range groups {
+					<li class="card flex items-start gap-3 p-3 text-sm sm:p-4" data-found={ g.Title.Key() }>
+						<div class="w-10 shrink-0">
+							@poster(g.Title.Poster, g.Title.Kind, "rounded text-base")
+						</div>
+						<div class="grid min-w-0 flex-1 gap-3">
+							<h3 class="font-semibold">
+								<a class="[overflow-wrap:anywhere] hover:underline" href={ templ.SafeURL(media.TitlePath(g.Title.Kind, g.Title.TMDBID)) }>{ titleText(g.Title) }</a>
+							</h3>
+							<ul class="grid gap-3 divide-y divide-slate-800">
+								for _, q := range g.Found {
+									<li class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 [&:not(:first-child)]:pt-3">
+										<div class="grid min-w-0 flex-1 basis-60 gap-1">
+											<p>
+												if scope := scopeText(t, q.Title.Kind, q.Scope); scope != "" {
+													<span class="font-medium">{ scope }</span>
+													<span class="text-slate-500">·</span>
+												}
+												<span class="text-slate-400">{ plural(t, "chain.fits", q.Fits) } · { FormatTimeValue(q.FinishedAt) }</span>
+											</p>
+											@bestPick(t, q.Best)
+										</div>
+										<div class="flex flex-wrap gap-2">
+											<a class="btn-primary text-xs" href={ templ.SafeURL(releasePath(q.ID)) }>{ t.T("chain.do.choose") }</a>
+											@turnDown(t, q.ID, "/releases#found")
+											<form method="post" action="/gaps/hide">
+												@MutationEpoch()
+												<input type="hidden" name="back" value="/releases#found"/>
+												<button class="btn-ghost text-xs" type="submit" name="gap" value={ foundRef(q) }>{ t.T("gaps.hideOne") }</button>
+											</form>
+										</div>
+									</li>
+								}
+							</ul>
+						</div>
+					</li>
+				}
+			</ul>
+			if some {
+				<a class="btn-ghost justify-self-start" href="/releases#found">{ t.T("found.all") }</a>
+			}
+		</section>
+	}
+}

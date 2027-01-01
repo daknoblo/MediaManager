@@ -116,6 +116,7 @@ type CollectionData struct {
 	Configured bool
 	Updating   bool
 	Ownership  map[string]string
-	Taken      string // how many titles a file has brought
-	Failed     string // code of what was wrong with a file
+	Hidden     map[string]bool // titles that do not count as gaps
+	Taken      string          // how many titles a file has brought
+	Failed     string          // code of what was wrong with a file
 }
