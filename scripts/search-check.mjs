@@ -109,7 +109,7 @@ await withBrowser(base, {}, async (open) => {
     await check('the menu takes its place', `${input}.offsetParent === null && document.getElementById('nav-menu').open`);
   });
   for (const locale of ['de', 'en']) {
-    for (const width of [390, 600, 768, 900, 1024, 1440, 2560]) {
+    for (const width of [320, 360, 390, 430, 600, 768, 900, 1024, 1440, 2560]) {
       for (const person of ['admin@example.com', 'user@example.com']) {
         await session({ path: '/calendar', width, height: 700, locale, person }, async ({ check }) => {
           await check('the header stays on one line and as high as it was', `(() => {
@@ -126,6 +126,7 @@ await withBrowser(base, {}, async (open) => {
             for (let i = 1; i < boxes.length; i++) if (boxes[i].left < boxes[i - 1].right - 1) return [i, boxes[i - 1].right, boxes[i].left];
             return boxes.length > 2;
           })()`);
+          await check('the page is not wider than the window', `document.documentElement.scrollWidth <= innerWidth || document.documentElement.scrollWidth`);
         });
       }
     }

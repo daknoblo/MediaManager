@@ -153,6 +153,11 @@ html {
   .tagline {
     @apply hidden text-sm text-slate-400 sm:inline md:hidden lg:inline;
   }
+  /* On small phones the name makes room for the symbols beside it, which need 13.25rem. */
+  .site-title {
+    @apply whitespace-nowrap leading-8;
+    font-size: clamp(0.875rem, calc((100vw - 13.25rem) / 8.2), 1.5rem);
+  }
   .site-search {
     @apply absolute inset-x-0 top-full z-40 hidden border-y border-slate-800 bg-slate-950 px-4 py-3 shadow-xl shadow-black/40 sm:px-6 md:relative md:inset-auto md:block md:min-w-0 md:max-w-[30rem] md:flex-1 md:border-0 md:bg-transparent md:p-0 md:shadow-none;
   }
