@@ -14,9 +14,14 @@ CREATE TABLE size_points (
 
 -- Space that was gained with enhancer, as somebody has confirmed there.
 CREATE TABLE imported_savings (
-    key       TEXT PRIMARY KEY,          -- hash of the event, so that nothing counts twice
-    place     TEXT NOT NULL,
+    key       TEXT PRIMARY KEY,          -- hash of the file that is gone, so that nothing counts twice
+    place     TEXT NOT NULL,             -- where it was
+    instead   TEXT NOT NULL,             -- where the new one is: the number says something about both
     bytes     INTEGER NOT NULL,          -- negative if the new file is larger
     at        TEXT NOT NULL,
-    concealed INTEGER NOT NULL DEFAULT 0 -- the folder was hidden when it was removed
+    concealed INTEGER NOT NULL DEFAULT 0 -- one of the folders is not known here, or was hidden when it was removed
 );
+
+-- Set while the files of a folder are being listed. It stays if that is interrupted: some files
+-- are stored by then and others are not, so that their sum is wrong.
+ALTER TABLE folders ADD COLUMN unfinished INTEGER NOT NULL DEFAULT 0;

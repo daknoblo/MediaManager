@@ -53,7 +53,7 @@ func New(st *store.Store, files *inventory.Service, changes *fileops.Files, d *d
 	queue.Plan(TaskMeasure, tasks.Timetable{Type: TaskMeasure, Every: func() time.Duration { return measureEvery }})
 	files.OnRead(func(ctx context.Context, folder int64) {
 		if err := s.measure(ctx, folder); err != nil && ctx.Err() == nil {
-			s.log.Error("size of a media folder could not be measured", "folder", folder, "err", err)
+			s.log.Error("size of the media folders could not be measured", "err", err)
 		}
 	})
 	return s
@@ -77,33 +77,23 @@ func (s *Service) measure(ctx context.Context, only int64) error {
 	if err != nil {
 		return err
 	}
-	reading := s.files.Reading()
-	drives := s.drives(ctx, folders)
-	var points []store.SizePoint
+	drives, absent := s.drives(ctx, folders)
+	var list []store.Measurement
 	for _, f := range folders {
 		switch {
-		case !f.Role.Library() || f.Problem != "" || f.ScannedAt.IsZero():
+		case !f.Role.Library() || f.Problem != "" || f.ScannedAt.IsZero() || (only != 0 && f.ID != only) || absent[f.ID]:
 			continue
-		case only != 0 && f.ID != only, only == 0 && f.ID == reading:
-			continue // half of it may be new already
 		case s.now().Sub(f.ScannedAt) > max(every, readingLeast)+readingLate:
 			continue
 		}
-		size, err := s.store.FolderSize(ctx, f.ID)
-		if err != nil {
-			return err
-		}
-		if !size.Sure {
-			continue
-		}
-		p := store.SizePoint{Place: f.Path, Day: s.today().Format(time.DateOnly), Bytes: size.Bytes, Files: size.Files}
+		m := store.Measurement{Folder: f.ID, Place: f.Path, Day: s.today().Format(time.DateOnly)}
 		if d := drives[f.ID]; d != nil {
-			p.Drive = d.key
-			p.Free, p.Capacity = sql.NullInt64{Int64: d.Free, Valid: true}, sql.NullInt64{Int64: d.Capacity, Valid: true}
+			m.Drive = d.key
+			m.Free, m.Capacity = sql.NullInt64{Int64: d.Free, Valid: true}, sql.NullInt64{Int64: d.Capacity, Valid: true}
 		}
-		points = append(points, p)
+		list = append(list, m)
 	}
-	if err := s.store.SaveSizes(ctx, points); err != nil {
+	if err := s.store.Measure(ctx, list); err != nil {
 		return err
 	}
 	return s.thin(ctx)
@@ -150,47 +140,79 @@ func pointsOf(stored []store.SizePoint) []Point {
 // drive is a file system several folders can be on.
 type drive struct {
 	disk.Space
-	key   string
 	known int64 // size of the files that are there for certain
 }
 
+// pool are file systems that share what is free, such as the datasets of ZFS. Most have one.
+type pool struct {
+	disk.Space
+	key string
+}
+
 // drives asks the file systems of the folders for their free space. What cannot be right is left
-// out: some network drives and unions of drives say the same whatever is on them.
-func (s *Service) drives(ctx context.Context, folders []domain.Folder) map[int64]*drive {
+// out: some network drives and unions of drives say the same whatever is on them. absent are
+// folders that cannot be reached now, whatever the last reading said.
+func (s *Service) drives(ctx context.Context, folders []domain.Folder) (out map[int64]*pool, absent map[int64]bool) {
 	var list []*drive
-	out := map[int64]*drive{}
+	places := map[int64]*drive{}
+	absent = map[int64]bool{}
 	for _, f := range folders {
 		if f.Problem != "" || f.ScannedAt.IsZero() {
-			continue
-		}
-		space, err := s.disk.Space(ctx, f.Path)
-		if err != nil {
-			if errors.Is(err, disk.ErrTimeout) || ctx.Err() != nil {
-				break // the others would take as long
-			}
 			continue
 		}
 		size, err := s.store.FolderSize(ctx, f.ID)
 		if err != nil {
 			continue
 		}
-		i := slices.IndexFunc(list, func(d *drive) bool {
-			// Parts of one pool have numbers of their own, but share what is free.
-			return d.Device == space.Device || (d.Kind == space.Kind && d.Free == space.Free && space.Free > 0)
-		})
+		space, err := s.disk.Space(ctx, f.Path)
+		if err != nil {
+			absent[f.ID] = !errors.Is(err, errors.ErrUnsupported)
+			continue
+		}
+		if space.Empty && size.Files > 0 {
+			absent[f.ID] = true
+			continue
+		}
+		i := slices.IndexFunc(list, func(d *drive) bool { return d.same(space) })
 		if i < 0 {
 			i = len(list)
-			list = append(list, &drive{Space: space, key: fmt.Sprintf("%d:%x", space.Kind, space.Device)})
+			list = append(list, &drive{Space: space})
 		}
 		list[i].known += size.Bytes
-		out[f.ID] = list[i]
+		places[f.ID] = list[i]
 	}
-	for id, d := range out {
-		if !d.plausible() {
-			delete(out, id)
+	pools := poolsOf(list)
+	out = map[int64]*pool{}
+	for id, d := range places {
+		if d.plausible() {
+			out[id] = pools[d]
 		}
 	}
+	return out, absent
+}
+
+// poolsOf joins file systems with the same free space. Each says how much is in it alone.
+func poolsOf(list []*drive) map[*drive]*pool {
+	var pools []*pool
+	out := map[*drive]*pool{}
+	for _, d := range list {
+		i := slices.IndexFunc(pools, func(p *pool) bool { return p.Kind == d.Kind && p.Free == d.Free && d.Free > 0 })
+		if i < 0 {
+			i = len(pools)
+			pools = append(pools, &pool{Space: d.Space, key: fmt.Sprintf("%d:%x", d.Kind, d.Device)})
+		} else {
+			pools[i].Used += d.Used
+			pools[i].Capacity = pools[i].Used + d.Free
+		}
+		out[d] = pools[i]
+	}
 	return out
+}
+
+// same reports whether two folders are on one file system. Some give every part a number of its
+// own, but say the same about all of them.
+func (d *drive) same(v disk.Space) bool {
+	return d.Device == v.Device || (d.Kind == v.Kind && d.Free == v.Free && d.Used == v.Used && d.Capacity == v.Capacity && v.Used > 0)
 }
 
 // plausible reports whether the numbers of a file system can be true.
@@ -299,7 +321,7 @@ func (s *Service) Report(ctx context.Context, actor domain.Actor, q Query) (Repo
 		return out, err
 	}
 	if actor.Administrator() {
-		out.Drives = drivesOf(list, all, out.Today)
+		out.Drives = drivesOf(out.Libraries, list, all, out.Today)
 	}
 	return out, nil
 }
@@ -327,7 +349,7 @@ func (r *Report) chart(list []Series) {
 		from = first
 	}
 	switch span := days(from, r.Today); {
-	case span > 3*365:
+	case span > keptWeekly:
 		r.Step = Monthly
 	case span > 100:
 		r.Step = Weekly
@@ -356,19 +378,28 @@ func (r *Report) start(day Day, name string, other bool) {
 	r.Starts = append(r.Starts, Start{Day: day, Names: []string{name}, Other: other})
 }
 
-// drivesOf groups the libraries by where they are and says how long the space may last.
-func drivesOf(list []Series, all map[string][]store.SizePoint, today Day) []Drive {
+// drivesOf groups the libraries by where they are and says how long the space may last. A library
+// that is not measured any more, or not yet, could be the one that grows.
+func drivesOf(libraries []Library, list []Series, all map[string][]store.SizePoint, today Day) []Drive {
 	type group struct {
 		Drive
 		series []Series
 	}
 	var keys []string
 	groups := map[string]*group{}
-	for _, v := range list {
+	complete := true
+	for _, l := range libraries {
+		i := slices.IndexFunc(list, func(v Series) bool { return v.Folder == l.ID })
+		if i < 0 || list[i].Points[len(list[i].Points)-1].Imported {
+			if l.Files > 0 || l.Problem != "" || l.ScannedAt.IsZero() {
+				complete = false // nobody knows where it is
+			}
+			continue
+		}
+		v := list[i]
 		stored := all[v.Name]
 		last := stored[len(stored)-1]
-		day := v.Points[len(v.Points)-1].Day
-		if !last.Free.Valid || !last.Capacity.Valid || days(day, today) > outlookFresh {
+		if !last.Free.Valid || !last.Capacity.Valid {
 			continue
 		}
 		g := groups[last.Drive]
@@ -379,14 +410,19 @@ func drivesOf(list []Series, all map[string][]store.SizePoint, today Day) []Driv
 		}
 		g.Names = append(g.Names, v.Name)
 		g.series = append(g.series, v)
-		if !day.Before(g.Day) {
+		if day := v.Points[len(v.Points)-1].Day; !day.Before(g.Day) {
 			g.Day, g.Free, g.Capacity = day, last.Free.Int64, last.Capacity.Int64
 		}
 	}
 	var out []Drive
 	for _, key := range keys {
 		g := groups[key]
-		g.Outlook = Estimate(g.series, g.Free, today)
+		if days(g.Day, today) > outlookFresh {
+			continue
+		}
+		if complete {
+			g.Outlook = Estimate(g.series, g.Free, today)
+		}
 		out = append(out, g.Drive)
 	}
 	return out

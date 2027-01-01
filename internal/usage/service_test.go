@@ -91,6 +91,12 @@ func (f *fixture) folder(path string, role domain.FolderRole, hidden bool, files
 	if err := os.MkdirAll(filepath.Join(f.root, path), 0o755); err != nil {
 		f.t.Fatal(err)
 	}
+	if len(files) > 0 {
+		// An empty directory looks like a drive that is not mounted.
+		if err := os.WriteFile(filepath.Join(f.root, path, "here"), nil, 0o644); err != nil {
+			f.t.Fatal(err)
+		}
+	}
 	v.ID = id
 	f.have(v, files...)
 	return id
@@ -192,8 +198,9 @@ func TestOnlyCompleteReadingsAreMeasured(t *testing.T) {
 	if got := f.points("movies"); len(got) != 1 || got[0].Bytes != 150 || got[0].Files != 2 || got[0].Imported {
 		t.Errorf("%+v", got)
 	}
-	if got := f.points("docs"); len(got) != 1 || got[0].Bytes != 0 {
-		t.Errorf("an empty library is zero: %+v", got)
+	// Nothing was ever found there: the drive may not be mounted yet.
+	if got := f.points("docs"); len(got) != 0 {
+		t.Errorf("an empty library: %+v", got)
 	}
 	if len(f.points("incoming"))+len(f.points("other")) != 0 {
 		t.Error("what is no library was measured")
@@ -407,7 +414,7 @@ func TestEmptyAndHuge(t *testing.T) {
 	}
 	f.folder("docs", domain.RoleDocs, false)
 	f.measure()
-	if r := f.report(f.admin, Query{}); len(r.Chart) != 1 || r.Chart[0].Bytes != 0 || !r.Chart[0].Known || len(r.Lines) != 0 {
+	if r := f.report(f.admin, Query{}); len(r.Chart) != 0 || len(r.Lines) != 0 || len(r.Libraries) != 1 {
 		t.Errorf("%+v", r.Chart)
 	}
 	var many []file
@@ -458,7 +465,8 @@ func TestDrivesThatInventNumbers(t *testing.T) {
 	if err != nil || space.Device == 0 {
 		t.Fatalf("%+v %v", space, err)
 	}
-	if d := f.drives(t.Context(), folders)[id]; space.Kind != disk.Unknown && (d == nil || d.Free <= 0 || d.Free > d.Capacity) {
+	drives, _ := f.drives(t.Context(), folders)
+	if d := drives[id]; space.Kind != disk.Unknown && (d == nil || d.Free <= 0 || d.Free > d.Capacity) {
 		t.Errorf("%+v", d)
 	}
 }
@@ -618,12 +626,16 @@ func TestPreparedDatabasesOfEnhancer(t *testing.T) {
 	f.folder("filme", domain.RoleMovies, false)
 	endless := `WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM x)`
 	for name, c := range map[string]string{
-		"no database":    "",
-		"an endless one": `DROP TABLE snapshots; INSERT INTO folders(id, name, path) VALUES(1, 'Filme', 'filme'); CREATE VIEW snapshots AS ` + endless + ` SELECT n AS id, 1 AS folder_id, '2026-01-01T00:00:00Z' AS at, '{"Bytes":1}' AS summary FROM x;`,
-		"a huge value":   `INSERT INTO folders(id, name, path) VALUES(1, 'Filme', 'filme'); DROP TABLE snapshots; CREATE TABLE snapshots(id INTEGER, folder_id INTEGER, at TEXT, summary TEXT AS (printf('%.*c', 100000000, 'x'))); INSERT INTO snapshots(id, folder_id, at) VALUES(1, 1, '2026-01-01T00:00:00Z');`,
-		"many folders":   `WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM x WHERE n < 500) INSERT INTO folders(id, name, path) SELECT n, n, n FROM x;`,
-		"other types":    `INSERT INTO folders(id, name, path) VALUES(1, x'00ff', x'00'); INSERT INTO snapshots(folder_id, at, summary) VALUES('x', x'00', x'00');`,
-		"nothing in it":  `INSERT INTO folders(id, name, path) VALUES(1, 'Filme', 'filme');`,
+		"no database":     "",
+		"an endless one":  `DROP TABLE snapshots; INSERT INTO folders(id, name, path) VALUES(1, 'Filme', 'filme'); CREATE VIEW snapshots AS ` + endless + ` SELECT n AS id, 1 AS folder_id, '2026-01-01T00:00:00Z' AS at, '{"Bytes":1}' AS summary FROM x;`,
+		"a huge value":    `INSERT INTO folders(id, name, path) VALUES(1, 'Filme', 'filme'); DROP TABLE snapshots; CREATE TABLE snapshots(id INTEGER, folder_id INTEGER, at TEXT, summary TEXT AS (printf('%.*c', 100000000, 'x'))); INSERT INTO snapshots(id, folder_id, at) VALUES(1, 1, '2026-01-01T00:00:00Z');`,
+		"a computed path": `INSERT INTO folders(id, name, path) VALUES(1, 'Filme', 'filme'); DROP TABLE variant_removals; CREATE TABLE variant_removals(observation_id INTEGER PRIMARY KEY, folder_id INTEGER DEFAULT 1, size INTEGER DEFAULT 1, at TEXT DEFAULT '2026-01-01T00:00:00Z', path TEXT AS (printf('%.*c', 5000, 'x'))); WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM x WHERE n < 50000) INSERT INTO variant_removals(observation_id) SELECT n FROM x;`,
+		"long names":      `INSERT INTO folders(id, name, path) VALUES(1, 'Filme', 'filme'); WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM x WHERE n < 4000) INSERT INTO variant_removals SELECT n, 1, printf('%.*c', 5000, 'x'), 1, '2026-01-01T00:00:00Z' FROM x;`,
+		"too much":        `INSERT INTO folders(id, name, path) VALUES(1, 'Filme', 'filme'); WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM x WHERE n < 2000) INSERT INTO variant_removals SELECT n, 1, n, 9007199254740992, '2026-01-01T00:00:00Z' FROM x;`,
+		"a virtual table": `INSERT INTO folders(id, name, path) VALUES(1, 'Filme', 'filme'); DROP TABLE snapshots; CREATE VIRTUAL TABLE snapshots USING fts5(id, folder_id, at, summary); INSERT INTO snapshots VALUES(1, 1, '2026-01-01T00:00:00Z', '{"Bytes":1}');`,
+		"many folders":    `WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM x WHERE n < 500) INSERT INTO folders(id, name, path) SELECT n, n, n FROM x;`,
+		"other types":     `INSERT INTO folders(id, name, path) VALUES(1, x'00ff', x'00'); INSERT INTO snapshots(folder_id, at, summary) VALUES('x', x'00', x'00');`,
+		"nothing in it":   `INSERT INTO folders(id, name, path) VALUES(1, 'Filme', 'filme');`,
 	} {
 		data := []byte("SQLite format 3\x00 and nothing else")
 		if c != "" {
@@ -650,4 +662,178 @@ func TestPreparedDatabasesOfEnhancer(t *testing.T) {
 	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(f.st.Path()), "import-*")); len(left) != 0 {
 		t.Error(left)
 	}
+}
+
+// Whatever goes wrong between two readings leaves a gap as well.
+func TestNothingIsMeasuredInBetween(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	movies := f.folder("movies", domain.RoleMovies, false, file{name: "a.mkv", size: 100})
+	f.measure()
+	next := func(name string, want int) {
+		t.Helper()
+		f.later(time.Hour)
+		if err := f.st.DropSizes(ctx, "movies", []string{f.today().Format(time.DateOnly)}); err != nil {
+			t.Fatal(err)
+		}
+		f.measure()
+		if got := f.points("movies"); len(got) != want {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	// A reading was interrupted: a file that was renamed is there twice by now.
+	if err := f.st.BeginScan(ctx, movies); err != nil {
+		t.Fatal(err)
+	}
+	next("interrupted", 0)
+	if err := f.st.ConcludeScan(ctx, movies, nil, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	next("read again", 1)
+	dir := filepath.Join(f.root, "movies")
+	if err := os.Rename(filepath.Join(dir, "here"), filepath.Join(f.root, "here")); err != nil {
+		t.Fatal(err)
+	}
+	next("the drive is gone", 0)
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	next("the folder is gone", 0)
+
+	// The folder was removed after the list of folders was read.
+	hidden := f.folder("vault", domain.RoleMovies, true, file{name: "b.mkv", size: 7})
+	if err := f.st.RemoveFolder(ctx, hidden); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.Measure(ctx, []store.Measurement{{Folder: hidden, Place: "vault", Day: "2026-01-01"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.points("vault"); len(got) != 0 {
+		t.Errorf("%+v", got)
+	}
+}
+
+// Measurements are thinned out by then, which must not look like gaps.
+func TestOldHistoryHasNoGaps(t *testing.T) {
+	f := newFixture(t)
+	f.folder("movies", domain.RoleMovies, false, file{name: "a.mkv", size: 100})
+	begin := day("2022-01-31")
+	for _, age := range []int{179, 181, 365, 729, 730, 731, 800, 900, 1095, 1096, 1500} {
+		var list []store.SizePoint
+		for i := range age + 1 {
+			list = append(list, store.SizePoint{Place: "movies", Day: begin.AddDate(0, 0, i).Format(time.DateOnly), Bytes: int64(1000 + i)})
+		}
+		if err := f.st.SaveSizes(t.Context(), list); err != nil {
+			t.Fatal(err)
+		}
+		f.now = func() time.Time { return begin.AddDate(0, 0, age).Add(12 * time.Hour) }
+		if err := f.thin(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		for _, period := range []string{PeriodQuarter, PeriodYear, PeriodAll} {
+			for _, v := range f.report(f.admin, Query{Period: period}).Chart {
+				if !v.Known {
+					t.Errorf("%d days, %s: a gap at %s", age, period, v.Day.Format(time.DateOnly))
+				}
+			}
+		}
+	}
+}
+
+// The parts of a pool only know what is in them, but what is free is free for all of them.
+func TestPools(t *testing.T) {
+	part := func(device uint64, used, free int64) *drive {
+		return &drive{Space: disk.Space{Device: device, Kind: disk.Local, Used: used, Free: free, Capacity: used + free}}
+	}
+	a, b, c := part(1, 10, 5), part(2, 1, 5), part(3, 10, 6)
+	got := poolsOf([]*drive{a, b, c})
+	if got[a] != got[b] || got[a] == got[c] || got[a].Capacity != 16 || got[a].Used != 11 || got[a].Free != 5 || got[c].Capacity != 16 {
+		t.Errorf("%+v %+v", got[a], got[c])
+	}
+	// Folders on one file system that gives its parts numbers of their own.
+	if same := a.same(disk.Space{Device: 9, Kind: disk.Local, Used: 10, Free: 5, Capacity: 15}); !same || a.same(b.Space) || a.same(c.Space) {
+		t.Error("what is one file system?")
+	}
+}
+
+// The estimate would be too good without the library that grows.
+func TestOutlookNeedsEveryLibrary(t *testing.T) {
+	now := day("2026-06-30")
+	series := func(id int64, name string, last int, daily int64) Series {
+		s := Series{Folder: id, Name: name}
+		for i := 100; i >= last; i-- {
+			s.Points = append(s.Points, Point{Day: now.AddDate(0, 0, -i), Bytes: 1000 + int64(100-i)*daily})
+		}
+		return s
+	}
+	library := func(id int64, files int) Library {
+		return Library{FolderState: inventory.FolderState{Folder: domain.Folder{ID: id, ScannedAt: now}, Files: files}}
+	}
+	for name, c := range map[string]struct {
+		libraries []Library
+		list      []Series
+		enough    bool
+	}{
+		"both":           {[]Library{library(1, 1), library(2, 1)}, []Series{series(1, "a", 0, 50), series(2, "b", 0, 0)}, true},
+		"one is stale":   {[]Library{library(1, 1), library(2, 1)}, []Series{series(1, "a", 8, 50), series(2, "b", 0, 0)}, false},
+		"one is missing": {[]Library{library(1, 1), library(2, 1)}, []Series{series(2, "b", 0, 0)}, false},
+		"one is empty":   {[]Library{library(1, 0), library(2, 1)}, []Series{series(2, "b", 0, 0)}, true},
+	} {
+		all := map[string][]store.SizePoint{}
+		for _, s := range c.list {
+			for _, p := range s.Points {
+				all[s.Name] = append(all[s.Name], store.SizePoint{Place: s.Name, Day: p.Day.Format(time.DateOnly), Bytes: p.Bytes, Drive: "1:1", Free: sql.NullInt64{Int64: 5000, Valid: true}, Capacity: sql.NullInt64{Int64: 90000, Valid: true}})
+			}
+		}
+		got := drivesOf(c.libraries, c.list, all, now)
+		if len(got) != 1 || got[0].Outlook.Enough != c.enough {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
+// A file is gone only once, and a number about two folders is for those who see both.
+func TestSavingsCountOnceAndForThoseWhoSeeBoth(t *testing.T) {
+	f := newFixture(t)
+	movies := f.folder("filme", domain.RoleMovies, false, file{name: "a.mkv", size: 1000})
+	vault := f.folder("tresor", domain.RoleMovies, true, file{name: "b.mkv", size: 1000})
+	folders := `INSERT INTO folders(id, name, path) VALUES(1, 'Filme', 'filme'), (2, 'Tresor', 'tresor'), (3, 'Weg', 'weg');
+		INSERT INTO variant_removals VALUES(1, 1, 'a.mkv', 80, '2026-05-10T10:00:00Z');`
+	apply := func(sql_ string) Import {
+		t.Helper()
+		p := f.preview(enhancer(t, folders+sql_))
+		if _, _, err := f.ApplyImport(t.Context(), f.admin, p.ID, targetsOf(p)); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	sees := func(who domain.Actor, want int64) {
+		t.Helper()
+		if got := f.report(who, Query{}).Gained.Total().Bytes; got != want {
+			t.Errorf("%d gained, want %d", got, want)
+		}
+	}
+	if v := apply("").Folders[0]; v.NewSave != 1 || v.NewGain != 80 {
+		t.Errorf("%+v", v)
+	}
+	sees(f.viewer, 80)
+	// The order of the same file was confirmed later.
+	replaced := `INSERT INTO replacements VALUES(1, 1, 1, 'a.mkv', 80, 0, 1, 'a2.mkv', 30, '2026-05-11T10:00:00Z');`
+	if v := apply(replaced).Folders[0]; v.Savings != 1 || v.NewSave != 1 || v.NewGain != -30 {
+		t.Errorf("%+v", v)
+	}
+	sees(f.viewer, 50)
+	// The new files are in a hidden folder, and in one that is not known here.
+	apply(replaced + `INSERT INTO replacements VALUES(2, 2, 1, 'c.mkv', 500, 0, 2, 'c.mkv', 100, '2026-05-11T10:00:00Z'), (3, 3, 1, 'd.mkv', 5000, 0, 3, 'd.mkv', 1000, '2026-05-11T10:00:00Z');`)
+	sees(f.viewer, 50)
+	sees(f.admin, 4450)
+	if err := f.st.RemoveFolder(t.Context(), vault); err != nil {
+		t.Fatal(err)
+	}
+	f.folder("tresor", domain.RoleMovies, false)
+	sees(f.viewer, 50)
+	if err := f.st.RemoveFolder(t.Context(), movies); err != nil {
+		t.Fatal(err)
+	}
+	sees(f.viewer, 0)
 }

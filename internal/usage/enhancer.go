@@ -168,7 +168,7 @@ func (s *Service) work(ctx context.Context, p *pending) (work, error) {
 	if err != nil {
 		return out, err
 	}
-	known, err := s.store.SavingKeys(ctx)
+	known, err := s.store.Savings(ctx)
 	if err != nil {
 		return out, err
 	}
@@ -177,6 +177,12 @@ func (s *Service) work(ctx context.Context, p *pending) (work, error) {
 		return out, err
 	}
 	used := map[int64]bool{}
+	places := map[int64]string{} // media folder of each library
+	for _, v := range p.Folders {
+		if at := slices.IndexFunc(p.Targets, func(t Target) bool { return t.ID == v.Target }); at >= 0 {
+			places[v.ID] = p.Targets[at].Path
+		}
+	}
 	for i := range p.Folders {
 		v := &p.Folders[i]
 		at := slices.IndexFunc(p.Targets, func(t Target) bool { return t.ID == v.Target })
@@ -205,14 +211,17 @@ func (s *Service) work(ctx context.Context, p *pending) (work, error) {
 		}
 		for _, e := range raw.Saved {
 			key := savingKey(raw.Path, e)
+			before, there := known[key]
 			switch {
 			case deleted[store.Deleted{Path: target.Path + "/" + e.Path, Size: e.Size}]:
 				v.Counted++
-			case !known[key]:
-				known[key] = true
+			case !there || before != e.Gained:
+				// What was only deleted in an older copy can be replaced in this one.
+				known[key] = e.Gained
 				v.NewSave++
-				v.NewGain += e.Gained
-				out.savings = append(out.savings, store.ImportedSaving{Key: key, Place: target.Path, Bytes: e.Gained, At: e.At})
+				v.NewGain += e.Gained - before
+				instead, seen := places[e.Instead]
+				out.savings = append(out.savings, store.ImportedSaving{Key: key, Place: target.Path, Instead: instead, Bytes: e.Gained, At: e.At, Concealed: !seen})
 			}
 		}
 	}
@@ -267,9 +276,9 @@ func (s *Service) fresh(stored, incoming []Point) (add []Point, later int) {
 	return add, later
 }
 
-// savingKey identifies an event without keeping the name of the file.
+// savingKey identifies a file that is gone without keeping its name.
 func savingKey(folder string, e store.EnhancerSaving) string {
-	sum := sha256.Sum256(fmt.Appendf(nil, "enhancer\x00%s\x00%s\x00%d\x00%d\x00%d", folder, e.Path, e.Size, e.Gained, e.At.Unix()))
+	sum := sha256.Sum256(fmt.Appendf(nil, "enhancer\x00%s\x00%s\x00%d", folder, e.Path, e.Size))
 	return hex.EncodeToString(sum[:])
 }
 

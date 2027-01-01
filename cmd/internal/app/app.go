@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/daknoblo/MediaManager/internal/acquisition"
@@ -78,6 +79,7 @@ func New(o Options) (_ *App, err error) {
 	if err != nil {
 		return nil, err
 	}
+	sweepUploads(dataDir, logger)
 	defer func() {
 		if err != nil {
 			_ = st.Close()
@@ -203,4 +205,21 @@ func (a *App) Watch(ctx context.Context) { a.watch(ctx) }
 func (a *App) Close() error {
 	a.stop()
 	return a.st.Close()
+}
+
+// sweepUploads deletes copies of uploaded files that were left when the application was stopped
+// while it was reading them. They can contain the keys of other programs.
+func sweepUploads(dataDir string, log *slog.Logger) {
+	entries, err := os.ReadDir(dataDir)
+	if err != nil {
+		log.Warn("left uploads cannot be looked for", "err", err)
+		return
+	}
+	for _, e := range entries {
+		if (e.IsDir() && strings.HasPrefix(e.Name(), "import-")) || (e.Type().IsRegular() && strings.HasPrefix(e.Name(), "multipart-")) {
+			if err := os.RemoveAll(filepath.Join(dataDir, e.Name())); err != nil {
+				log.Warn("a left upload cannot be deleted", "err", err)
+			}
+		}
+	}
 }

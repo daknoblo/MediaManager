@@ -256,7 +256,8 @@ func (d StorageData) chosen() string {
 func (d StorageData) unmeasured() []string {
 	var out []string
 	for _, l := range d.Libraries {
-		if d.Today.Sub(l.Measured) > 48*time.Hour {
+		empty := l.Measured.IsZero() && l.Files == 0 && l.Problem == "" && !l.ScannedAt.IsZero()
+		if d.Today.Sub(l.Measured) > 48*time.Hour && !empty {
 			out = append(out, l.Path)
 		}
 	}

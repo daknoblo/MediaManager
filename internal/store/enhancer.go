@@ -1,10 +1,12 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"io"
 	"math"
+	"slices"
 	"time"
 )
 
@@ -34,10 +36,11 @@ type EnhancerSize struct {
 
 // EnhancerSaving is a file somebody has replaced or deleted and confirmed.
 type EnhancerSaving struct {
-	Path   string // below the folder
-	Size   int64  // of the file that is gone
-	Gained int64  // less the size of the new one
-	At     time.Time
+	Path    string // below the folder
+	Size    int64  // of the file that is gone
+	Gained  int64  // less the size of the new one
+	Instead int64  // library of the new one, which can be another or 0 if it is not known
+	At      time.Time
 }
 
 const (
@@ -45,7 +48,8 @@ const (
 	enhancerScans   = 3_000_000
 	enhancerDays    = 400_000
 	enhancerSavings = 200_000
-	mostBytes       = 1 << 53 // of one library
+	enhancerText    = 16 << 20 // of all names together
+	mostBytes       = 1 << 53  // of one library, and of all that was gained
 )
 
 // EnhancerSince is the earliest time a measurement can have.
@@ -78,16 +82,20 @@ func (s *Store) ReadEnhancer(ctx context.Context, data, wal io.Reader, now time.
 			}
 			return nil
 		}
-		if err := each(`SELECT id, substr(name, 1, 300), substr(path, 1, 2000) FROM folders ORDER BY id LIMIT 201`, func(rows *sql.Rows) error {
+		// Nothing is sorted by SQLite: what is prepared for that fills the disk.
+		if err := each(`SELECT id, substr(name, 1, 300), substr(path, 1, 2000) FROM folders LIMIT 201`, func(rows *sql.Rows) error {
 			var f EnhancerFolder
 			if err := rows.Scan(&f.ID, &f.Name, &f.Path); err != nil || len(out.Folders) == enhancerFolders {
 				return ErrForeign
 			}
-			at[f.ID] = len(out.Folders)
 			out.Folders = append(out.Folders, f)
 			return nil
 		}); err != nil {
 			return err
+		}
+		slices.SortFunc(out.Folders, func(a, b EnhancerFolder) int { return cmp.Compare(a.ID, b.ID) })
+		for i, f := range out.Folders {
+			at[f.ID] = i
 		}
 		moment := func(text string) (time.Time, bool) {
 			t, err := time.Parse(time.RFC3339, text)
@@ -102,7 +110,7 @@ func (s *Store) ReadEnhancer(ctx context.Context, data, wal io.Reader, now time.
 		}
 		last := map[key]int{}
 		scans := 0
-		if err := each(`SELECT folder_id, substr(at, 1, 40), CASE WHEN json_valid(summary) THEN json_extract(summary, '$.Bytes') END, CASE WHEN json_valid(summary) THEN json_extract(summary, '$.Count') END FROM snapshots ORDER BY id`, func(rows *sql.Rows) error {
+		if err := each(`SELECT folder_id, substr(at, 1, 40), `+enhancerNumber("Bytes")+`, `+enhancerNumber("Count")+` FROM snapshots`, func(rows *sql.Rows) error {
 			var folder int64
 			var stamp string
 			var size, count any
@@ -142,7 +150,14 @@ func (s *Store) ReadEnhancer(ctx context.Context, data, wal io.Reader, now time.
 		}); err != nil {
 			return err
 		}
-		savings := 0
+		// A file that was replaced can have been deleted as a version as well. It is gone only once,
+		// and the replacement knows what came instead.
+		type file struct {
+			folder, size int64
+			path         string
+		}
+		gone := map[file]bool{}
+		events, text, total := 0, 0, int64(0)
 		gained := func(table, query string) error {
 			// Early versions did not have these tables.
 			if ok, err := foreignTable(ctx, conn, table); err != nil {
@@ -154,11 +169,14 @@ func (s *Store) ReadEnhancer(ctx context.Context, data, wal io.Reader, now time.
 				var folder int64
 				var path, stamp string
 				var before, after any
-				if savings++; savings > enhancerSavings {
-					return ErrForeign
-				}
-				if err := rows.Scan(&folder, &path, &before, &after, &stamp); err != nil {
+				var instead sql.NullInt64
+				if err := rows.Scan(&folder, &path, &before, &after, &instead, &stamp); err != nil {
 					return err
+				}
+				events++
+				text += len(path)
+				if events > enhancerSavings || text > enhancerText {
+					return ErrForeign
 				}
 				i, known := at[folder]
 				if !known {
@@ -166,21 +184,34 @@ func (s *Store) ReadEnhancer(ctx context.Context, data, wal io.Reader, now time.
 				}
 				t, ok := moment(stamp)
 				old, fine := sized(floatOf(before))
-				instead, fits := sized(floatOf(after))
+				now, fits := sized(floatOf(after))
 				if !ok || !fine || !fits || old == 0 {
 					out.Broken++
 					return nil
 				}
-				out.Folders[i].Saved = append(out.Folders[i].Saved, EnhancerSaving{Path: path, Size: old, Gained: old - instead, At: t})
+				if total += max(old, now); total > mostBytes {
+					return ErrForeign
+				}
+				if f := (file{folder, old, path}); gone[f] {
+					return nil
+				} else {
+					gone[f] = true
+				}
+				out.Folders[i].Saved = append(out.Folders[i].Saved, EnhancerSaving{Path: path, Size: old, Gained: old - now, Instead: instead.Int64, At: t})
 				return nil
 			})
 		}
-		if err := gained("replacements", `SELECT original_folder, substr(original_path, 1, 5000), original_size, new_size, substr(at, 1, 40) FROM replacements ORDER BY order_id`); err != nil {
+		if err := gained("replacements", `SELECT original_folder, substr(original_path, 1, 5000), original_size, new_size, new_folder, substr(at, 1, 40) FROM replacements`); err != nil {
 			return err
 		}
-		return gained("variant_removals", `SELECT folder_id, substr(path, 1, 5000), size, 0, substr(at, 1, 40) FROM variant_removals ORDER BY observation_id`)
+		return gained("variant_removals", `SELECT folder_id, substr(path, 1, 5000), size, 0, folder_id, substr(at, 1, 40) FROM variant_removals`)
 	})
 	return out, err
+}
+
+// enhancerNumber reads a number out of a summary, and nothing else: a text could be huge.
+func enhancerNumber(name string) string {
+	return `CASE WHEN json_valid(summary) THEN CASE WHEN json_type(summary, '$.` + name + `') IN ('integer', 'real') THEN json_extract(summary, '$.` + name + `') END END`
 }
 
 // floatOf accepts numbers only: a prepared file can have anything in any column.

@@ -172,16 +172,6 @@ func (s *Service) WithAlternatives(known func(ctx context.Context, actor domain.
 // OnRead is called after a folder was read completely, even if its files are still examined.
 func (s *Service) OnRead(fn func(ctx context.Context, folder int64)) { s.read = fn }
 
-// Reading returns the folder that is being read, or 0.
-func (s *Service) Reading() int64 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.progress == nil {
-		return 0
-	}
-	return s.progress.Folder.ID
-}
-
 // Every returns the time between two scans, or 0 if somebody starts them.
 func (s *Service) Every(ctx context.Context) (time.Duration, error) {
 	hours, err := s.interval(ctx)

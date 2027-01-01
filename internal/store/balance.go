@@ -56,7 +56,8 @@ func (s *Store) Freed(ctx context.Context, all bool) ([]Freed, error) {
 
 // freedElsewhere returns what was taken over. Others only see what belongs to folders they see.
 func (s *Store) freedElsewhere(ctx context.Context, all bool) ([]Freed, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT v.bytes, v.at FROM imported_savings v WHERE ?1 OR (v.concealed = 0 AND EXISTS (SELECT 1 FROM folders d WHERE d.path = v.place AND d.admin_only = 0))`, all)
+	rows, err := s.db.QueryContext(ctx, `SELECT v.bytes, v.at FROM imported_savings v WHERE ?1 OR (v.concealed = 0
+        AND EXISTS (SELECT 1 FROM folders d WHERE d.path = v.place AND d.admin_only = 0) AND EXISTS (SELECT 1 FROM folders d WHERE d.path = v.instead AND d.admin_only = 0))`, all)
 	if err != nil {
 		return nil, fmt.Errorf("store: read savings: %w", err)
 	}

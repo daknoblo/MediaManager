@@ -81,12 +81,31 @@ func writeCopy(path string, from io.Reader) (int64, error) {
 	return n, nil
 }
 
-// foreignTable reports whether there is a real table of that name. A view could do anything.
+// foreignTable reports whether there is a real table of that name. A view could do anything, and so
+// could a virtual table or a computed column, which makes much out of a small file.
 func foreignTable(ctx context.Context, conn *sql.Conn, name string) (bool, error) {
-	var kind string
-	err := conn.QueryRowContext(ctx, `SELECT type FROM sqlite_schema WHERE name = ?`, name).Scan(&kind)
+	var stored bool
+	err := conn.QueryRowContext(ctx, `SELECT type = 'table' AND rootpage > 0 FROM sqlite_schema WHERE name = ?`, name).Scan(&stored)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
-	return kind == "table", err
+	if err != nil || !stored {
+		return false, errors.Join(ErrForeign, err)
+	}
+	rows, err := conn.QueryContext(ctx, `PRAGMA table_xinfo(`+name+`)`)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var column, kind, standard any
+		var at, required, key, hidden int
+		if err := rows.Scan(&at, &column, &kind, &required, &standard, &key, &hidden); err != nil {
+			return false, err
+		}
+		if hidden != 0 {
+			return false, ErrForeign
+		}
+	}
+	return true, rows.Err()
 }

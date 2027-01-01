@@ -60,7 +60,7 @@ func (s *Store) ResetData(ctx context.Context, scope ResetScope) (result ResetSt
 		// Titles stay assigned, only what TMDB could not explain is looked up again.
 		_, err = tx.ExecContext(ctx, `UPDATE files SET match='new', reason='' WHERE match='review' AND reason IN ('unknown','ambiguous','otherYear')`)
 	case ResetMedia:
-		_, err = tx.ExecContext(ctx, `DELETE FROM files; DELETE FROM quality_advice; UPDATE folders SET scanned_at=NULL, attempted_at=NULL, problem='';
+		_, err = tx.ExecContext(ctx, `DELETE FROM files; DELETE FROM quality_advice; UPDATE folders SET scanned_at=NULL, attempted_at=NULL, problem='', unfinished=0;
             DELETE FROM intake_items; UPDATE surveys SET done_at=NULL, names='[]', hits='[]'; UPDATE gap_searches SET done_at=NULL, tries=0; DELETE FROM searches WHERE origin='gap'`)
 	case ResetFactory:
 		_, err = tx.ExecContext(ctx, `DELETE FROM folders; DELETE FROM quality_advice; DELETE FROM inventory_settings;

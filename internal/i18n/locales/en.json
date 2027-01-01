@@ -2543,7 +2543,7 @@
   "storage.import.later": "%d days are left out because MediaManager measured itself by then.",
   "storage.import.present": "%d days are there already or are reduced.",
   "storage.import.empty": "%d days with zero bytes are left out as a gap.",
-  "storage.import.newSaved": "New savings: %d, %s together.",
+  "storage.import.newSaved": "New or changed savings: %d, %s together.",
   "storage.import.counted": "Savings left out because MediaManager deleted the same file itself and has counted it: %d.",
   "storage.import.differs": "The sizes do not match well. Is it really the same folder?",
   "storage.import.only": "Only sizes per day and confirmed savings are taken over. You can remove them later.",

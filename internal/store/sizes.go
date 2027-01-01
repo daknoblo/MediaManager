@@ -37,7 +37,39 @@ func (s *Store) SizePoints(ctx context.Context) (map[string][]SizePoint, error) 
 	return out, rows.Err()
 }
 
-// SaveSizes stores what was measured now. The last measurement of a day stays.
+// Measurement asks for the size of a media folder to be stored.
+type Measurement struct {
+	Folder   int64
+	Place    string
+	Day      string
+	Drive    string
+	Free     sql.NullInt64
+	Capacity sql.NullInt64
+}
+
+// Measure adds up media folders and stores the sums; the last one of a day stays. Both happen at
+// once, so that a folder that changes or is removed meanwhile leaves no wrong number. Folders
+// that were not read completely are left out, and so are those nothing was ever found in: their
+// drive may not be there yet, and everything on it would look new afterwards.
+func (s *Store) Measure(ctx context.Context, list []Measurement) error {
+	return s.tx(ctx, func(q querier) error {
+		for _, m := range list {
+			if _, err := q.ExecContext(ctx, `INSERT INTO size_points(place, day, bytes, files, drive, free, capacity)
+                SELECT d.path, ?3, COALESCE(SUM(f.size), 0), COUNT(f.id), ?4, ?5, ?6 FROM folders d LEFT JOIN files f ON f.folder_id = d.id AND f.state <> 'gone'
+                WHERE d.id = ?1 AND d.path = ?2 AND d.problem = '' AND d.unfinished = 0 AND d.scanned_at IS NOT NULL
+                    AND NOT EXISTS (SELECT 1 FROM files WHERE folder_id = d.id AND state = 'unconfirmed')
+                    AND (EXISTS (SELECT 1 FROM files WHERE folder_id = d.id) OR (SELECT bytes FROM size_points WHERE place = d.path AND imported = 0 ORDER BY day DESC LIMIT 1) = 0)
+                GROUP BY d.id
+                ON CONFLICT(place, day) DO UPDATE SET bytes = excluded.bytes, files = excluded.files, imported = 0, drive = excluded.drive, free = excluded.free, capacity = excluded.capacity`,
+				m.Folder, m.Place, m.Day, m.Drive, m.Free, m.Capacity); err != nil {
+				return fmt.Errorf("store: measure folder: %w", err)
+			}
+		}
+		return nil
+	})
+}
+
+// SaveSizes stores measurements from elsewhere as if they were from here.
 func (s *Store) SaveSizes(ctx context.Context, points []SizePoint) error {
 	return s.tx(ctx, func(q querier) error {
 		for _, p := range points {
@@ -63,31 +95,29 @@ func (s *Store) DropSizes(ctx context.Context, place string, days []string) erro
 	})
 }
 
-// Stored is what is in a media folder as far as it is known. Sure is set if the last reading was
-// complete and nothing is in doubt.
+// Stored is what is in a media folder as far as it is known.
 type Stored struct {
 	Bytes int64
 	Files int64
-	Sure  bool
 }
 
 // FolderSize adds up the files of a media folder.
 func (s *Store) FolderSize(ctx context.Context, folder int64) (Stored, error) {
 	var v Stored
-	var doubt int
-	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(size), 0), COUNT(*), COALESCE(SUM(state = 'unconfirmed'), 0) FROM files WHERE folder_id = ? AND state <> 'gone'`, folder).Scan(&v.Bytes, &v.Files, &doubt); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(size), 0), COUNT(*) FROM files WHERE folder_id = ? AND state <> 'gone'`, folder).Scan(&v.Bytes, &v.Files); err != nil {
 		return v, fmt.Errorf("store: add up folder: %w", err)
 	}
-	v.Sure = doubt == 0
 	return v, nil
 }
 
 // ImportedSaving is space gained with another program.
 type ImportedSaving struct {
-	Key   string
-	Place string
-	Bytes int64
-	At    time.Time
+	Key       string
+	Place     string
+	Instead   string // where the new file is
+	Bytes     int64
+	At        time.Time
+	Concealed bool // only administrators may know
 }
 
 // ImportSizes stores measurements and gained space of another program, without what is there
@@ -111,7 +141,8 @@ func (s *Store) ImportSizes(ctx context.Context, points []SizePoint, savings []I
 			}
 		}
 		for _, v := range savings {
-			res, err := q.ExecContext(ctx, `INSERT INTO imported_savings(key, place, bytes, at) VALUES(?, ?, ?, ?) ON CONFLICT(key) DO NOTHING`, v.Key, v.Place, v.Bytes, stamp(v.At))
+			res, err := q.ExecContext(ctx, `INSERT INTO imported_savings(key, place, instead, bytes, at, concealed) VALUES(?, ?, ?, ?, ?, ?)
+                ON CONFLICT(key) DO UPDATE SET place = excluded.place, instead = excluded.instead, bytes = excluded.bytes, at = excluded.at, concealed = max(concealed, excluded.concealed)`, v.Key, v.Place, v.Instead, v.Bytes, stamp(v.At), v.Concealed)
 			if err := count(res, err, &events); err != nil {
 				return err
 			}
@@ -134,20 +165,21 @@ func (s *Store) ForgetImported(ctx context.Context) error {
 	})
 }
 
-// SavingKeys returns the events that were taken over already.
-func (s *Store) SavingKeys(ctx context.Context) (map[string]bool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT key FROM imported_savings`)
+// Savings returns what was taken over already, by key.
+func (s *Store) Savings(ctx context.Context) (map[string]int64, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT key, bytes FROM imported_savings`)
 	if err != nil {
 		return nil, fmt.Errorf("store: read savings: %w", err)
 	}
 	defer rows.Close()
-	out := map[string]bool{}
+	out := map[string]int64{}
 	for rows.Next() {
 		var key string
-		if err := rows.Scan(&key); err != nil {
+		var bytes int64
+		if err := rows.Scan(&key, &bytes); err != nil {
 			return nil, fmt.Errorf("store: read savings: %w", err)
 		}
-		out[key] = true
+		out[key] = bytes
 	}
 	return out, rows.Err()
 }

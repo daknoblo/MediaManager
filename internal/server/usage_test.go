@@ -122,6 +122,14 @@ func TestTakingOverStorage(t *testing.T) {
 	if _, to, _ := send([]byte("no database")); to != storageImportPath+"?error=foreign" {
 		t.Error(to)
 	}
+	// What is too large for memory waits in a file, which has the keys of enhancer in it.
+	t.Setenv("TMPDIR", t.TempDir())
+	if _, to, _ := send(make([]byte, 9<<20)); to != storageImportPath+"?error=foreign" {
+		t.Error(to)
+	}
+	if left, err := os.ReadDir(os.TempDir()); err != nil || len(left) != 0 {
+		t.Errorf("the upload is still there: %v %v", left, err)
+	}
 	code, to, html := send(enhancerDB(t, ""))
 	if code != http.StatusOK {
 		t.Fatalf("%d %s", code, to)

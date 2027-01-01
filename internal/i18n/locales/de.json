@@ -2543,7 +2543,7 @@
   "storage.import.later": "%d Tage bleiben weg, weil MediaManager da schon selbst gemessen hat.",
   "storage.import.present": "%d Tage sind schon da oder werden verdichtet.",
   "storage.import.empty": "%d Tage mit null Byte bleiben als Lücke weg.",
-  "storage.import.newSaved": "Neue Ersparnisse: %d, zusammen %s.",
+  "storage.import.newSaved": "Neue oder geänderte Ersparnisse: %d, zusammen %s.",
   "storage.import.counted": "Ersparnisse, die wegbleiben, weil MediaManager dieselbe Datei selbst gelöscht und schon gezählt hat: %d.",
   "storage.import.differs": "Die Größen passen schlecht zusammen. Ist es wirklich derselbe Ordner?",
   "storage.import.only": "Übernommen werden nur Größen je Tag und bestätigte Ersparnis. Du kannst sie später wieder entfernen.",

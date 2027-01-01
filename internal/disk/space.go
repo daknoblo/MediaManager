@@ -2,6 +2,8 @@ package disk
 
 import (
 	"context"
+	"errors"
+	"io"
 	"os"
 )
 
@@ -12,6 +14,7 @@ type Space struct {
 	Capacity int64
 	Used     int64
 	Free     int64 // for everybody, without what is reserved for root
+	Empty    bool  // nothing is in the folder, as if its drive was not mounted
 }
 
 // Kind says how far the numbers of a file system can be trusted.
@@ -26,7 +29,8 @@ const (
 	Shared
 )
 
-// Space asks the file system a folder is on. Nothing is read from the folder itself.
+// Space asks the file system a folder is on. Of the folder itself only the
+// first name is read.
 func (d *Disk) Space(ctx context.Context, path string) (Space, error) {
 	dir, err := d.enter(ctx, path)
 	if err != nil {
@@ -39,7 +43,16 @@ func (d *Disk) Space(ctx context.Context, path string) (Space, error) {
 			return Space{}, err
 		}
 		defer closeFile(f)
-		return spaceOf(f)
+		space, err := spaceOf(f)
+		if err != nil {
+			return Space{}, err
+		}
+		if _, err := f.Readdirnames(1); errors.Is(err, io.EOF) {
+			space.Empty = true
+		} else if err != nil {
+			return Space{}, err
+		}
+		return space, nil
 	}, nil)
 }
 

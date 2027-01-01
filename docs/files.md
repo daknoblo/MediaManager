@@ -143,17 +143,20 @@ being one.
 - **Measured once a day**, whether somebody opens the page or not. A day belongs to the time zone of the
   container (`TZ`).
 - **Gaps instead of wrong numbers.** If a folder was not mounted or could not be read completely, or
-  the last reading is overdue, there is no measurement. The sum of all libraries has a gap then as well. If you
+  the last reading is overdue or was interrupted, there is no measurement. A library nothing was ever
+  found in is not measured either, because its drive may still be missing. The sum of all libraries has a gap then as well. If you
   start the reading by hand only, there is a measurement for the day of a reading and the one after.
 - **Increase per month** compares measurements of the same library. A new library is no increase. If
   nothing was measured for more than a month, the change says since when it counts.
 - **Kept:** every day for half a year, then one measurement a week up to two years, then one a month.
   That never changes the increase of a month. Removing a folder keeps its history for the case that it comes
-  back, unless it was for administrators only.
+  back, unless it was for administrators only. If you show such a folder to everybody, its history is
+  shown as well.
 - **Free space and how long it lasts** are for administrators: together with the sizes they would tell
   others what hidden folders take. They come from the file system and are missing if it cannot be
   trusted, such as on network drives that always say the same. The estimate goes on with the increase
-  of the last half year and needs two months of measurements of every library on that drive.
+  of the last half year and needs two months of measurements of every library on that drive, and a recent
+  one of all libraries.
 
 ### Take over the history from enhancer
 
@@ -167,7 +170,9 @@ savings from a copy of its database. Only administrators can do that.
    what is left out. Nothing is stored before you confirm.
 
 Days on which MediaManager measured itself stay as they are, and so do files it has deleted and
-counted itself. A second import only adds what is missing, and the same page removes everything
+counted itself. A file that enhancer has both deleted and replaced counts once. If the new file of a
+replacement is in a folder for administrators, or in one you leave out, only administrators see
+what it saved. A second import only adds what is missing, and the same page removes everything
 that was taken over. enhancer and MediaManager may count different files. The jump between them is
 therefore no increase. Keys, orders and ratings in the copy are not read, and the copy is deleted
 after reading.

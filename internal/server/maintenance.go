@@ -62,6 +62,12 @@ func (s *Server) admission(next http.Handler) http.Handler {
 		}
 		if r.Method == http.MethodPost {
 			// Files stay in memory if the limit of the request is lower.
+			defer func() {
+				// The server would only do that for its own copy of the request.
+				if r.MultipartForm != nil {
+					_ = r.MultipartForm.RemoveAll()
+				}
+			}()
 			err := r.ParseForm()
 			if err == nil && strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
 				memory := upload.memory
