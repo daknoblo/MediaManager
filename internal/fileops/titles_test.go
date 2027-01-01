@@ -232,6 +232,19 @@ func TestWhatIsNoPartOfATitle(t *testing.T) {
 	}
 }
 
+// link puts a link where something was. Not every network drive can keep one, and then nothing
+// there can be exchanged for one either.
+func (l *library) link(to, at string) {
+	l.t.Helper()
+	err := os.Symlink(to, at)
+	if os.Getenv("MM_TEST_DRIVE") != "" && errors.Is(err, unix.EOPNOTSUPP) {
+		l.t.Skip("this drive has no links:", err)
+	}
+	if err != nil {
+		l.t.Fatal(err)
+	}
+}
+
 // If anything is different from what was shown, nothing goes at all.
 func TestNothingGoesIfAnythingIsDifferent(t *testing.T) {
 	swap := func(at string) func(l *library) {
@@ -254,9 +267,10 @@ func TestNothingGoesIfAnythingIsDifferent(t *testing.T) {
 	linked := func(at string) func(l *library) {
 		return func(l *library) {
 			full := filepath.Join(l.root, at)
-			if err := errors.Join(os.Rename(full, full+".away"), os.Symlink(full+".away", full)); err != nil {
+			if err := os.Rename(full, full+".away"); err != nil {
 				l.t.Fatal(err)
 			}
+			l.link(full+".away", full)
 			l.known[at+".away"] = l.known[at]
 			delete(l.known, at)
 		}
@@ -268,9 +282,10 @@ func TestNothingGoesIfAnythingIsDifferent(t *testing.T) {
 		"the video is a link":     linked(alien),
 		"the directory is a link": func(l *library) {
 			full := filepath.Join(l.root, alienDir)
-			if err := errors.Join(os.Rename(full, filepath.Join(l.root, "papers/alien")), os.Symlink("../papers/alien", full)); err != nil {
+			if err := os.Rename(full, filepath.Join(l.root, "papers/alien")); err != nil {
 				l.t.Fatal(err)
 			}
+			l.link("../papers/alien", full)
 			for _, at := range []string{alien, alienSub, alienPic} {
 				l.known["papers/alien/"+filepath.Base(at)] = l.known[at]
 				delete(l.known, at)
@@ -524,7 +539,8 @@ func TestTheDriveGoesAwayInTheMiddle(t *testing.T) {
 			} else {
 				id = l.confirmTitles(c.steps)
 			}
-			at, away := filepath.Join(l.root, c.at), filepath.Join(l.dir, "nas")
+			at, away := filepath.Join(l.root, c.at), l.root+".away" // on the same drive, but out of sight
+			t.Cleanup(func() { _ = os.RemoveAll(away) })
 			unmount := func() {
 				if err := errors.Join(os.Rename(at, away), os.Mkdir(at, 0o755)); err != nil {
 					t.Fatal(err)
