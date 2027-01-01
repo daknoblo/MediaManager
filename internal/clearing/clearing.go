@@ -36,6 +36,9 @@ var (
 	ErrNothing = errors.New("no file certainly belongs to the title")
 	// ErrTooMany reports more titles or files than one plan can have.
 	ErrTooMany = errors.New("too much for one plan")
+	// ErrSlow reports that TMDB did not answer in time whether the names are unique. What it has
+	// answered is known the next time.
+	ErrSlow = errors.New("TMDB answers too slowly")
 	// ErrUnread reports a library that was not read completely the last time.
 	ErrUnread = errors.New("the library was not read completely")
 	// ErrPhrase reports that something else was typed than what was asked for.
@@ -255,7 +258,13 @@ func (s *Service) Preview(ctx context.Context, actor domain.Actor, targets []Tar
 	if err != nil {
 		return domain.Plan{}, "", err
 	}
-	c, err := s.collect(ctx, actor, targets)
+	// Somebody waits for the page, and TMDB is asked only so often.
+	asking, stop := context.WithTimeout(ctx, 40*time.Second)
+	defer stop()
+	c, err := s.collect(asking, actor, targets)
+	if asking.Err() != nil && ctx.Err() == nil {
+		return domain.Plan{}, "", ErrSlow
+	}
 	if err != nil {
 		return domain.Plan{}, "", err
 	}
@@ -335,8 +344,8 @@ func (s *Service) Confirm(ctx context.Context, actor domain.Actor, id, typed, no
 		}
 	}
 	if _, reason, err = s.Changes.ConfirmTitles(ctx, actor, id); err != nil || reason != "" {
-		if back := s.show(ctx, hid); back != nil {
-			s.Log.Error("gaps stay hidden although nothing was deleted", "plan", id, "err", back)
+		if len(hid) > 0 {
+			s.undo(context.WithoutCancel(ctx), id, r, hid)
 		}
 	}
 	if errors.Is(err, fileops.ErrStale) {

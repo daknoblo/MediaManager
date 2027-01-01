@@ -35,6 +35,7 @@ var intakeErrors = []struct {
 	{clearing.ErrNothing, "nothing"},
 	{clearing.ErrTooMany, "tooMany"},
 	{clearing.ErrUnread, "unread"},
+	{clearing.ErrSlow, "slow"},
 	{clearing.ErrPhrase, "phrase"},
 	{clearing.ErrChanged, "changed"},
 	{clearing.ErrBusy, "titleBusy"},

@@ -79,7 +79,7 @@ func newFilesFixture(t *testing.T) *accessFixture {
 	t.Helper()
 	f := newAccessFixture(t)
 	fakeTMDB(t, map[string]string{
-		"/search/movie": `{"results":[{"id":1,"title":"The Cartographer","release_date":"2011-01-01"},{"id":4,"title":"Pale Horizon","release_date":"2001-01-01"},{"id":5,"title":"Glass Lantern","release_date":"2003-01-01"}]}`,
+		"/search/movie": `{"total_pages":1,"results":[{"id":1,"title":"The Cartographer","release_date":"2011-01-01"},{"id":4,"title":"Pale Horizon","release_date":"2001-01-01"},{"id":5,"title":"Glass Lantern","release_date":"2003-01-01"}]}`,
 		"/movie/1":      `{"id":1,"title":"The Cartographer","release_date":"2011-01-01","runtime":100}`,
 		"/movie/5":      `{"id":5,"title":"Glass Lantern","release_date":"2003-01-01","runtime":100}`,
 		"/movie/4":      `{"id":4,"title":"Pale Horizon","release_date":"2001-01-01","runtime":100}`,

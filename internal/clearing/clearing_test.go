@@ -837,6 +837,9 @@ func TestOnlyExtrasGoAlong(t *testing.T) {
 		"a movie below":           {title: whole(alien), ours: []string{d + "Alien (1979).mkv"}, stay: []string{d + "Other/Prometheus (2012)/Prometheus (2012).mkv", d + "poster.jpg"}},
 		"another episode":         {title: Target{ashfall.Kind, ashfall.TMDBID, 1}, ours: []string{s + "Ashfall S01E01.mkv"}, stay: []string{s + "Ashfall S02E05 The Trailer.mkv"}},
 		"an image of a disc":      {title: whole(alien), ours: []string{d + "Alien (1979).mkv"}, stay: []string{d + "Aliens (1986)/Aliens (1986).iso", d + "Aliens (1986)/poster.jpg", d + "Aliens (1986)/movie.nfo", d + "Aliens (1986)/Aliens (1986)-trailer.mkv", d + "poster.jpg"}},
+		"a pointer to a movie":    {title: whole(alien), ours: []string{d + "Alien (1979).mkv"}, stay: []string{d + "Aliens (1986).strm", d + "poster.jpg"}},
+		"an unusual video":        {title: whole(alien), ours: []string{"movies/Alien (1979).mkv"}, stay: []string{"movies/Alien (1979).rmvb", "movies/Alien (1979).de.srt"}},
+		"large in extras":         {title: whole(alien), ours: []string{d + "Alien (1979).mkv"}, stay: []string{d + "Extras/Prometheus.mkv", d + "poster.jpg"}},
 		"packed":                  {title: whole(alien), ours: []string{d + "Alien (1979).mkv"}, stay: []string{d + "something.rar", d + "poster.jpg"}},
 		"an image beside it":      {title: whole(alien), ours: []string{"movies/Alien (1979).mkv"}, stay: []string{"movies/Alien (1979).iso", "movies/Alien (1979).de.srt"}},
 	} {
@@ -962,12 +965,18 @@ func TestHiddenForAPlanThatNeverBegan(t *testing.T) {
 	if _, err := f.hide(t.Context(), f.person.UserID, p.ID, &r, "Deleted"); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 { // the second time there is nothing left to do
+	for _, want := range []int{0, 1} {
 		if err := f.Settle(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if hidden, err := f.st.HiddenGaps(t.Context()); err != nil || len(hidden) != 0 {
+		if hidden, err := f.st.HiddenGaps(t.Context()); err != nil || len(hidden) != want {
 			t.Errorf("%+v %v", hidden, err)
+		}
+		// What a person hides from now on has nothing to do with the plan.
+		if want == 0 {
+			if err := f.st.HideGaps(t.Context(), []store.HiddenGap{gapOf(r.Titles[0])}); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 }
@@ -982,6 +991,23 @@ func TestSideFilesInAnotherNotation(t *testing.T) {
 	p, r := f.preview(f.person, whole(amelie))
 	f.confirm(f.person, p, r, false)
 	if p = f.work(p.ID); p.State != domain.PlanDone || len(gone(p)) != 2 || len(f.there()) != 1 {
+		t.Errorf("%q %q", gone(p), f.there())
+	}
+}
+
+// A link to another movie is no file of its own, but what describes the directory can belong to it.
+func TestPicturesStayWithALink(t *testing.T) {
+	t.Parallel()
+	const d = "movies/Alien (1979)/"
+	f := newFixture(t)
+	f.put(d+"Alien (1979).mkv", d+"poster.jpg", "elsewhere/Aliens.mkv")
+	if err := os.Symlink(filepath.Join(f.root, "elsewhere/Aliens.mkv"), filepath.Join(f.root, d+"Aliens (1986).mkv")); err != nil {
+		t.Fatal(err)
+	}
+	f.scan(alien, domain.FileManual, d+"Alien (1979).mkv")
+	p, r := f.preview(f.person, whole(alien))
+	f.confirm(f.person, p, r, false)
+	if p = f.work(p.ID); p.State != domain.PlanDone || len(gone(p)) != 1 || len(f.there()) != 3 {
 		t.Errorf("%q %q", gone(p), f.there())
 	}
 }

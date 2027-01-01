@@ -6,6 +6,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -110,10 +111,10 @@ type runner struct {
 	// fresh is set until the first attempt to rename, compared once the copy was read
 	// again by this very run.
 	fresh, compared bool
-	// folder is the media folder of a file that is deleted without a replacement. If it is empty
-	// or the directory of the file is missing, the drive is not mounted there, and nothing is
-	// concluded from what is not there.
+	// folder is the media folder of a file that is deleted. late is set if the step has waited
+	// for the drive for so long that nobody will find out any more. See anchored.
 	folder string
+	late   bool
 	// linked and made say that this very run has given the second name, or has made the
 	// file that keeps the name free.
 	linked, made bool
@@ -761,6 +762,12 @@ func (r *runner) delete(ctx context.Context, s *domain.Step) error {
 		case at == other:
 			return stop(domain.StopChanged)
 		}
+		dir, _ := split(s.Source)
+		f, err := r.d.look(ctx, dir)
+		if err != nil {
+			return problemOf(err)
+		}
+		s.Checksum = placeOf(f)
 		if err := r.phase(ctx, s, phaseAside); err != nil {
 			return err
 		}
@@ -913,10 +920,19 @@ func (r *runner) end(ctx context.Context, s *domain.Step, allowed func() (bool, 
 	return wait{disk.ErrIO}
 }
 
+// placeOf recognizes a directory. A deletion has no checksum of a copy and keeps this instead.
+func placeOf(dir facts) string {
+	if !dir.dir || dir.inode == 0 {
+		return ""
+	}
+	return "inode:" + strconv.FormatUint(dir.inode, 10)
+}
+
 // anchored makes sure that the place of a file is there before anything follows from the file
-// being gone. A drive that is not mounted leaves an empty directory, or none.
+// being gone. A drive that is not mounted leaves an empty directory where it was, or none. It can
+// be one below the media folder as well.
 func (r *runner) anchored(ctx context.Context, s *domain.Step) error {
-	if r.folder == "" {
+	if s.Kind != domain.StepDelete {
 		return nil
 	}
 	dir, _ := split(s.Source)
@@ -924,17 +940,31 @@ func (r *runner) anchored(ctx context.Context, s *domain.Step) error {
 	if err != nil {
 		return problemOf(err)
 	}
-	if !f.dir {
-		return wait{disk.ErrRoot}
+	if s.Checksum != "" && placeOf(f) == s.Checksum {
+		return nil
 	}
-	names, err := r.d.list(ctx, r.folder)
-	if err != nil {
-		return wait{err}
+	for !f.exists && dir != r.folder && strings.Contains(dir, "/") {
+		dir = path.Dir(dir)
+		if f, err = r.d.look(ctx, dir); err != nil {
+			return problemOf(err)
+		}
 	}
-	if len(names) == 0 {
-		return wait{disk.ErrRoot}
+	if f.exists {
+		if !f.dir {
+			return nil // something else took its place
+		}
+		names, err := r.d.list(ctx, dir)
+		if err != nil {
+			return problemOf(err)
+		}
+		if len(names) > 0 {
+			return nil
+		}
 	}
-	return nil
+	if r.late {
+		return unclear{domain.StopLost}
+	}
+	return wait{disk.ErrRoot}
 }
 
 // back decides that a file stays although it was about to go.

@@ -2,7 +2,9 @@ package naming
 
 import (
 	"path"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"golang.org/x/text/unicode/norm"
@@ -86,23 +88,74 @@ func Bonus(file string) bool {
 	}
 	dir = strings.ToLower(strings.Join(strings.FieldsFunc(dir, func(r rune) bool { return strings.ContainsRune(" ._-", r) }), " "))
 	return (bonusOnly[dir] || dir == "behind the scenes" || dir == "deleted scenes" || dir == "making of" || dir == "bonus material") &&
-		Seasons(name) == 0 && !yearPlain.MatchString(name) && !tmdbTag.MatchString(name)
+		len(seasonsIn(name)) == 0 && !yearPlain.MatchString(name) && !tmdbTag.MatchString(name)
 }
 
-// Content reports whether a file can be a movie or an episode, also in an image of a disc or
-// packed: nobody can tell from outside what is lost with it.
-func Content(name string) bool { return videos[Extension(name)] || Archive(name) }
+// Content reports whether a file can be a movie or an episode, also in a format that is not read,
+// as a pointer to another place, in an image of a disc or packed: nobody can tell from outside
+// what is lost with it.
+func Content(name string) bool {
+	ext := Extension(name)
+	return videos[ext] || otherVideos[ext] || Archive(name)
+}
 
-// Seasons returns how many different seasons the own name of a file speaks of. In doubt it is one
-// more, which only keeps files.
-func Seasons(file string) int {
-	found := map[string]bool{}
-	name := path.Base(file)
-	for _, m := range everySeason.FindAllStringSubmatch(name, -1) {
-		found["s"+strings.TrimLeft(m[1]+m[2]+m[3], "0")] = true
+var otherVideos = words(`3g2 3gp amv asf bdmv dav divx drc dv dvr-ms evo f4p f4v flv h264 h265 hevc ifo ivf m1v m2p m2v mk3d mod mpe mpls mpv mts mxf nsv ogm ogv pva qt rec rm rmvb strm svi swf tod tp trp vc1 vdr vob vro webm wtv xvid y4m yuv`)
+
+// Shared reports whether the own name of a file speaks of another season than this one, alone or
+// together with it. In doubt it does, which only keeps files.
+func Shared(file string, season int) bool {
+	for n := range seasonsIn(file) {
+		if n != season {
+			return true
+		}
 	}
-	return len(found)
+	return false
 }
 
-// The mark of a second episode can follow the first one without anything in between.
-var everySeason = rx(`(?:(?:^|[^a-z])s([0-9]{1,4})[\s._-]*(?:e|ep|episode|folge)[\s._-]*[0-9]|(?:^|[^0-9a-z])([0-9]{1,2})x[0-9]{2}|(?:staffel|season|series|saison)[\s._-]*([0-9]{1,4}))`)
+// seasonsIn returns the seasons the own name of a file speaks of.
+func seasonsIn(file string) map[int]bool {
+	found := map[int]bool{}
+	name := path.Base(file)
+	add := func(s string) {
+		if n, err := strconv.Atoi(s); err == nil {
+			found[n] = true
+		}
+	}
+	for _, form := range everySeason {
+		// What ends one mark can begin the next one, so each is looked for behind the last number.
+		for rest := name; ; {
+			m := form.FindStringSubmatchIndex(rest)
+			if m == nil {
+				break
+			}
+			first, end := rest[m[2]:m[3]], m[3]
+			add(first)
+			// "Seasons 1-2", but not "Season 1-05", where an episode follows.
+			if len(m) > 4 && m[4] >= 0 && m[5]-m[4] == len(first) {
+				add(rest[m[4]:m[5]])
+				end = m[5]
+			}
+			rest = rest[end:]
+		}
+	}
+	if m := hundreds.FindStringSubmatch(name); m != nil && m[1] != m[2] {
+		add(m[1])
+		add(m[2])
+	}
+	return found
+}
+
+const more = `(?:(?:-|–|[\s._]*(?:\+|&|,|und|and|bis|to|et)[\s._]*)([0-9]{1,4})(?:[^0-9p]|$))?`
+
+var everySeason = []*regexp.Regexp{
+	// The mark of a second episode can follow the first one without anything in between.
+	rx(`(?:^|[^a-z]|[0-9]x)s([0-9]{1,4})(?:[^0-9]|$)`),
+	rx(`(?:^|[^a-z])s([0-9]{1,2})` + more),
+	rx(`(?:^|[^0-9a-z])([0-9]{1,2})x[0-9]{2}`),
+	rx(`(?:^|[^0-9a-z.])([0-9]{1,2})\.[0-9]{2}(?:[^0-9.]|\.[^0-9]|$)`),
+	rx(`(?:staffeln?|seasons?|series|saisons?)[\s._-]*([0-9]{1,4})` + more),
+	rx(`(?:^|[^0-9a-z])([0-9]{1,2})(?:\.|st|nd|rd|th|te)[\s._-]*(?:staffel|season|series|saison)`),
+}
+
+// 110-201 are the tenth episode of a season and the first of the next one.
+var hundreds = rx(`(?:^|[^0-9])([1-9])[0-9]{2}[\s._]*[-+&][\s._]*([1-9])[0-9]{2}(?:[^0-9p]|$)`)

@@ -41,7 +41,9 @@ const (
 	planAge   = 15 * time.Minute
 	planMost  = 2000
 	offlineIn = time.Minute
-	previewIn = 5 * time.Minute
+	// strandedFor is how long a deletion waits for a drive that went away in the middle.
+	strandedFor = 7 * 24 * time.Hour
+	previewIn   = 5 * time.Minute
 )
 
 // Files changes media files. Everything goes through plans: a plan is shown, confirmed
@@ -821,10 +823,11 @@ func (f *Files) step(ctx context.Context, p domain.Plan, s *domain.Step, who dom
 		}
 		h = &domain.Folder{} // half a move helps nobody, and its directories are there
 	}
-	if p.Kind == domain.PlanTitles {
+	if s.Kind == domain.StepDelete {
 		if at := home(folders, s.Source); at != nil {
 			r.folder = at.Path
 		}
+		r.late = begun && f.now().Sub(s.StartedAt) > strandedFor
 	}
 	if s.State != domain.StepWorking {
 		s.State, s.StartedAt = domain.StepWorking, f.now()

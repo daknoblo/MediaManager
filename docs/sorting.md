@@ -193,7 +193,8 @@ a schedule. There is no recycle bin.
   image of a disc, an archive or a large unknown file.
 
 A video stays if it is assigned to something else, has a year or an episode in its name, is
-large or is in a directory like `Shorts` or `Other`. A file with episodes of two seasons only goes with the whole series.
+large or is in a directory like `Shorts` or `Other`. A file whose name speaks of another season as well, such as
+`S01E10-S02E01`, only goes with the whole series.
 
 Directories are never deleted with what is in them. They are removed one by one, only if they are empty and
 only up to the directory of the title. Links are not followed.
@@ -202,7 +203,7 @@ only up to the directory of the title. Links are not followed.
 completely, in preview mode, if you lose the permission in between, or if the media are mounted for reading only.
 Then the plan ends, and a file that was about to go gets its name back. Unlike other changes it does not
 go on later. After a restart or a lost connection it goes on only if less than an hour has passed. If a drive goes away in
-the middle, MediaManager waits for it to give back a file it had begun with.
+the middle, MediaManager waits up to a week to give back a file it had begun with.
 
 What was deleted is under **Library > File changes**, and your media servers are told. So that a title does not come back
 as a gap, it is hidden there unless you choose otherwise; **Gaps > Hidden** takes that back. An approved wish comes

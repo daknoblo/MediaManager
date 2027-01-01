@@ -37,6 +37,7 @@ func featureServer(t *testing.T) *Server {
 	t.Cleanup(func() { s.suggest.Close(); _ = testStore(s).Close() })
 	settings := s.cfg.Get()
 	settings.TMDB.APIKey = "local-fake"
+	settings.Scan.TMDBRateLimitRPS = 50 // nobody is asked
 	if err := s.cfg.Save(settings); err != nil {
 		t.Fatal(err)
 	}

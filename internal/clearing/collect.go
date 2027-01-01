@@ -106,7 +106,7 @@ func (s *Service) collect(ctx context.Context, actor domain.Actor, targets []Tar
 				c.removal.leave(at, LeftUnconfirmed, f.ID)
 			case twice[spelled(at)] > 1:
 				c.removal.leave(at, LeftTwice, f.ID)
-			case t.Season != media.AllOf && naming.Seasons(f.Path) > 1:
+			case t.Season != media.AllOf && naming.Shared(f.Path, f.Season):
 				c.removal.leave(at, LeftShared, f.ID)
 			case t.Season != media.AllOf && seasonal && dirSeason != f.Season && f.Match != domain.FileManual,
 				!s.Files.Certain(ctx, f, names[t.Key()]):
@@ -184,7 +184,7 @@ func (s *Service) gather(ctx context.Context, r *reader, c *collection, title *T
 			}
 			// The longer name of another video can begin in the same way.
 			other := slices.ContainsFunc(l.Files, func(o disk.Entry) bool {
-				return naming.Content(o.Name) && o.Name != name && o.Name != e.Name && !ours[dir+"/"+o.Name] && belongs(e.Name, o.Name)
+				return (naming.Content(o.Name) || o.Size > largeUnknown) && o.Name != name && o.Name != e.Name && !ours[dir+"/"+o.Name] && belongs(e.Name, o.Name)
 			})
 			switch {
 			case other, taken[beside]:
@@ -236,7 +236,10 @@ func belongs(file, video string) bool {
 	return naming.Belongs(norm.NFC.String(file), norm.NFC.String(video))
 }
 
-const largeUnknown = 200_000_000 // can be a movie, whatever it is called
+const (
+	largeUnknown = 200_000_000   // can be a movie, whatever it is called
+	largestExtra = 2_000_000_000 // what is larger is hardly an extra
+)
 
 // around looks at everything else in a directory of the title. Trailers, extras and pictures
 // that describe it only go if nothing stays there that could be a movie or an episode. Only what
@@ -264,6 +267,9 @@ func (s *Service) around(ctx context.Context, c *collection, title *Title, root 
 			c.removal.leave(l.Path+"/"+name, LeftUnread, 0)
 		}
 		for _, name := range l.Others {
+			if naming.Content(name) {
+				alone = false // a link to a movie, which can need the pictures here
+			}
 			c.removal.leave(l.Path+"/"+name, LeftUnknown, 0)
 		}
 		for _, name := range l.Folders {
@@ -273,7 +279,7 @@ func (s *Service) around(ctx context.Context, c *collection, title *Title, root 
 		}
 		for _, e := range l.Files {
 			at := l.Path + "/" + e.Name
-			extra := naming.Bonus(strings.TrimPrefix(at, root+"/")) && !taken[at] && e.Size <= largest/2
+			extra := naming.Bonus(strings.TrimPrefix(at, root+"/")) && !taken[at] && e.Size <= min(largest/2, largestExtra)
 			_, seasonal := naming.Season(path.Base(l.Path))
 			describes := naming.Artwork(e.Name) && (l.Path == root || (path.Dir(l.Path) == root && seasonal))
 			switch {

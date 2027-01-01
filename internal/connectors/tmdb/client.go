@@ -369,7 +369,7 @@ func (c *Client) SearchAll(ctx context.Context, kind, query string, year int) (o
 			return nil, false, err
 		}
 		out = append(out, response.Results...)
-		if page >= response.Pages {
+		if page >= response.Pages && (response.Pages > 0 || len(response.Results) == 0) {
 			return out, true, nil
 		}
 	}

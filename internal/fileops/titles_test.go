@@ -9,6 +9,7 @@ import (
 	"maps"
 	"math/rand/v2"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -484,16 +485,42 @@ func TestWhatDescribesADirectoryStaysWithAnotherVideo(t *testing.T) {
 	}
 }
 
-// A drive below the media folder can go away while a file has another name for a moment. That it
-// is not there then does not mean that it was deleted, and it gets its name back later.
+// A drive can go away while a file has another name for a moment. That it is not there then does
+// not mean that it was deleted, and it gets its name back later.
 func TestTheDriveGoesAwayInTheMiddle(t *testing.T) {
-	for _, restart := range []bool{false, true} {
-		t.Run(fmt.Sprint("restart ", restart), func(t *testing.T) {
+	const deep = "movies/disk1/Alien (1979).mkv"
+	flat := remove(deep, -1)
+	flat.Note = domain.StepNote{TitleKind: alienTitle.Kind, TMDBID: 348, Title: "Alien", Year: 1979}
+	for name, c := range map[string]struct {
+		at      string // where the drive is mounted
+		steps   []domain.Step
+		restart bool
+		removed bool // the media folder does not exist any more
+		version bool // another version stays
+	}{
+		"running":              {at: "movies", steps: alienSteps()},
+		"restart":              {at: "movies", steps: alienSteps(), restart: true},
+		"below, running":       {at: "movies/disk1", steps: []domain.Step{flat}},
+		"below, restart":       {at: "movies/disk1", steps: []domain.Step{flat}, restart: true},
+		"without the folder":   {at: "movies", steps: alienSteps(), restart: true, removed: true},
+		"a version of a movie": {at: "movies", version: true},
+	} {
+		t.Run(name, func(t *testing.T) {
 			l := newLibrary(t)
 			l.alien()
+			l.put(deep, 50_000)
+			l.put("movies/disk2/Aliens (1986).mkv", 5_000)
+			l.know(deep, alienTitle)
+			l.usual()
+			l.put("movies/Glasshouse (2015)/Glasshouse 2160p.mkv", 160_000)
 			before := l.content()
-			id := l.confirmTitles(alienSteps())
-			at, away := filepath.Join(l.root, "movies"), filepath.Join(l.dir, "nas")
+			var id string
+			if c.version {
+				id = l.confirm(remove(old, -1, "movies/Glasshouse (2015)/Glasshouse 2160p.mkv"))
+			} else {
+				id = l.confirmTitles(c.steps)
+			}
+			at, away := filepath.Join(l.root, c.at), filepath.Join(l.dir, "nas")
 			unmount := func() {
 				if err := errors.Join(os.Rename(at, away), os.Mkdir(at, 0o755)); err != nil {
 					t.Fatal(err)
@@ -502,7 +529,7 @@ func TestTheDriveGoesAwayInTheMiddle(t *testing.T) {
 			gone := false
 			l.drive.fault = func(op, place string, after bool) error {
 				if op == "save" && place == phaseErase && after && !gone {
-					if gone = true; restart {
+					if gone = true; c.restart {
 						panic(crash{})
 					}
 					unmount()
@@ -511,29 +538,85 @@ func TestTheDriveGoesAwayInTheMiddle(t *testing.T) {
 			}
 			_, crashed := l.attempt(id)
 			l.drive.fault = nil
-			if crashed != restart {
+			if crashed != c.restart {
 				t.Fatal("it did not get that far")
 			}
-			if restart {
-				unmount()
+			again := func(later time.Duration) {
+				t.Helper()
 				l.start()
 				l.allow(domain.StopChanged) // what is there is not what was confirmed
-				_, _ = l.attempt(id)
+				l.now = func() time.Time { return time.Now().Add(later) }
+				if err, _ := l.attempt(id); err != nil && !tasks.Waits(err) {
+					t.Fatal(err)
+				}
 			}
+			if c.restart {
+				unmount()
+			}
+			if c.removed {
+				if err := l.st.RemoveFolder(t.Context(), l.folder("movies")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			again(5 * 24 * time.Hour)
 			if p := l.plan(id); p.State != domain.PlanConfirmed || p.Steps[0].State != domain.StepWorking {
 				t.Fatalf("%+v", p)
 			}
 			if err := errors.Join(os.Remove(at), os.Rename(away, at)); err != nil {
 				t.Fatal(err)
 			}
-			l.start()
-			l.allow(domain.StopChanged)
-			if err, _ := l.attempt(id); err != nil {
-				t.Fatal(err)
-			}
-			if p := l.plan(id); p.State != domain.PlanFailed || !maps.Equal(l.content(), before) {
+			again(6 * 24 * time.Hour)
+			if p := l.plan(id); p.State != domain.PlanFailed && !c.version || p.State == domain.PlanConfirmed || (!c.version && !maps.Equal(l.content(), before)) {
 				t.Errorf("%+v\n%v", p, slices.Collect(maps.Keys(l.content())))
 			}
+			for name := range l.content() {
+				if Own(path.Base(name)) {
+					t.Errorf("%s is left", name)
+				}
+			}
 		})
+	}
+}
+
+// Nobody waits for a drive for ever, and not at all if only a directory is gone.
+func TestWaitingForADriveEnds(t *testing.T) {
+	for _, c := range []struct {
+		gone string // what is not there any more, or empty
+		late bool
+		want domain.StepState
+	}{{alienDir, false, domain.StepDone}, {"movies", true, domain.StepUnclear}} {
+		l := newLibrary(t)
+		l.alien()
+		l.put("movies/Aliens (1986).mkv", 5_000)
+		id := l.confirmTitles(alienSteps())
+		l.drive.fault = func(op, place string, after bool) error {
+			if op == "save" && place == phaseErase && after {
+				panic(crash{})
+			}
+			return nil
+		}
+		if _, crashed := l.attempt(id); !crashed {
+			t.Fatal("no crash")
+		}
+		if err := os.RemoveAll(filepath.Join(l.root, c.gone)); err != nil {
+			t.Fatal(err)
+		}
+		l.start()
+		l.allow("")
+		if c.late {
+			if err := os.Mkdir(filepath.Join(l.root, c.gone), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err, _ := l.attempt(id); !tasks.Waits(err) {
+				t.Fatal(err)
+			}
+			l.now = func() time.Time { return time.Now().Add(strandedFor + time.Hour) }
+		}
+		if err, _ := l.attempt(id); err != nil {
+			t.Fatal(err)
+		}
+		if p := l.plan(id); p.State == domain.PlanConfirmed || p.Steps[0].State != c.want {
+			t.Errorf("%s: %+v", c.gone, p)
+		}
 	}
 }

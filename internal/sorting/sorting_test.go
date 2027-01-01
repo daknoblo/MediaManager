@@ -158,6 +158,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(f.jellyfin.Close)
 	settings := cfg.Get()
 	settings.Safety = config.SafetySettings{}
+	settings.Scan.TMDBRateLimitRPS = 50 // nobody is asked
 	settings.TMDB = config.TMDBSettings{APIKey: "key", Language: "en-US", Region: "DE"}
 	settings.Downloads.SABnzbd = config.ServiceSettings{URL: f.sab.URL, APIKey: fakes.SABKey}
 	settings.Sources = append(settings.Sources, config.Source{ID: "home", Type: media.Jellyfin, Name: "Home", Enabled: true, Jellyfin: config.JellyfinSettings{URL: f.jellyfin.URL, APIKey: "jelly-key"}})

@@ -170,6 +170,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(func() { _ = cfg.Close() })
 	settings := cfg.Get()
 	settings.TMDB = config.TMDBSettings{APIKey: "fixture", Language: "de-DE", Region: "DE"}
+	settings.Scan.TMDBRateLimitRPS = 50 // nobody is asked
 	settings.Scan.TMDBRateLimitRPS = 50
 	if err := cfg.Save(settings); err != nil {
 		t.Fatal(err)

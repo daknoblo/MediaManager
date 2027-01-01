@@ -164,16 +164,21 @@ func (s *Service) ended(ctx context.Context, p domain.Plan) {
 			back = append(back, t)
 		}
 	}
+	s.undo(ctx, p.ID, r, back)
+}
+
+// undo takes back that titles were hidden for a plan, and notes that it has nothing to do with
+// them any more: what somebody hides from now on is no business of it.
+func (s *Service) undo(ctx context.Context, plan string, r Removal, back []Title) {
 	if err := s.show(ctx, back); err != nil {
-		s.Log.Error("gaps stay hidden although nothing was deleted", "plan", p.ID, "err", err)
+		s.Log.Error("gaps stay hidden although nothing was deleted", "plan", plan, "err", err)
 		return
 	}
-	// What somebody hides from now on is no business of this plan.
 	for i := range r.Titles {
 		r.Titles[i].Hid = false
 	}
-	if err := s.save(ctx, p.ID, r); err != nil {
-		s.Log.Error("the end of a deletion was not noted", "plan", p.ID, "err", err)
+	if err := s.save(ctx, plan, r); err != nil {
+		s.Log.Error("the end of a deletion was not noted", "plan", plan, "err", err)
 	}
 }
 
