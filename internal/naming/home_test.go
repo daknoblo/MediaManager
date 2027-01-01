@@ -129,7 +129,7 @@ func TestSaysOther(t *testing.T) {
 // A title nobody has confirmed is only certain if the file said so before it was sorted.
 func TestSupports(t *testing.T) {
 	for at, want := range map[string]bool{
-		"The.Example.2001.1080p-GRP/grp-tex.mkv": true, "The.Example.2001.1080p-GRP/the.example.2001.mkv": true, "The.Example.2001.mkv": true, "x [tmdbid-5]/a1b2c3d4e5f6a7b8c9d0.mkv": true,
+		"The.Example.2001.1080p-GRP/grp-tex.mkv": false, "The.Example.2001.1080p-GRP/another.1080p.mkv": false, "The.Example.2001.1080p-GRP/0a1b2c3d4e5f6a7b.mkv": true, "The.Example.2001.1080p-GRP/the.example.2001.mkv": true, "The.Example.2001.mkv": true, "The Example [tmdbid-5]/a1b2c3d4e5f6a7b8c9d0.mkv": true,
 		"tc-holiday-rec/movie.mkv": false, "a1b2c3d4e5f6a7b8c9d0.mkv": false, "The.Example.2001.1080p-GRP/Another.mkv": false, "The Example (2001)/Another/movie.mkv": false,
 		"The Example [tmdbid-5]/Another/movie.mkv": false, "The Example [tmdbid-5]/Another.mkv": false, "The Example [tmdbid-6]/movie.mkv": false, "": false,
 	} {
@@ -138,11 +138,43 @@ func TestSupports(t *testing.T) {
 		}
 	}
 	for at, want := range map[string]bool{
-		"The.Example.S01.Complete.1080p-GRP/grp-tex-s01e01.mkv": true, "The Example/Season 1/S01E01.mkv": true, "The.Example.2001.Complete.1080p-GRP/Another.S01E01.mkv": false,
+		"The.Example.S01.Complete.1080p-GRP/the.example.s01e01.mkv": true, "The.Example.S01.1080p-GRP/another.s01e03.mkv": false, "The Example/Season 1/S01E01.mkv": true, "The.Example.2001.Complete.1080p-GRP/Another.S01E01.mkv": false,
 		"The Example [tmdbid-5]/Another/S01E01.mkv": false,
 	} {
 		if got := Supports(domain.RoleSeries, at, 5, "The Example"); got != want {
 			t.Errorf("%s: %v", at, got)
 		}
+	}
+}
+
+func TestSeveral(t *testing.T) {
+	for file, want := range map[string]bool{
+		"Alien (1979) + Aliens (1986).mkv": true, "Alien (1979) + Aliens.mkv": true, "Kill Bill Vol. 1 (2003) & Vol. 2 (2004).mkv": true, "Death Proof (2007) - Planet Terror (2007).mkv": true,
+		"Alien [tmdbid-348] Aliens [tmdbid-679].mkv": true, "Arrow S02E08 + The Flash S01E01.mkv": true, "Arrow 2x08 - Flash 1x01.mkv": true,
+		"Alien (1979).mkv": false, "Alien (1979) - 1080p.mkv": false, "Alien (1979) [1080p] & more.mkv": false, "Blade Runner 2049 (2017).mkv": false, "Alien (1979) [tmdbid-348].mkv": false,
+		"Show S01E01-E02.mkv": false, "Show S01E01 - S01E02.mkv": false, "Show S01E01 und S01E02.mkv": false, "Show S01E01 Title.mkv": false, "Me & You (2012).mkv": false,
+	} {
+		if Several(file) != want {
+			t.Errorf("%s: %v", file, !want)
+		}
+	}
+	for file, want := range map[string]bool{
+		"Alien (1979).mkv": false, "Alien (1979) - 1080p.mkv": false, "Alien (1979) - Director's Cut.mkv": false, "Alien (1979) 2160p UHD BluRay REMUX HDR HEVC-GRP.mkv": false, "Alien (1979) German DL 1080p BluRay x264-GRP.mkv": false,
+		"Alien.1979.Remastered.2003.1080p.mkv": false, "Alien (1979) CD1.mkv": false, "Alien (1979) - Version 2.mkv": false, "Alien.1979.1080p.BluRay.x264-GRP.mkv": false,
+		"Alien (1979) - Aliens.mkv": true, "Alien.1979.Aliens.1986.mkv": true, "Alien 1979 Aliens 1986.mkv": true,
+	} {
+		if More(file, 1979, "Alien") != want {
+			t.Errorf("more in %s: %v", file, !want)
+		}
+	}
+	for file, want := range map[string]bool{
+		"Ashfall/Season 1/a.mkv": false, "Ashfall/Season 01 Complete German 1080p/a.mkv": false, "Ashfall/Season 1 (2018)/a.mkv": false, "Ashfall/a.mkv": false, "a.mkv": false, "Ashfall/Season 1 Embers/a.mkv": true,
+	} {
+		if SeasonOfOther(file) != want {
+			t.Errorf("season of another one in %s: %v", file, !want)
+		}
+	}
+	if More("Wonder Woman 1984 (2020).mkv", 2020, "Wonder Woman 1984") || More("2001 A Space Odyssey (1968).mkv", 1968, "2001: A Space Odyssey") {
+		t.Error("a year in a title")
 	}
 }

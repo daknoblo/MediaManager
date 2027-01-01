@@ -127,7 +127,7 @@ func TestCertain(t *testing.T) {
 	}
 	// A file that was sorted without a person has its name from what it was taken for.
 	const sorted = "Glasshouse (2015)/Glasshouse (2015).mkv"
-	for first, want := range map[string]bool{"Glasshouse.2015.1080p-GRP/grp-gh.mkv": true, "tc-holiday-rec/movie.mkv": false, "Glasshouse.2015.1080p-GRP/Tidewater.mkv": false} {
+	for first, want := range map[string]bool{"Glasshouse.2015.1080p-GRP/glasshouse.2015.mkv": true, "Glasshouse.2015.1080p-GRP/0a1b2c3d4e5f6a7b.mkv": true, "Glasshouse.2015.1080p-GRP/tidewater.1080p.mkv": false, "tc-holiday-rec/movie.mkv": false, "Glasshouse.2015.1080p-GRP/Tidewater.mkv": false} {
 		v := &domain.File{Path: sorted, Role: domain.RoleMovies, Name: naming.Parse(domain.RoleMovies, sorted), Match: domain.FileFound, TitleKind: media.MediaMovie, TMDBID: 1, TitleName: "Glasshouse", TitleYear: 2015, Origins: []string{first, sorted}}
 		if got, err := f.Certain(t.Context(), v, nil); err != nil || got != want {
 			t.Errorf("from %s: %v %v", first, got, err)

@@ -2,7 +2,6 @@ package naming
 
 import (
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -138,8 +137,8 @@ func besideNumber(file string, kind domain.FileKind, names []string) (string, in
 
 // Supports reports whether the first place a file had says that it is a title: its name or the
 // directories it was in, the innermost first. As soon as one is called like the title or has its
-// number of TMDB, it does, and as soon as one is clearly called like something else, it does not.
-// Many releases have short names of their own, or none at all, which say nothing.
+// number of TMDB, it does, and as soon as one is called like anything else, it does not. That can
+// only be a short name of the release, but nobody can tell.
 func Supports(role domain.FolderRole, first string, id int64, names ...string) bool {
 	parts := strings.Split(compose.Replace(strings.TrimSuffix(first, path.Ext(first))), "/")
 	last := len(parts) - 1
@@ -152,18 +151,15 @@ func Supports(role domain.FolderRole, first string, id int64, names ...string) b
 		}
 		switch m := tmdbTag.FindStringSubmatch(part); {
 		case m != nil:
-			return m[1] == strconv.FormatInt(id, 10) && (title == "" || !written.MatchString(title) || calledLike(title, names))
+			return m[1] == strconv.FormatInt(id, 10) && (title == "" || generic.MatchString(strings.ToLower(title)) || calledLike(title, names))
 		case calledLike(title, names):
 			return true
-		case written.MatchString(title) && !generic.MatchString(strings.ToLower(title)):
+		case title != "" && !generic.MatchString(strings.ToLower(title)):
 			return false
 		}
 	}
 	return false
 }
-
-// written is a word as people write it, and not as a program does.
-var written = regexp.MustCompile(`(?:^|[^\p{L}\p{N}])\p{Lu}\p{Ll}{2,}(?:[^\p{L}\p{N}]|$)`)
 
 // SaysOther reports whether the own name of a file is that of another title than the one its
 // directory names. Releases often have short names of their own, so it also counts what the
@@ -207,7 +203,7 @@ func Misplaced(f *domain.File) bool {
 	case media.Own(f.TMDBID):
 		return false // it lies with the others a person has named
 	case f.Match == domain.FileFound:
-		return f.Unsure || SaysOther(f.Path, f.Name, f.Origins, f.TitleName, f.TitleOriginal)
+		return f.Unsure || Several(f.Path) || SaysOther(f.Path, f.Name, f.Origins, f.TitleName, f.TitleOriginal)
 	}
 	return false
 }

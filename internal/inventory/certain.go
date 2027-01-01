@@ -36,6 +36,9 @@ func (s *Service) Certain(ctx context.Context, f *domain.File, names []string) (
 		return false, nil
 	}
 	names = append([]string{f.TitleName, f.TitleOriginal}, names...)
+	if f.TitleKind == media.MediaMovie && naming.More(f.Path, f.TitleYear, names...) || f.TitleKind == media.MediaSeries && naming.SeasonOfOther(f.Path) || slices.ContainsFunc(f.Origins, naming.Several) {
+		return false, nil
+	}
 	// The name it has now can come from what it was taken for when it was sorted, so only the
 	// first one counts.
 	if len(f.Origins) > 0 && !naming.Supports(f.Role, f.Origins[0], f.TMDBID, names...) {
