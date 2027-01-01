@@ -24,6 +24,8 @@ administrator decides when that is more than a preview.
 - **Files and quality:** reads media folders and shows resolution, codec, HDR, audio
   and subtitles. Finds titles that exist in several versions and suggests which one
   could stay and how much space that saves.
+- **Cleaning up:** lists titles you can perhaps do without, each with its reason, and deletes whole titles
+  or seasons once you have seen and confirmed every single file.
 - **Watchlist and calendar:** every person marks titles as planned, watching,
   watched or dropped. The calendar shows coming episodes and movies for that list
   and for the library. Nobody sees the list or history of anybody else.
@@ -112,7 +114,7 @@ set, MediaManager shows only a setup page.
 | [Installation](docs/installation.md) | Compose, Cloudflare Access, first steps, coming from other tools, update, way back, backup |
 | [Files and quality](docs/files.md) | Media folders, recognition, versions, quality profile |
 | [Downloads](docs/downloads.md) | SABnzbd, Prowlarr, target folder, search, limits, preview mode |
-| [Sorting and deleting](docs/sorting.md) | Preview, switching over, automation, replacing, deleting versions |
+| [Sorting and deleting](docs/sorting.md) | Preview, switching over, automation, replacing, deleting versions and whole titles, cleaning up |
 | [Access for programs](docs/programs.md) | Tokens, MCP, HTTP interface |
 | [Planning](docs/planning.md) | Watchlist, history, suggestions, cancellation check, wishes, calendar, providers, Discover |
 | [Accounts and modules](docs/accounts.md) | Approval, modules, emergency access, audit log |

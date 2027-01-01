@@ -2,7 +2,6 @@ package source
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/daknoblo/MediaManager/internal/activity"
@@ -10,10 +9,11 @@ import (
 	"github.com/daknoblo/MediaManager/internal/gaps"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 )
 
 func TestUnresolvedTitlesKeepConcreteDeduplicatedDiagnosticsThroughScan(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "db"))
+	st, err := store.Open(storetest.At(t, t.TempDir(), "db"))
 	if err != nil {
 		t.Fatal(err)
 	}

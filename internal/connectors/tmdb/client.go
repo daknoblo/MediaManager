@@ -347,6 +347,35 @@ func (c *Client) SearchTitles(ctx context.Context, kind, query string) ([]MediaR
 	return response.Results, err
 }
 
+const mostPages = 15
+
+// SearchAll is SearchTitles for everything TMDB finds, from one year if it is given. complete is
+// false if there is more than mostPages have.
+func (c *Client) SearchAll(ctx context.Context, kind, query string, year int) (out []MediaResult, complete bool, err error) {
+	path, of := "/search/movie", "primary_release_year"
+	if kind == "Series" {
+		path, of = "/search/tv", "first_air_date_year"
+	}
+	for page := 1; page <= mostPages; page++ {
+		var response struct {
+			Results []MediaResult `json:"results"`
+			Pages   int           `json:"total_pages"`
+		}
+		q := url.Values{"query": {query}, "page": {strconv.Itoa(page)}, "include_adult": {"false"}}
+		if year > 0 {
+			q.Set(of, strconv.Itoa(year))
+		}
+		if err := c.get(ctx, path, q, 0, &response); err != nil {
+			return nil, false, err
+		}
+		out = append(out, response.Results...)
+		if page >= response.Pages && (response.Pages > 0 || len(response.Results) == 0) {
+			return out, true, nil
+		}
+	}
+	return out, false, nil
+}
+
 // OtherName is how a title is called somewhere.
 type OtherName struct {
 	Country string `json:"iso_3166_1"`

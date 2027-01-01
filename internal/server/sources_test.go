@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,12 +16,13 @@ import (
 	"github.com/daknoblo/MediaManager/internal/planning/suggest"
 	"github.com/daknoblo/MediaManager/internal/scheduler"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 )
 
 func featureServer(t *testing.T) *Server {
 	t.Helper()
 	s := newTestServer(t)
-	st, err := store.Open(filepath.Join(t.TempDir(), "db"))
+	st, err := store.Open(storetest.At(t, t.TempDir(), "db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,6 +37,7 @@ func featureServer(t *testing.T) *Server {
 	t.Cleanup(func() { s.suggest.Close(); _ = testStore(s).Close() })
 	settings := s.cfg.Get()
 	settings.TMDB.APIKey = "local-fake"
+	settings.Scan.TMDBRateLimitRPS = 50 // nobody is asked
 	if err := s.cfg.Save(settings); err != nil {
 		t.Fatal(err)
 	}

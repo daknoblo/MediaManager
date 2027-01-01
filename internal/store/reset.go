@@ -67,7 +67,7 @@ func (s *Store) ResetData(ctx context.Context, scope ResetScope) (result ResetSt
             DELETE FROM searches; DELETE FROM downloads; DELETE FROM removals;
             DELETE FROM file_plans; DELETE FROM folder_notes; DELETE FROM sort_decisions; DELETE FROM file_origins; DELETE FROM surveys; DELETE FROM own_titles; DELETE FROM own_places;
             DELETE FROM hidden_gaps; DELETE FROM gap_searches; DELETE FROM search_terms;
-            DELETE FROM size_points; DELETE FROM imported_savings`)
+            DELETE FROM size_points; DELETE FROM imported_savings; DELETE FROM kept_titles`)
 	}
 	if err != nil {
 		return ResetState{}, err

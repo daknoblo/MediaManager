@@ -1,16 +1,16 @@
 package audit
 
 import (
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 )
 
 func TestRepeatedRejectionsAreCollapsed(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	st, err := store.Open(storetest.At(t, t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestRepeatedRejectionsAreCollapsed(t *testing.T) {
 // Every action of a program is recorded, but a loop of the same thing is not, and reading
 // does not use up the room for refusals.
 func TestProgramsCannotFloodTheLog(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	st, err := store.Open(storetest.At(t, t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

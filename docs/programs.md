@@ -98,6 +98,8 @@ If the container is reached under another name than `mediamanager`, add it to
 - **Deleting** takes two steps: `preview_removal`, or `resolve_review_item` when it would
   replace or discard something, returns a `plan_id`. `execute_removal` carries out exactly
   this plan within 15 minutes, once. The last version of a movie or episode never goes.
+  Whole titles can only be deleted by a person who is signed in, whatever a token is allowed to do, and the list
+  *Clean up* is not offered to programs, because it rests on what its reader has watched.
 - Tools are marked as read-only or destructive, so that a client can ask before it uses
   them.
 - Names of releases and files are chosen by strangers. The tools say so, but a language

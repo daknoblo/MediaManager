@@ -34,6 +34,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/library"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 	"github.com/daknoblo/MediaManager/internal/tasks"
 	"github.com/daknoblo/MediaManager/internal/titles"
 	"github.com/daknoblo/MediaManager/internal/wishes"
@@ -125,7 +126,7 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "mediamanager.db"))
+	st, err := store.Open(storetest.At(t, dir, "mediamanager.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,6 +158,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(f.jellyfin.Close)
 	settings := cfg.Get()
 	settings.Safety = config.SafetySettings{}
+	settings.Scan.TMDBRateLimitRPS = 50 // nobody is asked
 	settings.TMDB = config.TMDBSettings{APIKey: "key", Language: "en-US", Region: "DE"}
 	settings.Downloads.SABnzbd = config.ServiceSettings{URL: f.sab.URL, APIKey: fakes.SABKey}
 	settings.Sources = append(settings.Sources, config.Source{ID: "home", Type: media.Jellyfin, Name: "Home", Enabled: true, Jellyfin: config.JellyfinSettings{URL: f.jellyfin.URL, APIKey: "jelly-key"}})
@@ -178,6 +180,9 @@ func newFixture(t *testing.T) *fixture {
 	lib.WithFiles(files)
 	effects := fileops.New(cfg)
 	f.changes = fileops.NewFiles(effects, st, f.root, queue, nil, log)
+	if os.Getenv("MM_TEST_DRIVE") == "" {
+		f.changes.OnFastDrive()
+	}
 	f.acquire = acquisition.New(cfg, st, effects, model, lib, files, wishes.New(st, nil, lib, log), queue, log).WithMedia(f.changes)
 	f.Service = New(Parts{Config: cfg, Store: st, Disk: reader, Files: files, Changes: f.changes, Effects: effects, Titles: model, Downloads: f.acquire, AI: language, Queue: queue, Log: log})
 	f.files, f.queue = files, queue

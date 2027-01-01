@@ -110,7 +110,7 @@ func Live(ctx context.Context, st *store.Store, dataDir, mediaDir string, sabnzb
 			return err
 		}
 	}
-	for _, step := range []func(context.Context, *store.Store) error{drawSuggestions, compared, changed, surveyed, gaps, measured} {
+	for _, step := range []func(context.Context, *store.Store) error{drawSuggestions, compared, changed, surveyed, gaps, measured, longAgo} {
 		if err := step(ctx, st); err != nil {
 			return err
 		}
@@ -326,6 +326,25 @@ func gaps(ctx context.Context, st *store.Store) error {
 		}
 	}
 	return nil
+}
+
+// longAgo is what the administrator has seen on a media server, so that there is something to
+// clean up. Somebody else still wants one of the titles, which is therefore missing in the list.
+func longAgo(ctx context.Context, st *store.Store) error {
+	admin, err := st.UserByEmail(ctx, "admin@example.com")
+	if err != nil {
+		return err
+	}
+	link := store.ServerLink{UserID: admin.ID, SourceID: "seed-a", External: "1", Name: "alex"}
+	if err := st.SetServerLink(ctx, link); err != nil {
+		return err
+	}
+	var list []store.ServerWatched
+	for id, daysAgo := range map[int64]int{302: 290, 305: 410, 306: 230, 304: 20} {
+		list = append(list, store.ServerWatched{Title: media.Title{Kind: media.MediaMovie, TMDBID: id}, Date: time.Now().AddDate(0, 0, -daysAgo).Format(time.DateOnly)})
+	}
+	_, err = st.ReplaceServerEvents(ctx, link, list, nil)
+	return err
 }
 
 // measured is how the libraries grew: first as enhancer saw it, then measured by this application,

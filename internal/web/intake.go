@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/daknoblo/MediaManager/internal/clearing"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/fileops"
 	"github.com/daknoblo/MediaManager/internal/i18n"
@@ -15,7 +16,7 @@ import (
 )
 
 // IntakeDone are the codes of successful changes about sorting.
-var IntakeDone = []string{"looking", "refreshed", "asked", "kept", "titled", "started", "preview", "saved", "noted", "taken", "cleared", "returned", "named"}
+var IntakeDone = []string{"looking", "refreshed", "asked", "kept", "titled", "started", "preview", "saved", "noted", "taken", "cleared", "returned", "named", "keeps", "released"}
 
 // IntakeData is the model of the list of downloads to sort.
 type IntakeData struct {
@@ -92,6 +93,7 @@ type PlanData struct {
 	Reason    string // why confirming would change nothing
 	Forbidden bool
 	Feedback  Feedback
+	Removal   *clearing.Removal // only for a plan that deletes whole titles
 }
 
 func (d PlanData) running() bool { return d.Plan.State == domain.PlanConfirmed }
@@ -106,6 +108,11 @@ func (d PlanData) back() string {
 		return "/intake/" + d.Plan.Ref
 	case domain.PlanVersions:
 		return "/versions"
+	case domain.PlanTitles:
+		if d.Removal != nil && len(d.Removal.Titles) == 1 {
+			return media.TitlePath(d.Removal.Titles[0].Kind, d.Removal.Titles[0].TMDBID)
+		}
+		return "/cleanup"
 	default:
 		return "/downloads"
 	}

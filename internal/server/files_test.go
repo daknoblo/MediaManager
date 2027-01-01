@@ -79,7 +79,7 @@ func newFilesFixture(t *testing.T) *accessFixture {
 	t.Helper()
 	f := newAccessFixture(t)
 	fakeTMDB(t, map[string]string{
-		"/search/movie": `{"results":[{"id":1,"title":"The Cartographer","release_date":"2011-01-01"},{"id":4,"title":"Pale Horizon","release_date":"2001-01-01"},{"id":5,"title":"Glass Lantern","release_date":"2003-01-01"}]}`,
+		"/search/movie": `{"total_pages":1,"results":[{"id":1,"title":"The Cartographer","release_date":"2011-01-01"},{"id":4,"title":"Pale Horizon","release_date":"2001-01-01"},{"id":5,"title":"Glass Lantern","release_date":"2003-01-01"}]}`,
 		"/movie/1":      `{"id":1,"title":"The Cartographer","release_date":"2011-01-01","runtime":100}`,
 		"/movie/5":      `{"id":5,"title":"Glass Lantern","release_date":"2003-01-01","runtime":100}`,
 		"/movie/4":      `{"id":4,"title":"Pale Horizon","release_date":"2001-01-01","runtime":100}`,
@@ -112,7 +112,7 @@ func TestHiddenFoldersNeverReachOtherPeople(t *testing.T) {
 		t.Fatalf("%d files, %v", len(files), err)
 	}
 	pages := []string{"/", "/library", "/library?q=pale", "/library?q=geheimnis", "/files", "/files?q=geheimnis", "/files?q=Tresor", "/files?folder=2", "/files?folder=3", "/files?show=pending", "/files/review", "/files/differences", "/versions", "/partials/files",
-		"/title/movie/1", "/title/movie/4", "/progress", "/partials/progress", "/partials/start", "/partials/title/movie/1", "/partials/title/movie/4", "/gaps", "/stats", "/stats/storage", "/stats/storage?library=2&period=all", "/stats/storage?library=3", "/logs", "/partials/activity", "/partials/diagnostics", "/settings?tab=media", "/settings?tab=other", "/quality", "/audit", "/partials/log", "/export/sync", "/collection", "/discover", "/suggestions"}
+		"/title/movie/1", "/title/movie/4", "/progress", "/partials/progress", "/partials/start", "/partials/title/movie/1", "/partials/title/movie/4", "/gaps", "/cleanup", "/cleanup?kept=1", "/stats", "/stats/storage", "/stats/storage?library=2&period=all", "/stats/storage?library=3", "/logs", "/partials/activity", "/partials/diagnostics", "/settings?tab=media", "/settings?tab=other", "/quality", "/audit", "/partials/log", "/export/sync", "/collection", "/discover", "/suggestions"}
 	for _, file := range files {
 		pages = append(pages, "/files/"+strconv.FormatInt(file.ID, 10), "/files/"+strconv.FormatInt(file.ID, 10)+"/assign")
 	}

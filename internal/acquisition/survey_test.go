@@ -58,6 +58,7 @@ func surveyIndexer() *fakes.Indexer {
 }
 
 func TestTheSurveyFindsSmallerAndBetterAndLoadsNothing(t *testing.T) {
+	t.Parallel()
 	ix := surveyIndexer()
 	f := newFixture(t, ix)
 	f.prow.Answer = func(q url.Values) []fakes.Offer {
@@ -150,6 +151,7 @@ func TestTheSurveyFindsSmallerAndBetterAndLoadsNothing(t *testing.T) {
 
 // What is found for a title disappears for everybody once its folder is hidden.
 func TestTheSurveyForgetsWhatGetsHidden(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, surveyIndexer())
 	f.prow.Answer = func(url.Values) []fakes.Offer {
 		return []fakes.Offer{{Name: "Glasshouse.2015.German.1080p.WEB.x265-GRP", Size: 5e9}}
@@ -178,6 +180,7 @@ func TestTheSurveyForgetsWhatGetsHidden(t *testing.T) {
 }
 
 func TestSearchesOfPeopleComeFirst(t *testing.T) {
+	t.Parallel()
 	ix := surveyIndexer()
 	f := newFixture(t, ix)
 	f.file("movies", domain.RoleMovies, false, "Glasshouse (2015).mkv", media.MediaMovie, 1, 12, 1080, "de")
@@ -217,6 +220,7 @@ func TestSearchesOfPeopleComeFirst(t *testing.T) {
 
 // Neither a restart nor a lost answer nor numbers that come late lead to more than allowed.
 func TestTheSurveyCountsWhatNobodyToldIt(t *testing.T) {
+	t.Parallel()
 	ix := surveyIndexer()
 	f := newFixture(t, ix)
 	f.file("movies", domain.RoleMovies, false, "Glasshouse (2015).mkv", media.MediaMovie, 1, 12, 1080, "de")
@@ -253,6 +257,7 @@ func TestTheSurveyCountsWhatNobodyToldIt(t *testing.T) {
 
 // Two searches at the same moment cannot both take the last one.
 func TestTheLastSearchIsTakenOnce(t *testing.T) {
+	t.Parallel()
 	ix := surveyIndexer()
 	ix.QueryLimit, ix.Queries = 10, 9
 	f := newFixture(t, ix)
@@ -282,8 +287,10 @@ func TestTheLastSearchIsTakenOnce(t *testing.T) {
 // Weeks with another program at the same indexers, people who search, outages, lost answers,
 // numbers that come late and restarts. Whenever the survey asks, the reserve is untouched.
 func TestTheSurveyNeverTouchesTheReserve(t *testing.T) {
+	t.Parallel()
 	for seed := range uint64(3) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
 			r := rand.New(rand.NewPCG(seed, 8))
 			one, two := surveyIndexer(), &fakes.Indexer{ID: 2, Name: "Two", QueryLimit: 7}
 			f := newFixture(t, one, two)
@@ -352,6 +359,7 @@ func TestTheSurveyNeverTouchesTheReserve(t *testing.T) {
 }
 
 func TestPlanSurvey(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	var units []inventory.Unit
 	for i := range int64(300) {
@@ -385,6 +393,7 @@ func TestPlanSurvey(t *testing.T) {
 }
 
 func TestThePauseDoesNotTellAboutConcealedSearches(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, surveyIndexer())
 	f.file("movies", domain.RoleMovies, false, "Glasshouse (2015).mkv", media.MediaMovie, 1, 12, 1080, "de")
 	f.file("private", domain.RoleMovies, true, "Concealed (2015).mkv", media.MediaMovie, 2, 30, 1080, "de")

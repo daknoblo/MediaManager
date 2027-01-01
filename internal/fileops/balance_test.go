@@ -19,11 +19,12 @@ func TestBalance(t *testing.T) {
 		{Plan: "c", Kind: domain.PlanVersions, Size: 30, At: at(5, 2), For: -1},          // nothing in April's neighbour
 		{Plan: "d", Kind: domain.PlanDownload, Size: 3, At: at(5, 3), For: -1},           //
 		{Plan: "e", Kind: domain.PlanSort, Size: 2, At: at(5, 3), For: -1, Instead: 100}, // a download that was discarded
+		{Plan: "f", Kind: domain.PlanTitles, Size: 50, At: at(5, 4), For: -1},
 	}, zone)
-	if b.Replaced != (Gained{3, 10 - 4 + 7 + 5 - 25}) || b.Versions != (Gained{1, 30}) || b.Downloads != (Gained{3, 6}) || b.Total() != (Gained{7, 29}) {
+	if b.Replaced != (Gained{3, 10 - 4 + 7 + 5 - 25}) || b.Versions != (Gained{1, 30}) || b.Downloads != (Gained{3, 6}) || b.Titles != (Gained{1, 50}) || b.Total() != (Gained{8, 79}) {
 		t.Errorf("%+v", b)
 	}
-	if len(b.Months) != 3 || b.Months[0].Bytes != 14 || b.Months[1].Bytes != -20 || b.Months[1].Month.Month() != time.April || b.Months[2].Gained != (Gained{3, 35}) {
+	if len(b.Months) != 3 || b.Months[0].Bytes != 14 || b.Months[1].Bytes != -20 || b.Months[1].Month.Month() != time.April || b.Months[2].Gained != (Gained{4, 85}) {
 		t.Errorf("%+v", b.Months)
 	}
 }

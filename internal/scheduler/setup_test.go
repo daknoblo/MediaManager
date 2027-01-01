@@ -2,22 +2,22 @@ package scheduler
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 )
 
 func TestMissingTMDBWaitsForSetupWithoutRecordingFailure(t *testing.T) {
-	dir := t.TempDir()
+	dir := storetest.Dir(t)
 	cfg, err := config.Load(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(filepath.Join(dir, "db"))
+	st, err := store.Open(storetest.At(t, dir, "db"))
 	if err != nil {
 		t.Fatal(err)
 	}

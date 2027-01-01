@@ -393,7 +393,7 @@ func (s *Service) clashes(ctx context.Context, item *store.IntakeItem, f *File, 
 		if c.OtherYear = naming.Apart([]string{inFolder(item, *f), f.Target}, inventory.Places(h)) || foreign != inventory.Foreign(h); c.OtherYear {
 			c.Replaceable, c.Covers = false, false
 		}
-		if c.Misplaced = other || naming.Misplaced(h); c.Misplaced {
+		if c.Misplaced = other || naming.Misplaced(h) || naming.Otherwise(h) != ""; c.Misplaced {
 			c.Replaceable, c.Covers = false, false
 		}
 		if media.Own(f.TMDBID) {

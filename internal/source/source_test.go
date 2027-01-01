@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
 
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 )
 
 func TestJellyfinSnapshotsAndPartialFailures(t *testing.T) {
@@ -39,7 +39,7 @@ func TestJellyfinSnapshotsAndPartialFailures(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	st, err := store.Open(storetest.At(t, t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

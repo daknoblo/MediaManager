@@ -16,11 +16,12 @@ import (
 	"github.com/daknoblo/MediaManager/internal/maintenance"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 )
 
 func fixture(t *testing.T) (*config.Manager, *store.Store) {
 	t.Helper()
-	dir := t.TempDir()
+	dir := storetest.Dir(t)
 	cfg, err := config.Load(dir)
 	if err != nil {
 		t.Fatal(err)

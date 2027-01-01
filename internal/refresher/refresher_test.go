@@ -24,6 +24,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/reset"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 	"github.com/daknoblo/MediaManager/internal/tasks"
 	"github.com/daknoblo/MediaManager/internal/titles"
 )
@@ -66,7 +67,7 @@ func movieAnswer(r *http.Request) (int, string) {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	cfg, err := config.Load(t.TempDir())
+	cfg, err := config.Load(storetest.Dir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

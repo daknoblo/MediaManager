@@ -2,7 +2,6 @@ package scheduler
 
 import (
 	"context"
-	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -11,11 +10,12 @@ import (
 	"github.com/daknoblo/MediaManager/internal/gaps"
 	"github.com/daknoblo/MediaManager/internal/source"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 )
 
 func TestSchedulerLoopRoutesDueManualAndGlobalRequests(t *testing.T) {
 	cfg := intervalConfig(t)
-	st, err := store.Open(filepath.Join(t.TempDir(), "db"))
+	st, err := store.Open(storetest.At(t, t.TempDir(), "db"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -286,6 +286,7 @@ type Listing struct {
 	Folders  []string
 	Files    []Entry
 	Doubtful []string // names of files that could not be examined
+	Others   []string // names of links, devices and the like, which are never followed or opened
 	// Empty is set if there is nothing at all, not even something that is left out.
 	// A drive that is not mounted looks like this.
 	Empty bool
@@ -341,6 +342,7 @@ func (d *Disk) listOnce(ctx context.Context, dir *os.Root, path string, files bo
 		folders  []string
 		files    []Entry
 		doubtful []string
+		others   []string
 		seen     int
 		end      bool
 	}
@@ -358,6 +360,7 @@ func (d *Disk) listOnce(ctx context.Context, dir *os.Root, path string, files bo
 				case files && e.Type().IsRegular():
 					info, err := dir.Lstat(e.Name())
 					if err == nil && !info.Mode().IsRegular() {
+						p.others = append(p.others, e.Name())
 						continue
 					}
 					if err != nil {
@@ -367,6 +370,8 @@ func (d *Disk) listOnce(ctx context.Context, dir *os.Root, path string, files bo
 						continue
 					}
 					p.files = append(p.files, Entry{Name: e.Name(), Size: info.Size(), ModTime: info.ModTime()})
+				case files:
+					p.others = append(p.others, e.Name())
 				}
 			}
 			if errors.Is(err, io.EOF) {
@@ -375,6 +380,7 @@ func (d *Disk) listOnce(ctx context.Context, dir *os.Root, path string, files bo
 			return p, err
 		}, nil)
 		out.Folders, out.Files, out.Doubtful = append(out.Folders, p.folders...), append(out.Files, p.files...), append(out.Doubtful, p.doubtful...)
+		out.Others = append(out.Others, p.others...)
 		out.Empty = out.Empty && p.seen == 0
 		if err != nil {
 			return out, err

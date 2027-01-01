@@ -115,6 +115,7 @@ func offers(q url.Values) []fakes.Offer {
 }
 
 func TestTheRegularSearchFindsGapsAndLoadsNothing(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, surveyIndexer())
 	f.prow.Answer = offers
 	f.publish(oldMovie, wholeOne)
@@ -175,6 +176,7 @@ func TestTheRegularSearchFindsGapsAndLoadsNothing(t *testing.T) {
 }
 
 func TestDismissedReleasesAreNotShownAgain(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, surveyIndexer())
 	second := false
 	f.prow.Answer = func(q url.Values) []fakes.Offer {
@@ -216,6 +218,7 @@ func TestDismissedReleasesAreNotShownAgain(t *testing.T) {
 }
 
 func TestWhatIsNeverLookedFor(t *testing.T) {
+	t.Parallel()
 	hide := func(refs ...library.GapRef) func(*fixture) error {
 		return func(f *fixture) error { return f.library.HideGaps(f.t.Context(), f.loader, refs, "") }
 	}
@@ -283,6 +286,7 @@ func TestWhatIsNeverLookedFor(t *testing.T) {
 // Whatever is hidden takes along what was found for it, also if that happens in the middle of
 // a search.
 func TestHidingDropsWhatWasFound(t *testing.T) {
+	t.Parallel()
 	episode := func(n int) library.GapRef {
 		return library.GapRef{Kind: media.MediaSeries, TMDBID: 1, Season: 1, Episode: n}
 	}
@@ -314,6 +318,7 @@ func TestHidingDropsWhatWasFound(t *testing.T) {
 }
 
 func TestResultsDisappearOnceItIsThere(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, surveyIndexer())
 	f.prow.Answer = offers
 	f.publish(oldMovie, wholeOne)
@@ -332,6 +337,7 @@ func TestResultsDisappearOnceItIsThere(t *testing.T) {
 }
 
 func TestPeopleComeBeforeTheRegularSearch(t *testing.T) {
+	t.Parallel()
 	ix := surveyIndexer()
 	f := newFixture(t, ix)
 	f.publish(oldMovie, wholeOne)
@@ -367,8 +373,10 @@ func TestPeopleComeBeforeTheRegularSearch(t *testing.T) {
 // program, outages, lost answers and restarts. Neither touches the reserve nor asks for more
 // than is set for a day, and nothing is ever loaded.
 func TestTheRegularSearchNeverTouchesTheReserve(t *testing.T) {
+	t.Parallel()
 	for seed := range uint64(3) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
 			r := rand.New(rand.NewPCG(seed, 35))
 			one, two := surveyIndexer(), &fakes.Indexer{ID: 2, Name: "Two", QueryLimit: 7}
 			f := newFixture(t, one, two)
@@ -438,6 +446,7 @@ func TestTheRegularSearchNeverTouchesTheReserve(t *testing.T) {
 }
 
 func TestTurnsOfAGap(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 20, 12, 0, 0, 0, time.UTC)
 	day := func(n int) string { return now.AddDate(0, 0, -n).Format(time.DateOnly) }
 	film := func(date string) library.OpenGap {
@@ -504,6 +513,7 @@ func TestTurnsOfAGap(t *testing.T) {
 }
 
 func TestPlanGaps(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 20, 12, 0, 0, 0, time.UTC)
 	film := func(id int64, date string, tracked bool) library.OpenGap {
 		return library.OpenGap{Kind: media.MediaMovie, TMDBID: id, Dates: map[int]string{0: date}, Tracked: tracked}
@@ -559,6 +569,7 @@ func TestPlanGaps(t *testing.T) {
 }
 
 func TestTheRegularSearchDoesNotTellAboutConcealedDownloads(t *testing.T) {
+	t.Parallel()
 	ix := surveyIndexer()
 	ix.Releases = []string{"Glasshouse.2015.1080p.WEB.x264-GRP"}
 	f := newFixture(t, ix)
@@ -582,6 +593,7 @@ func TestTheRegularSearchDoesNotTellAboutConcealedDownloads(t *testing.T) {
 }
 
 func TestFewEpisodesAreFoundOneByOne(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, surveyIndexer())
 	f.prow.Answer = offers
 	f.publish(oneOfMany)
@@ -594,41 +606,46 @@ func TestFewEpisodesAreFoundOneByOne(t *testing.T) {
 
 // However many older gaps there are, new ones have their turn every day, and the other way round.
 func TestNeitherNewNorOlderGapsStarve(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 20, 12, 0, 0, 0, time.UTC)
 	for _, c := range []struct{ perDay, fresh int }{{1, 1}, {2, 5}, {10, 12}, {20, 5}, {20, 40}, {200, 100}} {
-		var gaps []library.OpenGap
-		for id := range int64(2000) {
-			gaps = append(gaps, library.OpenGap{Kind: media.MediaMovie, TMDBID: id + 1, Dates: map[int]string{0: "2015-01-01"}})
-		}
-		for id := range c.fresh {
-			gaps = append(gaps, library.OpenGap{Kind: media.MediaMovie, TMDBID: int64(id) + 5001, Dates: map[int]string{0: "2026-05-18"}})
-		}
-		known, fresh, older := map[int64]store.GapSearch{}, 0, 0
-		for at := now; at.Before(now.Add(8 * surveyDay)); at = at.Add(15 * time.Minute) {
-			var list []store.GapSearch
-			for _, v := range known {
-				list = append(list, v)
+		t.Run(fmt.Sprint(c), func(t *testing.T) {
+			t.Parallel()
+			var gaps []library.OpenGap
+			for id := range int64(2000) {
+				gaps = append(gaps, library.OpenGap{Kind: media.MediaMovie, TMDBID: id + 1, Dates: map[int]string{0: "2015-01-01"}})
 			}
-			for _, turn := range planGaps(gaps, list, nil, c.perDay, at).next {
-				id := turn.gap.TMDBID
-				known[id] = store.GapSearch{Kind: media.MediaMovie, TMDBID: id, AskedAt: at, DoneAt: at, Tries: 1, Ahead: turn.ahead}
-				if id > 5000 {
-					fresh++
-				} else {
-					older++
+			for id := range c.fresh {
+				gaps = append(gaps, library.OpenGap{Kind: media.MediaMovie, TMDBID: int64(id) + 5001, Dates: map[int]string{0: "2026-05-18"}})
+			}
+			known, fresh, older := map[int64]store.GapSearch{}, 0, 0
+			for at := now; at.Before(now.Add(8 * surveyDay)); at = at.Add(15 * time.Minute) {
+				var list []store.GapSearch
+				for _, v := range known {
+					list = append(list, v)
+				}
+				for _, turn := range planGaps(gaps, list, nil, c.perDay, at).next {
+					id := turn.gap.TMDBID
+					known[id] = store.GapSearch{Kind: media.MediaMovie, TMDBID: id, AskedAt: at, DoneAt: at, Tries: 1, Ahead: turn.ahead}
+					if id > 5000 {
+						fresh++
+					} else {
+						older++
+					}
 				}
 			}
-		}
-		all := fresh + older
-		if all < 7*c.perDay || older < all/gapOlder-1 || fresh < min(6*c.fresh, all*3/4-8) {
-			t.Errorf("%+v: %d new, %d older", c, fresh, older)
-		}
+			all := fresh + older
+			if all < 7*c.perDay || older < all/gapOlder-1 || fresh < min(6*c.fresh, all*3/4-8) {
+				t.Errorf("%+v: %d new, %d older", c, fresh, older)
+			}
+		})
 	}
 }
 
 // The search for a wish ends once something of it was loaded. What comes later is looked for
 // here then.
 func TestGapsOfAWishAreNotForgotten(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, surveyIndexer())
 	f.prow.Answer = offers
 	ctx := t.Context()
@@ -670,6 +687,7 @@ func TestGapsOfAWishAreNotForgotten(t *testing.T) {
 
 // A question from before a restart may not show in the numbers yet, whoever has asked it.
 func TestARestartWaitsForQuestionsOfBothSearches(t *testing.T) {
+	t.Parallel()
 	ix := surveyIndexer()
 	f := newFixture(t, ix)
 	f.file("movies", domain.RoleMovies, false, "Glasshouse (2015).mkv", media.MediaMovie, 1, 12, 1080, "de")
@@ -692,6 +710,7 @@ func TestARestartWaitsForQuestionsOfBothSearches(t *testing.T) {
 }
 
 func TestResultsSurviveAMissingComparison(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, surveyIndexer())
 	f.prow.Answer = offers
 	f.publish(gap{kind: media.MediaMovie, id: 1, date: "2015-03-01"})
@@ -711,6 +730,7 @@ func TestResultsSurviveAMissingComparison(t *testing.T) {
 }
 
 func TestARestartWaitsForInterruptedSearchesOfPeople(t *testing.T) {
+	t.Parallel()
 	ix := surveyIndexer()
 	f := newFixture(t, ix)
 	f.publish(oldMovie)

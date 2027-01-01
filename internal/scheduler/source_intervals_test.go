@@ -2,7 +2,6 @@ package scheduler
 
 import (
 	"context"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
@@ -14,6 +13,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/source"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 )
 
 func intervalSource(id string, minutes int) config.Source {
@@ -23,7 +23,7 @@ func intervalSource(id string, minutes int) config.Source {
 
 func intervalConfig(t *testing.T) *config.Manager {
 	t.Helper()
-	cfg, err := config.Load(t.TempDir())
+	cfg, err := config.Load(storetest.Dir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func (intervalTMDB) Movie(context.Context, int64) (tmdb.Movie, error) {
 
 func TestDueAndRequestedSourcesRefreshOnlySelectedInventory(t *testing.T) {
 	cfg := intervalConfig(t)
-	st, err := store.Open(filepath.Join(t.TempDir(), "db"))
+	st, err := store.Open(storetest.At(t, t.TempDir(), "db"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -40,7 +41,10 @@ const (
 	planAge   = 15 * time.Minute
 	planMost  = 2000
 	offlineIn = time.Minute
-	previewIn = 5 * time.Minute
+	// strandedFor is how long a deletion waits for a drive that went away in the middle. If it
+	// comes back later, the next scan finds the file, and a person can give it back. See Strays.
+	strandedFor = 24 * time.Hour
+	previewIn   = 5 * time.Minute
 )
 
 // Files changes media files. Everything goes through plans: a plan is shown, confirmed
@@ -53,10 +57,11 @@ type Files struct {
 	audit *audit.Log
 	log   *slog.Logger
 	now   func() time.Time
-	// settle is a test hook, see runner.
+	// settle is only changed in tests, see runner and OnFastDrive.
 	settle time.Duration
 
 	mu     sync.Mutex // one plan at a time
+	guard  Guard
 	done   []func(context.Context, domain.Plan, domain.Step)
 	ended  []func(context.Context, domain.Plan)
 	mounts struct {
@@ -74,6 +79,13 @@ func NewFiles(ops *Service, st *store.Store, root string, queue *tasks.Queue, tr
 	f := &Files{ops: ops, store: st, drive: newDrive(root), queue: queue, audit: trail, log: log, now: time.Now, settle: 2 * time.Second}
 	// Repeating is safe: a step goes on from what was written down and what is there.
 	queue.Handle(TaskFiles, tasks.Handler{Lane: filesLane, MaxAttempts: 5, Private: true, Run: f.task})
+	return f
+}
+
+// OnFastDrive leaves out the time a network drive needs to forget what a directory looked like.
+// It is for tests on a local drive.
+func (f *Files) OnFastDrive() *Files {
+	f.settle = 0
 	return f
 }
 
@@ -120,6 +132,9 @@ func action(k domain.StepKind) Action {
 
 // decide returns what applies to a whole plan.
 func (f *Files) decide(ctx context.Context, actor domain.Actor, p domain.Plan) (string, error) {
+	if p.Kind == domain.PlanTitles {
+		return f.Decide(ctx, actor, DeleteTitle)
+	}
 	first := ""
 	for _, a := range []Action{MoveFile, DeleteFile} {
 		if !slices.ContainsFunc(p.Steps, func(s domain.Step) bool { return s.Kind != domain.StepTidy && action(s.Kind) == a }) {
@@ -198,6 +213,9 @@ func where(folders []domain.Folder, actor domain.Actor, p domain.Plan, s domain.
 			}
 		}
 	}
+	if p.Kind == domain.PlanTitles && (s.Kind == domain.StepMove || !homes[0].Role.Library() || s.Rule != "" || len(s.Survivors) > 0) {
+		return nil, ErrPlan
+	}
 	switch s.Kind {
 	case domain.StepMove:
 		// Into the library, or another name in the same directory of it.
@@ -214,8 +232,8 @@ func where(folders []domain.Folder, actor domain.Actor, p domain.Plan, s domain.
 		}
 		return homes[1], nil
 	case domain.StepDelete:
-		if homes[0].Role.Library() && len(s.Survivors) == 0 {
-			return nil, ErrPlan // nothing disappears from the library without a replacement
+		if homes[0].Role.Library() && len(s.Survivors) == 0 && p.Kind != domain.PlanTitles {
+			return nil, ErrPlan // nothing disappears from the library without a replacement, unless a person deletes the title
 		}
 	case domain.StepTidy:
 	default:
@@ -336,6 +354,10 @@ func (f *Files) misplaced(ctx context.Context, steps []domain.Step, s domain.Ste
 	if v != nil && (naming.Misplaced(v) || changedSince(v, about, false)) {
 		return true, nil
 	}
+	var same []*domain.File
+	if v != nil && v.Role.Library() && v.Match.Assigned() {
+		same = append(same, v)
+	}
 	for _, other := range s.Survivors {
 		v, err := f.store.FileAt(ctx, other.Path)
 		if err != nil {
@@ -344,8 +366,14 @@ func (f *Files) misplaced(ctx context.Context, steps []domain.Step, s domain.Ste
 		if v != nil && (naming.Misplaced(v) || changedSince(v, about, true)) {
 			return true, nil
 		}
+		switch {
+		case v == nil || !v.Role.Library():
+			same = append(same, &domain.File{Match: domain.FileManual}) // what is sorted in has the name of the title
+		case v.Match.Assigned():
+			same = append(same, v)
+		}
 	}
-	return false, nil
+	return naming.Differ(same), nil
 }
 
 // changedSince reports whether a file does not count any more as what a plan says about the one
@@ -382,6 +410,9 @@ func (f *Files) ProposeAbout(ctx context.Context, actor domain.Actor, kind domai
 	if len(steps) == 0 || len(steps) > planMost {
 		return p, "", ErrPlan
 	}
+	if kind == domain.PlanTitles && f.guard == nil {
+		return p, "", ErrPlan
+	}
 	p = domain.Plan{ID: strings.ToLower(rand.Text()), Kind: kind, Concealed: concealed, Ref: ref, ActorType: actor.Type, UserID: actor.UserID, TokenID: actor.TokenID(), Actor: actor.Label, State: domain.PlanOpen, Steps: steps, CreatedAt: f.now()}
 	if reason, err = f.decide(ctx, actor, p); err != nil {
 		return p, "", err
@@ -408,6 +439,15 @@ func (f *Files) ProposeAbout(ctx context.Context, actor domain.Actor, kind domai
 		}
 		if s.Kind == domain.StepTidy {
 			continue
+		}
+		if p.Kind == domain.PlanTitles {
+			if why, err := f.titleFile(ctx, folders, p, *s); err != nil {
+				return p, "", err
+			} else if why == domain.StopTitle {
+				return p, "", ErrMisplaced
+			} else if why != "" {
+				return p, "", ErrPlan
+			}
 		}
 		// A file can only go one way, and two files never to the same place.
 		from, to := strings.ToLower(s.Source), strings.ToLower(s.Target)
@@ -497,21 +537,38 @@ func (f *Files) request(id string) (domain.Task, error) {
 
 // Confirm starts a plan somebody was shown. It works once and only for the one who saw
 // it. With a reason nothing happens, and the plan can still be confirmed later.
-func (f *Files) Confirm(ctx context.Context, actor domain.Actor, id string) (p domain.Plan, reason string, err error) {
+func (f *Files) Confirm(ctx context.Context, actor domain.Actor, id string) (domain.Plan, string, error) {
+	return f.confirm(ctx, actor, id, false)
+}
+
+// confirm starts a plan. titles says whether it is one for whole titles, which needs more than
+// a click.
+func (f *Files) confirm(ctx context.Context, actor domain.Actor, id string, titles bool) (p domain.Plan, reason string, err error) {
 	if p, err = f.store.Plan(ctx, id); err != nil {
 		return p, "", err
 	}
 	if p.ActorType != actor.Type || p.UserID != actor.UserID || p.TokenID != actor.TokenID() {
 		return domain.Plan{}, "", domain.ErrNotFound
 	}
+	age := planAge
+	if titles != (p.Kind == domain.PlanTitles) {
+		return p, "", ErrPlan
+	} else if titles {
+		age = titlesAge
+	}
 	if reason, err = f.decide(ctx, actor, p); err != nil {
 		return p, "", err
 	}
-	if p.State != domain.PlanOpen || f.now().Sub(p.CreatedAt) > planAge {
+	if old := f.now().Sub(p.CreatedAt); p.State != domain.PlanOpen || old > age || (titles && old < -time.Minute) {
 		return p, "", ErrStale
 	}
 	if reason != "" {
 		return p, reason, nil
+	}
+	if titles {
+		if err := f.titlesAsShown(ctx, actor, p); err != nil {
+			return p, "", err
+		}
 	}
 	t, err := f.request(id)
 	if err != nil {
@@ -609,9 +666,54 @@ func (f *Files) run(ctx context.Context, id string) error {
 	if err != nil && !lost {
 		return err
 	}
+	titles, veto := p.Kind == domain.PlanTitles, ""
+	if titles {
+		why, bad, err := f.titlesReady(ctx, p, actor, lost)
+		var w wait
+		switch {
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case errors.As(err, &w):
+			return f.halt(ctx, p, domain.StopOffline, offlineIn)
+		case err != nil:
+			return err
+		case why != "":
+			// Nothing of it begins any more, and what had begun is given back.
+			if veto = why; bad >= 0 {
+				veto = domain.StopWhole
+			}
+			for i := range p.Steps {
+				if s := &p.Steps[i]; s.State == domain.StepPlanned {
+					reason := veto
+					if i == bad {
+						reason = why
+					}
+					if err := f.finish(ctx, p, s, stop(reason)); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
 	for i := range p.Steps {
 		s := &p.Steps[i]
 		if s.State != domain.StepPlanned && s.State != domain.StepWorking {
+			continue
+		}
+		if titles {
+			// The plan can take long, and the person can lose the permission in the meantime.
+			actor, err := f.actor(ctx, p)
+			lost := errors.Is(err, domain.ErrNotFound)
+			if err != nil && !lost {
+				return err
+			}
+			again, err := f.titleStep(ctx, p, s, actor, lost, veto)
+			if err != nil {
+				return err
+			}
+			if !again && s.Kind == domain.StepDelete && veto == "" {
+				veto = domain.StopWhole // it is not what was shown any more
+			}
 			continue
 		}
 		begun := s.State == domain.StepWorking && s.Phase != ""
@@ -647,7 +749,7 @@ func (f *Files) run(ctx context.Context, id string) error {
 			}
 			continue
 		}
-		outcome := f.step(ctx, p, s, who, begun)
+		outcome := f.step(ctx, p, s, who, begun, "")
 		var w wait
 		switch {
 		case ctx.Err() != nil:
@@ -663,8 +765,9 @@ func (f *Files) run(ctx context.Context, id string) error {
 	return f.conclude(ctx, p)
 }
 
-// step runs one step from wherever it is.
-func (f *Files) step(ctx context.Context, p domain.Plan, s *domain.Step, who domain.Actor, begun bool) error {
+// step runs one step from wherever it is. With a veto a file that is about to be deleted is
+// given back.
+func (f *Files) step(ctx context.Context, p domain.Plan, s *domain.Step, who domain.Actor, begun bool, veto string) error {
 	if s.Needs >= 0 && p.Steps[s.Needs].State != domain.StepDone && !begun {
 		return stop(domain.StopNeeds)
 	}
@@ -679,7 +782,7 @@ func (f *Files) step(ctx context.Context, p domain.Plan, s *domain.Step, who dom
 	if err != nil {
 		return err
 	}
-	r := &runner{d: f.drive, settle: f.settle, save: f.save}
+	r := &runner{d: f.drive, settle: f.settle, save: f.save, veto: veto}
 	if disputed(folders, origins, p.Steps, *s) {
 		if !begun {
 			return stop(domain.StopYear)
@@ -693,6 +796,24 @@ func (f *Files) step(ctx context.Context, p domain.Plan, s *domain.Step, who dom
 			return stop(domain.StopTitle)
 		}
 		r.veto = domain.StopTitle
+	}
+	if p.Kind == domain.PlanTitles {
+		why, err := f.titleFile(ctx, folders, p, *s)
+		if err != nil {
+			return err
+		}
+		if h := home(folders, s.Source); why == "" && !begun && s.Kind == domain.StepDelete && s.Needs >= 0 && !naming.Companion(s.Source, p.Steps[s.Needs].Source) {
+			if ok, err := r.alone(ctx, *h, *s, p.Steps[s.Needs]); err != nil {
+				return problemOf(err)
+			} else if !ok {
+				why = domain.StopNeeds
+			}
+		}
+		if why != "" && !begun {
+			return stop(why)
+		} else if why != "" && r.veto == "" {
+			r.veto = why
+		}
 	}
 	// What came with a video only goes once everything has arrived, whoever decided it.
 	came := s.Rule != "" || (p.Kind == domain.PlanSort && s.Kind == domain.StepDelete && len(s.Survivors) == 0)
@@ -713,6 +834,15 @@ func (f *Files) step(ctx context.Context, p domain.Plan, s *domain.Step, who dom
 		}
 		h = &domain.Folder{} // half a move helps nobody, and its directories are there
 	}
+	if s.Kind == domain.StepDelete {
+		patience := strandedFor
+		if at := home(folders, s.Source); at != nil {
+			if r.folder = at.Path; at.Role == domain.RoleDownload {
+				patience = time.Hour // programs clean up there, so it is rather gone than away
+			}
+		}
+		r.late = begun && f.now().Sub(s.StartedAt) > patience
+	}
 	if s.State != domain.StepWorking {
 		s.State, s.StartedAt = domain.StepWorking, f.now()
 		if err := f.save(ctx, s); err != nil {
@@ -728,6 +858,8 @@ func (f *Files) step(ctx context.Context, p domain.Plan, s *domain.Step, who dom
 		var err error
 		if h.Role == domain.RoleDownload {
 			err = r.tidy(ctx, s.Source, 0)
+		} else if p.Kind == domain.PlanTitles {
+			err = r.climb(ctx, path.Dir(s.Source), s.Source) // what is above belongs to others
 		} else {
 			err = r.climb(ctx, h.Path, s.Source)
 		}

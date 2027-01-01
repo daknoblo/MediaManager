@@ -16,6 +16,7 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/foundry"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 )
 
 type asked struct {
@@ -46,7 +47,7 @@ func service(t *testing.T, handler func(n int, a asked, w http.ResponseWriter)) 
 
 func manual(t *testing.T, change func(*config.AISettings)) *Service {
 	t.Helper()
-	cfg, err := config.Load(t.TempDir())
+	cfg, err := config.Load(storetest.Dir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

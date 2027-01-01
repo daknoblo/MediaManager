@@ -4,18 +4,18 @@ import (
 	"io"
 	"log/slog"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 	"github.com/daknoblo/MediaManager/internal/version"
 )
 
 func TestAboutReleaseLinks(t *testing.T) {
 	s := newTestServer(t)
-	st, err := store.Open(filepath.Join(t.TempDir(), "mediamanager.db"))
+	st, err := store.Open(storetest.At(t, t.TempDir(), "mediamanager.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -32,6 +32,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/probe"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 	"github.com/daknoblo/MediaManager/internal/tasks"
 	"github.com/daknoblo/MediaManager/internal/titles"
 )
@@ -62,6 +63,11 @@ type fakeTMDB struct {
 	mu      sync.Mutex
 	queries []string
 	fail    error
+}
+
+func (f *fakeTMDB) SearchAll(ctx context.Context, kind, query string, _ int) ([]tmdb.MediaResult, bool, error) {
+	all, err := f.SearchTitles(ctx, kind, query)
+	return all, true, err
 }
 
 func (f *fakeTMDB) SearchTitles(_ context.Context, kind, query string) ([]tmdb.MediaResult, error) {
@@ -157,18 +163,19 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	cfg, err := config.Load(t.TempDir())
+	cfg, err := config.Load(storetest.Dir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cfg.Close() })
 	settings := cfg.Get()
 	settings.TMDB = config.TMDBSettings{APIKey: "fixture", Language: "de-DE", Region: "DE"}
+	settings.Scan.TMDBRateLimitRPS = 50 // nobody is asked
 	settings.Scan.TMDBRateLimitRPS = 50
 	if err := cfg.Save(settings); err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(filepath.Join(t.TempDir(), "db"))
+	st, err := store.Open(storetest.At(t, t.TempDir(), "db"))
 	if err != nil {
 		t.Fatal(err)
 	}

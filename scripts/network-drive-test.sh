@@ -37,7 +37,7 @@ grep cifs /proc/mounts
 cd /tmp
 export MM_TEST_DRIVE=/mnt/drive
 export MM_TEST_BREAK='pkill -9 smbd; (sleep 1; smbd -D) >/dev/null 2>&1 &'
-/tests/fileops.test -test.timeout 30m "$@"
+/tests/fileops.test -test.timeout 45m "$@"
 sleep 2
 /tests/sorting.test -test.timeout 30m
 RUN

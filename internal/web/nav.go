@@ -50,6 +50,7 @@ var navAreas = []navArea{
 		{id: NavFiles, href: "/files", label: "nav.files", need: domain.LibraryView},
 		{id: NavVersions, href: "/versions", label: "nav.versions", need: domain.LibraryView},
 		{id: NavImprovements, href: "/improvements", label: "nav.improvements", need: domain.Download},
+		{id: NavCleanup, href: "/cleanup", label: "nav.cleanup", need: domain.LibraryView},
 		{id: NavChanges, href: "/changes", label: "nav.changes", need: domain.LibraryView},
 		{id: NavStats, href: "/stats", label: "nav.stats", need: domain.LibraryView},
 	}},

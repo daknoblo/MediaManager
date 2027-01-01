@@ -396,6 +396,7 @@ func (s *Server) handleTitle(w http.ResponseWriter, r *http.Request) {
 		if d.Move, err = s.sorting.Misnamed(ctx, actor, kind, id); err != nil {
 			s.log.Error("directories of a title unavailable", "err", err)
 		}
+		d.Removal = s.removal(ctx, actor, kind, id)
 		if s.chain != nil {
 			if d.History, err = s.chain.History(ctx, actor, kind, id); err != nil {
 				s.log.Error("history of a title unavailable", "err", err)

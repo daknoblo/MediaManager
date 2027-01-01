@@ -3,6 +3,7 @@ package web
 import (
 	"testing"
 
+	"github.com/daknoblo/MediaManager/internal/clearing"
 	"github.com/daknoblo/MediaManager/internal/domain"
 	"github.com/daknoblo/MediaManager/internal/i18n"
 	"github.com/daknoblo/MediaManager/internal/naming"
@@ -27,12 +28,16 @@ func TestCodesAboutSortingHaveMessages(t *testing.T) {
 		"clash.":           {sorting.ClashBoth, sorting.ClashReplace, sorting.ClashDiscard},
 		"plan.waits.":      {domain.StopWhatIf, domain.StopReadOnly, domain.StopOffline},
 		"plan.state.":      {string(domain.PlanConfirmed), string(domain.PlanDone), string(domain.PlanPartly), string(domain.PlanFailed)},
-		"plan.back.":       {string(domain.PlanSort), string(domain.PlanVersions), string(domain.PlanDownload)},
+		"plan.back.":       {string(domain.PlanSort), string(domain.PlanVersions), string(domain.PlanDownload), string(domain.PlanTitles)},
 		"plan.step.":       {string(domain.StepPlanned), string(domain.StepWorking), string(domain.StepDone), string(domain.StepFailed), string(domain.StepUnclear)},
 		"compare.nowhere.": {"open", sorting.OutcomeSearching, sorting.OutcomeGone},
 		"compare.outcome.": {"open"},
 		"plan.stop.": {domain.StopGone, domain.StopChanged, domain.StopExists, domain.StopLast, domain.StopYear, domain.StopTitle, domain.StopUnsupported, domain.StopReadOnly, domain.StopFull, domain.StopName, domain.StopDenied, domain.StopInUse,
-			domain.StopPlace, domain.StopRule, domain.StopRights, domain.StopMismatch, domain.StopNeeds, domain.StopLost},
+			domain.StopPlace, domain.StopRule, domain.StopRights, domain.StopMismatch, domain.StopNeeds, domain.StopLost, domain.StopBusy, domain.StopExpired, domain.StopWhole, domain.StopWhatIf},
+		"cleanup.left.":   {clearing.LeftUnsure, clearing.LeftUnconfirmed, clearing.LeftShared, clearing.LeftDownload, clearing.LeftTwice, clearing.LeftOther, clearing.LeftUnknown, clearing.LeftUnread},
+		"cleanup.warn.":   {clearing.WarnWanted, clearing.WarnMine, clearing.WarnOpen, clearing.WarnApproved, clearing.WarnTracked, clearing.WarnKept},
+		"cleanup.reason.": clearing.Reasons,
+		"cleanup.sort.":   {clearing.SortSize, clearing.SortSeen, clearing.SortAdded, clearing.SortRating, clearing.SortName},
 	}
 	for _, o := range sorting.Outcomes {
 		keys["compare.outcome."] = append(keys["compare.outcome."], outcomeKey(o))

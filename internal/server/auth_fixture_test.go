@@ -18,6 +18,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/audit"
 	"github.com/daknoblo/MediaManager/internal/auth"
 	"github.com/daknoblo/MediaManager/internal/chain"
+	"github.com/daknoblo/MediaManager/internal/clearing"
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/disk"
 	"github.com/daknoblo/MediaManager/internal/fileops"
@@ -53,7 +54,7 @@ func useStore(s *Server, st *store.Store) {
 	services := testServices(s.cfg, st, s.log)
 	s.library, s.resets, s.planning, s.tasks = services.Library, services.Resets, services.Planning, services.Tasks
 	s.history, s.wishes, s.files = services.History, services.Wishes, services.Files
-	s.acquire, s.sorting, s.changes = services.Acquisition, services.Sorting, services.Changes
+	s.acquire, s.sorting, s.changes, s.clearing = services.Acquisition, services.Sorting, services.Changes, services.Clearing
 	s.chain, s.usage = services.Chain, services.Usage
 	s.finder = s.newFinder()
 	s.ai = ai.New(s.cfg, foundry.Identity{}, s.log)
@@ -78,8 +79,9 @@ func testServices(cfg *config.Manager, st *store.Store, log *slog.Logger) Servic
 	sorter := sorting.New(sorting.Parts{Config: cfg, Store: st, Disk: reader, Files: files, Changes: changes, Effects: effects, Titles: model, Downloads: acquire, AI: ai.New(cfg, foundry.Identity{}, log), Queue: queue, Log: log, Now: func() time.Time { return time.Now().Add(time.Duration(testAhead.Load())) }})
 	files.WithAlternatives(acquire.Alternatives)
 	return Services{Files: files, Usage: usage.New(st, files, changes, reader, queue, log), Acquisition: acquire, Sorting: sorter, Changes: changes, Library: lib,
-		Chain:  chain.New(chain.Parts{Acquisition: acquire, Sorting: sorter, Files: files, Library: lib, Titles: model, Wishes: wish, Changes: changes}),
-		Resets: reset.New(cfg, st), Planning: plan, Tasks: queue,
+		Clearing: clearing.New(clearing.Parts{Config: cfg, Store: st, Disk: reader, Files: files, Library: lib, Changes: changes, Acquisition: acquire, Sorting: sorter, Log: log}),
+		Chain:    chain.New(chain.Parts{Acquisition: acquire, Sorting: sorter, Files: files, Library: lib, Titles: model, Wishes: wish, Changes: changes}),
+		Resets:   reset.New(cfg, st), Planning: plan, Tasks: queue,
 		History: history.New(cfg, st, model, lib, queue, log, plan.RefreshSuggestions), Wishes: wish}
 }
 

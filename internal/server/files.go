@@ -390,6 +390,9 @@ func (s *Server) handleUpdateFolder(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = s.files.UpdateFolder(r.Context(), auth.ActorFrom(r.Context()), id, domain.FolderRole(r.PostForm.Get("role")), r.PostForm.Get("hidden") == "1")
 	}
+	if err == nil && s.clearing != nil {
+		err = s.clearing.Spare(r.Context(), auth.ActorFrom(r.Context()), id, r.PostForm.Get("spared") == "1")
+	}
 	s.finishFiles(w, r, "/folders", "folderSaved", err)
 }
 

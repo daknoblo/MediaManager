@@ -3,13 +3,13 @@ package source
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 )
 
 type subsetAdapter struct {
@@ -27,7 +27,7 @@ func (a subsetAdapter) Snapshot(context.Context) (media.Snapshot, error) {
 }
 
 func TestCatalogForSourcesPreservesUnrefreshedAndFailedInventory(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "db"))
+	st, err := store.Open(storetest.At(t, t.TempDir(), "db"))
 	if err != nil {
 		t.Fatal(err)
 	}

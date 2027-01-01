@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,6 +12,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/source"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 )
 
 type recommendationTransport func(*http.Request) (*http.Response, error)
@@ -39,7 +39,7 @@ func TestRecommendationsFilterResolvedRealOwnershipButNotWatchOnly(t *testing.T)
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 	})
 	defer func() { http.DefaultTransport = original }()
-	dir := t.TempDir()
+	dir := storetest.Dir(t)
 	cfg, err := config.Load(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -53,7 +53,7 @@ func TestRecommendationsFilterResolvedRealOwnershipButNotWatchOnly(t *testing.T)
 	if err := cfg.Save(settings); err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(filepath.Join(dir, "db"))
+	st, err := store.Open(storetest.At(t, dir, "db"))
 	if err != nil {
 		t.Fatal(err)
 	}

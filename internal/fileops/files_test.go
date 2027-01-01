@@ -1279,6 +1279,10 @@ func TestAFileIsAlwaysGivenBack(t *testing.T) {
 			}
 			return err
 		}
+		if err, _ := l.attempt(id); !tasks.Waits(err) {
+			t.Fatal("another directory was taken for the one it began in", err)
+		}
+		l.now = func() time.Time { return time.Now().Add(strandedFor + time.Hour) }
 		l.finish(id)
 		l.drive.fault = nil
 		l.sound("directory renamed")

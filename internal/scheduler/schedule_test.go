@@ -6,6 +6,7 @@ import (
 
 	"github.com/daknoblo/MediaManager/internal/config"
 	"github.com/daknoblo/MediaManager/internal/media"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 )
 
 type recordedTimer struct {
@@ -23,7 +24,7 @@ func (t *recordedTimer) Reset(d time.Duration) bool {
 }
 
 func TestSchedulePreservesDeadlineAcrossRecomputationsAndRearmsChanges(t *testing.T) {
-	cfg, err := config.Load(t.TempDir())
+	cfg, err := config.Load(storetest.Dir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +82,7 @@ func TestSchedulePreservesDeadlineAcrossRecomputationsAndRearmsChanges(t *testin
 }
 
 func TestResetAndRecomputeNotifyScheduleWithoutQueuingScans(t *testing.T) {
-	cfg, err := config.Load(t.TempDir())
+	cfg, err := config.Load(storetest.Dir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

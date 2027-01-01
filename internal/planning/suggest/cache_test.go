@@ -19,6 +19,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/reset"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 )
 
 type cacheBlock struct {
@@ -59,7 +60,7 @@ func cacheService(t *testing.T) (*Service, *cacheTransport) {
 	old := http.DefaultTransport
 	http.DefaultTransport = fake
 	t.Cleanup(func() { http.DefaultTransport = old })
-	cfg, err := config.Load(t.TempDir())
+	cfg, err := config.Load(storetest.Dir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +70,7 @@ func cacheService(t *testing.T) (*Service, *cacheTransport) {
 	if err := cfg.Save(settings); err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(filepath.Join(t.TempDir(), "cache.db"))
+	st, err := store.Open(storetest.At(t, t.TempDir(), "cache.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

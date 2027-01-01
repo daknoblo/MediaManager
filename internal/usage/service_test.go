@@ -25,6 +25,7 @@ import (
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/naming"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 	"github.com/daknoblo/MediaManager/internal/tasks"
 	"github.com/daknoblo/MediaManager/internal/titles"
 )
@@ -47,12 +48,12 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	cfg, err := config.Load(t.TempDir())
+	cfg, err := config.Load(storetest.Dir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cfg.Close() })
-	st, err := store.Open(filepath.Join(t.TempDir(), "db"))
+	st, err := store.Open(storetest.At(t, t.TempDir(), "db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,6 +189,7 @@ func (f *fixture) later(by time.Duration) {
 
 // What could not be read completely leaves a gap, and never a zero.
 func TestOnlyCompleteReadingsAreMeasured(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	movies := f.folder("movies", domain.RoleMovies, false, file{name: "a.mkv", size: 100}, file{name: "b.mkv", size: 50})
 	empty := f.folder("docs", domain.RoleDocs, false)
@@ -247,6 +249,7 @@ func TestOnlyCompleteReadingsAreMeasured(t *testing.T) {
 
 // Nobody has to open a page: reading a folder measures it.
 func TestReadingMeasures(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	if err := os.MkdirAll(filepath.Join(f.root, "movies"), 0o755); err != nil {
 		t.Fatal(err)
@@ -275,6 +278,7 @@ func TestReadingMeasures(t *testing.T) {
 
 // Whatever is in a hidden folder changes nothing for anybody else.
 func TestHiddenFoldersAreInNoSum(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	tech := domain.Technical{Codec: "hevc", Width: 3840, Height: 2160, Range: domain.RangePQ, Duration: 6000, Audio: []domain.Track{{Language: "de"}, {Language: "en"}, {Language: "de"}}}
 	movies := f.folder("movies", domain.RoleMovies, false, file{"a.mkv", 100, tech, 1}, file{"b.mkv", 50, domain.Technical{Codec: "h264", Width: 1920, Height: 800}, 2})
@@ -343,6 +347,7 @@ func TestHiddenFoldersAreInNoSum(t *testing.T) {
 
 // 4K: 100 + 30, 1080p: 50, unknown: 20. Two files speak German, one English.
 func TestThePartsAddUp(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	uhd := domain.Technical{Codec: "hevc", Width: 3840, Height: 1600, Range: domain.RangePQ, Duration: 6000, Audio: []domain.Track{{Language: "de"}, {Language: "en"}, {Language: "de"}}}
 	hd := domain.Technical{Codec: "h264", Width: 1920, Height: 1080, Range: domain.RangeSDR, Duration: 6000, Audio: []domain.Track{{Language: "de"}}}
@@ -408,6 +413,7 @@ func TestThePartsAddUp(t *testing.T) {
 }
 
 func TestEmptyAndHuge(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	if r := f.report(f.admin, Query{}); r.Files != 0 || len(r.Chart)+len(r.Months)+len(r.Drives) != 0 {
 		t.Errorf("%+v", r)
@@ -417,26 +423,45 @@ func TestEmptyAndHuge(t *testing.T) {
 	if r := f.report(f.admin, Query{}); len(r.Chart) != 0 || len(r.Lines) != 0 || len(r.Libraries) != 1 {
 		t.Errorf("%+v", r.Chart)
 	}
-	var many []file
+	// With eight times as many files it may take about eight times as long. The comparison is
+	// the same on every computer, and something that gets slower faster than that is noticed.
+	const few, all = 500, 4_000
 	var sum int64
-	for i := range 30_000 {
-		size := int64(1<<40 + i)
-		sum += size
-		many = append(many, file{name: fmt.Sprintf("%05d.mkv", i), size: size})
+	fill := func(name string, from, to int) {
+		var many []file
+		for i := from; i < to; i++ {
+			size := int64(1<<40 + i)
+			sum += size
+			many = append(many, file{name: fmt.Sprintf("%05d.mkv", i), size: size})
+		}
+		f.folder(name, domain.RoleMovies, false, many...)
+		f.measure()
 	}
-	f.folder("movies", domain.RoleMovies, false, many...)
-	f.measure()
-	begin := time.Now()
-	r := f.report(f.viewer, Query{})
-	if r.Bytes != sum || r.Lines[0].Files != 30_000 || r.Chart[len(r.Chart)-1].Bytes != sum {
-		t.Errorf("%d", r.Bytes)
+	fastest := func(files int) time.Duration {
+		best := time.Hour
+		for i := range 3 {
+			f.folder(fmt.Sprintf("docs-%d-%d", files, i), domain.RoleDocs, false) // nothing is known from before then
+			begin := time.Now()
+			r := f.report(f.viewer, Query{})
+			best = min(best, time.Since(begin))
+			if r.Bytes != sum || r.Chart[len(r.Chart)-1].Bytes != sum {
+				t.Errorf("%d files: %d", files, r.Bytes)
+			}
+		}
+		return best
 	}
-	if took := time.Since(begin); took > 5*time.Second {
-		t.Errorf("it took %s", took)
+	fill("movies", 0, few)
+	short := fastest(few)
+	fill("more", few, all)
+	long := fastest(all)
+	t.Logf("%s for %d files, %s for %d", short, few, long, all)
+	if long > 3*all/few*short+100*time.Millisecond || long > 30*time.Second {
+		t.Errorf("%s for %d files, but %s for %d", short, few, long, all)
 	}
 }
 
 func TestDrivesThatInventNumbers(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		d    drive
 		fine bool
@@ -516,6 +541,7 @@ func targetsOf(p Import) map[int64]int64 {
 }
 
 func TestTakingOverEnhancer(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	berlin, err := time.LoadLocation("Europe/Berlin")
 	if err != nil {
@@ -622,6 +648,7 @@ func TestTakingOverEnhancer(t *testing.T) {
 
 // The file is uploaded, so it can contain anything.
 func TestPreparedDatabasesOfEnhancer(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.folder("filme", domain.RoleMovies, false)
 	endless := `WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM x)`
@@ -666,6 +693,7 @@ func TestPreparedDatabasesOfEnhancer(t *testing.T) {
 
 // Whatever goes wrong between two readings leaves a gap as well.
 func TestNothingIsMeasuredInBetween(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := t.Context()
 	movies := f.folder("movies", domain.RoleMovies, false, file{name: "a.mkv", size: 100})
@@ -715,6 +743,7 @@ func TestNothingIsMeasuredInBetween(t *testing.T) {
 
 // Measurements are thinned out by then, which must not look like gaps.
 func TestOldHistoryHasNoGaps(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.folder("movies", domain.RoleMovies, false, file{name: "a.mkv", size: 100})
 	begin := day("2022-01-31")
@@ -742,6 +771,7 @@ func TestOldHistoryHasNoGaps(t *testing.T) {
 
 // The parts of a pool only know what is in them, but what is free is free for all of them.
 func TestPools(t *testing.T) {
+	t.Parallel()
 	part := func(device uint64, used, free int64, pooled bool) *drive {
 		return &drive{Space: disk.Space{Device: device, Kind: disk.Local, Pooled: pooled, Used: used, Free: free, Capacity: used + free}}
 	}
@@ -759,6 +789,7 @@ func TestPools(t *testing.T) {
 
 // The estimate would be too good without the library that grows.
 func TestOutlookNeedsEveryLibrary(t *testing.T) {
+	t.Parallel()
 	now := day("2026-06-30")
 	series := func(id int64, name string, last int, daily int64) Series {
 		s := Series{Folder: id, Name: name}
@@ -806,6 +837,7 @@ func TestOutlookNeedsEveryLibrary(t *testing.T) {
 
 // A file is gone only once, and a number about two folders is for those who see both.
 func TestSavingsCountOnceAndForThoseWhoSeeBoth(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	movies := f.folder("filme", domain.RoleMovies, false, file{name: "a.mkv", size: 1000})
 	vault := f.folder("tresor", domain.RoleMovies, true, file{name: "b.mkv", size: 1000})

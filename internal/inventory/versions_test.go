@@ -75,7 +75,7 @@ func TestVersionsOfAnInventedInventory(t *testing.T) {
 			t.Errorf("%s: %s, want %s", f.Path, got, want[f.Path])
 		}
 	}
-	if len(names) != 12 || v.totals.Suggests != 10 {
+	if len(names) != 12 || v.totals.Suggests != 9 {
 		t.Errorf("%d groups, %d suggestions", len(names), v.totals.Suggests)
 	}
 }

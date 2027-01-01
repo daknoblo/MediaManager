@@ -9,10 +9,11 @@ import (
 	"github.com/daknoblo/MediaManager/internal/media"
 	"github.com/daknoblo/MediaManager/internal/source"
 	"github.com/daknoblo/MediaManager/internal/store"
+	"github.com/daknoblo/MediaManager/internal/store/storetest"
 )
 
 func TestSeedCreatesPersistedOfflineDataset(t *testing.T) {
-	dir := t.TempDir()
+	dir := storetest.Dir(t)
 	path := filepath.Join(dir, "mediamanager.db")
 	st, err := store.Open(path)
 	if err != nil {
