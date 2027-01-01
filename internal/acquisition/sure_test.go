@@ -50,7 +50,7 @@ func TestOnlyWhatIsCertainFits(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t, textIndexer())
-			f.offers(strings.Fields(c.ask.Term)[0], c.not, c.release)
+			f.offers(c.ask.Term, c.not, c.release)
 			c.ask.Keep = true
 			if r := f.search(f.loader, c.ask); r.Fitting != c.fits || len(r.Offers) != 1 || Doubtful(r.Offers[0].Against) != (c.fits == 0) {
 				t.Errorf("%d fit: %+v", r.Fitting, r.Offers)
@@ -265,5 +265,102 @@ func TestNumbersInTitlesAreNoSeasons(t *testing.T) {
 		if hasNumber(name+" German", name) || !hasNumber(name+" S02", name) {
 			t.Errorf("%s: what somebody has added is not recognized", name)
 		}
+	}
+}
+
+func TestNumbersBesideTheTitleAreFound(t *testing.T) {
+	for name, terms := range map[string][]string{"24": {"24 S01E24", "24 S24", "Twenty Four S01E24"}, "S": {"S S01"}, "1883": {"1883 S01", "S01 1883"}} {
+		for _, term := range terms {
+			if !hasNumber(term, name) {
+				t.Errorf("%s: %q", name, term)
+			}
+		}
+	}
+}
+
+// What was found stays as long as it is offered, although the questions change.
+func TestTurnsDoNotLoseResults(t *testing.T) {
+	byNumber := func(name string) func(url.Values) []fakes.Offer {
+		return func(q url.Values) []fakes.Offer {
+			if strings.Contains(q.Get("query"), "{") {
+				return []fakes.Offer{{Name: name, Size: 3e9}}
+			}
+			return nil
+		}
+	}
+	f := newFixture(t, surveyIndexer())
+	f.file("movies", domain.RoleMovies, false, "Glasshouse (2015).mkv", media.MediaMovie, 1, 30, 1080, "de", "en")
+	f.prow.Answer = byNumber("Glasshouse.2015.German.DL.1080p.WEB.x265-GRP")
+	f.remember(media.MediaMovie, 1, "House of Glass")
+	f.surveyDaily(5)
+	for i := range 4 {
+		if f.tick(31 * surveyDay); len(f.found().List) != 1 {
+			t.Errorf("check %d: %q", i+1, f.asks())
+		}
+	}
+	f.prow.Answer = nil
+	f.tick(31 * surveyDay)
+	f.tick(31 * surveyDay)
+	if got := f.asks(); len(f.found().List) != 0 || !strings.Contains(got[len(got)-1], "House of Glass") {
+		t.Errorf("once it is gone, it is the turn of the term: %q", got)
+	}
+
+	f = newFixture(t, surveyIndexer())
+	f.prow.Answer = byNumber("Neon.Harbour.S01.1080p.WEB.x264-GRP")
+	f.remember(media.MediaSeries, 1, "Port of Neon")
+	f.publish(wholeOne)
+	f.gapsDaily(5)
+	for day := range 100 {
+		if f.pass(surveyDay); len(f.results()) != 1 {
+			t.Fatalf("day %d: nothing to choose, asked %q", day+1, f.asks())
+		}
+	}
+}
+
+// Another season of the title is no answer, so the real name is asked for as well.
+func TestAnotherSeasonIsNoAnswer(t *testing.T) {
+	f := newFixture(t, textIndexer())
+	f.prow.Answer = func(q url.Values) []fakes.Offer {
+		if strings.Contains(q.Get("query"), "Port") {
+			return []fakes.Offer{{Name: "Neon.Harbour.S02.1080p.WEB.x264-GRP", Size: 3e9}}
+		}
+		return []fakes.Offer{{Name: "Neon.Harbour.S02.1080p.WEB.x264-GRP", Size: 3e9}, {Name: "Neon.Harbour.S01.1080p.WEB.x264-GRP", Size: 3e9}}
+	}
+	f.remember(media.MediaSeries, 1, "Port of Neon")
+	r := f.search(f.loader, SearchRequest{Kind: media.MediaSeries, TMDBID: 1, Scope: domain.Scope{Season: 1}})
+	if r.Fitting != 1 || len(r.Offers) != 2 || r.Report[0].Found != 2 {
+		t.Errorf("%q, %d fit, %+v", f.asks(), r.Fitting, r.Report)
+	}
+}
+
+// What was looked for before the title was connected stays uncertain when it is loaded later.
+func TestLoadingAfterConnectingIsUnsure(t *testing.T) {
+	f := newFixture(t, textIndexer())
+	f.offers("Harbour", "", "Harbour.Voices.2015.1080p.WEB.x264-GRP")
+	own, err := f.st.AddOwnTitle(t.Context(), media.Title{Kind: media.MediaMovie, Name: "Harbour Voices", Year: 2015}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.ownFile("docs", false, "Harbour Voices/voices.mkv", own)
+	r := f.search(f.loader, SearchRequest{Kind: media.MediaMovie, TMDBID: own.TMDBID, Purpose: domain.PurposeBetter})
+	if err := f.st.LinkOwnTitle(t.Context(), own.TMDBID, media.Title{Kind: media.MediaMovie, TMDBID: 1, Name: "Glasshouse", Year: 2015}); err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := f.Confirm(t.Context(), f.loader, r.Offers[0].ID, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := f.download(receipt.Download); d.Title.TMDBID != 1 || !d.Unsure {
+		t.Errorf("%d, unsure %v", d.Title.TMDBID, d.Unsure)
+	}
+	// Also if both happen at the same time.
+	id, _, err := f.st.AddDownload(t.Context(), store.Download{Title: own, Scope: domain.Scope{}, Purpose: domain.PurposeMissing, Identity: "late", Release: "x", Origin: domain.OriginPerson}, []int64{receipt.Download}, func(int64) (domain.Task, error) {
+		return domain.Task{Type: "y", Key: "y"}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := f.download(id); !d.Unsure {
+		t.Error("the mark is missing")
 	}
 }

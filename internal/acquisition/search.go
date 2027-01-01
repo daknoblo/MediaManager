@@ -479,7 +479,7 @@ func (r *searchRun) do(ctx context.Context) error {
 		}
 		// A term can bring up anything. That is no reason not to ask for the real name.
 		for _, h := range r.hits[before:] {
-			served[h.IndexerID] = served[h.IndexerID] || r.goal().Certain(releases.Parse(h.Name, series))
+			served[h.IndexerID] = served[h.IndexerID] || r.goal().Answers(h.Name)
 		}
 		for _, ix := range open {
 			if found[ix.ID] > 0 {
@@ -493,7 +493,7 @@ func (r *searchRun) do(ctx context.Context) error {
 }
 
 func (r *searchRun) goal() releases.Goal {
-	return releases.Goal{Series: r.title.Kind == media.MediaSeries, Names: r.names, Year: r.title.Year}
+	return releases.Goal{Series: r.title.Kind == media.MediaSeries, Scope: r.search.Scope, Names: r.names, Year: r.title.Year}
 }
 
 func (r *searchRun) knows(ix *IndexerState) bool {
@@ -541,12 +541,12 @@ func (r *searchRun) ask(ctx context.Context, q prowlarr.Query, chosen bool, ixs 
 		if v.Link == "" || !hosts[v.IndexerID] || len(v.Title) > 500 {
 			continue
 		}
-		found[v.IndexerID]++
 		h := store.Hit{Identity: identity(v), Name: v.Title, IndexerID: v.IndexerID, Indexer: v.Indexer, Size: v.Size, Grabs: v.Grabs, Published: v.Published, Link: v.Link, ByID: q.Text == "", ByTerm: chosen || media.Own(r.title.TMDBID)}
 		if at, ok := r.seen[h.Identity]; ok {
 			r.hits[at].ByTerm = r.hits[at].ByTerm && h.ByTerm // it also comes up by its real name
 			continue
 		}
+		found[v.IndexerID]++
 		r.seen[h.Identity] = len(r.hits)
 		r.hits = append(r.hits, h)
 	}

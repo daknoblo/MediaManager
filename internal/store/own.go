@@ -305,7 +305,7 @@ func (s *Store) LinkOwnTitle(ctx context.Context, id int64, t media.Title) error
 		}
 		// What was searched for and loaded belongs to the title of TMDB now, and so does the term,
 		// unless that title has one.
-		for _, sql := range []string{`UPDATE searches SET title_id = ?1, own_id = NULL, concealed = MAX(concealed, ?3) WHERE own_id = ?2`, `UPDATE downloads SET title_id = ?1, own_id = NULL, concealed = MAX(concealed, ?3), unsure = 1 WHERE own_id = ?2`} {
+		for _, sql := range []string{`UPDATE searches SET title_id = ?1, own_id = NULL, concealed = MAX(concealed, ?3), unsure = 1 WHERE own_id = ?2`, `UPDATE downloads SET title_id = ?1, own_id = NULL, concealed = MAX(concealed, ?3), unsure = 1 WHERE own_id = ?2`} {
 			if _, err := q.ExecContext(ctx, sql, title, -id, hidden); err != nil {
 				return fmt.Errorf("store: connect searches: %w", err)
 			}

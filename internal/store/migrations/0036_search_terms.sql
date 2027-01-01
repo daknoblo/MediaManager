@@ -35,6 +35,7 @@ CREATE TABLE searches_new (
     report      TEXT NOT NULL DEFAULT '[]',
     created_at  TEXT NOT NULL,
     finished_at TEXT,
+    unsure      INTEGER NOT NULL DEFAULT 0, -- for a title TMDB did not know, which was connected with one of TMDB since
     CHECK((title_id IS NULL) <> (own_id IS NULL))
 );
 CREATE TABLE releases_new (

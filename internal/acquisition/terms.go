@@ -115,15 +115,18 @@ func withNumber(text, kind string, scope domain.Scope) string {
 // hasNumber reports whether somebody has written a season or episode into a term. Some titles
 // have such a word themselves.
 func hasNumber(term string, names ...string) bool {
-	term = strings.ToLower(term)
+	words := strings.Fields(strings.ToLower(term))
 	for _, n := range names {
 		for _, v := range []string{n, plainTerm(n)} {
-			if v = strings.ToLower(v); v != "" {
-				term = strings.ReplaceAll(term, v, " ")
+			name := strings.Fields(strings.ToLower(v))
+			for i := 0; len(name) > 0 && i+len(name) <= len(words); i++ {
+				if slices.Equal(words[i:i+len(name)], name) {
+					return partOfSeries.MatchString(strings.Join(words[:i], " ")) || partOfSeries.MatchString(strings.Join(words[i+len(name):], " "))
+				}
 			}
 		}
 	}
-	return partOfSeries.MatchString(term)
+	return partOfSeries.MatchString(strings.Join(words, " "))
 }
 
 // usualTerm is what a title is looked for by if nobody has chosen anything.

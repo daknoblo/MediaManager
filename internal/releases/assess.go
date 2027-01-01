@@ -97,6 +97,17 @@ func (g Goal) Certain(r Release) bool {
 	return g.Year > 0 && r.Year >= g.Year-1 && r.Year <= g.Year+1
 }
 
+// Answers reports whether the name of a release says by itself that it is what somebody looks
+// for, whatever its quality is.
+func (g Goal) Answers(name string) bool {
+	r := Parse(name, g.Series)
+	ok := g.Certain(r)
+	if g.Series {
+		g.part(r, func(string, ...any) { ok = false })
+	}
+	return ok
+}
+
 func (g Goal) named(r Release) bool {
 	return slices.ContainsFunc(g.Names, func(n string) bool {
 		return naming.Same(n, r.Title) || (r.AltTitle != "" && naming.Same(n, r.AltTitle))

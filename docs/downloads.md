@@ -79,7 +79,8 @@ year of the title, and only when you press the button.
   series may not have another year.
 - **Remember for this title** keeps the words for everybody, also for wishes, the scheduled check and the
   [regular search](#regular-search-for-gaps). These ask for your words and for the real number or name
-  in turn, so they do not ask more often. A search you start by hand asks for the number first, then
+  in turn, so they do not ask more often. Once something was found, the next question is the same
+  again, so that it shows whether it is still offered. A search you start by hand asks for the number first, then
   for your words, and for the real name if those brought up nothing certain.
 - The title page shows the words and can forget them. They cannot contain a season or an episode.
 - What an administrator remembers for a title that is only in folders for administrators stays

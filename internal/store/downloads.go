@@ -35,6 +35,7 @@ type Search struct {
 	Report     []SearchStep
 	CreatedAt  time.Time
 	FinishedAt time.Time
+	Unsure     bool // asked for before its title was connected with one of TMDB
 	Found      int
 }
 
@@ -186,7 +187,7 @@ func (s *Store) AddSearch(ctx context.Context, v Search, unseen []int64, task fu
 	return id, fresh, err
 }
 
-const searchColumns = `q.id, q.season, q.episode, q.purpose, q.file_id, q.origin, COALESCE(q.user_id, 0), q.agent, q.concealed, q.state, q.problem, q.term, q.names, q.asked, q.report, q.created_at, q.finished_at,
+const searchColumns = `q.id, q.season, q.episode, q.purpose, q.file_id, q.origin, COALESCE(q.user_id, 0), q.agent, q.concealed, q.state, q.problem, q.term, q.names, q.asked, q.report, q.created_at, q.finished_at, q.unsure,
     (SELECT COUNT(*) FROM releases r WHERE r.search_id = q.id), `
 
 func (s *Store) searches(ctx context.Context, tail string, args ...any) ([]Search, error) {
@@ -201,7 +202,7 @@ func (s *Store) searches(ctx context.Context, tail string, args ...any) ([]Searc
 		var names, asked, report, created string
 		var finished sql.NullString
 		if v.Title, err = scanTitle(prefixedRow{rows, []any{&v.ID, &v.Scope.Season, &v.Scope.Episode, &v.Purpose, &v.FileID, &v.Origin, &v.UserID, &v.Agent, &v.Concealed,
-			&v.State, &v.Problem, &v.Term, &names, &asked, &report, &created, &finished, &v.Found}}); err != nil {
+			&v.State, &v.Problem, &v.Term, &names, &asked, &report, &created, &finished, &v.Unsure, &v.Found}}); err != nil {
 			return nil, fmt.Errorf("store: read searches: %w", err)
 		}
 		if err := errors.Join(json.Unmarshal([]byte(report), &v.Report), json.Unmarshal([]byte(names), &v.Names), json.Unmarshal([]byte(asked), &v.Asked)); err != nil {
@@ -397,9 +398,9 @@ func (s *Store) AddDownload(ctx context.Context, v Download, unseen []int64, tas
 			return fmt.Errorf("store: find download: %w", err)
 		}
 		now := stamp(time.Now())
-		res, err := q.ExecContext(ctx, `INSERT INTO downloads(title_id, own_id, season, episode, purpose, file_id, identity, release, indexer_id, indexer, size, link, origin, user_id, agent, confirmed_type, confirmed_user, confirmed_token, concealed, state, created_at, updated_at)
-            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?)`,
-			titleID, ownID, v.Scope.Season, v.Scope.Episode, v.Purpose, v.FileID, v.Identity, v.Release, v.IndexerID, v.Indexer, v.Size, v.Link, v.Origin, nullID(v.UserID), v.Agent, v.Confirmed.Type, v.Confirmed.User, v.Confirmed.TokenID, v.Concealed, now, now)
+		res, err := q.ExecContext(ctx, `INSERT INTO downloads(title_id, own_id, season, episode, purpose, file_id, identity, release, indexer_id, indexer, size, link, origin, user_id, agent, confirmed_type, confirmed_user, confirmed_token, concealed, unsure, state, created_at, updated_at)
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?)`,
+			titleID, ownID, v.Scope.Season, v.Scope.Episode, v.Purpose, v.FileID, v.Identity, v.Release, v.IndexerID, v.Indexer, v.Size, v.Link, v.Origin, nullID(v.UserID), v.Agent, v.Confirmed.Type, v.Confirmed.User, v.Confirmed.TokenID, v.Concealed, v.Unsure || (media.Own(v.Title.TMDBID) && ownID == nil), now, now)
 		if err != nil {
 			return fmt.Errorf("store: save download: %w", err)
 		}

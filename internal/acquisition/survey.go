@@ -242,10 +242,9 @@ func (s *Service) unsettled(ctx context.Context) (bool, error) {
 }
 
 // askOnce puts one question to every indexer that allows it, without anybody having asked for
-// it. turn counts how often that has happened: every other time it is for the term of the title,
-// if there is one, and not for its number or name. asked is called right before. It returns why
-// nobody was asked or there is no answer.
-func (s *Service) askOnce(ctx context.Context, t media.Title, scope domain.Scope, turn int, asked func() error) (run *searchRun, pause string, err error) {
+// it. With byTerm it is for the term of the title, if there is one, and not for its number or
+// name. asked is called right before. It returns why nobody was asked or there is no answer.
+func (s *Service) askOnce(ctx context.Context, t media.Title, scope domain.Scope, byTerm bool, asked func() error) (run *searchRun, pause string, err error) {
 	settings := s.cfg.Get()
 	stored, err := s.store.Title(ctx, t.Kind, t.TMDBID, store.UseNone)
 	if err != nil {
@@ -263,7 +262,7 @@ func (s *Service) askOnce(ctx context.Context, t media.Title, scope domain.Scope
 	if err != nil {
 		return nil, "", err
 	}
-	if turn%2 == 0 {
+	if !byTerm {
 		term = ""
 	}
 	search.Title = title // with the year, which may not have been stored before
@@ -295,14 +294,33 @@ func (s *Service) askOnce(ctx context.Context, t media.Title, scope domain.Scope
 	return run, run.problem(ctx), nil
 }
 
+// surveyByTerm is the same for the scheduled check as gapByTerm for the regular search.
+func (s *Service) surveyByTerm(ctx context.Context, u inventory.Unit) (bool, error) {
+	list, err := s.store.Surveys(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, v := range list {
+		if v.Kind != u.Kind || v.TMDBID != u.TMDBID || v.Season != u.Season {
+			continue
+		}
+		hits := slices.DeleteFunc(slices.Clone(v.Hits), func(h store.SurveyHit) bool { return slices.Contains(v.Dismissed, h.Identity) })
+		if len(hits) > 0 {
+			return !slices.ContainsFunc(hits, func(h store.SurveyHit) bool { return !h.ByTerm }), nil
+		}
+		return v.Asks%2 == 1, nil
+	}
+	return false, nil
+}
+
 // surveyOne asks every indexer that allows it once. It returns why the others have to wait.
 func (s *Service) surveyOne(ctx context.Context, u inventory.Unit) (pause string, err error) {
 	scope := domain.Scope{Season: u.Season}
-	turn, err := s.store.SurveyAsks(ctx, u.Kind, u.TMDBID, u.Season)
+	byTerm, err := s.surveyByTerm(ctx, u)
 	if err != nil {
 		return "", err
 	}
-	run, pause, err := s.askOnce(ctx, media.Title{Kind: u.Kind, TMDBID: u.TMDBID}, scope, turn, func() error { return s.store.SurveyAsked(ctx, u.Kind, u.TMDBID, u.Season, s.now()) })
+	run, pause, err := s.askOnce(ctx, media.Title{Kind: u.Kind, TMDBID: u.TMDBID}, scope, byTerm, func() error { return s.store.SurveyAsked(ctx, u.Kind, u.TMDBID, u.Season, s.now()) })
 	if err != nil || pause != "" {
 		return pause, err
 	}

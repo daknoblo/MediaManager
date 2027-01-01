@@ -101,7 +101,7 @@ func (s *Service) Confirm(ctx context.Context, actor domain.Actor, hit int64, ag
 		return out, ErrGrabs
 	}
 	d := store.Download{Title: q.Title, Scope: q.Scope, Purpose: q.Purpose, FileID: q.FileID, Identity: h.Identity, Release: h.Name, IndexerID: h.IndexerID, Indexer: h.Indexer, Size: h.Size,
-		Link: h.Link, Origin: q.Origin, UserID: actor.UserID, Agent: actor.Agent(), Confirmed: store.ConfirmedBy(actor), Concealed: q.Concealed}
+		Link: h.Link, Origin: q.Origin, UserID: actor.UserID, Agent: actor.Agent(), Confirmed: store.ConfirmedBy(actor), Concealed: q.Concealed, Unsure: q.Unsure}
 	if d.Origin != domain.OriginWish {
 		d.Origin = domain.OriginPerson
 		if actor.Type == domain.ActorAgent {

@@ -475,7 +475,11 @@ func (s *Service) searchGap(ctx context.Context, t gapTurn) (pause string, err e
 	if at, ok := g.Released(0); ok && g.Kind == media.MediaMovie {
 		title.Year = at.Year()
 	}
-	run, pause, err := s.askOnce(ctx, title, t.scope, t.rounds, func() error { return s.store.GapAsked(ctx, g.Kind, g.TMDBID, g.Season, t.ahead, s.now()) })
+	byTerm, err := s.gapByTerm(ctx, t)
+	if err != nil {
+		return "", err
+	}
+	run, pause, err := s.askOnce(ctx, title, t.scope, byTerm, func() error { return s.store.GapAsked(ctx, g.Kind, g.TMDBID, g.Season, t.ahead, s.now()) })
 	if err != nil || pause != "" {
 		return pause, err
 	}
@@ -504,6 +508,28 @@ func (s *Service) searchGap(ctx context.Context, t gapTurn) (pause string, err e
 		return "", err
 	}
 	return "", s.library.DropHidden(ctx) // it may have been hidden while indexers were asked
+}
+
+// gapByTerm reports whether it is the turn of the term somebody has chosen. What was found before
+// is looked for again in the same way: otherwise nobody would know whether it is still offered.
+func (s *Service) gapByTerm(ctx context.Context, t gapTurn) (bool, error) {
+	list, err := s.store.SearchesOf(ctx, t.gap.Kind, t.gap.TMDBID)
+	if err != nil {
+		return false, err
+	}
+	for _, q := range list {
+		if q.Origin != domain.OriginGap || q.Scope.Season != t.gap.Season || (t.scope.Episode > 0 && q.Scope.Episode != t.scope.Episode) {
+			continue
+		}
+		hits, err := s.store.Hits(ctx, q.ID)
+		if err != nil {
+			return false, err
+		}
+		if len(hits) > 0 {
+			return !slices.ContainsFunc(hits, func(h store.Hit) bool { return !h.ByTerm }), nil
+		}
+	}
+	return t.rounds%2 == 1, nil
 }
 
 // choices returns what somebody could choose from: a release of the whole season if much of it

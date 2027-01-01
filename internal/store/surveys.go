@@ -15,6 +15,7 @@ type Surveyed struct {
 	TMDBID int64
 	Season int // 0 for movies
 
+	Asks      int // questions so far
 	AskedAt   time.Time
 	DoneAt    time.Time // of the last answer
 	Names     []string  // the title can have in releases
@@ -38,7 +39,7 @@ type SurveyHit struct {
 
 // Surveys returns everything that was asked for.
 func (s *Store) Surveys(ctx context.Context) ([]Surveyed, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT kind, tmdb_id, season, asked_at, done_at, names, hits, dismissed FROM surveys ORDER BY kind, tmdb_id, season`)
+	rows, err := s.db.QueryContext(ctx, `SELECT kind, tmdb_id, season, asked_at, done_at, names, hits, dismissed, asks FROM surveys ORDER BY kind, tmdb_id, season`)
 	if err != nil {
 		return nil, fmt.Errorf("store: read surveys: %w", err)
 	}
@@ -48,7 +49,7 @@ func (s *Store) Surveys(ctx context.Context) ([]Surveyed, error) {
 		var v Surveyed
 		var asked, done sql.NullString
 		var names, hits, dismissed []byte
-		if err := rows.Scan(&v.Kind, &v.TMDBID, &v.Season, &asked, &done, &names, &hits, &dismissed); err != nil {
+		if err := rows.Scan(&v.Kind, &v.TMDBID, &v.Season, &asked, &done, &names, &hits, &dismissed, &v.Asks); err != nil {
 			return nil, fmt.Errorf("store: read surveys: %w", err)
 		}
 		if err := errors.Join(json.Unmarshal(names, &v.Names), json.Unmarshal(hits, &v.Hits), json.Unmarshal(dismissed, &v.Dismissed)); err != nil {
@@ -67,15 +68,6 @@ func (s *Store) SurveyAsked(ctx context.Context, kind string, id int64, season i
 		return fmt.Errorf("store: save survey: %w", err)
 	}
 	return nil
-}
-
-// SurveyAsks returns how often indexers were asked about something.
-func (s *Store) SurveyAsks(ctx context.Context, kind string, id int64, season int) (int, error) {
-	var n int
-	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(asks), 0) FROM surveys WHERE kind = ? AND tmdb_id = ? AND season = ?`, kind, id, season).Scan(&n); err != nil {
-		return 0, fmt.Errorf("store: read survey: %w", err)
-	}
-	return n, nil
 }
 
 // SurveyDone stores the answer. What was dismissed stays dismissed.
